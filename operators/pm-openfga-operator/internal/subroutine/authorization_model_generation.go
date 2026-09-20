@@ -83,17 +83,17 @@ var modelTpl = template.Must(template.New("model").Parse(`module {{ .Name }}
 {{ if eq .Scope "Cluster" }}
 extend type core_platform-mesh_io_account
 	relations
-		define create_{{ .Group }}_{{ .Name }}: {{ or .Create .CreateRelation "owner" }}
-		define list_{{ .Group }}_{{ .Name }}: {{ or .List "member" }}
-		define watch_{{ .Group }}_{{ .Name }}: {{ or .Watch "member" }}
+		define create_{{ .Relation }}: {{ or .Create .CreateRelation "owner" }}
+		define list_{{ .Relation }}: {{ or .List "member" }}
+		define watch_{{ .Relation }}: {{ or .Watch "member" }}
 {{ end }}
 
 {{ if eq .Scope "Namespaced" }}
 extend type core_namespace
 	relations
-		define create_{{ .Group }}_{{ .Name }}: {{ or .Create .CreateRelation "owner" }}
-		define list_{{ .Group }}_{{ .Name }}: {{ or .List "member" }}
-		define watch_{{ .Group }}_{{ .Name }}: {{ or .Watch "member" }}
+		define create_{{ .Relation }}: {{ or .Create .CreateRelation "owner" }}
+		define list_{{ .Relation }}: {{ or .List "member" }}
+		define watch_{{ .Relation }}: {{ or .Watch "member" }}
 {{ end }}
 
 type {{ .Group }}_{{ .Singular }}
@@ -106,7 +106,7 @@ type {{ .Group }}_{{ .Singular }}
 		define update: {{ or .Update "member" }}
 		define delete: {{ or .Delete "member" }}
 		define patch: {{ or .Patch "member" }}
-		define watch: {{ if .Watch }}watch_{{ .Group }}_{{ .Name }} from parent{{ else }}member{{ end }}
+		define watch: {{ if .Watch }}watch_{{ .Relation }} from parent{{ else }}member{{ end }}
 {{ range .Roles }}
 		define {{ .ID }}: {{ .Definition }}
 {{ end }}
@@ -122,6 +122,7 @@ type {{ .Group }}_{{ .Singular }}
 type modelInput struct {
 	Name     string
 	Group    string
+	Relation string
 	Singular string
 	Scope    string
 
@@ -357,6 +358,7 @@ func (a *AuthorizationModelGenerationSubroutine) Process(ctx context.Context, ob
 		input := modelInput{
 			Name:     resourceSchema.Spec.Names.Plural,
 			Group:    strings.ReplaceAll(group, ".", "_"),
+			Relation: strings.ReplaceAll(util.ResourceRelationName(schema.GroupVersionResource{Group: resourceSchema.Spec.Group, Resource: resourceSchema.Spec.Names.Plural}, 50), ".", "_"),
 			Singular: resourceSchema.Spec.Names.Singular,
 			Scope:    string(resourceSchema.Spec.Scope),
 		}
