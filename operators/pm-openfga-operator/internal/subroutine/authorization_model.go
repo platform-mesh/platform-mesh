@@ -164,10 +164,19 @@ func getRelatedAuthorizationModels(ctx context.Context, lister iclient.Lister, s
 	}
 
 	var extendingModules pmopenfgav1alpha1.AuthorizationModelList
+	seenModules := map[string]struct{}{}
 	for _, model := range allAuthorizationModels.Items {
 		if model.Spec.StoreRef.Name != store.Name || model.Spec.StoreRef.Cluster != config.LogicalClusterName(storeClusterKey) {
 			continue
 		}
+		// A wildcard KCP list can expose the same authorization module through
+		// more than one registered cluster. The module set is semantic, so keep
+		// identical contents once while preserving conflicting definitions for
+		// the transformer to reject.
+		if _, seen := seenModules[model.Spec.Model]; seen {
+			continue
+		}
+		seenModules[model.Spec.Model] = struct{}{}
 
 		extendingModules.Items = append(extendingModules.Items, model)
 	}
