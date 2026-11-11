@@ -22,6 +22,7 @@ import (
 
 	"go.platform-mesh.io/account-operator/internal/metrics"
 	"go.platform-mesh.io/account-operator/pkg/config"
+	"go.platform-mesh.io/account-operator/pkg/subroutines/authorizationintent"
 	"go.platform-mesh.io/account-operator/pkg/subroutines/manageaccountinfo"
 	"go.platform-mesh.io/account-operator/pkg/subroutines/workspace"
 	"go.platform-mesh.io/account-operator/pkg/subroutines/workspaceready"
@@ -96,6 +97,10 @@ func NewAccountReconciler(log *logger.Logger, mgr mcmanager.Manager, cfg config.
 			return nil, fmt.Errorf("creating WorkspaceReady subroutine: %w", err)
 		}
 		subs = append(subs, wsReadySub)
+	}
+
+	if cfg.Subroutines.AuthorizationIntent {
+		subs = append(subs, &authorizationintent.AuthorizationIntent{Manager: mgr})
 	}
 
 	rl, err := ratelimiter.NewStaticThenExponentialRateLimiter[mcreconcile.Request](ratelimiter.NewConfig())
