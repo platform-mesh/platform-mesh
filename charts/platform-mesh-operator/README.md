@@ -16,28 +16,16 @@ helm upgrade platform-mesh-operator ./charts/platform-mesh-operator \
 ## Installation profiles
 
 `production` uses public DNS and the production topology. `kind` includes the
-frontend and its supporting services for local evaluation. `kind-optimized` is
+frontend and its supporting services for local evaluation. `kind-headless` is
 a third, backend-only alternative for local Kubernetes, IAM, and authorization
 experiments with a smaller resource budget.
 
-Select `ocm.profile=kind-optimized` when installing the operator chart. Use
-the optimized Helm options documented in the prerequisites chart README in both
-prerequisite installation passes; they work with OCI charts without a separate
-values-file download. The optimized profile is merged into the regular Kind profile
-so gateway, database, certificate, and backend configuration stay consistent.
+The `kind-headless` profile should be used for environments with minimal resource availability,
+such as local development and CI/CD pipelines. It is not intended for production use.
+It disables optional frontend components.
 
-The optimized profile omits portal, IAM UI/service, marketplace UI, GraphQL gateway
-and listener, extension-manager-operator, and virtual-workspaces. It retains
-account-operator, security-operator, Keycloak, OpenFGA, KCP, and delivery controllers.
-Cache-server and the internal root proxy run at one replica. Root KCP requests
-1Gi/250m to accommodate the measured backend footprint. Keycloak keeps a 2Gi
-memory limit while requesting 1Gi through its supported resource field.
-The pinned kcp-operator does not support cache-server container resource overrides,
-so its default request is retained for the remaining replica.
-
-This profile is intended for backend development, not a highly available production
-installation. Resource measurements and verification are recorded in
-`docs/deployment/resource-savings/`.
+The `kind` profile is intended for local development and testing, providing a complete environment
+with frontend components.
 
 ## Profile lifecycle
 
@@ -95,7 +83,7 @@ repeatedly apply install-mode renders must manage the profile separately.
 | ocm.bundledTrustedRoot | bool | `true` | Verify keyless signatures with the Sigstore trusted root bundled in the chart, without access to Sigstore. Set to false to have the OCM controller fetch the current trusted root instead. |
 | ocm.enabled | bool | `false` | Enable the bundled installation resources. Keep enabled on upgrades to continue managing the OCM and PlatformMesh resources. |
 | ocm.installSigningCertificate | bool | `true` | Set to false when the OCM component is signed by a different trusted key, the Secret ocm-signing-public-cert must then exist with a .ocmconfig key verifying ocm.signatureName. |
-| ocm.profile | string | `"production"` | Initial profile, applied only on Helm install when no profile ConfigMap exists. Changes on upgrade do not update the profile. `production` assumes the infrastructure prerequisites already exist; `kind` includes the full local installation; `kind-optimized` runs the backend without frontend services. |
+| ocm.profile | string | `"production"` | Initial profile, applied only on Helm install when no profile ConfigMap exists. Changes on upgrade do not update the profile. `production` assumes the infrastructure prerequisites already exist; `kind` includes the full local installation; `kind-headless` runs the backend without frontend services. |
 | ocm.repository | string | `"ghcr.io/platform-mesh"` | OCI registry (and optional path) the Platform Mesh OCM components are read from. Point this at a mirror, or at a fork's registry, to install from there. |
 | ocm.signatureName | string | `"platform-mesh"` | Name of the OCM signature the components are verified against. `platform-mesh` is the keyless signature of a release. Releases signed with a key need their name: `v26.11.platform-mesh.platform-mesh`, or `platform-mesh.platform-mesh` for Platform Mesh 26.10.x and older. |
 | ocm.signingIdentity | string | `""` | Identity that must have made a keyless signature. Empty derives the release workflow at the tag of `ocm.version`; set it for prereleases, forks and mirrors. |
