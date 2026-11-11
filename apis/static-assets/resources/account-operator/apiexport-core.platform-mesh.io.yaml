@@ -80,6 +80,11 @@ spec:
       storage:
         crd: {}
     - group: core.platform-mesh.io
+      name: authorizationgrants
+      schema: v261110-342a3062.authorizationgrants.core.platform-mesh.io
+      storage:
+        crd: {}
+    - group: core.platform-mesh.io
       name: authorizationmodels
       schema: v261111-4a97ee37.authorizationmodels.core.platform-mesh.io
       storage:
