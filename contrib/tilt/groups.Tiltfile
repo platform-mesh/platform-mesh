@@ -25,6 +25,10 @@ GROUPS = {
     "core": ["kcp", "platformmesh", "account-operator"],
     # Relationship-based authorization on OpenFGA.
     "authz": ["core", "pm-openfga-operator", "pm-openfga-authz-webhook"],
+    # Headless AuthorizationGrant PoC compositions.
+    "authz-baseline": ["authz", "e2e"],
+    "authz-rbac": ["core", "e2e", "authz-controller"],
+    "authz-openfga": ["authz-rbac", "authz-poc-webhook"],
     # Keycloak identity provider, users and roles.
     "iam": ["authz", "pm-keycloak-operator", "iam-service", "iam-ui"],
     # GraphQL gateway and virtual workspaces.

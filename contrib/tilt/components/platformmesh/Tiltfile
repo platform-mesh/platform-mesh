@@ -34,8 +34,11 @@ _DISABLE = {
 
 
 def _deploy(c, ctx):
+    # The grant projector owns permissions even when it uses the FGA server.
     toggles = ["feature-accounts-in-accounts"] + [
-        toggle for backend, toggle in _DISABLE.items() if not ctx.selected(backend)
+        toggle
+        for backend, toggle in _DISABLE.items()
+        if not ctx.selected(backend) or (backend == "openfga" and ctx.selected("authz-controller"))
     ]
     if ctx.selected("keycloak"):
         # No SMTP on kind: nothing verifies the e-mail of a user who signs up in

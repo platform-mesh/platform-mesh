@@ -133,7 +133,7 @@ def infra_blob(ctx):
                 "frontProxy": _front_proxy(ctx),
                 "etcd": {"resources": NO_REQUESTS, "backup": {"resources": NO_REQUESTS}},
                 # The ReBAC authorization webhook is pm-openfga-authz-webhook.
-                "webhook": {"enabled": ctx.selected("pm-openfga-authz-webhook")},
+                "webhook": {"enabled": ctx.selected("pm-openfga-authz-webhook") or ctx.selected("authz-poc-webhook")},
             },
             "keycloak": {"operator": {"enabled": ctx.selected("keycloak"), "resources": NO_REQUESTS}},
         }
@@ -150,6 +150,13 @@ def infra_blob(ctx):
             }
         blob = profile_chart("infra", NAMESPACE, TEMPLATE_VARS, overrides=overrides)
         objects = _selected_only(blob, ctx)
+        if ctx.selected("authz-poc-webhook"):
+            for obj in objects:
+                if obj["kind"] in ["RootShard", "Shard"]:
+                    obj["spec"]["extraArgs"].extend([
+                        "--authorization-webhook-cache-authorized-ttl=0s",
+                        "--authorization-webhook-cache-unauthorized-ttl=0s",
+                    ])
         blob = encode_yaml_stream(objects)
         if objects:
             k8s_yaml(blob)
