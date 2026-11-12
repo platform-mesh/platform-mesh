@@ -13,7 +13,7 @@
 # limitations under the License.
 
 load("../../lib/component.Tiltfile", "component")
-load("../../lib/helpers.py", "IMAGE_PREFIX", "component_binary", "profile_chart", "select_objects", "writable_rootfs")
+load("../../lib/helpers.py", "IMAGE_PREFIX", "TILT_DIR", "component_binary", "profile_chart", "select_objects", "writable_rootfs")
 load("../../lib/settings.Tiltfile", "NAMESPACE", "TEMPLATE_VARS")
 load("../../../poc/authz/probes.py", "configure_authz_probes")
 
@@ -22,9 +22,9 @@ _FGA = "--fga-target=openfga:8081"
 
 def _projector(c, ctx):
     component_binary("authz-poc", "contrib/poc/authz/cmd", ["contrib/poc/authz/internal", "apis", "go.mod", "go.sum"], _IMAGE, labels=[c.label])
-    deployment = read_yaml("projector.yaml")
+    deployment = read_yaml(os.path.join(TILT_DIR, "components/authz-poc/projector.yaml"))
     container = deployment["spec"]["template"]["spec"]["containers"][0]
-    container["image"] = _IMAGE
+    container["image"] = _IMAGE + ":dev"
     if ctx.selected("authz-poc-webhook"):
         container["args"].extend(["--backend=openfga", _FGA])
     else:
@@ -44,7 +44,7 @@ def _webhook(c, ctx):
             pod = obj["spec"]["template"]["spec"]
             pod["automountServiceAccountToken"] = False
             container = pod["containers"][0]
-            container["image"] = _IMAGE
+            container["image"] = _IMAGE + ":dev"
             container["args"] = ["authz", "--backend=openfga", "--checks-only", _FGA, "--listen=:9443", "--tls-cert=/config/tls.crt", "--tls-key=/config/tls.key"]
             configure_authz_probes(container)
     rendered = writable_rootfs(encode_yaml_stream(objects), _IMAGE)

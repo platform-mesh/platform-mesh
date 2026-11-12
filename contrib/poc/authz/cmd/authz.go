@@ -22,8 +22,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/url"
-	"strings"
 	"time"
 
 	fga "github.com/openfga/api/proto/openfga/v1"
@@ -33,7 +31,6 @@ import (
 
 	"go.platform-mesh.io/platform-mesh/contrib/poc/authz/internal/authz"
 
-	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -65,17 +62,8 @@ func init() {
 			if err != nil {
 				return err
 			}
-			base, err := url.Parse(cfg.Host)
-			if err != nil {
-				return err
-			}
-			base.Path = strings.Split(base.Path, "/clusters/")[0]
 			clients = func(workspace string) (ctrlruntimeclient.Client, error) {
-				copy := rest.CopyConfig(cfg)
-				u := *base
-				u.Path += "/clusters/" + workspace
-				copy.Host = u.String()
-				return ctrlruntimeclient.New(copy, ctrlruntimeclient.Options{Scheme: scheme})
+				return ctrlruntimeclient.New(authz.WorkspaceConfig(cfg, workspace), ctrlruntimeclient.Options{Scheme: scheme})
 			}
 		}
 		ctx := ctrl.SetupSignalHandler()
