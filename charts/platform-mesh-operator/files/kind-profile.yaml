@@ -64,6 +64,8 @@ data:
           dependsOn:
           - name: kcp-operator
           values:
+            credentials:
+              enabled: true
             keycloak:
               operator:
                 enabled: true
