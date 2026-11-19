@@ -67,11 +67,24 @@ data:
             keycloak:
               operator:
                 enabled: true
+                resources:
+                  requests:
+                    memory: 1Gi
+                  limits:
+                    memory: 2Gi
             cnpg:
               enabled: true
             gatewayApi:
               enabled: true
             kcp:
+              etcd:
+                resources:
+                  requests:
+                    memory: 128Mi
+                backup:
+                  resources:
+                    requests:
+                      memory: 64Mi
               proxy:
                 replicas: 1
               # One kind node: a single cache server, and CPU requests far
@@ -88,6 +101,9 @@ data:
                   requests:
                     cpu: 100m
                     memory: 512Mi
+                  limits:
+                    cpu: "2"
+                    memory: 2Gi
               shards: []
         iam-ui:
           dependsOn: []
@@ -256,6 +272,7 @@ data:
               resources:
                 requests:
                   cpu: 50m
+                  memory: 64Mi
         pm-openfga-operator:
           suspend: true
           syncWave: 4
@@ -269,6 +286,7 @@ data:
               resources:
                 requests:
                   cpu: 50m
+                  memory: 64Mi
         extension-manager-virtual-workspace:
           suspend: true
           syncWave: 4

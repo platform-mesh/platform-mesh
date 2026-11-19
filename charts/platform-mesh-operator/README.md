@@ -15,17 +15,23 @@ helm upgrade platform-mesh-operator ./charts/platform-mesh-operator \
 ```
 ## Installation profiles
 
-`production` uses public DNS and the production topology. `kind` includes the
-frontend and its supporting services for local evaluation. `kind-headless` is
-a third, backend-only alternative for local Kubernetes, IAM, and authorization
-experiments with a smaller resource budget.
+`production` uses public DNS and the production topology. `kind` uses smaller
+backend resource requests and one cache/proxy replica for local development.
+Both include frontend components.
 
-The `kind-headless` profile should be used for environments with minimal resource availability,
-such as local development and CI/CD pipelines. It is not intended for production use.
-It disables optional frontend components.
+Disable optional components through `PlatformMesh.spec.values.services`:
 
-The `kind` profile is intended for local development and testing, providing a complete environment
-with frontend components.
+```yaml
+spec:
+  values:
+    services:
+      portal:
+        enabled: false
+```
+
+Use the same `enabled` setting for other services. When disabling
+`extension-manager-virtual-workspace` or `marketplace`, remove their matching
+`infra.values.kcp.frontProxy.additionalPathMappings` entries.
 
 ## Profile lifecycle
 
@@ -83,7 +89,7 @@ repeatedly apply install-mode renders must manage the profile separately.
 | ocm.bundledTrustedRoot | bool | `true` | Verify keyless signatures with the Sigstore trusted root bundled in the chart, without access to Sigstore. Set to false to have the OCM controller fetch the current trusted root instead. |
 | ocm.enabled | bool | `false` | Enable the bundled installation resources. Keep enabled on upgrades to continue managing the OCM and PlatformMesh resources. |
 | ocm.installSigningCertificate | bool | `true` | Set to false when the OCM component is signed by a different trusted key, the Secret ocm-signing-public-cert must then exist with a .ocmconfig key verifying ocm.signatureName. |
-| ocm.profile | string | `"production"` | Initial profile, applied only on Helm install when no profile ConfigMap exists. Changes on upgrade do not update the profile. `production` assumes the infrastructure prerequisites already exist; `kind` includes the full local installation; `kind-headless` runs the backend without frontend services. |
+| ocm.profile | string | `"production"` | Initial profile, applied only on Helm install when no profile ConfigMap exists. Changes on upgrade do not update the profile. `production` assumes the infrastructure prerequisites already exist; `kind` includes the full local installation. |
 | ocm.repository | string | `"ghcr.io/platform-mesh"` | OCI registry (and optional path) the Platform Mesh OCM components are read from. Point this at a mirror, or at a fork's registry, to install from there. |
 | ocm.signatureName | string | `"platform-mesh"` | Name of the OCM signature the components are verified against. `platform-mesh` is the keyless signature of a release. Releases signed with a key need their name: `v26.11.platform-mesh.platform-mesh`, or `platform-mesh.platform-mesh` for Platform Mesh 26.10.x and older. |
 | ocm.signingIdentity | string | `""` | Identity that must have made a keyless signature. Empty derives the release workflow at the tag of `ocm.version`; set it for prereleases, forks and mirrors. |
