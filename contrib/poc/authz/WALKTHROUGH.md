@@ -10,7 +10,7 @@ deployment; moving existing permissions between backends is outside its scope.
 
 ## 1. The main change
 
-With the PoC enabled, lifecycle code writes an `AuthorizationGrant` instead. The
+Upstream runs the OpenFGA lifecycle and Keycloak lifecycle in separate operators. With the PoC enabled, the account operator publishes an `AuthorizationGrant`. The
 grant describes a user, an account, a role and whether the grant is active. A
 separate `authz-controller` translates it into the selected backend.
 
@@ -27,7 +27,7 @@ flowchart LR
 Each deployment selects one backend. The diagram shows the two implementations
 available for comparison.
 
-Trusted administrators and the core initializer write grant intent. The
+Trusted administrators and the account operator write grant intent. The
 authorization controller owns its backend projection and status. Intent profiles
 omit the legacy authorization writers so two implementations do not compete to
 manage the same permissions.
@@ -120,7 +120,7 @@ grant.
 
 ### APIExportPolicy: which workspace may bind an API?
 
-This existing kind is reused. For example:
+Upstream serves `openfga.platform-mesh.io/v1alpha1` for its OpenFGA operator. The intent profiles disable that integration and use the compatibility `core.platform-mesh.io/v1alpha1` kind from the system export for their exact-path HTTPBin fixture. A separate grant controls each user's access to the bound resources.
 
 ```yaml
 apiVersion: core.platform-mesh.io/v1alpha1
@@ -149,18 +149,18 @@ kcp restriction; their behavior requires the separate validation described below
 
 1. **An administrator creates an Account.** Account/workspace provisioning still
    uses the existing platform controllers.
-2. **The initializer publishes creator intent.** With
+2. **The account operator publishes creator intent.** With
    `--authorization-intent-enabled`, it creates a deterministic
    `bootstrap-<Account UID>` grant for `Account.spec.creator`: local editor access.
 3. **The authorization controller resolves the target.** It checks the Account
    UID, finds the generated workspace, and records the target before writing
    backend permissions. It also installs cleanup ownership and a finalizer.
 4. **The selected backend applies the grant.** The controller reports the result
-   in status. The initializer waits for the current grant generation to reconcile.
+   in status. The Account becomes Ready after the current grant generation reconciles.
 5. **The user sends requests to kcp.** kcp evaluates the configured authorization
    chain; the user never calls the projection controller to access a resource.
 6. **Revocation changes intent.** The controller removes that grant's permissions.
-   Account termination requests revocation and waits for cleanup to reconcile.
+   On deletion the account operator’s finalizer waits for revocation before its workspace subroutine deletes the workspace.
 
 ## 5. What each backend does
 
@@ -176,17 +176,15 @@ kcp restriction; their behavior requires the separate validation described below
 
 Paths below are relative to the monorepo root.
 
-| Code                                                                                                                                                                                                        | Change and purpose                                                                                                                                                           |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [authorizationgrant_types.go](../../../apis/core/v1alpha1/authorizationgrant_types.go)                                                                                                                      | Adds the shared intent type, validation and status. Generated deepcopy, CRD and APIResourceSchema files make the type usable through kcp.                                    |
-| [authorization_intent.go](../../../operators/security-operator/internal/subroutine/authorization_intent.go) and the org/account lifecycle controllers                                                       | Replace direct tuple operations with grant creation and revocation when the PoC flag is enabled.                                                                             |
-| Security-operator initializer and terminator commands                                                                                                                                                       | Avoid creating FGA connections and store caches in intent mode. Account lifecycle can run with the RBAC backend.                                                             |
-| [cmd/authz.go](../../../operators/security-operator/cmd/authz.go) and [reconcile.go](../../../operators/security-operator/pkg/authz/reconcile.go)                                                           | Add an independent process that polls explicitly configured parent workspaces, resolves scope, projects permissions and writes status.                                       |
-| [rbac.go](../../../operators/security-operator/pkg/authz/rbac.go), [fga.go](../../../operators/security-operator/pkg/authz/fga.go), [webhook.go](../../../operators/security-operator/pkg/authz/webhook.go) | Implement the role catalog, backend translations and FGA request checks. Engine-specific details stay here.                                                                  |
-| [policy.go](../../../operators/security-operator/pkg/authz/policy.go)                                                                                                                                       | Projects the exact-path subset of APIExportPolicy into native bind permissions or FGA relationships.                                                                         |
-| [profiles.Tiltfile](profiles.Tiltfile) and the shared Tiltfiles                                                                                                                                             | Assemble legacy, FGA-intent and RBAC-intent deployments. Intent profiles omit legacy authorization writers; RBAC also omits the engine and webhook.                          |
-| Platform-mesh-operator deployment and wait subroutines                                                                                                                                                      | Add opt-in omission of FGA webhook certificates/registration dependencies, and skip the authentication audience wait when the headless composition disables its initializer. |
-| [validation.go](../../../operators/security-operator/pkg/authz/validation.go), fixtures and evidence scripts                                                                                                | Exercise real API access and reviews, and retain reproducible reports with runtime configuration and image information.                                                      |
+| Code | What to show |
+| --- | --- |
+| [Grant API](../../../apis/core/v1alpha1/authorizationgrant_types.go) | The subject, immutable Account reference, portable role, propagation and desired state. |
+| [Account reconciliation](../../../operators/account-operator/internal/controller/account_controller.go) and [creator intent](../../../operators/account-operator/pkg/subroutines/authorizationintent/authorization_intent.go) | The opt-in final step publishes the creator grant. Finalization runs in reverse order so access can be revoked while the workspace exists. |
+| [Projector command](cmd/authz.go) and [reconcile loop](internal/authz/reconcile.go) | The standalone process resolves the Account UID and workspace, applies the grant and writes status. |
+| [RBAC rules](internal/authz/rbac.go), [OpenFGA model](internal/authz/fga.go) and [check webhook](internal/authz/webhook.go) | Two implementations of the same role catalog. Only the OpenFGA profile serves a check webhook. |
+| [Provider binding rules](internal/authz/policy.go) | Exact workspace paths determine eligibility to bind a provider export. |
+| [Tilt groups](../../tilt/groups.Tiltfile) and [PoC components](../../tilt/components/authz-poc/Tiltfile) | The baseline selects the upstream OpenFGA operator and webhook. The two experimental groups select the standalone projector. |
+| [Validation runner](internal/authz/validation.go) and [scenarios](cases-openfga.json) | Compare the API response with the access review and record the result for each scenario. |
 
 ## 7. What exactly do we test and compare?
 
@@ -253,11 +251,10 @@ clusters rather than an upgrade of an existing installation.
 
 What we have decoupled is the **tested account authorization lifecycle**: it
 publishes intent instead of writing FGA tuples, and can wait for backend-neutral
-status. The native profile also removes the running FGA engine, authorization
-webhook and their installation dependencies.
+status. The native profile runs without the FGA engine or an authorization webhook. Upstream still manages the shared webhook CA.
 
 IAM's direct engine access, search/access-list queries, invitation integration and
 other writers are not converted by this PoC; they are excluded from its
 intent profiles. There is no general authorization query API or dynamic role
-catalog yet. The Go module still contains FGA dependencies. The new grant API
+catalog yet. The standalone PoC binary includes both adapters. The new grant API
 still assumes Platform Mesh Accounts and kcp workspaces.

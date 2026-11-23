@@ -1,7 +1,6 @@
 # Authorization modularization PoC
 
-The main idea of a PoC is to make account access intent explicit and projects it through a generic `AuthorizationGrant` CRD and
-independent authorization process into OpenFGA or native kcp RBAC. The PoC tests with a few basic use cases whether account lifecycle management can express who should have access to what without knowing the authorization engine.
+Upstream already separates the Keycloak and OpenFGA operators and can run the account operator with either component disabled. This PoC tests a narrower question. Can the account operator express who should have access to an account workspace through one `AuthorizationGrant` API, and can independent RBAC and OpenFGA implementations enforce the same grant?
 
 For a plain-language detailed explanation of the code and PoC, see [WALKTHROUGH.md](WALKTHROUGH.md).
 
@@ -12,7 +11,7 @@ For a plain-language detailed explanation of the code and PoC, see [WALKTHROUGH.
   Active/Revoked state; resolved workspace and reconciliation status.
 - Opt-in account initialization/termination through intent. Creator grants are
   created once, retained when revoked, and cleaned up before workspace termination.
-- Independent `security-operator authz` process with RBAC and OpenFGA projections.
+- Standalone PoC projector (`authz-controller`) with RBAC and OpenFGA projections.
   In the FGA profile the projection controller and authorization webhook run as
   separate deployments, permitting projection interruption experiments.
 - UID-based projection ownership, overlapping grants, retry after an unknown FGA
@@ -22,8 +21,7 @@ For a plain-language detailed explanation of the code and PoC, see [WALKTHROUGH.
 - Explicit headless Tilt profiles and a Go runner that compares actual API access
   with kcp access reviews and writes JSON, Markdown and JUnit evidence.
 
-The existing default composition uses its existing permission writers. The
-PoC profile must be selected explicitly.
+The baseline uses upstream’s `authz` Tilt group. Both intent profiles use the upstream feature toggles to omit Keycloak and the standard OpenFGA permission writers. The OpenFGA intent profile adds the OpenFGA server and the PoC check webhook. The RBAC profile uses kcp’s native authorizer.
 
 ## Contract used for the PoC
 
@@ -77,7 +75,7 @@ Repeat the procedure with `authz-openfga` and `authz-baseline` in separate fresh
 clusters. The shared Tilt credential export is refreshed by the active deployment;
 the evidence collector verifies that it matches the requested profile's cluster.
 Run one profile at a time because Tilt's credential export and local build paths
-are shared. To repeat from an entirely fresh cluster, remove only the dedicated
+are shared. The kind node also publishes host port 31000, so stop the previous profile’s node before starting another. To repeat from an entirely fresh cluster, remove only the dedicated
 PoC cluster you intend to recreate; the up task does not delete existing clusters.
 
 Once infrastructure and the HTTPBin provider are ready, use another terminal to start RBAC demo:
@@ -87,7 +85,7 @@ task authz-poc:demo PROFILE=authz-rbac
 ```
 
 `demo` first waits for the provider export to publish HTTPBin, then provisions
-two organizations, sibling/nested accounts and fixture namespaces,
+two organizations, a child account and a nested account and fixture namespaces,
 explicitly binds the HTTPBin API into the organization workspaces and waits for
 those APIBindings to become Bound, then resets only runner-owned grants and
 executes the scenario file.
@@ -95,7 +93,7 @@ executes the scenario file.
 The default `cases-rbac.json` and `cases-openfga.json` exercise local access,
 HTTPBin write boundaries, denied grant management, organization/descendant
 isolation, overlapping grants, revocation and explicit inheritance. The baseline
-records legacy creator and unassigned-user behavior without writing grants.
+creates `org-a` as the ordinary identity `creator` so admission records the same user the runner probes. It records upstream creator and unassigned-user behavior.
 
 The harness submits requests using synthetic users with `system:authenticated`;
 it never forwards `system:masters`. It prefers SelfSubjectAccessReview. If a
@@ -106,7 +104,6 @@ administrator.
 To start OpenFGA setup and demo run:
 
 ```sh
-docker start platform-mesh-authz-openfga-control-plane
 task authz-poc:up PROFILE=authz-openfga
 task authz-poc:demo PROFILE=authz-openfga EVIDENCE=contrib/poc/authz/results/fga-run-1
 task authz-poc:report EVIDENCE=contrib/poc/authz/results/fga-run-1
@@ -141,10 +138,8 @@ task authz-poc:experiment PROFILE=authz-rbac EXPERIMENT=recreate
 
 ```sh
 task authz-poc:test
-go test ./operators/security-operator/internal/subroutine ./operators/security-operator/pkg/config ./operators/security-operator/cmd
-go test ./operators/platform-mesh-operator/pkg/subroutines ./operators/platform-mesh-operator/internal/config
-task build-security-operator
+task test-account-operator
+go build -o /tmp/authz-poc ./contrib/poc/authz/cmd
 ```
 
-Grant CRDs/deepcopy are generated from the shared API types. Use the repository's
-`generate-apis` and `generate-security-operator` tasks when changing the contract.
+The account operator generates the grant CRD and APIResourceSchema from the shared Go API. Use `task generate-account-operator` and `task generate-platform-mesh-operator` when changing the contract.
