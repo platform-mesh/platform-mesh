@@ -26,12 +26,14 @@ server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}
 base=${server%%/clusters/*}
 runtime() { env -u KUBECONFIG kubectl --context "$context" -n platform-mesh-system "$@"; }
 kcp() { local scope=$1; shift; kubectl --server="$base/clusters/$scope" "$@"; }
+# probe <id> <grant|revoke> <expected allowed> [expected reason]
 probe() {
-  local id=$1 state=$2 allowed=$3 reason=${4:-}
-  local account=${probe_account:-org-a} parent=${probe_parent:-root:orgs}
+  local id=$1 step=$2 allowed=$3 reason=${4:-} action=""
+  local workspace=${probe_workspace:-root:orgs:org-a}
+  [ "$step" = revoke ] && action=revoke
   mkdir -p "$out/$id"
   cat > "$out/$id/cases.json" <<JSON
-[{"id":"$id","parent":"$parent","account":"$account","user":"experiment-reader","grantName":"experiment-reader","state":"$state","role":"account-reader","propagation":"Local","expectedAllowed":$allowed,"expectedReason":"$reason"}]
+[{"id":"$id","workspace":"$workspace","user":"experiment-member","grantName":"experiment-member","role":"member","action":"$action","expectedAllowed":$allowed,"expectedReason":"$reason"}]
 JSON
   go run ./contrib/poc/authz/cmd authz-validate --profile="$profile" --revision="$revision" \
     --kcp-kubeconfig="$KUBECONFIG" --cases="$out/$id/cases.json" --output="$out/$id"
@@ -41,30 +43,30 @@ trap restore EXIT
 case "$experiment" in
   outage)
     [ "$profile" = authz-openfga ] || { echo 'outage requires OpenFGA' >&2; exit 2; }
-    probe healthy Active true
+    probe healthy grant true
     restore() { runtime scale deployment/openfga --replicas=1 >/dev/null; }
     runtime scale deployment/openfga --replicas=0
     runtime rollout status deployment/openfga --timeout=180s
-    probe backend-offline Active false
+    probe backend-offline grant false
     # Administrator/system access is recorded separately from ordinary access.
     kcp root:orgs get account org-a -o name > "$out/system-access.txt"
     restore
     runtime rollout status deployment/openfga --timeout=180s
-    probe recovered Active true
+    probe recovered grant true
     ;;
   restart)
-    probe healthy Active true
+    probe healthy grant true
     restore() { runtime scale deployment/authz-controller --replicas=1 >/dev/null; }
     runtime scale deployment/authz-controller --replicas=0
     runtime rollout status deployment/authz-controller --timeout=180s
-    probe projection-pending Revoked true Pending
+    probe projection-pending revoke true Pending
     restore
     runtime rollout status deployment/authz-controller --timeout=180s
-    probe projection-recovered Revoked false
+    probe projection-recovered revoke false
     ;;
   rebuild)
     [ "$profile" = authz-openfga ] || { echo 'rebuild requires OpenFGA' >&2; exit 2; }
-    probe healthy Active true
+    probe healthy grant true
     # Switch to a new empty store in the same engine and replay persisted intent.
     # These arguments contain paths/options only, never credential contents.
     runtime get deployment authz-controller -o jsonpath='{.spec.template.spec.containers[0].args}' > "$out/projector-args.json"
@@ -89,11 +91,11 @@ PY
         -p="[{\"op\":\"add\",\"path\":\"/spec/template/spec/containers/0/args/-\",\"value\":\"--store-name=$fresh\"}]"
       runtime rollout status "deployment/$deployment" --timeout=180s
     done
-    probe reconstructed Active true
+    probe reconstructed grant true
     ;;
   recreate)
-    probe_account=disposable
     probe_parent=root:orgs:org-a
+    probe_workspace=$probe_parent:disposable
     create() {
       kcp "$probe_parent" apply -f - <<'YAML'
 apiVersion: core.platform-mesh.io/v1alpha1
@@ -109,14 +111,15 @@ YAML
     }
     create
     kcp "$probe_parent" get account disposable -o jsonpath='{.metadata.uid}' > "$out/original-uid.txt"
-    probe original-account Active true
+    probe original-account grant true
     kcp "$probe_parent" delete account disposable --wait=true --timeout=180s
     create
     kcp "$probe_parent" get account disposable -o jsonpath='{.metadata.uid}' > "$out/recreated-uid.txt"
     if cmp -s "$out/original-uid.txt" "$out/recreated-uid.txt"; then echo 'account UID did not change' >&2; exit 1; fi
-    # No new grant: the previous user's permission must not return.
+    # The recreated account has a new workspace without the old grant, so the
+    # previous user's permission must not return.
     mkdir -p "$out/recreated"
-    echo '[{"id":"recreated-account-isolation","parent":"root:orgs:org-a","account":"disposable","user":"experiment-reader","expectedAllowed":false}]' > "$out/recreated/cases.json"
+    echo "[{\"id\":\"recreated-account-isolation\",\"workspace\":\"$probe_workspace\",\"user\":\"experiment-member\",\"expectedAllowed\":false}]" > "$out/recreated/cases.json"
     go run ./contrib/poc/authz/cmd authz-validate --profile="$profile" --revision="$revision" --kcp-kubeconfig="$KUBECONFIG" --cases="$out/recreated/cases.json" --output="$out/recreated"
     ;;
   *) echo 'unknown experiment' >&2; exit 2;;

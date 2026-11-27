@@ -29,7 +29,8 @@ import (
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 )
 
-// Model defines local roles and explicit descendant propagation for the PoC.
+// Model mirrors the upstream account roles: owner is inherited by descendant
+// workspaces, member is local and implied by owner.
 const Model = `model
  schema 1.1
 type user
@@ -45,12 +46,8 @@ type export
 type workspace
  relations
   define parent: [workspace]
-  define local_reader: [grant#assignee]
-  define local_editor: [grant#assignee]
-  define descendant_reader: [grant#assignee] or descendant_reader from parent
-  define descendant_editor: [grant#assignee] or descendant_editor from parent
-  define editor: local_editor or descendant_editor
-  define reader: local_reader or descendant_reader or editor
+  define owner: [grant#assignee] or owner from parent
+  define member: [grant#assignee] or owner
 `
 
 // FGA owns a dedicated experimental store; it never changes legacy stores.
@@ -171,18 +168,9 @@ func (b *FGA) Apply(ctx context.Context, g *pmcorev1alpha1.AuthorizationGrant, w
 	if err := Validate(g); err != nil {
 		return err
 	}
-	relation := "local_reader"
-	if g.Spec.RoleRef == "account-editor" {
-		relation = "local_editor"
-	}
-	if g.Spec.Propagation == "Descendants" {
-		relation = "descendant_reader"
-		if g.Spec.RoleRef == "account-editor" {
-			relation = "descendant_editor"
-		}
-	}
+	relation := g.Spec.RoleRef
 	grant := "grant:" + string(g.UID)
-	active := g.Spec.State == "Active" && g.DeletionTimestamp.IsZero()
+	active := g.DeletionTimestamp.IsZero()
 	assignment := &fga.TupleKey{User: userKey(g.Spec.Subject.Name), Relation: "assignee", Object: grant}
 	permission := &fga.TupleKey{User: grant + "#assignee", Relation: relation, Object: workspaceKey(workspace)}
 	// Remove the effective permission before removing its assignment on revocation.
@@ -198,7 +186,7 @@ func (b *FGA) Apply(ctx context.Context, g *pmcorev1alpha1.AuthorizationGrant, w
 	return b.syncTuple(ctx, permission, true)
 }
 
-// Parent records account topology for explicit descendant propagation.
+// Parent records account topology for owner inheritance.
 func (b *FGA) Parent(ctx context.Context, child, parent string) error {
 	return b.syncTuple(ctx, &fga.TupleKey{Object: workspaceKey(child), Relation: "parent", User: workspaceKey(parent)}, true)
 }

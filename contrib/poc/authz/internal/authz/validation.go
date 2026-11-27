@@ -17,6 +17,7 @@ limitations under the License.
 package authz
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"encoding/xml"
@@ -37,29 +38,57 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
-
-	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 )
 
 // ValidationCase makes expected results explicit; the runner never substitutes
 // backend checks for actual API access or silently treats transport errors as deny.
 type ValidationCase struct {
-	Group           string `json:"group,omitempty"`
-	Version         string `json:"version,omitempty"`
-	Resource        string `json:"resource,omitempty"`
-	Namespace       string `json:"namespace,omitempty"`
-	Name            string `json:"name,omitempty"`
-	Verb            string `json:"verb,omitempty"`
-	ID              string `json:"id"`
-	Parent          string `json:"parent"`
-	Account         string `json:"account"`
-	User            string `json:"user"`
-	GrantName       string `json:"grantName,omitempty"`
-	State           string `json:"state,omitempty"`
-	Role            string `json:"role,omitempty"`
-	Propagation     string `json:"propagation,omitempty"`
+	Group     string `json:"group,omitempty"`
+	Version   string `json:"version,omitempty"`
+	Resource  string `json:"resource,omitempty"`
+	Namespace string `json:"namespace,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Verb      string `json:"verb,omitempty"`
+	ID        string `json:"id"`
+	// Workspace is the account workspace path; grants are created there.
+	Workspace string `json:"workspace"`
+	User      string `json:"user"`
+	GrantName string `json:"grantName,omitempty"`
+	Role      string `json:"role,omitempty"`
+	// Action "revoke" deletes the named grant; otherwise it is created if missing.
+	Action          string `json:"action,omitempty"`
 	ExpectedAllowed bool   `json:"expectedAllowed"`
-	ExpectedReason  string `json:"expectedReason,omitempty"`
+	// ExpectedReason "Pending" expects a revoked grant whose projection has not
+	// yet released its finalizer.
+	ExpectedReason string `json:"expectedReason,omitempty"`
+	// Limitation marks an expected, documented backend capability difference.
+	Limitation bool `json:"limitation,omitempty"`
+}
+
+// ParseCases decodes a case file strictly, so a stale or misspelled field is
+// reported instead of silently changing what a scenario tests.
+func ParseCases(data []byte) ([]ValidationCase, error) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	var cases []ValidationCase
+	if err := decoder.Decode(&cases); err != nil {
+		return nil, fmt.Errorf("parsing cases: %w", err)
+	}
+	if len(cases) == 0 {
+		return nil, fmt.Errorf("no scenarios")
+	}
+	for _, c := range cases {
+		if c.ID == "" || c.Workspace == "" || c.User == "" {
+			return nil, fmt.Errorf("case %q: id, workspace and user are required", c.ID)
+		}
+		if c.Action != "" && c.Action != "revoke" {
+			return nil, fmt.Errorf("case %q: unsupported action %q", c.ID, c.Action)
+		}
+		if c.Action == "" && c.GrantName != "" && c.Role == "" {
+			return nil, fmt.Errorf("case %q: a new grant needs a role", c.ID)
+		}
+	}
+	return cases, nil
 }
 
 // ValidationResult records observed API and access-review behavior.
@@ -102,41 +131,36 @@ func ValidateCases(ctx context.Context, base *rest.Config, schemeClient ClientFo
 		start := time.Now()
 		result := ValidationResult{ID: test.ID, Classification: "defect"}
 		err := func() error {
-			if test.ID == "" || test.Parent == "" || test.Account == "" || test.User == "" {
-				return fmt.Errorf("id, parent, account and user are required")
+			if test.ID == "" || test.Workspace == "" || test.User == "" {
+				return fmt.Errorf("id, workspace and user are required")
 			}
-			source, err := schemeClient(test.Parent)
+			if test.Action != "" && test.Action != "revoke" {
+				return fmt.Errorf("unsupported action %q", test.Action)
+			}
+			source, err := schemeClient(test.Workspace)
 			if err != nil {
 				return err
 			}
-			var a pmcorev1alpha1.Account
-			if err := source.Get(ctx, ctrlruntimeclient.ObjectKey{Name: test.Account}, &a); err != nil {
-				return err
-			}
-			var ws kcptenancyv1alpha1.Workspace
-			if err := source.Get(ctx, ctrlruntimeclient.ObjectKey{Name: test.Account}, &ws); err != nil {
-				return err
-			}
-			target := string(ws.Spec.Cluster)
-			if target == "" {
-				return fmt.Errorf("account workspace is not scheduled")
-			}
+			target := test.Workspace
 			var grant pmcorev1alpha1.AuthorizationGrant
 			if test.GrantName != "" {
 				err := source.Get(ctx, ctrlruntimeclient.ObjectKey{Name: test.GrantName}, &grant)
-				if apierrors.IsNotFound(err) {
-					grant = pmcorev1alpha1.AuthorizationGrant{ObjectMeta: metav1.ObjectMeta{Name: test.GrantName, Labels: map[string]string{"authz.platform-mesh.io/validation": "true"}}, Spec: pmcorev1alpha1.AuthorizationGrantSpec{AccountRef: pmcorev1alpha1.GrantAccountReference{Name: a.Name, UID: string(a.UID)}, Subject: pmcorev1alpha1.GrantSubject{Kind: "User", Name: test.User}, RoleRef: test.Role, Propagation: test.Propagation, State: test.State}}
+				switch {
+				case test.Action == "revoke":
+					if err == nil && grant.DeletionTimestamp.IsZero() {
+						if err := source.Delete(ctx, &grant); ctrlruntimeclient.IgnoreNotFound(err) != nil {
+							return err
+						}
+					} else if ctrlruntimeclient.IgnoreNotFound(err) != nil {
+						return err
+					}
+				case apierrors.IsNotFound(err):
+					grant = pmcorev1alpha1.AuthorizationGrant{ObjectMeta: metav1.ObjectMeta{Name: test.GrantName, Labels: map[string]string{"authz.platform-mesh.io/validation": "true"}}, Spec: pmcorev1alpha1.AuthorizationGrantSpec{Subject: pmcorev1alpha1.GrantSubject{Kind: "User", Name: test.User}, RoleRef: test.Role}}
 					if err := source.Create(ctx, &grant); err != nil {
 						return err
 					}
-				} else if err != nil {
+				case err != nil:
 					return err
-				} else if test.State != "" {
-					before := grant.DeepCopy()
-					grant.Spec.State = test.State
-					if err := source.Patch(ctx, &grant, ctrlruntimeclient.MergeFrom(before)); err != nil {
-						return err
-					}
 				}
 			}
 			cfg := WorkspaceConfig(base, target)
@@ -155,16 +179,24 @@ func ValidateCases(ctx context.Context, base *rest.Config, schemeClient ClientFo
 			for {
 				ready := true
 				if test.GrantName != "" {
-					if err := source.Get(attemptCtx, ctrlruntimeclient.ObjectKey{Name: test.GrantName}, &grant); err != nil {
+					err := source.Get(attemptCtx, ctrlruntimeclient.ObjectKey{Name: test.GrantName}, &grant)
+					switch {
+					case test.Action == "revoke" && apierrors.IsNotFound(err):
+						// The projection released the grant after revoking it.
+						result.Conditions = nil
+						ready = test.ExpectedReason == ""
+					case err != nil:
 						return err
-					}
-					result.Conditions = grant.Status.Conditions
-					ready = grant.Status.ObservedGeneration == grant.Generation && meta.IsStatusConditionTrue(grant.Status.Conditions, "Reconciled")
-					if test.ExpectedReason != "" {
-						condition := meta.FindStatusCondition(grant.Status.Conditions, "Reconciled")
-						ready = condition != nil && condition.ObservedGeneration == grant.Generation && condition.Reason == test.ExpectedReason
-						if test.ExpectedReason == "Pending" {
-							ready = grant.Status.ObservedGeneration < grant.Generation
+					case test.Action == "revoke":
+						// The grant is terminating; its projection finalizer is still held.
+						result.Conditions = grant.Status.Conditions
+						ready = test.ExpectedReason == "Pending" && !grant.DeletionTimestamp.IsZero()
+					default:
+						result.Conditions = grant.Status.Conditions
+						ready = grant.Status.ObservedGeneration == grant.Generation && meta.IsStatusConditionTrue(grant.Status.Conditions, "Reconciled")
+						if test.ExpectedReason != "" {
+							condition := meta.FindStatusCondition(grant.Status.Conditions, "Reconciled")
+							ready = condition != nil && condition.ObservedGeneration == grant.Generation && condition.Reason == test.ExpectedReason
 						}
 					}
 				}
@@ -183,8 +215,12 @@ func ValidateCases(ctx context.Context, base *rest.Config, schemeClient ClientFo
 				case "get":
 					getErr = measured.Get(attemptCtx, ctrlruntimeclient.ObjectKey{Name: test.Name, Namespace: test.Namespace}, object)
 				case "create":
-					if test.Resource != "httpbins" {
-						return fmt.Errorf("create probes support only HTTPBin")
+					switch test.Resource {
+					case "httpbins":
+					case "authorizationgrants":
+						object.Object["spec"] = map[string]any{"subject": map[string]any{"kind": "User", "name": "probe"}, "roleRef": pmcorev1alpha1.AuthorizationGrantRoleMember}
+					default:
+						return fmt.Errorf("create probes support only HTTPBin and AuthorizationGrant")
 					}
 					getErr = measured.Create(attemptCtx, object, ctrlruntimeclient.DryRunAll)
 				default:
@@ -221,7 +257,7 @@ func ValidateCases(ctx context.Context, base *rest.Config, schemeClient ClientFo
 				result.ReviewAllowed = review.Status.Allowed
 				if ready && result.APIAllowed == test.ExpectedAllowed && result.ReviewAllowed == test.ExpectedAllowed {
 					result.Classification = "preserved"
-					if test.ExpectedReason == "UnsupportedCapability" {
+					if test.Limitation {
 						result.Classification = "unsupported"
 					}
 					return nil

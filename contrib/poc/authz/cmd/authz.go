@@ -33,11 +33,16 @@ import (
 
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
+
+	"github.com/kcp-dev/multicluster-provider/apiexport"
+	pathaware "github.com/kcp-dev/multicluster-provider/path-aware"
 )
 
 func init() {
-	var kubeconfig, backend, fgaAddr, storeName, cert, key, listen, healthAddr string
-	var workspaces []string
+	var kubeconfig, backend, fgaAddr, storeName, cert, key, listen, healthAddr, exportWorkspace, endpointSlice string
+	var policyWorkspaces []string
 	var interval time.Duration
 	var checksOnly, projectionOnly bool
 	command := &cobra.Command{Use: "authz", Short: "Experimental authorization intent reconciler", RunE: func(cmd *cobra.Command, args []string) error {
@@ -50,26 +55,12 @@ func init() {
 		if checksOnly && backend != "openfga" {
 			return fmt.Errorf("checks-only requires OpenFGA")
 		}
-		if len(workspaces) == 0 && !checksOnly {
-			return fmt.Errorf("at least one --workspace is required")
-		}
 		if interval <= 0 {
 			return fmt.Errorf("poll interval must be positive")
 		}
-		var clients authz.ClientFor
-		if !checksOnly {
-			cfg, err := getKubeconfigFromPath(kubeconfig)
-			if err != nil {
-				return err
-			}
-			clients = func(workspace string) (ctrlruntimeclient.Client, error) {
-				return ctrlruntimeclient.New(authz.WorkspaceConfig(cfg, workspace), ctrlruntimeclient.Options{Scheme: scheme})
-			}
-		}
 		ctx := ctrl.SetupSignalHandler()
-		reconciler := &authz.Reconciler{ClientFor: clients, Backend: backend}
-		var server *http.Server
-		serverErrors := make(chan error, 2)
+		reconciler := &authz.Reconciler{Backend: backend}
+		serverErrors := make(chan error, 3)
 		if backend == "openfga" {
 			if !projectionOnly && (cert == "" || key == "") {
 				return fmt.Errorf("OpenFGA mode requires --tls-cert and --tls-key")
@@ -88,7 +79,7 @@ func init() {
 				return err
 			}
 			if !projectionOnly {
-				server = &http.Server{Addr: listen, Handler: reconciler.FGA.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second}
+				server := &http.Server{Addr: listen, Handler: reconciler.FGA.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second}
 				go func() { serverErrors <- server.ListenAndServeTLS(cert, key) }()
 				defer func() {
 					shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -100,25 +91,53 @@ func init() {
 		health := &authz.Health{}
 		healthServer := &http.Server{Addr: healthAddr, Handler: health.Handler(), ReadHeaderTimeout: 5 * time.Second}
 		go func() { serverErrors <- healthServer.ListenAndServe() }()
-		health.SetReady(true)
 		defer func() {
 			health.SetReady(false)
 			shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			_ = healthServer.Shutdown(shutdown)
 		}()
+		if !checksOnly {
+			cfg, err := getKubeconfigFromPath(kubeconfig)
+			if err != nil {
+				return err
+			}
+			reconciler.ClientFor = func(workspace string) (ctrlruntimeclient.Client, error) {
+				return ctrlruntimeclient.New(authz.WorkspaceConfig(cfg, workspace), ctrlruntimeclient.Options{Scheme: scheme})
+			}
+			// Grants live in the workspaces they govern. Watch them across all
+			// workspaces that bind the core export, through its endpoint slice.
+			exportCfg := authz.WorkspaceConfig(cfg, exportWorkspace)
+			provider, err := pathaware.New(exportCfg, endpointSlice, apiexport.Options{Scheme: scheme})
+			if err != nil {
+				return fmt.Errorf("creating APIExport provider: %w", err)
+			}
+			mgr, err := mcmanager.New(exportCfg, provider, mcmanager.Options{Scheme: scheme, Metrics: metricsserver.Options{BindAddress: "0"}})
+			if err != nil {
+				return fmt.Errorf("creating manager: %w", err)
+			}
+			if err := (&authz.GrantController{Manager: mgr, Reconciler: reconciler}).SetupWithManager(mgr); err != nil {
+				return err
+			}
+			go func() {
+				if err := mgr.Start(ctx); err != nil {
+					serverErrors <- err
+				}
+			}()
+		}
+		health.SetReady(true)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
-			for _, workspace := range workspaces {
+			for _, workspace := range policyWorkspaces {
 				if checksOnly {
 					break
 				}
 				attempt, cancel := context.WithTimeout(ctx, 5*time.Second)
-				err := reconciler.Once(attempt, workspace)
+				err := reconciler.Policies(attempt, workspace)
 				cancel()
 				if err != nil {
-					slog.Error("authorization intent reconciliation pending", "workspace", workspace, "error", err)
+					slog.Error("APIExportPolicy reconciliation pending", "workspace", workspace, "error", err)
 				}
 			}
 			select {
@@ -137,8 +156,10 @@ func init() {
 	f.StringVar(&healthAddr, "health-probe-bind-address", ":8090", "health probe address")
 	f.StringVar(&kubeconfig, "kcp-kubeconfig", "", "administrator kcp kubeconfig")
 	f.StringVar(&backend, "backend", "rbac", "rbac or openfga")
-	f.StringSliceVar(&workspaces, "workspace", nil, "parent workspaces containing AuthorizationGrants")
-	f.DurationVar(&interval, "poll-interval", time.Second, "reconciliation interval")
+	f.StringVar(&exportWorkspace, "export-workspace", "root:platform-mesh-system", "workspace holding the core.platform-mesh.io APIExportEndpointSlice")
+	f.StringVar(&endpointSlice, "api-export-endpoint-slice-name", "core.platform-mesh.io", "APIExportEndpointSlice serving AuthorizationGrants")
+	f.StringSliceVar(&policyWorkspaces, "policy-workspace", nil, "workspaces polled for APIExportPolicies")
+	f.DurationVar(&interval, "poll-interval", time.Second, "APIExportPolicy reconciliation interval")
 	f.StringVar(&fgaAddr, "fga-target", "localhost:8081", "PoC OpenFGA gRPC address")
 	f.StringVar(&storeName, "store-name", "platform-mesh-authz-poc", "dedicated experimental store")
 	f.StringVar(&listen, "listen", ":9444", "PoC webhook address")

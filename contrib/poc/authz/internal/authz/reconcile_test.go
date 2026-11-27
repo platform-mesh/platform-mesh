@@ -24,6 +24,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	fga "github.com/openfga/api/proto/openfga/v1"
 	language "github.com/openfga/language/pkg/go/transformer"
@@ -39,88 +40,195 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	k8stypes "k8s.io/apimachinery/pkg/types"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-
-	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 )
 
-func TestReconcileLifecycle(t *testing.T) {
-	ctx := context.Background()
+func testScheme(t *testing.T) *runtime.Scheme {
+	t.Helper()
 	s := runtime.NewScheme()
-	_ = pmcorev1alpha1.AddToScheme(s)
-	_ = kcptenancyv1alpha1.AddToScheme(s)
-	_ = rbacv1.AddToScheme(s)
-	g := &pmcorev1alpha1.AuthorizationGrant{ObjectMeta: metav1.ObjectMeta{Name: "g", UID: "grant", Generation: 1}, Spec: pmcorev1alpha1.AuthorizationGrantSpec{AccountRef: pmcorev1alpha1.GrantAccountReference{Name: "a", UID: "account"}, Subject: pmcorev1alpha1.GrantSubject{Kind: "User", Name: "alice"}, RoleRef: "account-editor", Propagation: "Local", State: "Active"}}
-	a := &pmcorev1alpha1.Account{ObjectMeta: metav1.ObjectMeta{Name: "a", UID: "account"}}
-	ws := &kcptenancyv1alpha1.Workspace{ObjectMeta: metav1.ObjectMeta{Name: "a"}, Spec: kcptenancyv1alpha1.WorkspaceSpec{Cluster: "target"}}
-	source := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(g).WithObjects(g, a, ws).Build()
-	target := fake.NewClientBuilder().WithScheme(s).Build()
-	r := Reconciler{Backend: "rbac", ClientFor: func(name string) (ctrlruntimeclient.Client, error) {
-		if name != "target" {
-			t.Fatalf("wrong target %s", name)
-		}
-		return target, nil
-	}}
-	for range 4 {
-		if err := source.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "g"}, g); err != nil {
-			t.Fatal(err)
-		}
-		if err := r.Reconcile(ctx, source, g); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := source.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "g"}, g); err != nil {
-		t.Fatal(err)
-	}
-	if !meta.IsStatusConditionTrue(g.Status.Conditions, "Reconciled") {
-		t.Fatal("projection not observed")
-	}
-	g.Spec.State = "Revoked"
-	g.Generation = 2
-	if err := source.Update(ctx, g); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.Reconcile(ctx, source, g); err != nil {
-		t.Fatal(err)
-	}
-	var bindings rbacv1.ClusterRoleBindingList
-	_ = target.List(ctx, &bindings)
-	if len(bindings.Items) != 0 {
-		t.Fatal("revocation retained effective bindings")
-	}
-	// A stale grant must never authorize a replacement Account with the same name.
-	a.UID = "new-account"
-	if err := source.Update(ctx, a); err != nil {
-		t.Fatal(err)
-	}
-	if err := source.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "g"}, g); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.Reconcile(ctx, source, g); err == nil {
-		t.Fatal("accepted stale account UID")
+	require.NoError(t, pmcorev1alpha1.AddToScheme(s))
+	require.NoError(t, rbacv1.AddToScheme(s))
+	return s
+}
+
+func newGrant(name, user, role string) *pmcorev1alpha1.AuthorizationGrant {
+	return &pmcorev1alpha1.AuthorizationGrant{
+		ObjectMeta: metav1.ObjectMeta{Name: name, UID: k8stypes.UID("uid-" + name), Generation: 1},
+		Spec:       pmcorev1alpha1.AuthorizationGrantSpec{Subject: pmcorev1alpha1.GrantSubject{Kind: "User", Name: user}, RoleRef: role},
 	}
 }
 
-func TestDeleteBeforeWorkspaceScheduling(t *testing.T) {
-	scheme := runtime.NewScheme()
-	require.NoError(t, pmcorev1alpha1.AddToScheme(scheme))
-	account := &pmcorev1alpha1.Account{ObjectMeta: metav1.ObjectMeta{Name: "example", UID: "account"}}
-	grant := &pmcorev1alpha1.AuthorizationGrant{
-		ObjectMeta: metav1.ObjectMeta{Name: "creator", UID: "grant", Finalizers: []string{Finalizer}},
-		Spec: pmcorev1alpha1.AuthorizationGrantSpec{
-			AccountRef: pmcorev1alpha1.GrantAccountReference{Name: account.Name, UID: string(account.UID)},
-			Subject:    pmcorev1alpha1.GrantSubject{Kind: "User", Name: "creator"},
-			RoleRef:    "account-editor", Propagation: "Local", State: "Active",
-		},
+// reconcileUntilStable runs the reconciler like the controller would, re-reading
+// the grant between passes, until the grant is gone or n passes have run.
+func reconcileUntilStable(t *testing.T, r *Reconciler, c ctrlruntimeclient.Client, cluster, name string, n int) {
+	t.Helper()
+	for range n {
+		var g pmcorev1alpha1.AuthorizationGrant
+		err := c.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: name}, &g)
+		if apierrors.IsNotFound(err) {
+			return
+		}
+		require.NoError(t, err)
+		require.NoError(t, r.Reconcile(t.Context(), c, cluster, &g))
 	}
-	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(account, grant).Build()
+}
+
+func accountInfo() *pmcorev1alpha1.AccountInfo {
+	return &pmcorev1alpha1.AccountInfo{ObjectMeta: metav1.ObjectMeta{Name: "account"}}
+}
+
+func TestReconcileRBACLifecycle(t *testing.T) {
 	ctx := t.Context()
-	key := ctrlruntimeclient.ObjectKeyFromObject(grant)
-	require.NoError(t, c.Delete(ctx, grant))
-	require.NoError(t, c.Get(ctx, key, grant))
-	require.NoError(t, (&Reconciler{Backend: "rbac"}).Reconcile(ctx, c, grant))
-	require.True(t, apierrors.IsNotFound(c.Get(ctx, key, grant)))
+	s := testScheme(t)
+	g := newGrant("g", "alice", pmcorev1alpha1.AuthorizationGrantRoleMember)
+	source := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(g).WithObjects(g, accountInfo()).Build()
+	target := fake.NewClientBuilder().WithScheme(s).Build()
+	r := &Reconciler{Backend: "rbac", ClientFor: func(name string) (ctrlruntimeclient.Client, error) {
+		// The projection target is the grant's own logical cluster.
+		require.Equal(t, "account-cluster", name)
+		return target, nil
+	}}
+	reconcileUntilStable(t, r, source, "account-cluster", "g", 3)
+	require.NoError(t, source.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "g"}, g))
+	require.Contains(t, g.Finalizers, Finalizer)
+	require.True(t, meta.IsStatusConditionTrue(g.Status.Conditions, "Reconciled"))
+	var bindings rbacv1.ClusterRoleBindingList
+	require.NoError(t, target.List(ctx, &bindings))
+	require.Len(t, bindings.Items, 1)
+
+	// Deleting the grant is the revocation.
+	require.NoError(t, source.Delete(ctx, g))
+	reconcileUntilStable(t, r, source, "account-cluster", "g", 2)
+	require.True(t, apierrors.IsNotFound(source.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "g"}, g)))
+	require.NoError(t, target.List(ctx, &bindings))
+	require.Empty(t, bindings.Items)
+}
+
+func TestReconcileRBACReportsOwnerIsLocal(t *testing.T) {
+	ctx := t.Context()
+	s := testScheme(t)
+	g := newGrant("owner", "alice", pmcorev1alpha1.AuthorizationGrantRoleOwner)
+	source := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(g).WithObjects(g, accountInfo()).Build()
+	target := fake.NewClientBuilder().WithScheme(s).Build()
+	r := &Reconciler{Backend: "rbac", ClientFor: func(string) (ctrlruntimeclient.Client, error) { return target, nil }}
+	reconcileUntilStable(t, r, source, "account-cluster", "owner", 3)
+	require.NoError(t, source.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "owner"}, g))
+	condition := meta.FindStatusCondition(g.Status.Conditions, "Reconciled")
+	require.NotNil(t, condition)
+	require.Equal(t, metav1.ConditionTrue, condition.Status)
+	require.Contains(t, condition.Message, "not inherited")
+}
+
+func TestReconcileDeletedWithoutFinalizerIsIgnored(t *testing.T) {
+	s := testScheme(t)
+	g := newGrant("g", "alice", pmcorev1alpha1.AuthorizationGrantRoleMember)
+	g.Finalizers = []string{"other"}
+	g.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+	c := fake.NewClientBuilder().WithScheme(s).WithObjects(g).Build()
+	r := &Reconciler{Backend: "rbac", ClientFor: func(string) (ctrlruntimeclient.Client, error) {
+		t.Fatal("projected a grant this controller never owned")
+		return nil, nil
+	}}
+	require.NoError(t, r.Reconcile(t.Context(), c, "account-cluster", g))
+}
+
+// recordingFGA keeps written tuples in memory.
+type recordingFGA struct {
+	fga.OpenFGAServiceClient
+	tuples map[string]*fga.TupleKey
+}
+
+func (m *recordingFGA) Read(_ context.Context, req *fga.ReadRequest, _ ...grpc.CallOption) (*fga.ReadResponse, error) {
+	res := &fga.ReadResponse{}
+	k := req.TupleKey
+	if v, ok := m.tuples[tupleID(k.User, k.Relation, k.Object)]; ok {
+		res.Tuples = []*fga.Tuple{{Key: v}}
+	}
+	return res, nil
+}
+func (m *recordingFGA) Write(_ context.Context, req *fga.WriteRequest, _ ...grpc.CallOption) (*fga.WriteResponse, error) {
+	for _, key := range req.GetWrites().GetTupleKeys() {
+		m.tuples[tupleID(key.User, key.Relation, key.Object)] = key
+	}
+	for _, key := range req.GetDeletes().GetTupleKeys() {
+		delete(m.tuples, tupleID(key.User, key.Relation, key.Object))
+	}
+	return &fga.WriteResponse{}, nil
+}
+
+func TestReconcileFGAProjectsParentFromAccountInfo(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		parent     *pmcorev1alpha1.AccountLocation
+		wantParent bool
+	}{
+		{name: "account", parent: &pmcorev1alpha1.AccountLocation{Name: "org", GeneratedClusterId: "org-cluster"}, wantParent: true},
+		{name: "organization"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := testScheme(t)
+			g := newGrant("g", "alice", pmcorev1alpha1.AuthorizationGrantRoleOwner)
+			info := &pmcorev1alpha1.AccountInfo{ObjectMeta: metav1.ObjectMeta{Name: "account"}, Spec: pmcorev1alpha1.AccountInfoSpec{ParentAccount: test.parent}}
+			c := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(g).WithObjects(g, info).Build()
+			m := &recordingFGA{tuples: map[string]*fga.TupleKey{}}
+			r := &Reconciler{Backend: "openfga", FGA: &FGA{Client: m}}
+			reconcileUntilStable(t, r, c, "account-cluster", "g", 3)
+			_, hasParent := m.tuples[tupleID(workspaceKey("org-cluster"), "parent", workspaceKey("account-cluster"))]
+			require.Equal(t, test.wantParent, hasParent)
+			_, hasRole := m.tuples[tupleID("grant:uid-g#assignee", "owner", workspaceKey("account-cluster"))]
+			require.True(t, hasRole, "owner relation not written")
+		})
+	}
+}
+
+// A grant outside an account workspace (e.g. in root:orgs) is never projected.
+func TestReconcileRequiresAccountWorkspace(t *testing.T) {
+	for _, backend := range []string{"rbac", "openfga"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			s := testScheme(t)
+			g := newGrant("g", "alice", pmcorev1alpha1.AuthorizationGrantRoleOwner)
+			c := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(g).WithObjects(g).Build()
+			target := fake.NewClientBuilder().WithScheme(s).Build()
+			m := &recordingFGA{tuples: map[string]*fga.TupleKey{}}
+			r := &Reconciler{Backend: backend, FGA: &FGA{Client: m}, ClientFor: func(string) (ctrlruntimeclient.Client, error) { return target, nil }}
+			require.NoError(t, r.Reconcile(ctx, c, "orgs-cluster", g)) // finalizer
+			require.NoError(t, c.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "g"}, g))
+			require.Error(t, r.Reconcile(ctx, c, "orgs-cluster", g))
+			require.NoError(t, c.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "g"}, g))
+			require.Equal(t, "AccountInfoPending", meta.FindStatusCondition(g.Status.Conditions, "Reconciled").Reason)
+			require.Empty(t, m.tuples)
+			var bindings rbacv1.ClusterRoleBindingList
+			require.NoError(t, target.List(ctx, &bindings))
+			require.Empty(t, bindings.Items)
+
+			// Deleting such a grant releases it without a backend write.
+			require.NoError(t, c.Delete(ctx, g))
+			reconcileUntilStable(t, r, c, "orgs-cluster", "g", 2)
+			require.True(t, apierrors.IsNotFound(c.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "g"}, g)))
+		})
+	}
+}
+
+func TestRequiredRole(t *testing.T) {
+	for _, test := range []struct {
+		attrs authorizationv1.ResourceAttributes
+		want  string
+	}{
+		{authorizationv1.ResourceAttributes{Group: "core.platform-mesh.io", Resource: "accountinfos", Verb: "get"}, "member"},
+		{authorizationv1.ResourceAttributes{Group: "core.platform-mesh.io", Resource: "authorizationgrants", Verb: "list"}, "member"},
+		{authorizationv1.ResourceAttributes{Group: "core.platform-mesh.io", Resource: "accounts", Verb: "get_iam_users"}, "member"},
+		{authorizationv1.ResourceAttributes{Group: "orchestrate.platform-mesh.io", Resource: "httpbins", Verb: "create"}, "owner"},
+		{authorizationv1.ResourceAttributes{Group: "core.platform-mesh.io", Resource: "accounts", Verb: "create"}, "owner"},
+		{authorizationv1.ResourceAttributes{Group: "core.platform-mesh.io", Resource: "authorizationgrants", Verb: "delete"}, "owner"},
+		{authorizationv1.ResourceAttributes{Group: "core.platform-mesh.io", Resource: "accounts", Verb: "manage_iam_roles"}, "owner"},
+	} {
+		got, ok := RequiredRole(&test.attrs)
+		require.True(t, ok, "%+v", test.attrs)
+		require.Equal(t, test.want, got, "%+v", test.attrs)
+	}
 }
 
 type failingFGA struct{ fga.OpenFGAServiceClient }
@@ -148,53 +256,10 @@ func TestModelAndIdentityEncoding(t *testing.T) {
 	if userKey("a:b") == userKey("a.b") {
 		t.Fatal("identity collision")
 	}
-	for _, a := range []authorizationv1.ResourceAttributes{{Group: "rbac.authorization.k8s.io", Resource: "clusterrolebindings", Verb: "create"}, {Group: "core.platform-mesh.io", Resource: "accounts", Verb: "create"}, {Group: "orchestrate.platform-mesh.io", Resource: "httpbins", Subresource: "status", Verb: "update"}} {
+	for _, a := range []authorizationv1.ResourceAttributes{{Group: "rbac.authorization.k8s.io", Resource: "clusterrolebindings", Verb: "create"}, {Resource: "secrets", Verb: "get"}, {Group: "core.platform-mesh.io", Resource: "accountinfos", Verb: "update"}, {Group: "orchestrate.platform-mesh.io", Resource: "httpbins", Subresource: "status", Verb: "update"}} {
 		if _, ok := RequiredRole(&a); ok {
 			t.Fatalf("unexpected management authority: %#v", a)
 		}
-	}
-}
-
-func TestReconcileReportsUnsupportedInheritance(t *testing.T) {
-	ctx := context.Background()
-	scheme := runtime.NewScheme()
-	_ = pmcorev1alpha1.AddToScheme(scheme)
-	_ = kcptenancyv1alpha1.AddToScheme(scheme)
-	_ = rbacv1.AddToScheme(scheme)
-	grant := &pmcorev1alpha1.AuthorizationGrant{
-		ObjectMeta: metav1.ObjectMeta{Name: "inherited", UID: "grant", Generation: 1, Finalizers: []string{Finalizer}, OwnerReferences: []metav1.OwnerReference{{APIVersion: pmcorev1alpha1.SchemeGroupVersion.String(), Kind: "Account", Name: "account", UID: "account"}}},
-		Spec:       pmcorev1alpha1.AuthorizationGrantSpec{AccountRef: pmcorev1alpha1.GrantAccountReference{Name: "account", UID: "account"}, Subject: pmcorev1alpha1.GrantSubject{Kind: "User", Name: "reader"}, RoleRef: "account-reader", Propagation: "Descendants", State: "Active"},
-		Status:     pmcorev1alpha1.AuthorizationGrantStatus{Workspace: "target"},
-	}
-	source := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(grant).WithObjects(grant, &pmcorev1alpha1.Account{ObjectMeta: metav1.ObjectMeta{Name: "account", UID: "account"}}, &kcptenancyv1alpha1.Workspace{ObjectMeta: metav1.ObjectMeta{Name: "account"}, Spec: kcptenancyv1alpha1.WorkspaceSpec{Cluster: "target"}}).Build()
-	target := fake.NewClientBuilder().WithScheme(scheme).Build()
-	reconciler := Reconciler{Backend: "rbac", ClientFor: func(name string) (ctrlruntimeclient.Client, error) {
-		if name == "target" {
-			return target, nil
-		}
-		return source, nil
-	}}
-	if err := reconciler.Reconcile(ctx, source, grant); err == nil {
-		t.Fatal("unsupported capability error was discarded")
-	}
-	if err := source.Get(ctx, ctrlruntimeclient.ObjectKey{Name: grant.Name}, grant); err != nil {
-		t.Fatal(err)
-	}
-	condition := meta.FindStatusCondition(grant.Status.Conditions, "Reconciled")
-	if condition == nil || condition.Status != metav1.ConditionFalse || condition.Reason != "UnsupportedCapability" || condition.ObservedGeneration != grant.Generation {
-		t.Fatalf("incorrect status: %+v", condition)
-	}
-	var bindings rbacv1.ClusterRoleBindingList
-	if err := target.List(ctx, &bindings); err != nil {
-		t.Fatal(err)
-	}
-	if len(bindings.Items) != 0 {
-		t.Fatal("unsupported grant created permission bindings")
-	}
-	// A terminal capability rejection remains visible on the grant, but must
-	// not be reported as an infrastructure/reconciliation failure every poll.
-	if err := reconciler.Once(ctx, "parent"); err != nil {
-		t.Fatalf("terminal capability rejection kept retrying: %v", err)
 	}
 }
 
@@ -223,7 +288,7 @@ func TestOptionalPolicyAPIMayBeAbsent(t *testing.T) {
 			_ = pmcorev1alpha1.AddToScheme(s)
 			c := policyListErrorClient{Client: fake.NewClientBuilder().WithScheme(s).Build(), listErr: test.err}
 			r := Reconciler{ClientFor: func(string) (ctrlruntimeclient.Client, error) { return c, nil }}
-			if err := r.Once(context.Background(), "account-workspace"); (err != nil) != test.wantErr {
+			if err := r.Policies(context.Background(), "account-workspace"); (err != nil) != test.wantErr {
 				t.Fatalf("unexpected error: %v", err)
 			}
 		})

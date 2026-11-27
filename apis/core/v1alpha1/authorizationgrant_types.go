@@ -21,51 +21,44 @@ import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 // AuthorizationGrantFinalizer protects backend cleanup before grant deletion.
 const AuthorizationGrantFinalizer = "core.platform-mesh.io/authorization-projection"
 
-// GrantAccountReference identifies an Account in the grant's workspace.
-type GrantAccountReference struct {
-	// +kubebuilder:validation:MinLength=1
-	Name string `json:"name"`
-	// +kubebuilder:validation:MinLength=1
-	UID string `json:"uid"`
-}
+// Roles currently supported by AuthorizationGrant.
+const (
+	AuthorizationGrantRoleOwner  = "owner"
+	AuthorizationGrantRoleMember = "member"
+)
 
 // GrantSubject identifies an authenticated principal.
 type GrantSubject struct {
 	// +kubebuilder:validation:Enum=User
 	Kind string `json:"kind"`
-	// Name is the canonical authenticated username, never an invitation email.
+	// Name is the kcp username of the principal. With the default Keycloak
+	// setup this is the user's email address.
 	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name"`
 }
 
-// AuthorizationGrantSpec is experimental authorization intent for account contents.
-// +kubebuilder:validation:XValidation:rule="self.accountRef == oldSelf.accountRef",message="accountRef is immutable"
+// AuthorizationGrantSpec is experimental authorization intent for the contents
+// of the workspace the grant lives in.
 // +kubebuilder:validation:XValidation:rule="self.subject == oldSelf.subject",message="subject is immutable"
 // +kubebuilder:validation:XValidation:rule="self.roleRef == oldSelf.roleRef",message="roleRef is immutable"
-// +kubebuilder:validation:XValidation:rule="self.propagation == oldSelf.propagation",message="propagation is immutable"
 type AuthorizationGrantSpec struct {
-	AccountRef GrantAccountReference `json:"accountRef"`
-	Subject    GrantSubject          `json:"subject"`
-	// +kubebuilder:validation:Enum=account-reader;account-editor
+	Subject GrantSubject `json:"subject"`
+	// RoleRef names the granted role. On the OpenFGA backend owner is inherited
+	// by descendant workspaces; on the RBAC backend both roles are local.
+	// +kubebuilder:validation:Enum=owner;member
 	RoleRef string `json:"roleRef"`
-	// +kubebuilder:validation:Enum=Local;Descendants
-	Propagation string `json:"propagation"`
-	// +kubebuilder:validation:Enum=Active;Revoked
-	State string `json:"state"`
 }
 
-// AuthorizationGrantStatus records observed projection and resolved scope.
+// AuthorizationGrantStatus records observed projection.
 type AuthorizationGrantStatus struct {
-	// Workspace is the resolved logical cluster identity, used for safe cleanup.
-	Workspace          string `json:"workspace,omitempty"`
-	ObservedGeneration int64  `json:"observedGeneration,omitempty"`
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 	// +listType=map
 	// +listMapKey=type
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
-// AuthorizationGrant is an experimental, backend-neutral grant. Only trusted
-// controllers and administrators may manage grants in the PoC.
+// AuthorizationGrant is an experimental, backend-neutral grant. It lives in the
+// account workspace whose contents it governs, like a RoleBinding.
 // +kubebuilder:object:root=true
 // +kubebuilder:resource:scope=Cluster
 // +kubebuilder:subresource:status

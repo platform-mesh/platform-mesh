@@ -33,7 +33,9 @@ spec:
             - authz
             - --projection-only
             - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
-            - --workspace=root:orgs,root:orgs:org-a,root:orgs:org-a:account-a,root:orgs:org-b
+            # Grants are watched in every workspace binding core.platform-mesh.io;
+            # only APIExportPolicies are still polled.
+            - --policy-workspace=root:orgs
           volumeMounts:
             - name: api-kubeconfig
               mountPath: /api-kubeconfig

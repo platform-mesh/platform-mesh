@@ -81,8 +81,8 @@ func (b *FGA) Handler() http.Handler {
 			}
 		} else if len(clusters) == 1 && isDiscoveryRequest(sar.Spec.NonResourceAttributes) {
 			// Clients discover API groups and resources before making resource
-			// requests. Discovery follows reader access in this workspace.
-			allowed, err := b.Check(r.Context(), sar.Spec.User, clusters[0], "reader")
+			// requests. Discovery follows member access in this workspace.
+			allowed, err := b.Check(r.Context(), sar.Spec.User, clusters[0], "member")
 			sar.Status.Allowed = allowed
 			if err != nil {
 				sar.Status.Allowed = false
@@ -111,24 +111,25 @@ func isDiscoveryRequest(a *authorizationv1.NonResourceAttributes) bool {
 	return false
 }
 
-// RequiredRole matches exact resources and rejects all subresources by default.
+// RequiredRole maps a request to the role that permits it. It mirrors the RBAC
+// catalog in Rules, matches exact resources and rejects all subresources.
 func RequiredRole(a *authorizationv1.ResourceAttributes) (string, bool) {
 	if a.Subresource != "" {
 		return "", false
 	}
-	readable := (a.Group == "core.platform-mesh.io" && (a.Resource == "accounts" || a.Resource == "accountinfos")) || (a.Group == "orchestrate.platform-mesh.io" && a.Resource == "httpbins")
-	if !readable {
-		return "", false
-	}
-	switch a.Verb {
-	case "get", "list", "watch":
-		return "reader", true
-	}
-	if a.Group == "orchestrate.platform-mesh.io" {
-		switch a.Verb {
-		case "create", "update", "patch", "delete":
-			return "editor", true
-		}
+	core := a.Group == "core.platform-mesh.io"
+	provider := a.Group == "orchestrate.platform-mesh.io" && a.Resource == "httpbins"
+	readable := provider || (core && (a.Resource == "accounts" || a.Resource == "accountinfos" || a.Resource == "authorizationgrants"))
+	writable := provider || (core && (a.Resource == "accounts" || a.Resource == "authorizationgrants"))
+	switch {
+	case readable && (a.Verb == "get" || a.Verb == "list" || a.Verb == "watch"):
+		return "member", true
+	case writable && (a.Verb == "create" || a.Verb == "update" || a.Verb == "patch" || a.Verb == "delete"):
+		return "owner", true
+	case core && a.Resource == "accounts" && (a.Verb == "get_iam_roles" || a.Verb == "get_iam_users"):
+		return "member", true
+	case core && a.Resource == "accounts" && a.Verb == "manage_iam_roles":
+		return "owner", true
 	}
 	return "", false
 }

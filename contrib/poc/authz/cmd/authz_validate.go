@@ -17,7 +17,6 @@ limitations under the License.
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"time"
@@ -46,12 +45,10 @@ func init() {
 		if err != nil {
 			return err
 		}
-		var cases []authz.ValidationCase
-		if err := json.Unmarshal(data, &cases); err != nil {
+		cases, err := authz.ParseCases(data)
+
+		if err != nil {
 			return err
-		}
-		if len(cases) == 0 {
-			return fmt.Errorf("no scenarios")
 		}
 		report := authz.ValidationReport{Profile: profile, Revision: revision, Started: time.Now().UTC(), IdentityMode: "synthetic kcp impersonation; OIDC mapping untested"}
 		factory := func(workspace string) (ctrlruntimeclient.Client, error) {

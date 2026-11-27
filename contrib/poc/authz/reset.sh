@@ -18,7 +18,10 @@ set -euo pipefail
 : "${KUBECONFIG:?PoC administrator kubeconfig required}"
 server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
 base=${server%%/clusters/*}
-# Only runner-created grants are removed. Bootstrap and administrator grants have
-# independent lifetimes. Projection finalizers must finish before a new run.
-kubectl --server="$base/clusters/root:orgs" delete authorizationgrants \
-  -l authz.platform-mesh.io/validation=true --wait=true --timeout=180s
+# Only runner-created grants are removed. Creator and administrator grants have
+# independent lifetimes. Grants live in the account workspaces they govern.
+# Projection finalizers must finish before a new run.
+for workspace in root:orgs:org-a root:orgs:org-b root:orgs:org-a:account-a; do
+  kubectl --server="$base/clusters/$workspace" delete authorizationgrants \
+    -l authz.platform-mesh.io/validation=true --wait=true --timeout=180s
+done

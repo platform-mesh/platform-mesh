@@ -49,3 +49,29 @@ func TestReportRetainsFailures(t *testing.T) {
 		t.Fatal("JUnit failure omitted")
 	}
 }
+
+func TestShippedCaseFilesParse(t *testing.T) {
+	for _, name := range []string{"cases-baseline.json", "cases-rbac.json", "cases-openfga.json"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ParseCases(data); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestParseCasesRejectsStaleFields(t *testing.T) {
+	for _, data := range []string{
+		`[{"id":"a","parent":"root:orgs","account":"org-a","user":"u","expectedAllowed":true}]`,
+		`[{"id":"a","workspace":"root:orgs:org-a","user":"u","state":"Revoked","expectedAllowed":true}]`,
+		`[{"id":"a","workspace":"root:orgs:org-a","user":"u","action":"disable","expectedAllowed":true}]`,
+		`[{"id":"a","workspace":"root:orgs:org-a","user":"u","grantName":"g","expectedAllowed":true}]`,
+		`[]`,
+	} {
+		if _, err := ParseCases([]byte(data)); err == nil {
+			t.Fatalf("accepted %s", data)
+		}
+	}
+}

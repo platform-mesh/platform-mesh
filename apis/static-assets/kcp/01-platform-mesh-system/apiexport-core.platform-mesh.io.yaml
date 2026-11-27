@@ -21,7 +21,7 @@ spec:
   resources:
   - group: core.platform-mesh.io
     name: authorizationgrants
-    schema: v261110-342a3062.authorizationgrants.core.platform-mesh.io
+    schema: v261126-afa6b1ca.authorizationgrants.core.platform-mesh.io
     storage:
       crd: {}
   - group: core.platform-mesh.io

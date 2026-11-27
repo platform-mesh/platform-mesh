@@ -81,7 +81,7 @@ func TestWebhookDiscovery(t *testing.T) {
 			checks := 0
 			backend := &FGA{StoreID: "store", ModelID: "model", Client: webhookFGA{check: func(request *fga.CheckRequest) (*fga.CheckResponse, error) {
 				checks++
-				if request.StoreId != "store" || request.AuthorizationModelId != "model" || request.TupleKey.User != userKey("reader") || request.TupleKey.Object != workspaceKey(clusters[0]) || request.TupleKey.Relation != "reader" {
+				if request.StoreId != "store" || request.AuthorizationModelId != "model" || request.TupleKey.User != userKey("reader") || request.TupleKey.Object != workspaceKey(clusters[0]) || request.TupleKey.Relation != "member" {
 					t.Fatalf("discovery check used the wrong identity, scope or permission: %v", request)
 				}
 				if test.backendDown {

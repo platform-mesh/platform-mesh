@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	fga "github.com/openfga/api/proto/openfga/v1"
 	"google.golang.org/grpc"
@@ -64,7 +65,7 @@ func (m *uncertainWrites) Write(_ context.Context, req *fga.WriteRequest, _ ...g
 func TestFGARetryAfterUnknownWriteOutcome(t *testing.T) {
 	m := &uncertainWrites{tuples: map[string]*fga.TupleKey{}, loseNextResponse: true}
 	b := FGA{Client: m}
-	g := &pmcorev1alpha1.AuthorizationGrant{ObjectMeta: metav1.ObjectMeta{UID: "grant"}, Spec: pmcorev1alpha1.AuthorizationGrantSpec{Subject: pmcorev1alpha1.GrantSubject{Kind: "User", Name: "alice"}, RoleRef: "account-reader", Propagation: "Local", State: "Active"}}
+	g := &pmcorev1alpha1.AuthorizationGrant{ObjectMeta: metav1.ObjectMeta{UID: "grant"}, Spec: pmcorev1alpha1.AuthorizationGrantSpec{Subject: pmcorev1alpha1.GrantSubject{Kind: "User", Name: "alice"}, RoleRef: pmcorev1alpha1.AuthorizationGrantRoleMember}}
 	ctx := context.Background()
 	if err := b.Apply(ctx, g, "target"); err == nil {
 		t.Fatal("did not surface unknown write outcome")
@@ -75,7 +76,7 @@ func TestFGARetryAfterUnknownWriteOutcome(t *testing.T) {
 	if len(m.tuples) != 2 {
 		t.Fatal("retry failed to converge")
 	}
-	g.Spec.State = "Revoked"
+	g.DeletionTimestamp = &metav1.Time{Time: time.Now()}
 	m.loseNextResponse = true
 	if err := b.Apply(ctx, g, "target"); err == nil {
 		t.Fatal("did not surface unknown delete outcome")

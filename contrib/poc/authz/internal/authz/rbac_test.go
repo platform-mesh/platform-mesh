@@ -18,7 +18,11 @@ package authz
 
 import (
 	"context"
+	"slices"
 	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
@@ -35,60 +39,72 @@ func TestRBACOwnershipAndRevocation(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(s).Build()
 	b := RBAC{Client: c}
 	ctx := context.Background()
-	a := pmcorev1alpha1.AuthorizationGrant{ObjectMeta: metav1.ObjectMeta{UID: types.UID("a")}, Spec: pmcorev1alpha1.AuthorizationGrantSpec{Subject: pmcorev1alpha1.GrantSubject{Kind: "User", Name: "alice"}, RoleRef: "account-reader", Propagation: "Local", State: "Active"}}
+	a := pmcorev1alpha1.AuthorizationGrant{ObjectMeta: metav1.ObjectMeta{UID: types.UID("a")}, Spec: pmcorev1alpha1.AuthorizationGrantSpec{Subject: pmcorev1alpha1.GrantSubject{Kind: "User", Name: "alice"}, RoleRef: pmcorev1alpha1.AuthorizationGrantRoleMember}}
 	z := *a.DeepCopy()
 	z.UID = "b"
 	for _, g := range []*pmcorev1alpha1.AuthorizationGrant{&a, &z} {
-		if err := b.Apply(ctx, g); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, b.Apply(ctx, g))
 	}
-	a.Spec.State = "Revoked"
-	if err := b.Apply(ctx, &a); err != nil {
-		t.Fatal(err)
-	}
+	a.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+	require.NoError(t, b.Apply(ctx, &a))
 	var bindings rbacv1.ClusterRoleBindingList
-	if err := c.List(ctx, &bindings); err != nil {
-		t.Fatal(err)
-	}
-	if len(bindings.Items) != 1 || bindings.Items[0].Subjects[0].Name != "alice" {
-		t.Fatalf("surviving grant lost: %#v", bindings.Items)
-	}
-	z.Spec.State = "Revoked"
-	if err := b.Apply(ctx, &z); err != nil {
-		t.Fatal(err)
-	}
-	_ = c.List(ctx, &bindings)
-	if len(bindings.Items) != 0 {
-		t.Fatal("revocation left access")
-	}
+	require.NoError(t, c.List(ctx, &bindings))
+	require.Len(t, bindings.Items, 1, "surviving grant lost")
+	require.Equal(t, "alice", bindings.Items[0].Subjects[0].Name)
+	z.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+	require.NoError(t, b.Apply(ctx, &z))
+	require.NoError(t, c.List(ctx, &bindings))
+	require.Empty(t, bindings.Items, "revocation left access")
 }
 
-func TestRBACRejectsUnsupportedBeforeWriting(t *testing.T) {
+func TestRBACRejectsUnknownRoleBeforeWriting(t *testing.T) {
 	s := runtime.NewScheme()
 	_ = rbacv1.AddToScheme(s)
 	c := fake.NewClientBuilder().WithScheme(s).Build()
-	g := pmcorev1alpha1.AuthorizationGrant{ObjectMeta: metav1.ObjectMeta{UID: "x"}, Spec: pmcorev1alpha1.AuthorizationGrantSpec{Subject: pmcorev1alpha1.GrantSubject{Kind: "User", Name: "alice"}, RoleRef: "account-editor", Propagation: "Descendants", State: "Active"}}
-	if err := (&RBAC{Client: c}).Apply(context.Background(), &g); err == nil {
-		t.Fatal("accepted inheritance")
-	}
+	g := pmcorev1alpha1.AuthorizationGrant{ObjectMeta: metav1.ObjectMeta{UID: "x"}, Spec: pmcorev1alpha1.AuthorizationGrantSpec{Subject: pmcorev1alpha1.GrantSubject{Kind: "User", Name: "alice"}, RoleRef: "admin"}}
+	require.Error(t, (&RBAC{Client: c}).Apply(context.Background(), &g))
 	var list rbacv1.ClusterRoleBindingList
 	_ = c.List(context.Background(), &list)
-	if len(list.Items) != 0 {
-		t.Fatal("partial projection")
-	}
+	require.Empty(t, list.Items, "partial projection")
 }
 
-func TestEditorCannotManageAuthorization(t *testing.T) {
-	rules, err := Rules("account-editor")
-	if err != nil {
-		t.Fatal(err)
-	}
+func allows(rules []rbacv1.PolicyRule, group, resource, verb string) bool {
 	for _, rule := range rules {
-		for _, resource := range rule.Resources {
-			if resource != "httpbins" && len(rule.Verbs) > 3 {
-				t.Fatalf("unexpected write authority: %#v", rule)
-			}
+		if slices.Contains(rule.APIGroups, group) && slices.Contains(rule.Resources, resource) && slices.Contains(rule.Verbs, verb) {
+			return true
 		}
+	}
+	return false
+}
+
+func TestRoleCatalog(t *testing.T) {
+	member, err := Rules(pmcorev1alpha1.AuthorizationGrantRoleMember)
+	require.NoError(t, err)
+	owner, err := Rules(pmcorev1alpha1.AuthorizationGrantRoleOwner)
+	require.NoError(t, err)
+	for _, test := range []struct {
+		group, resource, verb string
+		member, owner         bool
+	}{
+		{"core.platform-mesh.io", "accountinfos", "get", true, true},
+		{"core.platform-mesh.io", "authorizationgrants", "list", true, true},
+		{"core.platform-mesh.io", "accounts", "get_iam_users", true, true},
+		{"orchestrate.platform-mesh.io", "httpbins", "create", false, true},
+		{"core.platform-mesh.io", "accounts", "create", false, true},
+		{"core.platform-mesh.io", "authorizationgrants", "create", false, true},
+		{"core.platform-mesh.io", "accounts", "manage_iam_roles", false, true},
+		// Neither role may manage RBAC or read secrets.
+		{"rbac.authorization.k8s.io", "clusterrolebindings", "create", false, false},
+		{"rbac.authorization.k8s.io", "clusterroles", "update", false, false},
+		{"", "secrets", "get", false, false},
+	} {
+		require.Equal(t, test.member, allows(member, test.group, test.resource, test.verb), "member %s/%s %s", test.group, test.resource, test.verb)
+		require.Equal(t, test.owner, allows(owner, test.group, test.resource, test.verb), "owner %s/%s %s", test.group, test.resource, test.verb)
+	}
+	for _, rule := range owner {
+		require.NotContains(t, rule.Verbs, "*")
+		require.NotContains(t, rule.Resources, "*")
+		require.NotContains(t, rule.Verbs, "escalate")
+		require.NotContains(t, rule.Verbs, "bind")
 	}
 }

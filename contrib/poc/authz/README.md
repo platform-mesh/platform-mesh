@@ -1,21 +1,27 @@
 # Authorization modularization PoC
 
-Upstream already separates the Keycloak and OpenFGA operators and can run the account operator with either component disabled. This PoC tests a narrower question. Can the account operator express who should have access to an account workspace through one `AuthorizationGrant` API, and can independent RBAC and OpenFGA implementations enforce the same grant?
+Upstream already separates the Keycloak and OpenFGA operators and can run the account operator with either component disabled. This PoC tests a narrower question. Can the account operator and iam-service express who should have access to an account workspace through one `AuthorizationGrant` API, and can independent RBAC and OpenFGA implementations enforce the same grant?
 
 For a plain-language detailed explanation of the code and PoC, see [WALKTHROUGH.md](WALKTHROUGH.md).
 
 ## What is implemented
 
-- Experimental `core.platform-mesh.io/v1alpha1` AuthorizationGrant, with immutable
-  account identity, canonical User subject, role and propagation; mutable
-  Active/Revoked state; resolved workspace and reconciliation status.
-- Opt-in account initialization/termination through intent. Creator grants are
-  created once, retained when revoked, and cleaned up before workspace termination.
+- Experimental `core.platform-mesh.io/v1alpha1` AuthorizationGrant with an
+  immutable User subject and `owner`/`member` role. It lives in the account
+  workspace it governs; deleting it revokes it.
+- Opt-in account initialization/termination through intent. The creator gets a
+  `creator` owner grant in the new account workspace. It is created once, not
+  recreated after deletion, and all grants in the workspace are revoked before
+  workspace termination.
 - Standalone PoC projector (`authz-controller`) with RBAC and OpenFGA projections.
-  In the FGA profile the projection controller and authorization webhook run as
-  separate deployments, permitting projection interruption experiments.
+  It watches grants across all workspaces through the `core.platform-mesh.io`
+  APIExport endpoint slice. In the FGA profile the projection controller and
+  authorization webhook run as separate deployments, permitting projection
+  interruption experiments.
+- A grant-backed iam-service access backend (`--access-backend=grants`), so role
+  assignments made through iam-service become grants instead of FGA tuples.
 - UID-based projection ownership, overlapping grants, retry after an unknown FGA
-  write outcome, stale Account UID rejection, and cleanup finalizers.
+  write outcome, and cleanup finalizers.
 - Exact-path APIExportPolicy projection. Binding eligibility controls future API
   bindings; resource permissions have a separate lifecycle.
 - Explicit headless Tilt profiles and a Go runner that compares actual API access
@@ -29,35 +35,33 @@ The baseline uses upstream’s `authz` Tilt group. Both intent profiles use the 
 apiVersion: core.platform-mesh.io/v1alpha1
 kind: AuthorizationGrant
 metadata:
-  name: example-reader
+  name: example-member
 spec:
-  accountRef:
-    name: org-a
-    uid: REPLACE_WITH_ACCOUNT_UID
   subject:
     kind: User
-    name: reader
-  roleRef: account-reader
-  propagation: Local
-  state: Active
+    name: member@example.com
+  roleRef: member
 ```
 
-The resource lives alongside the Account in its parent workspace. Its scope is
-**the generated account workspace's contents**. Permissions on the Account object
-in its parent workspace are governed independently by that parent's permissions.
+The resource lives in the account workspace whose **contents** it governs, for
+example `root:orgs:org-a`. Permissions on the Account object in its parent
+workspace are governed independently by that parent's grants. Grants outside an
+account workspace (no `AccountInfo`, e.g. `root:orgs`) are not projected.
 
-| Role           | Permissions                                                                                |
-| -------------- | ------------------------------------------------------------------------------------------ |
-| account-reader | Workspace entry; get/list/watch AccountInfo, immediate child Account objects, and HTTPBins |
-| account-editor | Reader permissions plus create/update/patch/delete HTTPBins                                |
+| Role   | Permissions                                                                                                                              |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| member | Workspace entry; get/list/watch AccountInfo, child Accounts, grants and HTTPBins; IAM verbs `get_iam_roles`, `get_iam_users`             |
+| owner  | Member permissions plus create/update/patch/delete HTTPBins, child Accounts and grants; IAM verb `manage_iam_roles`                     |
 
-Both roles can create self access reviews. Neither permits Account mutation,
-grant management, RBAC management or secret access. Administrators provision the
-accounts and namespaces.
+Both roles can create self access reviews. Neither permits RBAC management or
+secret access. The roles match iam-service's Account roles, and iam-service's
+caller checks (SSARs with its IAM verbs) are answered by either backend.
 
-`Local` propagation config means that the role is not propagated to descendant workspaces. `Descendants` is implemented
-by the FGA model and reported as UnsupportedCapability in RBAC. Grants are additive:
-revoking one grant does not remove access independently supplied by another.
+On OpenFGA `owner` is inherited by descendant workspaces, as in the upstream
+model; `member` is local. Native RBAC has no workspace hierarchy, so both roles
+are local there; an RBAC owner grant reports this in its `Reconciled` message.
+Grants are additive: deleting one grant does not remove access independently
+supplied by another.
 
 Status `Reconciled=True` means backend projection matches the current desired
 state.
@@ -91,8 +95,9 @@ those APIBindings to become Bound, then resets only runner-owned grants and
 executes the scenario file.
 
 The default `cases-rbac.json` and `cases-openfga.json` exercise local access,
-HTTPBin write boundaries, denied grant management, organization/descendant
-isolation, overlapping grants, revocation and explicit inheritance. The baseline
+HTTPBin write boundaries, grant management by owners only, organization and
+member isolation, overlapping grants, revocation by deletion and owner
+inheritance. The baseline
 creates `org-a` as the ordinary identity `creator` so admission records the same user the runner probes. It records upstream creator and unassigned-user behavior.
 
 The harness submits requests using synthetic users with `system:authenticated`;
@@ -126,7 +131,7 @@ task authz-poc:experiment PROFILE=authz-rbac EXPERIMENT=recreate
 
 - `outage`: stop FGA, verify denial and independent administrator access, restore
   FGA and verify recovery. A trap restores the deployment on failure.
-- `restart`: stop projection while checks remain available, revoke a grant,
+- `restart`: stop projection while checks remain available, delete a grant,
   demonstrate pending projection, restart and verify effective revocation.
 - `rebuild`: replay persisted intent into a new empty PoC FGA store and repoint
   the check process; restore original process arguments afterwards. This is an
