@@ -50,8 +50,8 @@ const operatorCoreProviderName = "core-platform-mesh-io"
 // kcpCfg is a kcp rest config; cfg.KCP.Workspace names the workspace in it
 // that holds the core, openfga and provider-openfga APIExportEndpointSlices
 // (with LegacyAPIs also the fga and provider-fga ones) named in
-// cfg.APIExportEndpointSlices (empty: the one kcpCfg points at). cfg.CoreModulePath
-// must be readable unless cfg.Initializer.WorkspaceInitializerEnabled is off.
+// cfg.APIExportEndpointSlices (empty: the one kcpCfg points at). cfg.CoreModulePath,
+// when set, must be readable unless cfg.Initializer.WorkspaceInitializerEnabled is off.
 func RunOperator(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, deps Deps) error {
 	if err := prepare(kcpCfg, cfg, &deps); err != nil {
 		return err

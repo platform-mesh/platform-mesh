@@ -14,13 +14,47 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+// Package kcp holds the manifest tree of Platform Mesh inside kcp: the
+// workspaces and WorkspaceTypes of the platform itself (Platform), and the
+// tree of a whole installation (Tree), which adds what the components in
+// static-assets/components bring.
 package kcp
 
-import "embed"
+import (
+	"embed"
+	"io/fs"
 
-// Resources holds the kcp manifests the operator applies during setup: the files in this
-// directory target the root workspace, each NN-<name> subdirectory targets the
-// workspace <name> and is applied in NN order (see subroutines.ApplyDirStructure).
+	pmbootstrap "go.platform-mesh.io/apis/bootstrap"
+	"go.platform-mesh.io/apis/static-assets/components"
+	terminalcontrollermanager "go.platform-mesh.io/apis/static-assets/components/terminal-controller-manager"
+)
+
+// Platform holds the manifests no component owns: the workspaces
+// :root:platform-mesh-system, :root:orgs and :root:providers, the
+// WorkspaceTypes of organizations, accounts and providers, and the
+// system.platform-mesh.io APIExport. The files in this directory target the
+// root workspace, each NN-<name> subdirectory targets the workspace <name>
+// and is applied in NN order (see pmbootstrap.ApplyTree).
 //
 //go:embed *.yaml */*.yaml
-var Resources embed.FS
+var Platform embed.FS
+
+// Tree returns the manifest tree of an installation: Platform and every
+// component of static-assets/components, those for which enabled returns
+// false left switched off (see pmbootstrap.Compose). A nil enabled switches
+// every component on.
+func Tree(enabled func(component string) bool) (fs.FS, error) {
+	return pmbootstrap.Compose(Platform, components.All(), enabled)
+}
+
+// Resources is the tree of an installation with its defaults: every
+// component but the terminal-controller-manager.
+var Resources = mustTree(func(component string) bool { return component != terminalcontrollermanager.Name })
+
+func mustTree(enabled func(component string) bool) fs.FS {
+	tree, err := Tree(enabled)
+	if err != nil {
+		panic(err)
+	}
+	return tree
+}

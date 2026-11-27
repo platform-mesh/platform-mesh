@@ -26,7 +26,9 @@ spec:
         {{- include "common.PortsMetricsHealth" . | nindent 10 }}
         args:
           - fga
+          {{- if .Values.coreModule }}
           - --core-module-path=/data/coreModule.fga
+          {{- end }}
           {{- include "pm-openfga-operator.featureGates" . | indent 10 }}
           - --fga-target={{ .Values.openfga.endpoint }}
           {{- if .Values.kubeconfigSecret }}
@@ -49,8 +51,10 @@ spec:
             subPath: tls.crt
             readOnly: true
           {{- end }}
+          {{- if .Values.coreModule }}
           - name: core-module
             mountPath: /data
+          {{- end }}
           {{- include "common.extraVolumeMounts" . | nindent 10 }}
       volumes:
         {{- if .Values.kubeconfigSecret }}
@@ -63,7 +67,9 @@ spec:
           secret:
             secretName: {{ .Values.caSecret }}
         {{- end }}
+        {{- if .Values.coreModule }}
         - name: core-module
           configMap:
             name: {{ include "common.entity.name" . }}-core-module
+        {{- end }}
         {{- include "common.extraVolumes" . | nindent 8 }}

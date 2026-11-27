@@ -16,7 +16,12 @@ limitations under the License.
 
 package config
 
-import "github.com/spf13/pflag"
+import (
+	"github.com/spf13/pflag"
+
+	pmbootstrap "go.platform-mesh.io/apis/bootstrap"
+	extensionmanageroperator "go.platform-mesh.io/apis/static-assets/components/extension-manager-operator"
+)
 
 // Config is the configuration of the contentconfigurations virtual workspace.
 type Config struct {
@@ -26,19 +31,26 @@ type Config struct {
 	AccountEntityName string
 
 	// ResourceSchemaName and ResourceSchemaWorkspace locate the
-	// APIResourceSchema of ContentConfiguration the workspace serves.
+	// APIResourceSchema of ContentConfiguration the workspace serves. They
+	// default to what the extension-manager-operator installs into kcp.
 	ResourceSchemaName      string
 	ResourceSchemaWorkspace string
 }
 
 func New() Config {
+	// The manifests are compiled in: an export without the schema is a
+	// broken build, which the tests catch.
+	schema, err := extensionmanageroperator.ContentConfigurationSchema()
+	if err != nil {
+		panic(err)
+	}
 	return Config{
-		EntityLabel:             "ui.platform-mesh.ui/entity",
+		EntityLabel:             "ui.platform-mesh.io/entity",
 		ContentForLabel:         "ui.platform-mesh.io/content-for",
 		MainEntityName:          "main",
 		AccountEntityName:       "core_platform-mesh_io_account",
-		ResourceSchemaName:      "v250704-6d57f16.contentconfigurations.ui.platform-mesh.io",
-		ResourceSchemaWorkspace: "root:openmfp-system",
+		ResourceSchemaName:      schema,
+		ResourceSchemaWorkspace: pmbootstrap.SystemWorkspace,
 	}
 }
 

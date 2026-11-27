@@ -44,6 +44,7 @@ func init() {
 	operatorCfg = config.NewOperatorConfig()
 	defaultCfg.AddFlags(rootCmd.PersistentFlags())
 	operatorCfg.AddFlags(operatorCmd.Flags())
+	addInitCommand()
 
 	cobra.OnInitialize(initLog)
 }

@@ -16,8 +16,10 @@ image:
 deployment:
   entityLabel: ui.platform-mesh.io/entity
   contentForLabel: ui.platform-mesh.io/content-for
-  resourceSchemaName: "v250704-6d57f16.contentconfigurations.ui.platform-mesh.io"
-  resourceSchemaWorkspace: root:platform-mesh-system
+  # -- Name of the APIResourceSchema of ContentConfigurations. Empty uses the one the extension-manager-operator of this release installs
+  resourceSchemaName: ""
+  # -- Workspace of that APIResourceSchema. Empty uses root:platform-mesh-system
+  resourceSchemaWorkspace: ""
   mainEntityName: main
   accountEntityName: core_platform-mesh_io_account
 

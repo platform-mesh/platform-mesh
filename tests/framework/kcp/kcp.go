@@ -66,6 +66,12 @@ func Security(ctx context.Context) (*kcptc.Instance, error) {
 	return shared(ctx, "security")
 }
 
+// Bootstrap returns the instance of the bootstrap suite, which installs the
+// whole platform into :root and would be in the way of every other suite.
+func Bootstrap(ctx context.Context) (*kcptc.Instance, error) {
+	return shared(ctx, "bootstrap")
+}
+
 var (
 	instancesMu sync.Mutex
 	instances   = map[string]*kcptc.Instance{}

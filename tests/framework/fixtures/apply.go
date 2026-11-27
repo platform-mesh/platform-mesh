@@ -19,20 +19,18 @@ limitations under the License.
 package fixtures
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	pmbootstrap "go.platform-mesh.io/apis/bootstrap"
+
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -49,22 +47,7 @@ func Decode(t testing.TB, raw []byte) []*unstructured.Unstructured {
 
 // DecodeYAML is Decode for a caller without a test at hand.
 func DecodeYAML(raw []byte) ([]*unstructured.Unstructured, error) {
-	var objs []*unstructured.Unstructured
-	decoder := utilyaml.NewYAMLOrJSONDecoder(bytes.NewReader(raw), 4096)
-	for {
-		obj := map[string]any{}
-		err := decoder.Decode(&obj)
-		if errors.Is(err, io.EOF) {
-			return objs, nil
-		}
-		if err != nil {
-			return nil, fmt.Errorf("decoding YAML: %w", err)
-		}
-		if len(obj) == 0 {
-			continue
-		}
-		objs = append(objs, &unstructured.Unstructured{Object: obj})
-	}
+	return pmbootstrap.Decode(raw)
 }
 
 // Apply creates objs in cl's workspace, tolerating AlreadyExists. Objects may

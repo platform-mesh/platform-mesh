@@ -4,16 +4,28 @@ Central home for the kcp and Kubernetes manifests the platform-mesh components
 ship. Every directory exposes a `Resources embed.FS` through an `embed.go`, so
 components and their tests embed from here instead of keeping copies.
 
-- `kcp/`: the manifest tree platform-mesh-operator applies to kcp at setup
-  (workspaces, APIExports, APIResourceSchemas, bindings, content configurations).
-  Files in `kcp/` target `root`; each `NN-<name>/` subdirectory targets the
-  workspace `<name>` and is applied in `NN` order.
+- `kcp/`: the manifests of the platform itself, which no component owns
+  (the workspaces, the WorkspaceTypes of organizations, accounts and
+  providers, the `system.platform-mesh.io` export), and `kcp.Tree`, the
+  manifest tree of a whole installation: the platform plus the components
+  below. Files in `kcp/` target `root`; each `NN-<name>/` subdirectory
+  targets the workspace `<name>` and is applied in `NN` order.
+- `components/<component>/`: what one component needs inside kcp, next to
+  the `pmbootstrap.Component` that describes it (see `apis/bootstrap`).
+  `manifests/` is laid out like `kcp/` and is installed when the component is
+  switched on; `base/`, where there is one, is installed either way (the APIs
+  other components are built against). What a component adds to the
+  platform's WorkspaceTypes (an initializer, a default binding) is in its
+  `component.go`, not in the type's manifest, so there are no "is component X
+  on" conditions in the manifests. `kcp/testdata/` pins the resulting tree for
+  every combination of the optional components (`go test ./static-assets/kcp
+  -update` after an intended change).
 - `features/<feature>/`: the kcp manifests applied when that feature toggle is
   enabled, laid out like `kcp/`.
 - `k8s/`: Kubernetes manifests the operator applies to the runtime cluster.
 - `resources/<component>/`: apigen output (APIExport + APIResourceSchemas) of
   each component, written by `task generate` in that component. The deployed
-  copies under `kcp/` are curated by hand from these; their permission claims
+  copies under `components/` are curated by hand from these; their permission claims
   and identity are copied back into the generated export by
   `hack/sync-export-claims.sh` (also from `task generate`), so the two never
   drift. Edit claims only in the deployed copy.

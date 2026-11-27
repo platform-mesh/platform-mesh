@@ -60,8 +60,6 @@ data:
           values:
             crds:
               enabled: false
-            kcp:
-              apiExportEndpointSliceName: "core.platform-mesh.io"
             kubeconfigSecret: account-operator-kubeconfig
             log:
               level: debug
@@ -496,10 +494,7 @@ data:
           enabled: true
           dependsOn: []
           targetNamespace: platform-mesh-system
-          values:
-            deployment:
-              resourceSchemaName: "v250704-6d57f16.contentconfigurations.ui.platform-mesh.io"
-              resourceSchemaWorkspace: "root:platform-mesh-system"
+          values: {}
         marketplace:
           imageResources:
           - annotations:

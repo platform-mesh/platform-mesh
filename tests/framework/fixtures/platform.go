@@ -17,16 +17,17 @@ limitations under the License.
 package fixtures
 
 import (
-	"bytes"
 	"fmt"
 	"io/fs"
-	"strings"
 	"testing"
-	"text/template"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	pmbootstrap "go.platform-mesh.io/apis/bootstrap"
+	pmkeycloakoperator "go.platform-mesh.io/apis/static-assets/components/pm-keycloak-operator"
+	pmopenfgaoperator "go.platform-mesh.io/apis/static-assets/components/pm-openfga-operator"
+	terminalcontrollermanager "go.platform-mesh.io/apis/static-assets/components/terminal-controller-manager"
 	kcpmanifests "go.platform-mesh.io/apis/static-assets/kcp"
 	"go.platform-mesh.io/platform-mesh/tests/framework/scheme"
 	"go.platform-mesh.io/platform-mesh/tests/framework/wait"
@@ -66,13 +67,26 @@ var workspaceTypeFiles = []string{
 	"02-root/workspace-type-account.yaml",
 }
 
-// manifestData renders the manifest templates with every feature off and
-// no identity hashes.
+// kcpTree is the kcp manifest tree of an installation with none of the
+// optional components (Keycloak, OpenFGA, the terminal): its WorkspaceTypes
+// and :root:orgs wait for no operator.
+var kcpTree = func() fs.FS {
+	tree, err := kcpmanifests.Tree(func(component string) bool {
+		switch component {
+		case pmkeycloakoperator.Name, pmopenfgaoperator.Name, terminalcontrollermanager.Name:
+			return false
+		}
+		return true
+	})
+	if err != nil {
+		panic(err)
+	}
+	return tree
+}()
+
+// manifestData renders the manifest templates without identity hashes.
 var manifestData = map[string]any{
-	"featureEnableTerminalControllerManager": false,
-	"apiExportRootTenancyKcpIoIdentityHash":  "",
-	"featureDisableKeycloak":                 true,
-	"featureDisableOpenFGA":                  true,
+	"apiExportRootTenancyKcpIoIdentityHash": "",
 }
 
 // Platform is a platform-mesh-system tree in a kcp.
@@ -318,23 +332,9 @@ func splitExport(t testing.TB, objs []*unstructured.Unstructured, s exportSplit)
 // Render executes raw as a text/template with data; missing keys are errors.
 func Render(t testing.TB, raw []byte, data map[string]any) []byte {
 	t.Helper()
-	funcs := template.FuncMap{
-		"indent": func(spaces int, s string) string {
-			pad := strings.Repeat(" ", spaces)
-			lines := strings.Split(s, "\n")
-			for i, line := range lines {
-				if line != "" {
-					lines[i] = pad + line
-				}
-			}
-			return strings.Join(lines, "\n")
-		},
-	}
-	tmpl, err := template.New("manifest").Funcs(funcs).Option("missingkey=error").Parse(string(raw))
-	require.NoError(t, err, "parsing manifest template")
-	var out bytes.Buffer
-	require.NoError(t, tmpl.Execute(&out, data), "rendering manifest template")
-	return out.Bytes()
+	out, err := pmbootstrap.Render(raw, data, pmbootstrap.MissingKeyError())
+	require.NoError(t, err)
+	return out
 }
 
 // installWorkspaceTypes creates workspaceTypeFiles in :root plus extra
@@ -343,7 +343,7 @@ func Render(t testing.TB, raw []byte, data map[string]any) []byte {
 func installWorkspaceTypes(t testing.TB, p *Platform, extra map[string][]string) {
 	t.Helper()
 	for _, file := range workspaceTypeFiles {
-		raw, err := fs.ReadFile(kcpmanifests.Resources, file)
+		raw, err := fs.ReadFile(kcpTree, file)
 		require.NoError(t, err)
 		for _, wst := range Decode(t, Render(t, raw, manifestData)) {
 			bindings, _, _ := unstructured.NestedSlice(wst.Object, "spec", "defaultAPIBindings")
@@ -392,11 +392,11 @@ func installWorkspaceTypes(t testing.TB, p *Platform, extra map[string][]string)
 // orgsBindings returns the platform-mesh-system exports the manifests bind in :root:orgs.
 func orgsBindings(t testing.TB) []string {
 	t.Helper()
-	files, err := fs.Glob(kcpmanifests.Resources, orgsBindingGlob)
+	files, err := fs.Glob(kcpTree, orgsBindingGlob)
 	require.NoError(t, err, "matching %q", orgsBindingGlob)
 	var exports []string
 	for _, file := range files {
-		raw, err := fs.ReadFile(kcpmanifests.Resources, file)
+		raw, err := fs.ReadFile(kcpTree, file)
 		require.NoError(t, err, "reading %s", file)
 		for _, binding := range Decode(t, Render(t, raw, manifestData)) {
 			export, _, err := unstructured.NestedString(binding.Object, "spec", "reference", "export", "name")

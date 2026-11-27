@@ -45,6 +45,8 @@ const FeatureDisableKeycloak = "feature-disable-keycloak"
 
 const FeatureDisableOpenFGA = "feature-disable-openfga"
 
+const FeatureEnableTerminalControllerManager = "feature-enable-terminal-controller-manager"
+
 // FeatureToggleConflicts lists field paths below the services that must
 // be off when a feature toggle is set.
 // When a PlatformMesh disables a feature and the profile has one of
