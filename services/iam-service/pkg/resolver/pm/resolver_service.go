@@ -24,6 +24,7 @@ import (
 	pmcontext "go.platform-mesh.io/golang-commons/context"
 	"go.platform-mesh.io/iam-service/pkg/config"
 	"go.platform-mesh.io/iam-service/pkg/fga"
+	"go.platform-mesh.io/iam-service/pkg/grants"
 	"go.platform-mesh.io/iam-service/pkg/graph"
 	"go.platform-mesh.io/iam-service/pkg/idm"
 	"go.platform-mesh.io/iam-service/pkg/pager"
@@ -41,8 +42,24 @@ var _ api.ResolverService = (*Service)(nil)
 
 const ownerRoleID = "owner"
 
+// AccessBackend stores role assignments. The fga backend writes OpenFGA
+// tuples directly; the grants backend writes AuthorizationGrants, which the
+// authorization controller projects into RBAC or OpenFGA.
+type AccessBackend interface {
+	GetRoles(ctx context.Context, rctx graph.ResourceContext) ([]*graph.Role, error)
+	ListUsers(ctx context.Context, rctx graph.ResourceContext, roleFilters []string) ([]*graph.UserRoles, error)
+	CountUsersForRole(ctx context.Context, rctx graph.ResourceContext, roleID string) (int, error)
+	AssignRolesToUsers(ctx context.Context, rctx graph.ResourceContext, changes []*graph.UserRoleChange, invites []*graph.InviteInput) (*graph.RoleAssignmentResult, error)
+	RemoveRole(ctx context.Context, rctx graph.ResourceContext, input graph.RemoveRoleInput) (*graph.RoleRemovalResult, error)
+}
+
+var (
+	_ AccessBackend = (*fga.Service)(nil)
+	_ AccessBackend = (*grants.Service)(nil)
+)
+
 type Service struct {
-	fgaService    *fga.Service
+	access        AccessBackend
 	userDirectory idm.UserDirectory
 	userSorter    sorter.UserSorter
 	pager         pager.Pager
@@ -76,12 +93,12 @@ func (s *Service) User(ctx context.Context, userID string) (*graph.User, error) 
 }
 
 func (s *Service) Users(ctx context.Context, rctx graph.ResourceContext, roleFilters []string, sortBy *graph.SortByInput, page *graph.PageInput) (*graph.UserConnection, error) {
-	ownersCount, err := s.fgaService.CountUsersForRole(ctx, rctx, ownerRoleID)
+	ownersCount, err := s.access.CountUsersForRole(ctx, rctx, ownerRoleID)
 	if err != nil {
 		return nil, err
 	}
 
-	allUserRoles, err := s.fgaService.ListUsers(ctx, rctx, roleFilters)
+	allUserRoles, err := s.access.ListUsers(ctx, rctx, roleFilters)
 	if err != nil {
 		return nil, err
 	}
@@ -139,23 +156,28 @@ func (s *Service) KnownUsers(ctx context.Context, sortBy *graph.SortByInput, pag
 }
 
 func (s *Service) AssignRolesToUsers(ctx context.Context, rCtx graph.ResourceContext, changes []*graph.UserRoleChange, invites []*graph.InviteInput) (*graph.RoleAssignmentResult, error) {
-	return s.fgaService.AssignRolesToUsers(ctx, rCtx, changes, invites)
+	return s.access.AssignRolesToUsers(ctx, rCtx, changes, invites)
 }
 
 func (s *Service) RemoveRole(ctx context.Context, rCtx graph.ResourceContext, input graph.RemoveRoleInput) (*graph.RoleRemovalResult, error) {
-	return s.fgaService.RemoveRole(ctx, rCtx, input)
+	return s.access.RemoveRole(ctx, rCtx, input)
 }
 
 func (s *Service) Roles(ctx context.Context, context graph.ResourceContext) ([]*graph.Role, error) {
-	return s.fgaService.GetRoles(ctx, context)
+	return s.access.GetRoles(ctx, context)
 }
 
 func NewResolverService(fgaClient openfgav1.OpenFGAServiceClient, userDirectory idm.UserDirectory, cfg *config.ServiceConfig, mgr mcmanager.Manager, rolesRetriever roles.RolesRetriever) *Service {
 	wsClientFactory := workspace.NewClientFactory(mgr)
-	fgaService := fga.New(fgaClient, cfg, wsClientFactory, userDirectory, rolesRetriever)
+	var access AccessBackend
+	if cfg.AccessBackend == config.AccessBackendGrants {
+		access = grants.New(wsClientFactory, userDirectory, rolesRetriever)
+	} else {
+		access = fga.New(fgaClient, cfg, wsClientFactory, userDirectory, rolesRetriever)
+	}
 
 	return &Service{
-		fgaService:    fgaService,
+		access:        access,
 		userDirectory: userDirectory,
 		userSorter:    sorter.NewUserSorterWithConfig(cfg),
 		pager:         pager.NewPager(cfg),

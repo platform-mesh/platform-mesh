@@ -66,11 +66,20 @@ type RolesConfig struct {
 	UseProviderPermissionsRetriever bool
 }
 
+// Access backends for role management.
+const (
+	AccessBackendFGA    = "fga"
+	AccessBackendGrants = "grants"
+)
+
 type ServiceConfig struct {
 	Port int
 	// ListenAddress is the address (host:port) the HTTP server binds to. If
 	// empty the server binds to Port on all interfaces.
 	ListenAddress string
+	// AccessBackend selects where role assignments are stored: "fga" writes
+	// OpenFGA tuples, "grants" writes AuthorizationGrants.
+	AccessBackend string
 	// KCPWorkspace is the workspace the component runs against in kcp: the rest
 	// config, and with it the APIExportEndpointSlices and the local manager
 	// client, is pointed at it. Empty keeps the workspace of the kubeconfig.
@@ -86,7 +95,8 @@ type ServiceConfig struct {
 
 func NewServiceConfig() *ServiceConfig {
 	return &ServiceConfig{
-		Port: 8080,
+		Port:          8080,
+		AccessBackend: AccessBackendFGA,
 		OpenFGA: OpenFGAConfig{
 			GRPCAddr:      "openfga:8081",
 			StoreCacheTTL: 5 * time.Minute,
@@ -125,6 +135,7 @@ func NewServiceConfig() *ServiceConfig {
 func (c *ServiceConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.IntVar(&c.Port, "port", c.Port, "Set the service port")
 	fs.StringVar(&c.ListenAddress, "listen-address", c.ListenAddress, "Set the address (host:port) the service binds to, overrides --port")
+	fs.StringVar(&c.AccessBackend, "access-backend", c.AccessBackend, "Store role assignments as OpenFGA tuples (fga) or AuthorizationGrants (grants)")
 	fs.StringVar(&c.KCPWorkspace, "kcp-workspace", c.KCPWorkspace, "Workspace the component runs against in kcp, replacing the path of the kubeconfig; empty keeps the workspace the kubeconfig points at")
 
 	fs.StringVar(&c.OpenFGA.GRPCAddr, "openfga-grpc-addr", c.OpenFGA.GRPCAddr, "Set OpenFGA gRPC address")

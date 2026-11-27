@@ -28,6 +28,7 @@ import (
 	"go.platform-mesh.io/iam-service/pkg/config"
 	"go.platform-mesh.io/iam-service/pkg/fga"
 	"go.platform-mesh.io/iam-service/pkg/fga/mocks"
+	"go.platform-mesh.io/iam-service/pkg/grants"
 	"go.platform-mesh.io/iam-service/pkg/graph"
 	"go.platform-mesh.io/iam-service/pkg/keycloak"
 	"go.platform-mesh.io/iam-service/pkg/pager"
@@ -77,7 +78,7 @@ func createTestResolverService(t *testing.T) (*Service, *mocks.OpenFGAServiceCli
 	paginator := pager.NewPager(cfg)
 
 	service := &Service{
-		fgaService:    fgaService,
+		access:        fgaService,
 		userDirectory: keycloakService,
 		userSorter:    userSorter,
 		pager:         paginator,
@@ -315,12 +316,31 @@ func TestNewResolverService(t *testing.T) {
 	service, mockFGA := createTestResolverService(t)
 
 	assert.NotNil(t, service)
-	assert.NotNil(t, service.fgaService)
+	assert.NotNil(t, service.access)
 	assert.NotNil(t, service.userDirectory)
 	assert.NotNil(t, service.userSorter)
 	assert.NotNil(t, service.pager)
 	// mgr is nil in tests that don't require it
 	assert.NotNil(t, mockFGA) // Verify we got the mock back
+}
+
+func TestNewResolverServiceSelectsAccessBackend(t *testing.T) {
+	rolesRetriever, err := roles.NewFileBasedRolesRetriever(filepath.Join("testdata", "roles.yaml"))
+	assert.NoError(t, err)
+	for _, test := range []struct {
+		backend string
+		check   func(AccessBackend) bool
+	}{
+		{config.AccessBackendFGA, func(b AccessBackend) bool { _, ok := b.(*fga.Service); return ok }},
+		{config.AccessBackendGrants, func(b AccessBackend) bool { _, ok := b.(*grants.Service); return ok }},
+	} {
+		t.Run(test.backend, func(t *testing.T) {
+			cfg := config.NewServiceConfig()
+			cfg.AccessBackend = test.backend
+			svc := NewResolverService(mocks.NewOpenFGAServiceClient(t), &keycloak.Service{}, cfg, nil, rolesRetriever)
+			assert.True(t, test.check(svc.access), "unexpected backend %T", svc.access)
+		})
+	}
 }
 
 // Removed trivial GraphQL resolver delegation tests - they're auto-generated and don't add value

@@ -142,6 +142,12 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg Config, deps Deps) error 
 		return stderrors.New("logger is required")
 	}
 
+	switch cfg.Service.AccessBackend {
+	case "", config.AccessBackendFGA, config.AccessBackendGrants:
+	default:
+		return fmt.Errorf("access-backend must be fga or grants")
+	}
+
 	log := deps.Logger
 	serviceCfg := cfg.Service
 	scheme := NewScheme()
@@ -170,7 +176,7 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg Config, deps Deps) error 
 	}
 
 	fgaClient := deps.OpenFGA
-	if fgaClient == nil {
+	if fgaClient == nil && serviceCfg.AccessBackend != config.AccessBackendGrants {
 		fgaConn, err := grpc.NewClient(serviceCfg.OpenFGA.GRPCAddr,
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
 			grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
