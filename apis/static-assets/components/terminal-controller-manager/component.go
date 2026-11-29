@@ -24,7 +24,7 @@ import (
 	pmbootstrap "go.platform-mesh.io/apis/bootstrap"
 )
 
-//go:embed manifests
+//go:embed init
 var files embed.FS
 
 // Name is the name of the component.
@@ -34,8 +34,8 @@ const Name = "terminal-controller-manager"
 // APIExport with the Terminal schema, bound by default in organizations and
 // accounts.
 var Component = pmbootstrap.Component{
-	Name:      Name,
-	Manifests: pmbootstrap.MustSub(files, "manifests"),
+	Name: Name,
+	Init: pmbootstrap.MustSub(files, "init"),
 	WorkspaceTypes: map[string]pmbootstrap.WorkspaceTypePatch{
 		"org":     {DefaultAPIBindings: []pmbootstrap.ExportReference{{Export: "terminal.platform-mesh.io", Path: pmbootstrap.SystemWorkspace}}},
 		"account": {DefaultAPIBindings: []pmbootstrap.ExportReference{{Export: "terminal.platform-mesh.io", Path: pmbootstrap.SystemWorkspace}}},

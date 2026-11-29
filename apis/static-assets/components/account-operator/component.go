@@ -24,7 +24,7 @@ import (
 	pmbootstrap "go.platform-mesh.io/apis/bootstrap"
 )
 
-//go:embed manifests
+//go:embed manifests init
 var files embed.FS
 
 // Name is the name of the component.
@@ -37,6 +37,7 @@ const Name = "account-operator"
 var Component = pmbootstrap.Component{
 	Name:      Name,
 	Manifests: pmbootstrap.MustSub(files, "manifests"),
+	Init:      pmbootstrap.MustSub(files, "init"),
 }
 
 // Export is the name of the APIExport of the component, and of its
@@ -52,6 +53,9 @@ type Options struct {
 	// WebhookCA is the PEM CA bundle of the serving certificate of the
 	// webhooks.
 	WebhookCA []byte
+	// WebhooksDisabled leaves the webhooks out, for an account-operator
+	// that runs without them.
+	WebhooksDisabled bool
 }
 
 // Data returns the options as template data. The permission claims of the
@@ -62,6 +66,9 @@ func (o Options) Data() map[string]any {
 	data := map[string]any{
 		"account-operator.webhooks.core.platform-mesh.io.ca-bundle":       ca,
 		"organization-validator.webhooks.core.platform-mesh.io.ca-bundle": ca,
+	}
+	if o.WebhooksDisabled {
+		data["accountOperatorWebhooksDisabled"] = true
 	}
 	if o.WebhookURL != "" {
 		data["accountOperatorWebhookURL"] = o.WebhookURL

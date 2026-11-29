@@ -155,3 +155,37 @@ func diffLines(want, got string) string {
 	}
 	return strings.Join(out, "\n")
 }
+
+// The wiring and what the components install themselves are together the
+// whole installation.
+func TestWiringAndInit(t *testing.T) {
+	initializing := Initializing(nil)
+	if len(initializing) == 0 {
+		t.Fatal("no component installs anything itself")
+	}
+	count := func(tree fs.FS) int {
+		n := 0
+		_ = fs.WalkDir(tree, ".", func(_ string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				n++
+			}
+			return err
+		})
+		return n
+	}
+	wiring, err := WiringTree(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole, err := Tree(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inits := 0
+	for _, c := range initializing {
+		inits += count(c.Init)
+	}
+	if count(wiring)+inits != count(whole) {
+		t.Errorf("wiring (%d files) and inits (%d files) do not add up to the whole tree (%d files)", count(wiring), inits, count(whole))
+	}
+}

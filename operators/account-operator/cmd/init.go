@@ -17,79 +17,32 @@ limitations under the License.
 package cmd
 
 import (
-	"context"
 	"fmt"
 	"os"
-	"os/signal"
 	"path/filepath"
-	"syscall"
-	"time"
 
-	"github.com/spf13/cobra"
-
-	pmbootstrap "go.platform-mesh.io/apis/bootstrap"
+	"go.platform-mesh.io/apis/bootstrap/initcmd"
 	accountoperator "go.platform-mesh.io/apis/static-assets/components/account-operator"
-
-	ctrl "sigs.k8s.io/controller-runtime"
 )
 
-var initOpts struct {
-	webhookURL    string
-	webhookCAFile string
-	timeout       time.Duration
-}
-
-// initCmd installs what the account-operator needs inside kcp: the same
-// manifests the platform-mesh-operator applies for it in a cluster.
-var initCmd = &cobra.Command{
-	Use:   "init",
-	Short: "install what the account-operator needs into kcp",
-	Long: `Installs the core.platform-mesh.io APIExport with its schemas, its bindings and
-the admission webhooks of Accounts into kcp, and exits.
-
-It needs a kubeconfig of a kcp admin (KUBECONFIG or --kubeconfig) and the
-workspaces of the platform (root:platform-mesh-system, root:orgs) to exist.
-In a cluster the platform-mesh-operator installs the same manifests.`,
-	RunE: func(cmd *cobra.Command, _ []string) error {
-		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		return runInit(ctx)
-	},
-}
-
-// addInitCommand registers initCmd; it runs after operatorCfg has its
-// defaults.
-func addInitCommand() {
-	rootCmd.AddCommand(initCmd)
-	fs := initCmd.Flags()
-	fs.StringVar(&initOpts.webhookURL, "webhooks-url", "", "Base URL at which kcp reaches the admission webhooks; empty is the account-operator Service of a cluster")
-	fs.StringVar(&initOpts.webhookCAFile, "webhooks-ca-file", "", "PEM file with the CA of the webhook serving certificate (default: ca.crt in --webhooks-cert-dir)")
-	fs.StringVar(&operatorCfg.Webhooks.CertDir, "webhooks-cert-dir", operatorCfg.Webhooks.CertDir, "Webhook certificate directory, as given to the operator")
-	fs.DurationVar(&initOpts.timeout, "timeout", 2*time.Minute, "How long to keep trying")
-}
-
-func runInit(ctx context.Context) error {
-	caFile := initOpts.webhookCAFile
-	if caFile == "" {
-		caFile = filepath.Join(operatorCfg.Webhooks.CertDir, "ca.crt")
-	}
-	ca, err := os.ReadFile(caFile)
-	if err != nil {
-		return fmt.Errorf("reading the CA of the webhooks: %w", err)
-	}
-	kcpCfg, err := ctrl.GetConfig()
-	if err != nil {
-		return fmt.Errorf("getting rest config: %w", err)
-	}
-	opts := accountoperator.Options{WebhookURL: initOpts.webhookURL, WebhookCA: ca}
-	err = pmbootstrap.InstallComponent(ctx, kcpCfg, accountoperator.Component, pmbootstrap.InstallOptions{
-		Data:  opts.Data(),
-		Retry: initOpts.timeout,
-		Log:   log.Logr(),
+func init() {
+	var (
+		certDir string
+		url     string
+		enabled bool
+	)
+	initCmd := initcmd.New(accountoperator.Component, func() (map[string]any, error) {
+		if !enabled {
+			return accountoperator.Options{WebhooksDisabled: true}.Data(), nil
+		}
+		ca, err := os.ReadFile(filepath.Join(certDir, "ca.crt"))
+		if err != nil {
+			return nil, fmt.Errorf("reading the CA of the webhooks: %w", err)
+		}
+		return accountoperator.Options{WebhookURL: url, WebhookCA: ca}.Data(), nil
 	})
-	if err != nil {
-		return err
-	}
-	log.Info().Msg("Installed the account-operator into kcp")
-	return nil
+	initCmd.Flags().StringVar(&certDir, "webhooks-cert-dir", "/certs", "Webhook certificate directory, as given to the operator; its ca.crt is what kcp verifies the webhooks with")
+	initCmd.Flags().StringVar(&url, "webhooks-url", "", "Base URL at which kcp reaches the admission webhooks; empty is the account-operator Service of a cluster")
+	initCmd.Flags().BoolVar(&enabled, "webhooks-enabled", true, "Register the admission webhooks; false for an account-operator that runs without them")
+	rootCmd.AddCommand(initCmd)
 }

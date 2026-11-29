@@ -589,8 +589,21 @@ func writeScopedKubeconfigToSecret(
 		}
 	}
 
+	return writeScopedTokenSecret(ctx, k8sClient, kcpWorkspaceClient, pc.Secret, ptr.Deref(pc.Namespace, operatorCfg.KCP.Namespace), saName, hostURL, caData)
+}
+
+// writeScopedTokenSecret writes the kubeconfig of the ServiceAccount saName of the workspace of kcpWorkspaceClient into
+// the Secret secretName, with a token it renews in time.
+func writeScopedTokenSecret(
+	ctx context.Context,
+	k8sClient ctrlruntimeclient.Client,
+	kcpWorkspaceClient ctrlruntimeclient.Client,
+	secretName, secretNamespace, saName, hostURL string,
+	caData []byte,
+) error {
+	log := logger.LoadLoggerFromContext(ctx)
 	secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: pc.Secret, Namespace: ptr.Deref(pc.Namespace, operatorCfg.KCP.Namespace)},
+		ObjectMeta: metav1.ObjectMeta{Name: secretName, Namespace: secretNamespace},
 	}
 	if err := k8sClient.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(secret), secret); err != nil && !apierrors.IsNotFound(err) {
 		return errors.Wrap(err, "get provider secret")
@@ -601,13 +614,14 @@ func writeScopedKubeconfigToSecret(
 	}
 
 	// Keep the stored token until half of its lifetime has passed, so the secret is not rewritten on every reconcile.
+	var err error
 	token := string(secret.Data[scopedTokenSecretKey])
 	if scopedTokenNeedsRenewal(token, string(sa.UID), time.Now()) {
 		token, err = createTokenForSA(ctx, kcpWorkspaceClient, defaultScopedSANamespace, saName, defaultTokenExpirationSeconds)
 		if err != nil {
 			return errors.Wrap(err, "create token for ServiceAccount")
 		}
-		log.Info().Str("secret", pc.Secret).Msg("Issued new scoped kubeconfig token")
+		log.Info().Str("secret", secretName).Msg("Issued new scoped kubeconfig token")
 	}
 	kubeconfig := buildScopedKubeconfig(hostURL, token, caData)
 	kubeconfigBytes, err := clientcmd.Write(*kubeconfig)

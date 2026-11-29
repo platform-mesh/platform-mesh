@@ -72,6 +72,12 @@ func Bootstrap(ctx context.Context) (*kcptc.Instance, error) {
 	return shared(ctx, "bootstrap")
 }
 
+// ComponentInit returns the instance of the component init test of the
+// bootstrap suite, which installs the whole platform a second way.
+func ComponentInit(ctx context.Context) (*kcptc.Instance, error) {
+	return shared(ctx, "component-init")
+}
+
 var (
 	instancesMu sync.Mutex
 	instances   = map[string]*kcptc.Instance{}

@@ -47,6 +47,31 @@ func Tree(enabled func(component string) bool) (fs.FS, error) {
 	return pmbootstrap.Compose(Platform, components.All(), enabled)
 }
 
+// WiringTree is Tree for an installation whose components run their init:
+// without what the switched-on components install themselves (their Init).
+// Initializing returns those components.
+func WiringTree(enabled func(component string) bool) (fs.FS, error) {
+	all := components.All()
+	for i, c := range all {
+		if enabled == nil || enabled(c.Name) {
+			all[i] = c.Wiring()
+		}
+	}
+	return pmbootstrap.Compose(Platform, all, enabled)
+}
+
+// Initializing returns the switched-on components that install objects of
+// their own.
+func Initializing(enabled func(component string) bool) []pmbootstrap.Component {
+	var out []pmbootstrap.Component
+	for _, c := range components.All() {
+		if (enabled == nil || enabled(c.Name)) && c.HasInit() {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // Resources is the tree of an installation with its defaults: every
 // component but the terminal-controller-manager.
 var Resources = mustTree(func(component string) bool { return component != terminalcontrollermanager.Name })

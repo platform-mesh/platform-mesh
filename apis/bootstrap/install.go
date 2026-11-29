@@ -39,8 +39,11 @@ import (
 	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 )
 
-// DefaultFieldOwner is the server-side apply field manager of Install.
-const DefaultFieldOwner = "platform-mesh-bootstrap"
+// DefaultFieldOwner is the server-side apply field manager of Install and
+// Init. It is the one the platform-mesh-operator has always applied these
+// manifests with, so whoever applies an object next (the operator, a
+// component running its init) takes over its fields and can remove them again.
+const DefaultFieldOwner = "platform-mesh-operator"
 
 // InstallOptions configure Install and InstallComponent.
 type InstallOptions struct {
@@ -132,8 +135,8 @@ func Install(ctx context.Context, cfg *rest.Config, tree fs.FS, o InstallOptions
 	})
 }
 
-// InstallComponent is a component installing itself: it applies the Base and
-// Manifests of c and adds c's WorkspaceTypes patches to the types the
+// InstallComponent installs one component with the rights of the platform's
+// installer: it applies the Base, Manifests and Init of c and adds c's WorkspaceTypes patches to the types the
 // platform has already. Unlike Install with a composed tree it leaves
 // everything other components added to those types in place, so components
 // can install themselves one by one, in any order, once the platform tree
@@ -147,7 +150,7 @@ func InstallComponent(ctx context.Context, cfg *rest.Config, c Component, o Inst
 	if err != nil {
 		return err
 	}
-	tree := Union(c.Base, c.Manifests)
+	tree := Union(c.Base, c.Manifests, c.Init)
 	return o.retry(ctx, func(ctx context.Context) error {
 		if err := ApplyTree(ctx, tree, ".", RootWorkspace, apply); err != nil {
 			return err

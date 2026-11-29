@@ -12,18 +12,19 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+{{- if not .accountOperatorWebhooksDisabled }}
 apiVersion: admissionregistration.k8s.io/v1
-kind: ValidatingWebhookConfiguration
+kind: MutatingWebhookConfiguration
 metadata:
-  name: organization-validator.webhooks.core.platform-mesh.io
+  name: account-operator.webhooks.core.platform-mesh.io
 webhooks:
   - admissionReviewVersions:
       - v1
     clientConfig:
-      caBundle: {{ index . "organization-validator.webhooks.core.platform-mesh.io.ca-bundle" }}
-      url: {{ or .accountOperatorWebhookURL "https://account-operator-webhook.platform-mesh-system.svc.cluster.local:9443" }}/validate-core-platform-mesh-io-v1alpha1-account
+      caBundle: {{ index . "account-operator.webhooks.core.platform-mesh.io.ca-bundle" }}
+      url: {{ or .accountOperatorWebhookURL "https://account-operator-webhook.platform-mesh-system.svc.cluster.local:9443" }}/mutate-core-platform-mesh-io-v1alpha1-account
     failurePolicy: Fail
-    name: organization.validation.platform-mesh.ui
+    name: maccount.kb.io
     rules:
       - apiGroups:
           - core.platform-mesh.io
@@ -31,8 +32,8 @@ webhooks:
           - v1alpha1
         operations:
           - CREATE
-          - UPDATE
         resources:
           - accounts
     sideEffects: None
     timeoutSeconds: 30
+{{- end }}

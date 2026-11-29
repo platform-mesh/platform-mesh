@@ -36,6 +36,7 @@ repeatedly apply install-mode renders must manage the profile separately.
 | certificates.selfSigned.caSecretName | string | `"domain-certificate-ca"` | Secret containing the generated private CA certificate and key. |
 | clusterScopedName.prefix | string | `""` | Prefix for the names of cluster-scoped resources (ClusterRoles, ClusterRoleBindings, webhook configurations), so several installations can share a cluster. A global.clusterScopedName value takes precedence over this one |
 | clusterScopedName.suffix | string | `""` | Suffix for the names of cluster-scoped resources |
+| componentsInit | bool | `false` | Let the components install their own objects into kcp, in an init container. The operator then creates the workspaces and applies the wiring only, and writes each component's kubeconfig Secret for a ServiceAccount `<component>-operator` that is admin of root:platform-mesh-system and of nothing else; it stays the only holder of kcp admin. Set `init.enabled: true` in the values of the component charts of the profile along with it |
 | crds.enabled | bool | `true` |  |
 | deployment.replicas | int | `1` |  |
 | extraArgs[0] | string | `"--subroutines-feature-toggles-enabled=true"` |  |

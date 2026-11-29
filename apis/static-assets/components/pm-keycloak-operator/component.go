@@ -19,11 +19,12 @@ package pmkeycloakoperator
 
 import (
 	"embed"
+	"encoding/base64"
 
 	pmbootstrap "go.platform-mesh.io/apis/bootstrap"
 )
 
-//go:embed base manifests
+//go:embed base manifests init
 var files embed.FS
 
 // Name is the name of the component.
@@ -51,6 +52,7 @@ var Component = pmbootstrap.Component{
 	Name:      Name,
 	Base:      pmbootstrap.MustSub(files, "base"),
 	Manifests: pmbootstrap.MustSub(files, "manifests"),
+	Init:      pmbootstrap.MustSub(files, "init"),
 	WorkspaceTypes: map[string]pmbootstrap.WorkspaceTypePatch{
 		"org": {
 			Extend:             []pmbootstrap.TypeReference{{Name: "keycloak", Path: pmbootstrap.RootWorkspace}},
@@ -61,4 +63,21 @@ var Component = pmbootstrap.Component{
 		},
 		"orgs": {AuthenticationConfigurations: []string{"orgs-authentication"}},
 	},
+}
+
+// InitOptions are what the init of the component is rendered with.
+type InitOptions struct {
+	// WebhookCA is the PEM CA bundle of the serving certificate of the
+	// IdentityProviderConfiguration webhook.
+	WebhookCA []byte
+	// WebhookDisabled leaves the webhook out.
+	WebhookDisabled bool
+}
+
+// Data returns the options as template data.
+func (o InitOptions) Data() map[string]any {
+	return map[string]any{
+		"identityproviderconfiguration-validator.webhooks.core.platform-mesh.io.ca-bundle": base64.StdEncoding.EncodeToString(o.WebhookCA),
+		"featureDisableIDPWebhook": o.WebhookDisabled,
+	}
 }

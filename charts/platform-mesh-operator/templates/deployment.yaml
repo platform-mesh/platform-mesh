@@ -50,6 +50,9 @@ spec:
           {{- if .Values.idp.registrationAllowed }}
           - --idp-registration-allowed
           {{- end }}
+          {{- if .Values.componentsInit }}
+          - --subroutines-kcp-setup-components-init
+          {{- end }}
         ports:
         {{- include "common.PortsMetricsHealth" . | nindent 10 }}
         env:

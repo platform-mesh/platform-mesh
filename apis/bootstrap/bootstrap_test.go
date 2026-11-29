@@ -200,3 +200,37 @@ func TestRender(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "<no value>", string(out))
 }
+
+func TestInitAndWiring(t *testing.T) {
+	c := Component{
+		Name:      "demo",
+		Base:      fstest.MapFS{"workspace-type-demo.yaml": file(configMap("root-type"))},
+		Manifests: fstest.MapFS{"03-orgs/binding.yaml": file(configMap("orgs-binding"))},
+		Init: fstest.MapFS{
+			"01-platform-mesh-system/apiexport.yaml": file(configMap("export")),
+			"04-platform-mesh-system/webhook.yaml":   file(configMap("webhook")),
+		},
+	}
+	require.True(t, c.HasInit())
+	dirs, err := c.initDirs()
+	require.NoError(t, err)
+	require.Equal(t, []string{"01-platform-mesh-system", "04-platform-mesh-system"}, dirs)
+
+	// A whole installation holds the init; the wiring of one whose
+	// components run their init does not.
+	whole, err := Compose(fstest.MapFS{}, []Component{c}, nil)
+	require.NoError(t, err)
+	require.Len(t, walk(t, whole, nil), 4)
+	wiring, err := Compose(fstest.MapFS{}, []Component{c.Wiring()}, nil)
+	require.NoError(t, err)
+	require.Equal(t, []string{
+		"root workspace-type-demo.yaml root-type",
+		"root:orgs 03-orgs/binding.yaml orgs-binding",
+	}, walk(t, wiring, nil))
+	require.False(t, c.Wiring().HasInit())
+
+	// A component writes nowhere but in its own workspace.
+	stray := Component{Name: "stray", Init: fstest.MapFS{"03-orgs/binding.yaml": file(configMap("x"))}}
+	_, err = stray.initDirs()
+	require.ErrorContains(t, err, "init/03-orgs is not a directory of root:platform-mesh-system")
+}

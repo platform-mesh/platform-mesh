@@ -23,7 +23,7 @@ import (
 	pmbootstrap "go.platform-mesh.io/apis/bootstrap"
 )
 
-//go:embed base manifests
+//go:embed base manifests init
 var files embed.FS
 
 // CoreModule is the OpenFGA authorization model every organization's store
@@ -51,6 +51,7 @@ var Component = pmbootstrap.Component{
 	Name:      Name,
 	Base:      pmbootstrap.MustSub(files, "base"),
 	Manifests: pmbootstrap.MustSub(files, "manifests"),
+	Init:      pmbootstrap.MustSub(files, "init"),
 	WorkspaceTypes: map[string]pmbootstrap.WorkspaceTypePatch{
 		"org":     {Extend: []pmbootstrap.TypeReference{{Name: "openfga", Path: pmbootstrap.RootWorkspace}}},
 		"account": {Extend: []pmbootstrap.TypeReference{{Name: "openfga", Path: pmbootstrap.RootWorkspace}}},

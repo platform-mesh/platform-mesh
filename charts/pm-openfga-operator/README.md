@@ -22,6 +22,7 @@ Manages OpenFGA authorization of a Platform Mesh installation (openfga.platform-
 | image.digest | string | `""` | The image digest (when set, overrides tag: registry/repository@digest) |
 | image.registry | string | `"ghcr.io"` | The image registry |
 | image.repository | string | `"platform-mesh/platform-mesh/pm-openfga-operator"` | The image repository path (without registry) |
+| init.enabled | bool | `false` | Install what the component owns in kcp (its APIExports, schemas, bindings and webhooks in root:platform-mesh-system) in an init container running the image's `init` command, with the component's own kcp kubeconfig. Needs the platform-mesh-operator to run with `componentsInit`, which then leaves these objects to the component and makes that kubeconfig admin of the component's workspace only |
 | initializer.extraArgs | list | `[]` |  |
 | initializer.kubeconfigSecret | string | `"openfga-initializer-kubeconfig"` | The kubeconfig secret for the initializer |
 | initializer.subroutines.workspaceEnabled | bool | `true` | Enable WorkspaceInitializer subroutine (FGA Store + AccountInfo setup) |

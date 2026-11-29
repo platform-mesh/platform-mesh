@@ -26,18 +26,40 @@ import (
 )
 
 // Component is what one Platform Mesh component needs inside kcp.
+//
+// Installing it is split by who may do what. The component itself only ever
+// writes in its own workspace (Init), as its operator identity, which is
+// admin there and nowhere else. Everything that reaches further (Base,
+// Manifests, WorkspaceTypes) is applied by the installer of the platform,
+// the one holder of kcp admin.
 type Component struct {
 	// Name is the component's name, such as "account-operator".
 	Name string
-	// Base is the manifest tree installed whether the component is switched
-	// on or not: the APIs other components are built against. Nil for none.
+	// Base is the manifest tree the installer applies whether the component
+	// is switched on or not: the APIs other components are built against.
+	// Nil for none.
 	Base fs.FS
-	// Manifests is the manifest tree installed when the component is
-	// switched on. Nil for none.
+	// Manifests is the manifest tree the installer applies when the
+	// component is switched on: what it needs outside its workspace
+	// (bindings in :root:orgs), and objects that are rendered with settings
+	// of the installation or belong to a component that cannot talk to kcp
+	// (a frontend). Nil for none.
 	Manifests fs.FS
+	// Init is the manifest tree the component installs itself when it is
+	// switched on (see Init): its APIExports with their schemas, endpoint
+	// slices and bindings, its webhooks. It holds "NN-platform-mesh-system"
+	// directories only. Nil for a component that installs nothing itself.
+	Init fs.FS
 	// WorkspaceTypes is what the component adds to WorkspaceTypes of the
 	// platform when it is switched on, by the name of the type.
 	WorkspaceTypes map[string]WorkspaceTypePatch
+}
+
+// Wiring returns c without what it installs itself. Compose it instead of c
+// in an installation whose components run their init.
+func (c Component) Wiring() Component {
+	c.Init = nil
+	return c
 }
 
 // WorkspaceTypePatch is what a component adds to a WorkspaceType that another
@@ -73,7 +95,7 @@ const SystemWorkspace = RootWorkspace + ":platform-mesh-system"
 // changes whenever the API does, so read it here instead of copying it.
 func (c Component) Schema(export, resource string) (string, error) {
 	var name string
-	err := Walk(Union(c.Base, c.Manifests), ".", RootWorkspace, nil, func(_, _ string, obj *unstructured.Unstructured) error {
+	err := Walk(Union(c.Base, c.Manifests, c.Init), ".", RootWorkspace, nil, func(_, _ string, obj *unstructured.Unstructured) error {
 		if obj.GetKind() != "APIExport" || obj.GetName() != export {
 			return nil
 		}
@@ -101,8 +123,12 @@ const (
 
 // Compose returns the manifest tree of a platform with components: the
 // platform tree, the Base of every component, and for the components
-// enabled says are switched on their Manifests and WorkspaceTypes patches.
-// A nil enabled switches every component on.
+// enabled says are switched on their Manifests, Init and WorkspaceTypes
+// patches. A nil enabled switches every component on.
+//
+// With the Init in it the tree is a whole installation, for an installer
+// that does everything itself. Where the components run their init, compose
+// their Wiring.
 //
 // The WorkspaceTypes are patched in the tree itself, so whoever reads the
 // result sees the types as they are applied.
@@ -114,7 +140,7 @@ func Compose(platform fs.FS, components []Component, enabled func(name string) b
 		if enabled != nil && !enabled(c.Name) {
 			continue
 		}
-		layers = append(layers, c.Manifests)
+		layers = append(layers, c.Manifests, c.Init)
 		for name, patch := range c.WorkspaceTypes {
 			patches[name] = append(patches[name], patch)
 		}

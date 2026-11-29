@@ -177,8 +177,15 @@ func (r *ProvidersecretSubroutine) Process(
 		log.Error().Err(err).Msg("Failed to build kubeconfig")
 		return subroutines.OK(), gcerrors.Wrap(err, "Failed to build kubeconfig")
 	}
+	// With the components running their init, KcpSetup writes their
+	// kubeconfigs: an identity of their own in place of kcp admin.
+	ownedByKcpSetup := componentKubeconfigSecrets(instance, &operatorCfg)
 	hasScoped := false
 	for _, pc := range providers {
+		if ownedByKcpSetup[pc.Secret] {
+			hasScoped = true
+			continue
+		}
 		if _, connErr := r.HandleProviderConnection(ctx, instance, pc, cfg); connErr != nil {
 			log.Error().Err(connErr).Msg("Failed to handle provider connection")
 			return subroutines.OK(), connErr
