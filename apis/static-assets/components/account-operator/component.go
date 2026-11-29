@@ -21,7 +21,7 @@ import (
 	"embed"
 	"encoding/base64"
 
-	pmbootstrap "go.platform-mesh.io/apis/bootstrap"
+	pmbootstrap "go.platform-mesh.io/golang-commons/bootstrap"
 )
 
 //go:embed manifests init

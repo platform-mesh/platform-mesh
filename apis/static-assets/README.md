@@ -11,7 +11,7 @@ components and their tests embed from here instead of keeping copies.
   below. Files in `kcp/` target `root`; each `NN-<name>/` subdirectory
   targets the workspace `<name>` and is applied in `NN` order.
 - `components/<component>/`: what one component needs inside kcp, next to
-  the `pmbootstrap.Component` that describes it (see `apis/bootstrap`). The
+  the `pmbootstrap.Component` that describes it (see `golang-commons/bootstrap`). The
   directories are laid out like `kcp/` and split by who installs them:
   - `init/`: the component's own objects in its workspace,
     `root:platform-mesh-system` (its APIExports with their schemas, endpoint

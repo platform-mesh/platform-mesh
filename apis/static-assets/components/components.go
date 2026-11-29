@@ -20,7 +20,6 @@ limitations under the License.
 package components
 
 import (
-	pmbootstrap "go.platform-mesh.io/apis/bootstrap"
 	accountoperator "go.platform-mesh.io/apis/static-assets/components/account-operator"
 	extensionmanageroperator "go.platform-mesh.io/apis/static-assets/components/extension-manager-operator"
 	iamui "go.platform-mesh.io/apis/static-assets/components/iam-ui"
@@ -30,6 +29,7 @@ import (
 	"go.platform-mesh.io/apis/static-assets/components/portal"
 	provideroperator "go.platform-mesh.io/apis/static-assets/components/provider-operator"
 	terminalcontrollermanager "go.platform-mesh.io/apis/static-assets/components/terminal-controller-manager"
+	pmbootstrap "go.platform-mesh.io/golang-commons/bootstrap"
 )
 
 // All returns every component. The order is the order in which they add to

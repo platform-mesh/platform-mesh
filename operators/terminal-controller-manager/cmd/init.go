@@ -17,8 +17,8 @@ limitations under the License.
 package cmd
 
 import (
-	"go.platform-mesh.io/apis/bootstrap/initcmd"
 	terminalcontrollermanager "go.platform-mesh.io/apis/static-assets/components/terminal-controller-manager"
+	"go.platform-mesh.io/golang-commons/bootstrap/initcmd"
 )
 
 func init() {

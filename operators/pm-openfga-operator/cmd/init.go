@@ -17,8 +17,8 @@ limitations under the License.
 package cmd
 
 import (
-	"go.platform-mesh.io/apis/bootstrap/initcmd"
 	pmopenfgaoperator "go.platform-mesh.io/apis/static-assets/components/pm-openfga-operator"
+	"go.platform-mesh.io/golang-commons/bootstrap/initcmd"
 )
 
 func init() {

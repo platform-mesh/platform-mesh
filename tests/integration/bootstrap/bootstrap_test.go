@@ -15,7 +15,7 @@ limitations under the License.
 */
 
 // Package bootstrap_test installs Platform Mesh into a kcp the way a
-// component bootstrapping itself does: with apis/bootstrap, from the
+// component bootstrapping itself does: with golang-commons/bootstrap, from the
 // manifests the components ship.
 package bootstrap_test
 
@@ -32,12 +32,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	pmbootstrap "go.platform-mesh.io/apis/bootstrap"
 	accountoperator "go.platform-mesh.io/apis/static-assets/components/account-operator"
 	pmkeycloakoperator "go.platform-mesh.io/apis/static-assets/components/pm-keycloak-operator"
 	pmopenfgaoperator "go.platform-mesh.io/apis/static-assets/components/pm-openfga-operator"
 	terminalcontrollermanager "go.platform-mesh.io/apis/static-assets/components/terminal-controller-manager"
 	kcpmanifests "go.platform-mesh.io/apis/static-assets/kcp"
+	pmbootstrap "go.platform-mesh.io/golang-commons/bootstrap"
 	"go.platform-mesh.io/platform-mesh/tests/framework/kcp"
 
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"

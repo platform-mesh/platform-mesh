@@ -19,8 +19,8 @@ package config
 import (
 	"github.com/spf13/pflag"
 
-	pmbootstrap "go.platform-mesh.io/apis/bootstrap"
 	extensionmanageroperator "go.platform-mesh.io/apis/static-assets/components/extension-manager-operator"
+	pmbootstrap "go.platform-mesh.io/golang-commons/bootstrap"
 )
 
 // Config is the configuration of the contentconfigurations virtual workspace.

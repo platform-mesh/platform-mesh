@@ -24,11 +24,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	pmbootstrap "go.platform-mesh.io/apis/bootstrap"
 	pmkeycloakoperator "go.platform-mesh.io/apis/static-assets/components/pm-keycloak-operator"
 	pmopenfgaoperator "go.platform-mesh.io/apis/static-assets/components/pm-openfga-operator"
 	terminalcontrollermanager "go.platform-mesh.io/apis/static-assets/components/terminal-controller-manager"
 	kcpmanifests "go.platform-mesh.io/apis/static-assets/kcp"
+	pmbootstrap "go.platform-mesh.io/golang-commons/bootstrap"
 	"go.platform-mesh.io/platform-mesh/tests/framework/scheme"
 	"go.platform-mesh.io/platform-mesh/tests/framework/wait"
 

@@ -21,8 +21,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"go.platform-mesh.io/apis/bootstrap/initcmd"
 	accountoperator "go.platform-mesh.io/apis/static-assets/components/account-operator"
+	"go.platform-mesh.io/golang-commons/bootstrap/initcmd"
 )
 
 func init() {

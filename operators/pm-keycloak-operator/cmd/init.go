@@ -21,8 +21,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"go.platform-mesh.io/apis/bootstrap/initcmd"
 	pmkeycloakoperator "go.platform-mesh.io/apis/static-assets/components/pm-keycloak-operator"
+	"go.platform-mesh.io/golang-commons/bootstrap/initcmd"
 )
 
 func init() {

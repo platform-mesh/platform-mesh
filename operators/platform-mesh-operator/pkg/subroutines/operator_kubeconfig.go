@@ -19,8 +19,8 @@ package subroutines
 import (
 	"context"
 
-	pmbootstrap "go.platform-mesh.io/apis/bootstrap"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+	pmbootstrap "go.platform-mesh.io/golang-commons/bootstrap"
 	"go.platform-mesh.io/golang-commons/errors"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/platform-mesh-operator/internal/config"

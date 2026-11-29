@@ -32,10 +32,10 @@ import (
 	fluxcdv1 "github.com/fluxcd/source-controller/api/v1beta2"
 	"github.com/rs/zerolog/log"
 
-	pmbootstrap "go.platform-mesh.io/apis/bootstrap"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmkeycloakv1alpha1 "go.platform-mesh.io/apis/keycloak/v1alpha1"
 	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
+	pmbootstrap "go.platform-mesh.io/golang-commons/bootstrap"
 	pmconfig "go.platform-mesh.io/golang-commons/config"
 	"go.platform-mesh.io/golang-commons/errors"
 	"go.platform-mesh.io/golang-commons/logger"

@@ -30,7 +30,7 @@ import (
 	"github.com/go-logr/logr/funcr"
 	"github.com/spf13/cobra"
 
-	pmbootstrap "go.platform-mesh.io/apis/bootstrap"
+	pmbootstrap "go.platform-mesh.io/golang-commons/bootstrap"
 
 	"k8s.io/client-go/tools/clientcmd"
 )

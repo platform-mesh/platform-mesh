@@ -24,9 +24,9 @@ import (
 	"embed"
 	"io/fs"
 
-	pmbootstrap "go.platform-mesh.io/apis/bootstrap"
 	"go.platform-mesh.io/apis/static-assets/components"
 	terminalcontrollermanager "go.platform-mesh.io/apis/static-assets/components/terminal-controller-manager"
+	pmbootstrap "go.platform-mesh.io/golang-commons/bootstrap"
 )
 
 // Platform holds the manifests no component owns: the workspaces

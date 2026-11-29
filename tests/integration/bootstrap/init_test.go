@@ -23,7 +23,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sync/errgroup"
 
-	pmbootstrap "go.platform-mesh.io/apis/bootstrap"
 	accountoperator "go.platform-mesh.io/apis/static-assets/components/account-operator"
 	extensionmanageroperator "go.platform-mesh.io/apis/static-assets/components/extension-manager-operator"
 	pmkeycloakoperator "go.platform-mesh.io/apis/static-assets/components/pm-keycloak-operator"
@@ -31,6 +30,7 @@ import (
 	"go.platform-mesh.io/apis/static-assets/components/portal"
 	terminalcontrollermanager "go.platform-mesh.io/apis/static-assets/components/terminal-controller-manager"
 	kcpmanifests "go.platform-mesh.io/apis/static-assets/kcp"
+	pmbootstrap "go.platform-mesh.io/golang-commons/bootstrap"
 	"go.platform-mesh.io/platform-mesh/tests/framework/kcp"
 
 	corev1 "k8s.io/api/core/v1"

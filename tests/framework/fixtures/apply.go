@@ -27,7 +27,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	pmbootstrap "go.platform-mesh.io/apis/bootstrap"
+	pmbootstrap "go.platform-mesh.io/golang-commons/bootstrap"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"

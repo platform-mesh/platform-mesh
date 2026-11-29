@@ -20,7 +20,7 @@ package marketplaceui
 import (
 	"embed"
 
-	pmbootstrap "go.platform-mesh.io/apis/bootstrap"
+	pmbootstrap "go.platform-mesh.io/golang-commons/bootstrap"
 )
 
 //go:embed manifests

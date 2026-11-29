@@ -27,10 +27,10 @@ import (
 	"strings"
 	"testing"
 
-	pmbootstrap "go.platform-mesh.io/apis/bootstrap"
 	pmkeycloakoperator "go.platform-mesh.io/apis/static-assets/components/pm-keycloak-operator"
 	pmopenfgaoperator "go.platform-mesh.io/apis/static-assets/components/pm-openfga-operator"
 	terminalcontrollermanager "go.platform-mesh.io/apis/static-assets/components/terminal-controller-manager"
+	pmbootstrap "go.platform-mesh.io/golang-commons/bootstrap"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
