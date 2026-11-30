@@ -19,7 +19,10 @@ def _wait(c, ctx):
     # PlatformMesh readiness needs PostgreSQL; only wait for the CR to be applied.
     gate(
         c.name,
-        [wait("secret/cnpg-keycloak-user secret/cnpg-openfga-user", "create", timeout="3m")],
+        [
+            wait("secret/cnpg-keycloak-user", "create", timeout="3m"),
+            wait("secret/cnpg-openfga-user", "create", timeout="3m"),
+        ],
         [ctx.deployed("platformmesh")],
         c.label,
     )
