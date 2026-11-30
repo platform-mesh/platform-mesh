@@ -35,8 +35,9 @@ import (
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	mccontext "sigs.k8s.io/multicluster-runtime/pkg/context"
-	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 
+	kcpcore "github.com/kcp-dev/sdk/apis/core"
+	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 )
 
@@ -119,6 +120,7 @@ func TestFinalize(t *testing.T) {
 			}
 			mgr.EXPECT().ClusterFromContext(mock.Anything).Return(cluster, nil)
 			cluster.EXPECT().GetClient().Return(cl)
+			cluster.EXPECT().GetAPIReader().Return(placementReader(t, "root:orgs"))
 
 			s := workspacetype.New(mgr)
 
@@ -174,6 +176,7 @@ func TestProcess(t *testing.T) {
 			}
 			mgr.EXPECT().ClusterFromContext(mock.Anything).Return(cluster, nil)
 			cluster.EXPECT().GetClient().Return(cl)
+			cluster.EXPECT().GetAPIReader().Return(placementReader(t, "root:orgs"))
 
 			s := workspacetype.New(mgr)
 
@@ -217,6 +220,7 @@ func TestProcess_PreservesAuthenticationConfigurations(t *testing.T) {
 	mgr := mocks.NewManager(t)
 	mgr.EXPECT().ClusterFromContext(mock.Anything).Return(cluster, nil)
 	cluster.EXPECT().GetClient().Return(fakeClient)
+	cluster.EXPECT().GetAPIReader().Return(placementReader(t, "root:orgs"))
 
 	s := workspacetype.New(mgr)
 
@@ -244,11 +248,11 @@ func TestWorkspaceTypesWithoutPathAlias(t *testing.T) {
 	require.NoError(t, kcptenancyv1alpha1.AddToScheme(scheme))
 	client := fake.NewClientBuilder().WithScheme(scheme).Build()
 	cluster := mocks.NewCluster(t)
-	cluster.EXPECT().GetClient().Return(client)
+	cluster.EXPECT().GetClient().Return(client).Twice()
+	cluster.EXPECT().GetAPIReader().Return(placementReader(t, "root:orgs")).Twice()
 	mgr := mocks.NewManager(t)
 	ctx := mccontext.WithCluster(t.Context(), "orgs-generated-id")
-	mgr.EXPECT().ClusterFromContext(ctx).Return(cluster, nil).Maybe()
-	mgr.EXPECT().GetCluster(mock.Anything, multicluster.ClusterName("root:orgs")).Return(nil, errors.New("cluster not found")).Maybe()
+	mgr.EXPECT().ClusterFromContext(ctx).Return(cluster, nil).Twice()
 	account := &pmcorev1alpha1.Account{
 		ObjectMeta: metav1.ObjectMeta{Name: "org-a"},
 		Spec:       pmcorev1alpha1.AccountSpec{Type: pmcorev1alpha1.AccountTypeOrg},
@@ -264,4 +268,49 @@ func TestWorkspaceTypesWithoutPathAlias(t *testing.T) {
 	var remaining kcptenancyv1alpha1.WorkspaceTypeList
 	require.NoError(t, client.List(ctx, &remaining))
 	assert.Empty(t, remaining.Items)
+}
+
+func placementReader(t *testing.T, path string) ctrlruntimeclient.Reader {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	require.NoError(t, kcpcorev1alpha1.AddToScheme(scheme))
+	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(&kcpcorev1alpha1.LogicalCluster{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        kcpcorev1alpha1.LogicalClusterName,
+			Annotations: map[string]string{kcpcore.LogicalClusterPathAnnotationKey: path},
+		},
+	}).Build()
+}
+
+func TestWorkspaceTypesRequireOrgPlacement(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		path          string
+		errorText     string
+		finalizeError bool
+	}{
+		{name: "outside root:orgs", path: "root:other", errorText: "root:other"},
+		{name: "missing path", errorText: kcpcore.LogicalClusterPathAnnotationKey, finalizeError: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cluster := mocks.NewCluster(t)
+			cluster.EXPECT().GetAPIReader().Return(placementReader(t, test.path)).Twice()
+			mgr := mocks.NewManager(t)
+			mgr.EXPECT().ClusterFromContext(mock.Anything).Return(cluster, nil).Twice()
+			account := &pmcorev1alpha1.Account{
+				ObjectMeta: metav1.ObjectMeta{Name: "org-a"},
+				Spec:       pmcorev1alpha1.AccountSpec{Type: pmcorev1alpha1.AccountTypeOrg},
+			}
+			// No writable client may be obtained for an invalid or unknown placement.
+			s := workspacetype.New(mgr)
+			_, err := s.Process(t.Context(), account)
+			require.ErrorContains(t, err, test.errorText)
+			_, err = s.Finalize(t.Context(), account)
+			if test.finalizeError {
+				require.ErrorContains(t, err, test.errorText)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
 }

@@ -18,6 +18,7 @@ package workspacetype
 
 import (
 	"context"
+	"errors"
 	"maps"
 
 	"go.platform-mesh.io/account-operator/internal/metrics"
@@ -46,7 +47,6 @@ const (
 	rootWorkspace                = "root"
 	rootAccountWorkspaceTypeName = "account"
 	rootOrgsWorkspaceTypeName    = "orgs"
-	orgsWorkspacePath            = "root:orgs"
 )
 
 type WorkspaceTypeSubroutine struct {
@@ -71,6 +71,9 @@ func (w *WorkspaceTypeSubroutine) Process(ctx context.Context, obj ctrlruntimecl
 	// engaged cluster from the request; path aliases are only best effort.
 	orgsCluster, err := w.mgr.ClusterFromContext(ctx)
 	if err != nil {
+		return subroutines.OK(), err
+	}
+	if err := util.CheckOrgPlacement(ctx, orgsCluster.GetAPIReader()); err != nil {
 		return subroutines.OK(), err
 	}
 	orgsClusterClient := orgsCluster.GetClient()
@@ -126,6 +129,12 @@ func (w *WorkspaceTypeSubroutine) Finalize(ctx context.Context, obj ctrlruntimec
 	if err != nil {
 		return subroutines.OK(), err
 	}
+	if err := util.CheckOrgPlacement(ctx, orgsCluster.GetAPIReader()); err != nil {
+		if errors.Is(err, util.ErrOutsideOrgsWorkspace) {
+			return subroutines.OK(), nil
+		}
+		return subroutines.OK(), err
+	}
 	orgsClusterClient := orgsCluster.GetClient()
 
 	orgWorkspaceTypeName := util.GetWorkspaceTypeName(instance.Name, instance.Spec.Type)
@@ -175,7 +184,7 @@ func generateOrgWorkspaceType(orgWorkspaceTypeName, accountWorkspaceTypeName, or
 			},
 			DefaultChildWorkspaceType: &kcptenancyv1alpha1.WorkspaceTypeReference{
 				Name: kcptenancyv1alpha1.WorkspaceTypeName(accountWorkspaceTypeName),
-				Path: orgsWorkspacePath,
+				Path: util.OrgsWorkspacePath,
 			},
 			LimitAllowedParents: &kcptenancyv1alpha1.WorkspaceTypeSelector{
 				Types: []kcptenancyv1alpha1.WorkspaceTypeReference{
@@ -189,7 +198,7 @@ func generateOrgWorkspaceType(orgWorkspaceTypeName, accountWorkspaceTypeName, or
 				Types: []kcptenancyv1alpha1.WorkspaceTypeReference{
 					{
 						Name: kcptenancyv1alpha1.WorkspaceTypeName(accountWorkspaceTypeName),
-						Path: orgsWorkspacePath,
+						Path: util.OrgsWorkspacePath,
 					},
 				},
 			},
@@ -210,17 +219,17 @@ func generateAccountWorkspaceType(orgWorkspaceTypeName, accountWorkspaceTypeName
 				},
 			},
 			DefaultChildWorkspaceType: &kcptenancyv1alpha1.WorkspaceTypeReference{
-				Name: kcptenancyv1alpha1.WorkspaceTypeName(accountWorkspaceTypeName), Path: orgsWorkspacePath,
+				Name: kcptenancyv1alpha1.WorkspaceTypeName(accountWorkspaceTypeName), Path: util.OrgsWorkspacePath,
 			},
 			LimitAllowedParents: &kcptenancyv1alpha1.WorkspaceTypeSelector{
 				Types: []kcptenancyv1alpha1.WorkspaceTypeReference{
 					{
 						Name: kcptenancyv1alpha1.WorkspaceTypeName(orgWorkspaceTypeName),
-						Path: orgsWorkspacePath,
+						Path: util.OrgsWorkspacePath,
 					},
 					{
 						Name: kcptenancyv1alpha1.WorkspaceTypeName(accountWorkspaceTypeName),
-						Path: orgsWorkspacePath,
+						Path: util.OrgsWorkspacePath,
 					},
 				},
 			},
@@ -228,7 +237,7 @@ func generateAccountWorkspaceType(orgWorkspaceTypeName, accountWorkspaceTypeName
 				Types: []kcptenancyv1alpha1.WorkspaceTypeReference{
 					{
 						Name: kcptenancyv1alpha1.WorkspaceTypeName(accountWorkspaceTypeName),
-						Path: orgsWorkspacePath,
+						Path: util.OrgsWorkspacePath,
 					},
 				},
 			},
