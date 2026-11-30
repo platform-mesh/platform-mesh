@@ -31,8 +31,6 @@ func TestPreserveProfileCredentials(t *testing.T) {
 components:
   services:
     infra:
-      imageResources:
-      - credentials-image
       values:
         keycloak:
           operator:
@@ -50,6 +48,10 @@ components:
               password: ''
             openfga:
               password: ''
+    openfga:
+      values:
+        datastore:
+          existingSecret: cnpg-openfga-user
     pm-keycloak-operator:
       values:
         keycloakSecret: keycloak-initial-admin
@@ -120,8 +122,6 @@ components:
 components:
   services:
     infra:
-      imageResources:
-      - credentials-image
       values:
         keycloak:
           operator:
@@ -139,6 +139,10 @@ components:
               password: ''
             openfga:
               password: ''
+    openfga:
+      values:
+        datastore:
+          existingSecret: cnpg-openfga-user
     pm-keycloak-operator:
       values:
         keycloakSecret: keycloak-initial-admin
@@ -156,6 +160,33 @@ components:
             admin:
               username: unused
 `, unchanged: true, wantError: false, expected: map[string]any{}},
+		{name: "supplied CNPG secrets and generation policy survive replacement", installed: `
+components:
+  services:
+    infra:
+      values:
+        credentials:
+          enabled: false
+        cnpg:
+          roles:
+            keycloak:
+              username: supplied-keycloak
+              existingSecret: external-keycloak
+            openfga:
+              username: supplied-openfga
+              existingSecret: external-openfga
+    openfga:
+      values:
+        datastore:
+          existingSecret: external-openfga
+`, expected: map[string]any{
+			"components.services.infra.values.credentials.enabled":                false,
+			"components.services.infra.values.cnpg.roles.keycloak.username":       "supplied-keycloak",
+			"components.services.infra.values.cnpg.roles.keycloak.existingSecret": "external-keycloak",
+			"components.services.infra.values.cnpg.roles.openfga.username":        "supplied-openfga",
+			"components.services.infra.values.cnpg.roles.openfga.existingSecret":  "external-openfga",
+			"components.services.openfga.values.datastore.existingSecret":         "external-openfga",
+		}},
 		{name: "invalid profile fails before replacement", installed: `components: [`, unchanged: false, wantError: true, expected: map[string]any{}},
 	}
 	for _, tt := range tests {

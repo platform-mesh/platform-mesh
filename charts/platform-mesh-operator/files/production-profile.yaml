@@ -58,15 +58,6 @@ data:
               artifact: image
               for: infra
               path: keycloak.operator.image.tag
-          - name: credentials-image
-            resource: credentials-image
-            resourceName: credentials-image
-            absoluteReferencePath: [{name: infra}, {name: image}]
-            annotations:
-              repo: oci
-              artifact: image
-              for: infra
-              path: credentials.image.tag
           - name: busybox-image
             resource: busybox-image
             resourceName: busybox-image

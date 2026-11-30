@@ -20,19 +20,13 @@ Infrastructure dependencies for a Platform Mesh installation (kcp, Keycloak, cer
 | cnpg.databases[1].name | string | `"openfga"` |  |
 | cnpg.databases[1].owner | string | `"openfga"` |  |
 | cnpg.enabled | bool | `false` |  |
+| cnpg.roles.keycloak.existingSecret | string | `""` | Supplied Secret with username/password keys. Disables generation for this role; cannot be combined with password. |
 | cnpg.roles.keycloak.password | string | `""` | Password override. Empty requires a supplied role Secret unless credentials.enabled is true. |
 | cnpg.roles.keycloak.username | string | `"keycloak"` | PostgreSQL username for Keycloak. Written to the cnpg-keycloak-user secret. |
+| cnpg.roles.openfga.existingSecret | string | `""` | Supplied Secret with username/password keys. Also set the OpenFGA service's datastore.existingSecret to this name. |
 | cnpg.roles.openfga.password | string | `""` | Password override. Empty requires a supplied role Secret unless credentials.enabled is true. |
 | cnpg.roles.openfga.username | string | `"openfga"` | PostgreSQL username for OpenFGA. Written to the cnpg-openfga-user secret. |
-| credentials.enabled | bool | `false` | Opt in to generating missing CNPG role credential Secrets before PostgreSQL starts. Otherwise supply database Secrets externally. Enabled by the kind profile. |
-| credentials.image.digest | string | `"sha256:8373231e1e906ddfb457748bfc032c4c06ada8c759b7b62d9c73ec2a3c56e710"` | Credential bootstrap image digest (when set, overrides tag) |
-| credentials.image.registry | string | `"docker.io"` | Credential bootstrap image registry |
-| credentials.image.repository | string | `"library/python"` | Credential bootstrap image repository (without registry) |
-| credentials.image.tag | string | `"3.14.0-alpine3.22"` | Credential bootstrap image tag |
-| credentials.resources.limits.cpu | string | `"100m"` |  |
-| credentials.resources.limits.memory | string | `"64Mi"` |  |
-| credentials.resources.requests.cpu | string | `"10m"` |  |
-| credentials.resources.requests.memory | string | `"32Mi"` |  |
+| credentials.enabled | bool | `false` | Let platform-mesh-operator generate missing CNPG role Secrets. Enabled by the kind profile; has no effect when installing this chart directly. |
 | dex.enabled | bool | `false` | Enable Dex as a local upstream OIDC identity provider |
 | dex.expiry | object | `{}` | Dex `expiry` settings (token lifetimes, refresh token rotation), rendered as given (default: Dex defaults) |
 | dex.extraStaticClients | list | `[]` | Further static clients, rendered as given. A client with `public: true` needs no secret and accepts any `http://localhost` redirect, which is what kubectl logs in with (default: none) |

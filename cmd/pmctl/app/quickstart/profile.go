@@ -67,7 +67,7 @@ func preserveProfileCredentials(installed, replacement string) (string, error) {
 			return "", err
 		}
 	}
-	for _, field := range []string{"keycloak.operator.db.password", "keycloak.operator.db.existingSecret"} {
+	for _, field := range []string{"credentials.enabled", "keycloak.operator.db.password", "keycloak.operator.db.existingSecret"} {
 		if err := copyField(infra+field, infra+field); err != nil {
 			return "", err
 		}
@@ -86,22 +86,22 @@ func preserveProfileCredentials(installed, replacement string) (string, error) {
 		return "", err
 	}
 	for role := range roles {
-		path := infra + "cnpg.roles." + role + ".password"
-		if err := copyField(path, path); err != nil {
-			return "", err
-		}
-		password, _, err := unstructured.NestedString(old, strings.Split(path, ".")...)
-		if err != nil {
-			return "", err
-		}
-		if password != "" {
-			username := infra + "cnpg.roles." + role + ".username"
-			if err := copyField(username, username); err != nil {
+		for _, field := range []string{"password", "existingSecret", "username"} {
+			path := infra + "cnpg.roles." + role + "." + field
+			if err := copyField(path, path); err != nil {
 				return "", err
 			}
 		}
 	}
 	const services = "components.services."
+	if _, found, err := unstructured.NestedMap(next, "components", "services", "openfga"); err != nil {
+		return "", err
+	} else if found {
+		path := services + "openfga.values.datastore.existingSecret"
+		if err := copyField(path, path); err != nil {
+			return "", err
+		}
+	}
 	consumer := "pm-keycloak-operator"
 	if _, found, err := unstructured.NestedMap(old, "components", "services", consumer); err != nil {
 		return "", err

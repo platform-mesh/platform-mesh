@@ -16,24 +16,8 @@ externalSecrets:
   enabled: false
 
 credentials:
-  # -- Opt in to generating missing CNPG role credential Secrets before PostgreSQL starts. Otherwise supply database Secrets externally. Enabled by the kind profile.
+  # -- Let platform-mesh-operator generate missing CNPG role Secrets. Enabled by the kind profile; has no effect when installing this chart directly.
   enabled: false
-  image:
-    # -- Credential bootstrap image registry
-    registry: docker.io
-    # -- Credential bootstrap image repository (without registry)
-    repository: library/python
-    # -- Credential bootstrap image tag
-    tag: 3.14.0-alpine3.22
-    # -- Credential bootstrap image digest (when set, overrides tag)
-    digest: "sha256:8373231e1e906ddfb457748bfc032c4c06ada8c759b7b62d9c73ec2a3c56e710"
-  resources:
-    requests:
-      cpu: 10m
-      memory: 32Mi
-    limits:
-      cpu: 100m
-      memory: 64Mi
 
 kcp:
   image:
@@ -400,11 +384,15 @@ cnpg:
       username: keycloak
       # -- Password override. Empty requires a supplied role Secret unless credentials.enabled is true.
       password: ""
+      # -- Supplied Secret with username/password keys. Disables generation for this role; cannot be combined with password.
+      existingSecret: ""
     openfga:
       # -- PostgreSQL username for OpenFGA. Written to the cnpg-openfga-user secret.
       username: openfga
       # -- Password override. Empty requires a supplied role Secret unless credentials.enabled is true.
       password: ""
+      # -- Supplied Secret with username/password keys. Also set the OpenFGA service's datastore.existingSecret to this name.
+      existingSecret: ""
   databases:
     - name: keycloak
       owner: keycloak

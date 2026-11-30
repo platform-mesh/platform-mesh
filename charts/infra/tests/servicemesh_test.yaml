@@ -181,6 +181,7 @@ tests:
 - it: renders the Keycloak serving path with the operator-supplied normalized port
   set:
     keycloak.operator.enabled: true
+    keycloak.operator.db.existingSecret: test-keycloak-db
     exposure.port: 8443
     exposure.normalizedPort: ":8443"
   asserts:
@@ -192,6 +193,7 @@ tests:
 - it: retains an explicit Keycloak advertised URL
   set:
     keycloak.operator.enabled: true
+    keycloak.operator.db.existingSecret: test-keycloak-db
     keycloak.operator.hostname: https://identity.example.net/keycloak
   asserts:
   - template: keycloak/keycloak.yaml

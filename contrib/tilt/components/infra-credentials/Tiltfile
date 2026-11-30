@@ -12,14 +12,22 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("../../lib/component.Tiltfile", "component", "wait")
-load("../../lib/infra.Tiltfile", "infra_objects")
+load("../../lib/component.Tiltfile", "component", "gate", "wait")
 
-# Tilt applies Helm hooks directly; wait for credentials before PostgreSQL.
+
+def _wait(c, ctx):
+    # PlatformMesh readiness needs PostgreSQL; only wait for the CR to be applied.
+    gate(
+        c.name,
+        [wait("secret/cnpg-keycloak-user secret/cnpg-openfga-user", "create", timeout="3m")],
+        [ctx.deployed("platformmesh")],
+        c.label,
+    )
+
+
 COMPONENT = component(
     name="infra-credentials",
     label="infra",
-    needs=["namespace"],
-    runtime=infra_objects(workload="infra-credentials-bootstrap"),
-    ready=[wait("job/infra-credentials-bootstrap", "condition=Complete", timeout="3m")],
+    needs=["platformmesh"],
+    runtime=_wait,
 )
