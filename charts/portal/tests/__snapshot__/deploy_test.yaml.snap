@@ -110,6 +110,7 @@ matches the snapshot:
                 - |-
                   const fs = require('node:fs'); fs.writeFileSync('/combined-ca/ca-bundle.crt', Buffer.concat([
                     fs.readFileSync('/domain-ca/ca.crt'),
+                    Buffer.from('\n'),
                     fs.readFileSync('/webhook-ca/ca.crt')
                   ]));
               command:
@@ -254,6 +255,7 @@ test hosAliases:
                 - |-
                   const fs = require('node:fs'); fs.writeFileSync('/combined-ca/ca-bundle.crt', Buffer.concat([
                     fs.readFileSync('/domain-ca/ca.crt'),
+                    Buffer.from('\n'),
                     fs.readFileSync('/webhook-ca/ca.crt')
                   ]));
               command:
