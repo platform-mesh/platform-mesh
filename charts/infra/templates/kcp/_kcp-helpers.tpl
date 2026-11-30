@@ -92,6 +92,16 @@ spec:
 
 
   replicas: {{ .etcd.replicas | default 1 }}
+{{- with .etcd.storageClass }}
+  storageClass: {{ . }}
+{{- end }}
+{{- with .etcd.storageCapacity }}
+  storageCapacity: {{ . }}
+{{- end }}
+{{- with .etcd.schedulingConstraints }}
+  schedulingConstraints:
+{{ toYaml . | indent 4 }}
+{{- end }}
 {{- end -}}
 {{- define "kcp.tlsroute" -}}
 apiVersion: gateway.networking.k8s.io/v1

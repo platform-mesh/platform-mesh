@@ -6,6 +6,8 @@ Infrastructure dependencies for a Platform Mesh installation (kcp, Keycloak, cer
 ## Values
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
+| cnpg.cluster.affinity | object | `{}` | Pod affinity of the PostgreSQL instances (CNPG Cluster spec.affinity). |
+| cnpg.cluster.failoverDelay | int | `0` | Seconds to wait before a failover after the primary fails (CNPG failoverDelay). 0 keeps the CNPG default. |
 | cnpg.cluster.image.digest | string | `""` | PostgreSQL image digest (when set, overrides tag) |
 | cnpg.cluster.image.registry | string | `"ghcr.io"` | PostgreSQL image registry |
 | cnpg.cluster.image.repository | string | `"cloudnative-pg/postgresql"` | PostgreSQL image repository (without registry) |
@@ -14,7 +16,11 @@ Infrastructure dependencies for a Platform Mesh installation (kcp, Keycloak, cer
 | cnpg.cluster.name | string | `"platform-mesh-pg"` |  |
 | cnpg.cluster.postgresql.maxConnections | string | `"200"` |  |
 | cnpg.cluster.postgresql.sharedBuffers | string | `"128MB"` |  |
+| cnpg.cluster.smartShutdownTimeout | int | `0` | Seconds for a smart shutdown before a fast shutdown (CNPG smartShutdownTimeout). 0 keeps the CNPG default. |
+| cnpg.cluster.stopDelay | int | `0` | Seconds to wait for an instance to stop (CNPG stopDelay). 0 keeps the CNPG default. |
 | cnpg.cluster.storage.size | string | `"2Gi"` |  |
+| cnpg.cluster.switchoverDelay | int | `0` | Seconds the primary has to shut down during a switchover (CNPG switchoverDelay). 0 keeps the CNPG default. |
+| cnpg.cluster.topologySpreadConstraints | list | `[]` | Topology spread constraints of the PostgreSQL instances. |
 | cnpg.databases[0].name | string | `"keycloak"` |  |
 | cnpg.databases[0].owner | string | `"keycloak"` |  |
 | cnpg.databases[1].name | string | `"openfga"` |  |
@@ -126,11 +132,14 @@ Infrastructure dependencies for a Platform Mesh installation (kcp, Keycloak, cer
 | kcp.etcd.resources.limits.memory | string | `"1Gi"` |  |
 | kcp.etcd.resources.requests.cpu | string | `"100m"` |  |
 | kcp.etcd.resources.requests.memory | string | `"200Mi"` |  |
+| kcp.etcd.schedulingConstraints | object | `{}` | Placement of the etcd members, passed to the Etcd spec.schedulingConstraints (affinity, topologySpreadConstraints). For example spread three members over three zones. |
 | kcp.etcd.serverPort | int | `2380` |  |
 | kcp.etcd.service.name | string | `"etcd-kcp-client"` |  |
 | kcp.etcd.service.port | int | `2379` |  |
 | kcp.etcd.sharedConfig.autoCompactionMode | string | `"periodic"` |  |
 | kcp.etcd.sharedConfig.autoCompactionRetention | string | `"30m"` |  |
+| kcp.etcd.storageCapacity | string | `""` | Size of the etcd volumes, for example 16Gi. Empty uses the etcd-druid default. |
+| kcp.etcd.storageClass | string | `""` | Storage class of the etcd volumes. Empty uses the cluster default. |
 | kcp.external.port | string | `nil` | External port override; when unset, uses exposure.port. |
 | kcp.frontProxy.additionalPathMappings[0].backend | string | `"https://extension-manager-virtual-workspace.platform-mesh-system:8443"` |  |
 | kcp.frontProxy.additionalPathMappings[0].backend_server_ca | string | `"/etc/kcp/tls/ca/tls.crt"` |  |
@@ -195,6 +204,7 @@ Infrastructure dependencies for a Platform Mesh installation (kcp, Keycloak, cer
 | keycloak.operator.resources.limits.memory | string | `"2Gi"` |  |
 | keycloak.operator.resources.requests.cpu | string | `"750m"` |  |
 | keycloak.operator.resources.requests.memory | string | `"1Gi"` |  |
+| keycloak.operator.scheduling | object | `{}` | Placement of the Keycloak pods, passed to the Keycloak spec.scheduling (affinity, topologySpreadConstraints, tolerations, priorityClassName). |
 | keycloak.operator.waitForDb.image.digest | string | `""` | wait-for-db init container image digest (when set, overrides tag) |
 | keycloak.operator.waitForDb.image.registry | string | `"docker.io"` | wait-for-db init container image registry |
 | keycloak.operator.waitForDb.image.repository | string | `"library/busybox"` | wait-for-db init container image repository (without registry) |

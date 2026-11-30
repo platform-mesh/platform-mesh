@@ -107,6 +107,13 @@ kcp:
       autoCompactionMode: periodic
       autoCompactionRetention: "30m"
     replicas: 1
+    # -- Storage class of the etcd volumes. Empty uses the cluster default.
+    storageClass: ""
+    # -- Size of the etcd volumes, for example 16Gi. Empty uses the etcd-druid default.
+    storageCapacity: ""
+    # -- Placement of the etcd members, passed to the Etcd spec.schedulingConstraints
+    # (affinity, topologySpreadConstraints). For example spread three members over three zones.
+    schedulingConstraints: {}
 
   cacheServer:
     name: cache-server
@@ -206,6 +213,9 @@ keycloak:
     enabled: false
     # -- Number of Keycloak instances
     instances: 1
+    # -- Placement of the Keycloak pods, passed to the Keycloak spec.scheduling
+    # (affinity, topologySpreadConstraints, tolerations, priorityClassName).
+    scheduling: {}
     image:
       # -- Keycloak image registry
       registry: ghcr.io
@@ -373,6 +383,18 @@ cnpg:
     instances: 2
     storage:
       size: 2Gi
+    # -- Pod affinity of the PostgreSQL instances (CNPG Cluster spec.affinity).
+    affinity: {}
+    # -- Topology spread constraints of the PostgreSQL instances.
+    topologySpreadConstraints: []
+    # -- Seconds to wait before a failover after the primary fails (CNPG failoverDelay). 0 keeps the CNPG default.
+    failoverDelay: 0
+    # -- Seconds for a smart shutdown before a fast shutdown (CNPG smartShutdownTimeout). 0 keeps the CNPG default.
+    smartShutdownTimeout: 0
+    # -- Seconds to wait for an instance to stop (CNPG stopDelay). 0 keeps the CNPG default.
+    stopDelay: 0
+    # -- Seconds the primary has to shut down during a switchover (CNPG switchoverDelay). 0 keeps the CNPG default.
+    switchoverDelay: 0
     postgresql:
       maxConnections: "200"
       sharedBuffers: "128MB"

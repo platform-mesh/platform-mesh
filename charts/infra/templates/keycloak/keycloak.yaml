@@ -7,6 +7,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
 spec:
   instances: {{ .Values.keycloak.operator.instances }}
+  {{- with .Values.keycloak.operator.scheduling }}
+  scheduling:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   image: {{ include "common.image" (dict "Values" (dict "image" .Values.keycloak.operator.image) "Chart" .Chart) }}
   db:
     vendor: postgres

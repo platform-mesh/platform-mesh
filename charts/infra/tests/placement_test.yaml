@@ -1,0 +1,129 @@
+set:
+  exposure.baseDomain: example.com
+  exposure.gatewayClassName: traefik
+# yaml-language-server: $schema=https://raw.githubusercontent.com/helm-unittest/helm-unittest/main/schema/helm-testsuite.json
+suite: Test placement, storage and failover inputs
+release:
+  name: infra
+  namespace: platform-mesh-system
+tests:
+
+- it: renders no placement on the root shard etcd by default
+  templates:
+    - kcp/root-shard.yaml
+  documentSelector:
+    path: kind
+    value: Etcd
+  asserts:
+    - notExists:
+        path: spec.schedulingConstraints
+    - notExists:
+        path: spec.storageClass
+    - notExists:
+        path: spec.storageCapacity
+
+- it: passes placement and storage to the root shard etcd
+  templates:
+    - kcp/root-shard.yaml
+  documentSelector:
+    path: kind
+    value: Etcd
+  set:
+    kcp.etcd.storageClass: fast
+    kcp.etcd.storageCapacity: 16Gi
+    kcp.etcd.schedulingConstraints:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+  asserts:
+    - equal:
+        path: spec.storageClass
+        value: fast
+    - equal:
+        path: spec.storageCapacity
+        value: 16Gi
+    - equal:
+        path: spec.schedulingConstraints.topologySpreadConstraints[0].topologyKey
+        value: topology.kubernetes.io/zone
+
+- it: renders no placement or failover timing on the CNPG cluster by default
+  templates:
+    - cnpg/cluster.yaml
+  set:
+    cnpg.enabled: true
+  asserts:
+    - notExists:
+        path: spec.affinity
+    - notExists:
+        path: spec.topologySpreadConstraints
+    - notExists:
+        path: spec.failoverDelay
+    - notExists:
+        path: spec.switchoverDelay
+
+- it: passes placement and failover timing to the CNPG cluster
+  templates:
+    - cnpg/cluster.yaml
+  set:
+    cnpg.enabled: true
+    cnpg.cluster.affinity:
+      enablePodAntiAffinity: true
+      topologyKey: topology.kubernetes.io/zone
+    cnpg.cluster.topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: DoNotSchedule
+    cnpg.cluster.failoverDelay: 5
+    cnpg.cluster.smartShutdownTimeout: 60
+    cnpg.cluster.stopDelay: 120
+    cnpg.cluster.switchoverDelay: 30
+  asserts:
+    - equal:
+        path: spec.affinity.topologyKey
+        value: topology.kubernetes.io/zone
+    - equal:
+        path: spec.topologySpreadConstraints[0].maxSkew
+        value: 1
+    - equal:
+        path: spec.failoverDelay
+        value: 5
+    - equal:
+        path: spec.smartShutdownTimeout
+        value: 60
+    - equal:
+        path: spec.stopDelay
+        value: 120
+    - equal:
+        path: spec.switchoverDelay
+        value: 30
+
+- it: renders no scheduling on Keycloak by default
+  templates:
+    - keycloak/keycloak.yaml
+  documentSelector:
+    path: kind
+    value: Keycloak
+  set:
+    keycloak.operator.enabled: true
+  asserts:
+    - notExists:
+        path: spec.scheduling
+
+- it: passes scheduling to Keycloak
+  templates:
+    - keycloak/keycloak.yaml
+  documentSelector:
+    path: kind
+    value: Keycloak
+  set:
+    keycloak.operator.enabled: true
+    keycloak.operator.scheduling:
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+  asserts:
+    - equal:
+        path: spec.scheduling.topologySpreadConstraints[0].topologyKey
+        value: topology.kubernetes.io/zone
