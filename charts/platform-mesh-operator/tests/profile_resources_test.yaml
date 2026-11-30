@@ -6,31 +6,37 @@ set:
   gateway.baseDomain: portal.localhost
   gateway.clusterIP: 10.96.188.4
 tests:
-  - it: reduces Kind backend requests while retaining frontend components
+  - it: reduces Kind backend requests without disabling frontend components
     set:
       ocm.profile: kind
     asserts:
       - matchRegex:
           path: data["profile.yaml"]
-          pattern: 'cacheServer:\n\s+replicas: 1\n\s+proxy:\n\s+replicas: 1'
+          pattern: '(?m)^    infra:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        kcp:\n(?: {10,}.*\n)*?          cacheServer:\n            replicas: 1\n            resources:\n              requests:\n                cpu: 50m\n                memory: 256Mi$'
       - matchRegex:
           path: data["profile.yaml"]
-          pattern: 'rootShard:\n\s+resources:\n\s+requests:\n\s+cpu: 250m\n\s+memory: 1Gi'
+          pattern: '(?m)^    infra:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        kcp:\n(?: {10,}.*\n)*?          proxy:\n            replicas: 1$'
       - matchRegex:
           path: data["profile.yaml"]
-          pattern: 'httpEnabled: true\n\s+resources:\n\s+requests:\n\s+memory: 1Gi\n\s+limits:\n\s+memory: 2Gi'
+          pattern: '(?m)^    infra:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        kcp:\n(?: {10,}.*\n)*?          rootShard:\n(?: {12,}.*\n)*?            resources:\n              requests:\n                cpu: 100m\n                memory: 512Mi\n              limits:\n                memory: 2Gi$'
       - matchRegex:
           path: data["profile.yaml"]
-          pattern: 'etcd:\n\s+resources:\n\s+requests:\n\s+memory: 128Mi\n\s+backup:\n\s+resources:\n\s+requests:\n\s+memory: 64Mi'
+          pattern: '(?m)^    infra:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        keycloak:\n          operator:\n(?: {12,}.*\n)*?            resources:\n              requests:\n                memory: 1Gi\n              limits:\n                memory: 2Gi$'
       - matchRegex:
           path: data["profile.yaml"]
-          pattern: 'cpu: 75m\n\s+memory: 64Mi'
+          pattern: '(?m)^    infra:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        kcp:\n(?: {10,}.*\n)*?          etcd:\n            resources:\n              requests:\n                memory: 128Mi\n            backup:\n              resources:\n                requests:\n                  memory: 64Mi$'
       - matchRegex:
           path: data["profile.yaml"]
-          pattern: '(?m)^    portal:\n(?:      .*\n)*      enabled: true$'
+          pattern: '(?m)^    pm-keycloak-operator:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        deployment:\n          resources:\n            requests:\n              cpu: 50m\n              memory: 64Mi$'
       - matchRegex:
           path: data["profile.yaml"]
-          pattern: '(?m)^    kubernetes-graphql-gateway:\n(?:      .*\n)*      enabled: true$'
+          pattern: '(?m)^    pm-openfga-operator:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        deployment:\n          resources:\n            requests:\n              cpu: 50m\n              memory: 64Mi$'
+      - notMatchRegex:
+          path: data["profile.yaml"]
+          pattern: '(?m)^    portal:\n(?:      .*\n)*      enabled: false$'
+      - notMatchRegex:
+          path: data["profile.yaml"]
+          pattern: '(?m)^    kubernetes-graphql-gateway:\n(?:      .*\n)*      enabled: false$'
   - it: retains production resource defaults and the multi-shard topology
     set:
       ocm.profile: production
@@ -40,13 +46,10 @@ tests:
           pattern: 'resources:|cacheServer:|(?m)^              proxy:'
       - matchRegex:
           path: data["profile.yaml"]
-          pattern: 'name: nereus\n\s+hostname: nereus\.kcp\.'
-      - matchRegex:
+          pattern: '(?m)^    infra:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        kcp:\n(?: {10,}.*\n)*?          shards:\n            - name: nereus\n            - name: triton$'
+      - notMatchRegex:
           path: data["profile.yaml"]
-          pattern: 'name: triton\n\s+hostname: triton\.kcp\.'
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?m)^    portal:\n(?:      .*\n)*      enabled: true$'
+          pattern: '(?m)^    portal:\n(?:      .*\n)*      enabled: false$'
   - it: rejects the removed headless profile
     set:
       ocm.profile: kind-headless

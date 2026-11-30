@@ -102,7 +102,6 @@ data:
                     cpu: 100m
                     memory: 512Mi
                   limits:
-                    cpu: "2"
                     memory: 2Gi
               shards: []
         iam-ui:
