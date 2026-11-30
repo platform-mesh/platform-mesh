@@ -15,7 +15,7 @@
 apiVersion: apis.kcp.io/v1alpha1
 kind: APIResourceSchema
 metadata:
-  name: v261130-9f5689ae.platformmeshes.core.platform-mesh.io
+  name: v261130-84275ac0.platformmeshes.core.platform-mesh.io
 spec:
   group: core.platform-mesh.io
   names:
@@ -557,21 +557,6 @@ spec:
                   - enabled
                   type: object
               type: object
-              x-kubernetes-preserve-unknown-fields: true
-              x-kubernetes-validations:
-              - message: spec.services contains an unsupported service name
-                rule: 'dyn(self).size() == (has(self.account__dash__operator) ? 1
-                  : 0) + (has(self.extension__dash__manager__dash__operator) ? 1 :
-                  0) + (has(self.pm__dash__keycloak__dash__operator) ? 1 : 0) + (has(self.pm__dash__openfga__dash__operator)
-                  ? 1 : 0) + (has(self.infra) ? 1 : 0) + (has(self.kubernetes__dash__graphql__dash__gateway)
-                  ? 1 : 0) + (has(self.iam__dash__service) ? 1 : 0) + (has(self.pm__dash__openfga__dash__authz__dash__webhook)
-                  ? 1 : 0) + (has(self.extension__dash__manager__dash__virtual__dash__workspace)
-                  ? 1 : 0) + (has(self.marketplace) ? 1 : 0) + (has(self.portal) ?
-                  1 : 0) + (has(self.marketplace__dash__ui) ? 1 : 0) + (has(self.iam__dash__ui)
-                  ? 1 : 0) + (has(self.openfga) ? 1 : 0) + (has(self.kcp__dash__operator)
-                  ? 1 : 0) + (has(self.keycloak__dash__operator) ? 1 : 0) + (has(self.cnpg__dash__operator)
-                  ? 1 : 0) + (has(self.terminal__dash__controller__dash__manager)
-                  ? 1 : 0) + (has(self.observability) ? 1 : 0)'
             values:
               x-kubernetes-preserve-unknown-fields: true
             wait:
