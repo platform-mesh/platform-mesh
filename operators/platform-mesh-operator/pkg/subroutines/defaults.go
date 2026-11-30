@@ -47,9 +47,9 @@ const FeatureDisableOpenFGA = "feature-disable-openfga"
 
 // FeatureToggleConflicts lists field paths below the services that must
 // be off when a feature toggle is set.
-// When a PlatformMesh disables a feature and the profile has one of
-// them on, the reconciliation is stopped and a condition is set on the
-// resource.
+// When a listed disable toggle is set, explicitly enabled flags stop reconciliation.
+// After validation, the operator injects false for that toggle's chart flags.
+// When the corresponding toggle is unset, configured Helm values and chart defaults apply.
 // If the postgres for either openfga or keycloak are managed by
 // pm-operator they are not deleted even if the respective feature is
 // disabled. They must be deleted manually by the administrator.
