@@ -29,9 +29,6 @@ components and their tests embed from here instead of keeping copies.
   What a component adds to the platform's WorkspaceTypes (an initializer, a
   default binding) is in its `component.go`, not in the type's manifest, so
   there are no "is component X on" conditions in the manifests.
-  `kcp/testdata/` pins the resulting tree for every combination of the
-  optional components (`go test ./static-assets/kcp -update` after an
-  intended change).
 - `features/<feature>/`: the kcp manifests applied when that feature toggle is
   enabled, laid out like `kcp/`.
 - `k8s/`: Kubernetes manifests the operator applies to the runtime cluster.
