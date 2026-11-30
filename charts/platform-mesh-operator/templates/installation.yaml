@@ -72,12 +72,9 @@ spec:
     referencePath: []
   {{- if .Values.services }}
   services:
-    {{- range $name := keys .Values.services | sortAlpha }}
-    - name: {{ $name | quote }}
-      enabled: {{ (index $.Values.services $name).enabled }}
-    {{- end }}
+    {{- toYaml .Values.services | nindent 4 }}
   {{- else }}
-  services: []
+  services: {}
   {{- end }}
   featureToggles:
     - name: feature-accounts-in-accounts

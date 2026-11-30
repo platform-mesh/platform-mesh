@@ -89,11 +89,9 @@ tests:
             issuerURL: https://platform.example.com/dex
             clientID: platform-mesh
         documentIndex: 3
-      - contains:
-          path: spec.services
-          content:
-            name: iam-ui
-            enabled: false
+      - equal:
+          path: spec.services["iam-ui"].enabled
+          value: false
         documentIndex: 3
       # Templates in the values are for the operator: Helm passes them on.
       - equal:

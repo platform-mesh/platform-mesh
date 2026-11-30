@@ -17,7 +17,9 @@ limitations under the License.
 package subroutines
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"io/fs"
 	"os"
 	"path"
@@ -47,6 +49,11 @@ const shippedProfilePath = "testdata/default-profile.yaml"
 // explicit "namespace: platform-mesh-system" dependsOn entries, so this has to match.
 const platformMeshNamespace = "platform-mesh-system"
 
+const (
+	infraSection      = "infra"
+	componentsSection = "components"
+)
+
 func loadShippedProfile(t *testing.T) string {
 	t.Helper()
 	raw, err := os.ReadFile(shippedProfilePath)
@@ -62,19 +69,19 @@ func loadShippedProfile(t *testing.T) string {
 // componentSection: infra components sit under infra, services under components.services.
 func componentSection(t *testing.T, profile map[string]any, section string) map[string]any {
 	t.Helper()
-	if section == "infra" {
-		infra, ok := profile["infra"].(map[string]any)
+	if section == infraSection {
+		infra, ok := profile[infraSection].(map[string]any)
 		require.True(t, ok, "profile must have an infra section")
 		return infra
 	}
-	components, ok := profile["components"].(map[string]any)
+	components, ok := profile[componentsSection].(map[string]any)
 	require.True(t, ok, "profile must have a components section")
 	services, ok := components["services"].(map[string]any)
 	require.True(t, ok, "profile must have components.services")
 	return services
 }
 
-// setComponentEnabled flips <section>.<component>.enabled, as an operator would.
+// setComponentEnabled changes an infrastructure deployment flag in the profile.
 func setComponentEnabled(t *testing.T, profileYAML, section, component string, enabled bool) string {
 	t.Helper()
 	var profile map[string]any
@@ -94,14 +101,13 @@ func disableComponent(t *testing.T, profileYAML, section, component string) stri
 	return setComponentEnabled(t, profileYAML, section, component, false)
 }
 
-// withObservabilityStack enables the observability stack (otel operator, prometheus CRDs and the
-// observability release). The e2e profile ships it disabled so the kind suite fits on the default
-// CI runner, but the dependency gates around it still need to be exercised.
+// withObservabilityStack enables the infrastructure required by observability.
+// The service itself is enabled through the PlatformMesh CR in each scenario.
 func withObservabilityStack(t *testing.T, profileYAML string) string {
 	t.Helper()
-	profileYAML = setComponentEnabled(t, profileYAML, "infra", "prometheusOperatorCRDs", true)
-	profileYAML = setComponentEnabled(t, profileYAML, "infra", "opentelemetryOperator", true)
-	return setComponentEnabled(t, profileYAML, "components", "observability", true)
+	profileYAML = setComponentEnabled(t, profileYAML, infraSection, "prometheusOperatorCRDs", true)
+	profileYAML = setComponentEnabled(t, profileYAML, infraSection, "opentelemetryOperator", true)
+	return profileYAML
 }
 
 // componentNames lists every component in a section, so we can sweep all of them.
@@ -112,9 +118,22 @@ func componentNames(t *testing.T, profileYAML, section string) []string {
 
 	names := []string{}
 	for name, cfg := range componentSection(t, profile, section) {
-		if _, ok := cfg.(map[string]any); ok {
-			names = append(names, name)
+		if _, ok := cfg.(map[string]any); !ok {
+			continue
 		}
+		if section == componentsSection {
+			supported := false
+			for _, defaults := range DefaultImageResources {
+				if string(defaults.ServiceName) == name {
+					supported = true
+					break
+				}
+			}
+			if !supported {
+				continue
+			}
+		}
+		names = append(names, name)
 	}
 	sort.Strings(names)
 	return names
@@ -123,6 +142,39 @@ func componentNames(t *testing.T, profileYAML, section string) []string {
 func newSubroutineForProfile(t *testing.T, profileYAML, namespace string) (*DeploymentSubroutine, *pmcorev1alpha1.PlatformMesh) {
 	t.Helper()
 	return newSubroutineWithProfile(t, profileYAML, "platform-mesh", namespace, config.RemoteClusterConfig{})
+}
+
+// shippedServices defines the services exercised by the dependency graph scenarios.
+// Enablement is explicit in the CR and independent of the shipped profile flags.
+func shippedServices() *pmcorev1alpha1.ServicesConfiguration {
+	return &pmcorev1alpha1.ServicesConfiguration{
+		AccountOperator:                  &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+		ExtensionManagerOperator:         &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+		Infra:                            &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+		IAMUI:                            &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+		IAMService:                       &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+		KCPOperator:                      &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+		KubernetesGraphQLGateway:         &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+		OpenFGA:                          &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+		Portal:                           &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+		PMOpenFGAAuthzWebhook:            &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+		PMOpenFGAOperator:                &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+		ExtensionManagerVirtualWorkspace: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+		Marketplace:                      &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+		MarketplaceUI:                    &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+	}
+}
+
+// disableServiceInCR updates a named service without duplicating the API's field catalogue.
+func disableServiceInCR(t *testing.T, services *pmcorev1alpha1.ServicesConfiguration, name string) {
+	t.Helper()
+	raw, err := json.Marshal(map[string]pmcorev1alpha1.ServiceConfiguration{
+		name: {Enabled: false},
+	})
+	require.NoError(t, err)
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	require.NoError(t, decoder.Decode(services))
 }
 
 // renderedGraph maps each rendered HelmRelease to the releases it depends on.
@@ -207,14 +259,17 @@ func Test_ShippedProfile_HasNoDanglingDependencies(t *testing.T) {
 	shipped := loadShippedProfile(t)
 
 	sub, inst := newSubroutineForProfile(t, shipped, ns)
+	inst.Spec.Services = shippedServices()
 	graph := renderHelmReleaseGraph(t, sub, inst)
 
 	require.NotEmpty(t, graph, "the shipped profile must render HelmReleases")
 	assertNoDanglingDependencies(t, graph)
 	assert.NotContains(t, graph, helmReleaseKey(ns, "observability"),
-		"the shipped profile keeps observability off so the e2e fits the default runner")
+		"the default CR fixture omits observability")
 
 	sub, inst = newSubroutineForProfile(t, withObservabilityStack(t, shipped), ns)
+	inst.Spec.Services = shippedServices()
+	inst.Spec.Services.Observability = &pmcorev1alpha1.ServiceConfiguration{Enabled: true}
 	graph = renderHelmReleaseGraph(t, sub, inst)
 	assertNoDanglingDependencies(t, graph)
 }
@@ -232,34 +287,42 @@ func Test_DisablingComponent_LeavesRemainingStackDeployable(t *testing.T) {
 	}{
 		{
 			name:    "cert-manager off while the observability stack is wanted",
-			section: "infra", component: "certManager",
+			section: infraSection, component: "certManager",
 			absent: "cert-manager", dependent: "opentelemetry-operator",
 		},
 		{
 			name:    "otel operator off: a service depending on an infra release",
-			section: "infra", component: "opentelemetryOperator",
+			section: infraSection, component: "opentelemetryOperator",
 			absent: "opentelemetry-operator", dependent: "observability",
 		},
 		{
 			name:    "cluster already runs Prometheus, so its CRDs come from elsewhere",
-			section: "infra", component: "prometheusOperatorCRDs",
+			section: infraSection, component: "prometheusOperatorCRDs",
 			absent: "prometheus-operator-crds", dependent: "observability",
 		},
 		{
 			name:    "cluster already runs the whole observability stack",
-			section: "components", component: "observability",
+			section: componentsSection, component: "observability",
 			absent: "observability",
 		},
 	}
 
-	// Every scenario is about a stack that wants observability, which the shipped profile
-	// keeps off; switch it on first so the gates under test are actually rendered.
+	// Every scenario selects observability in the CR and enables its infrastructure
+	// so the dependency gates under test are rendered.
 	base := withObservabilityStack(t, loadShippedProfile(t))
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			profile := disableComponent(t, base, tt.section, tt.component)
+			profile := base
+			if tt.section == infraSection {
+				profile = disableComponent(t, profile, tt.section, tt.component)
+			}
 			sub, inst := newSubroutineForProfile(t, profile, ns)
+			inst.Spec.Services = shippedServices()
+			inst.Spec.Services.Observability = &pmcorev1alpha1.ServiceConfiguration{Enabled: true}
+			if tt.section == componentsSection {
+				disableServiceInCR(t, inst.Spec.Services, tt.component)
+			}
 			graph := renderHelmReleaseGraph(t, sub, inst)
 
 			assert.NotContains(t, graph, helmReleaseKey(ns, tt.absent),
@@ -285,17 +348,32 @@ func Test_DisablingComponent_LeavesRemainingStackDeployable(t *testing.T) {
 // added later is covered without remembering to add a case.
 func Test_DisablingAnySingleComponent_LeavesNoDanglingDependencies(t *testing.T) {
 	shipped := loadShippedProfile(t)
-	variants := map[string]string{
-		"shipped":            shipped,
-		"with-observability": withObservabilityStack(t, shipped),
+	services := shippedServices()
+	observabilityProfile := withObservabilityStack(t, shipped)
+	observabilityServices := services.DeepCopy()
+	observabilityServices.Observability = &pmcorev1alpha1.ServiceConfiguration{Enabled: true}
+	variants := []struct {
+		name     string
+		profile  string
+		services *pmcorev1alpha1.ServicesConfiguration
+	}{
+		{name: "shipped", profile: shipped, services: services},
+		{name: "with-observability", profile: observabilityProfile, services: observabilityServices},
 	}
 
-	for variant, profile := range variants {
-		for _, section := range []string{"infra", "components"} {
-			for _, component := range componentNames(t, profile, section) {
-				t.Run(variant+"/"+section+"/"+component, func(t *testing.T) {
-					sub, inst := newSubroutineForProfile(t,
-						disableComponent(t, profile, section, component), platformMeshNamespace)
+	for _, variant := range variants {
+		for _, section := range []string{infraSection, componentsSection} {
+			for _, component := range componentNames(t, variant.profile, section) {
+				t.Run(variant.name+"/"+section+"/"+component, func(t *testing.T) {
+					modifiedProfile := variant.profile
+					if section == infraSection {
+						modifiedProfile = disableComponent(t, variant.profile, section, component)
+					}
+					sub, inst := newSubroutineForProfile(t, modifiedProfile, platformMeshNamespace)
+					inst.Spec.Services = variant.services.DeepCopy()
+					if section == componentsSection {
+						disableServiceInCR(t, inst.Spec.Services, component)
+					}
 					assertNoDanglingDependencies(t, renderHelmReleaseGraph(t, sub, inst))
 				})
 			}

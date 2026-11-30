@@ -21,44 +21,60 @@ import (
 	"go.platform-mesh.io/golang-commons/errors"
 )
 
-// applyServiceEnablement applies the instance's complete service selection.
-// An absent selection preserves legacy profile/spec enablement.
-func applyServiceEnablement(services map[string]any, selection []pmcorev1alpha1.ServiceConfiguration) (map[string]any, error) {
-	if selection == nil {
-		return services, nil
+type namedServiceConfiguration struct {
+	name          pmcorev1alpha1.ServiceName
+	configuration *pmcorev1alpha1.ServiceConfiguration
+}
+
+// applyServiceEnablement applies the instance's service enablement configuration.
+// An absent or empty configuration disables all component services.
+func applyServiceEnablement(services map[string]any, servicesConfig *pmcorev1alpha1.ServicesConfiguration) (map[string]any, error) {
+	if servicesConfig == nil {
+		servicesConfig = &pmcorev1alpha1.ServicesConfiguration{}
 	}
 
-	supported := make(map[pmcorev1alpha1.ServiceName]struct{}, len(DefaultImageResources))
-	for _, defaults := range DefaultImageResources {
-		supported[defaults.ServiceName] = struct{}{}
+	configurations := [...]namedServiceConfiguration{
+		{name: pmcorev1alpha1.AccountOperator, configuration: servicesConfig.AccountOperator},
+		{name: pmcorev1alpha1.ExtensionManagerOperator, configuration: servicesConfig.ExtensionManagerOperator},
+		{name: pmcorev1alpha1.PMKeycloakOperator, configuration: servicesConfig.PMKeycloakOperator},
+		{name: pmcorev1alpha1.PMOpenFGAOperator, configuration: servicesConfig.PMOpenFGAOperator},
+		{name: pmcorev1alpha1.Infra, configuration: servicesConfig.Infra},
+		{name: pmcorev1alpha1.KubernetesGraphQLGateway, configuration: servicesConfig.KubernetesGraphQLGateway},
+		{name: pmcorev1alpha1.IAMService, configuration: servicesConfig.IAMService},
+		{name: pmcorev1alpha1.PMOpenFGAAuthzWebhook, configuration: servicesConfig.PMOpenFGAAuthzWebhook},
+		{name: pmcorev1alpha1.ExtensionManagerVirtualWorkspace, configuration: servicesConfig.ExtensionManagerVirtualWorkspace},
+		{name: pmcorev1alpha1.Marketplace, configuration: servicesConfig.Marketplace},
+		{name: pmcorev1alpha1.Portal, configuration: servicesConfig.Portal},
+		{name: pmcorev1alpha1.MarketplaceUI, configuration: servicesConfig.MarketplaceUI},
+		{name: pmcorev1alpha1.IAMUI, configuration: servicesConfig.IAMUI},
+		{name: pmcorev1alpha1.OpenFGA, configuration: servicesConfig.OpenFGA},
+		{name: pmcorev1alpha1.KCPOperator, configuration: servicesConfig.KCPOperator},
+		{name: pmcorev1alpha1.KeycloakOperator, configuration: servicesConfig.KeycloakOperator},
+		{name: pmcorev1alpha1.CNPGOperator, configuration: servicesConfig.CNPGOperator},
+		{name: pmcorev1alpha1.TerminalControllerManager, configuration: servicesConfig.TerminalControllerManager},
+		{name: pmcorev1alpha1.Observability, configuration: servicesConfig.Observability},
 	}
-	// Validate the entire selection before changing any service settings.
-	seen := make(map[pmcorev1alpha1.ServiceName]struct{}, len(selection))
-	for _, setting := range selection {
-		if _, ok := supported[setting.Name]; !ok {
-			return nil, errors.New("service %q in spec.services is not supported", setting.Name)
+
+	// Validate the entire configuration before changing any service settings.
+	enabledByName := make(map[string]bool, len(configurations))
+	for _, setting := range configurations {
+		if setting.configuration == nil {
+			continue
 		}
-		if _, ok := seen[setting.Name]; ok {
-			return nil, errors.New("spec.services contains duplicate service %q", setting.Name)
-		}
-		seen[setting.Name] = struct{}{}
-		if setting.Enabled {
-			service, ok := services[string(setting.Name)].(map[string]any)
+		name := string(setting.name)
+		if setting.configuration.Enabled {
+			service, ok := services[name].(map[string]any)
 			if !ok || service == nil {
-				return nil, errors.New("service %q is enabled in spec.services but has no configuration in the profile or spec.values", setting.Name)
+				return nil, errors.New("service %q is enabled in spec.services but has no entry in the merged deployment configuration", setting.name)
 			}
 		}
+		enabledByName[name] = setting.configuration.Enabled
 	}
 
-	// Keep deployment settings intact while disabling unlisted and custom services.
-	for _, raw := range services {
+	// Apply CR flags while retaining deployment settings. Missing names are disabled.
+	for name, raw := range services {
 		if service, ok := raw.(map[string]any); ok && service != nil {
-			service["enabled"] = false
-		}
-	}
-	for _, setting := range selection {
-		if service, ok := services[string(setting.Name)].(map[string]any); ok && service != nil {
-			service["enabled"] = setting.Enabled
+			service["enabled"] = enabledByName[name]
 		}
 	}
 	return services, nil
