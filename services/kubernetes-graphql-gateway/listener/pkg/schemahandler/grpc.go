@@ -46,13 +46,13 @@ type Event struct {
 
 type GRPCHandler struct {
 	schemas sync.Map // map[string][]byte
-	bus     *broadcaster.Broadcaster[Event]
+	bus     *broadcaster.Broadcaster[string, Event]
 	proto.UnimplementedSchemaHandlerServer
 }
 
 func NewGRPCHandler() *GRPCHandler {
 	return &GRPCHandler{
-		bus:     broadcaster.New[Event](),
+		bus:     broadcaster.New(func(e Event) string { return e.ClusterName }),
 		schemas: sync.Map{},
 	}
 }
