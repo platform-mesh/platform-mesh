@@ -48,7 +48,10 @@ repeatedly apply install-mode renders must manage the profile separately.
 | clusterScopedName.prefix | string | `""` | Prefix for the names of cluster-scoped resources (ClusterRoles, ClusterRoleBindings, webhook configurations), so several installations can share a cluster. A global.clusterScopedName value takes precedence over this one |
 | clusterScopedName.suffix | string | `""` | Suffix for the names of cluster-scoped resources |
 | crds.enabled | bool | `true` |  |
+| deployment.affinity | object | `{}` | Pod affinity of the Deployment pods. |
+| deployment.podDisruptionBudget.enabled | bool | `false` | Render a PodDisruptionBudget for the pods. Use it with more than one replica. |
 | deployment.replicas | int | `1` |  |
+| deployment.topologySpreadConstraints | list | `[]` | Topology spread constraints of the Deployment pods, for example over zones. |
 | extraArgs[0] | string | `"--subroutines-feature-toggles-enabled=true"` |  |
 | gateway | object | `{"baseDomain":"","className":"","clusterIP":"","port":8443}` | Gateway/exposure configuration (used when ocm.enabled=true). |
 | gateway.baseDomain | string | `""` | Public DNS name used for Platform Mesh endpoints. |

@@ -6,6 +6,9 @@ metadata:
   labels:
     app: {{ include "common.entity.name" . }}
 spec:
+  {{- with include "common.replicas" . }}
+  {{- . | nindent 2 }}
+  {{- end }}
   strategy:
     rollingUpdate:
       maxSurge: {{ .Values.deployment.maxSurge }}
@@ -20,6 +23,9 @@ spec:
         app: {{ include "common.entity.name" . }}
     spec:
       serviceAccountName: {{ include "common.entity.name" . }}
+      {{- with include "common.podPlacement" . }}
+      {{- . | nindent 6 }}
+      {{- end }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 101

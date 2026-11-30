@@ -195,3 +195,58 @@ securityContext:
 {{- end -}}
 {{- printf "%s%s%s" (include "common.image.name" .) $sep $term -}}
 {{- end }}
+
+{{- /*
+common.replicas renders "replicas: <n>" when deployment.replicas is set, and
+nothing otherwise. Use it with "with" and nindent, so that an unset value
+does not change the rendered manifest.
+*/ -}}
+{{- define "common.replicas" -}}
+{{- with (.Values.deployment).replicas -}}
+replicas: {{ . }}
+{{- end -}}
+{{- end }}
+
+{{- /*
+common.podPlacement renders the pod affinity and topologySpreadConstraints
+from deployment.affinity and deployment.topologySpreadConstraints, and
+nothing when both are unset.
+*/ -}}
+{{- define "common.podPlacement" -}}
+{{- $deployment := .Values.deployment | default dict -}}
+{{- with $deployment.affinity }}
+affinity:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with $deployment.topologySpreadConstraints }}
+topologySpreadConstraints:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end }}
+
+{{- /*
+common.podDisruptionBudget renders a PodDisruptionBudget for the pods of the
+chart when deployment.podDisruptionBudget.enabled is true. It uses
+maxUnavailable when set, otherwise minAvailable (default 1).
+*/ -}}
+{{- define "common.podDisruptionBudget" -}}
+{{- $pdb := (.Values.deployment | default dict).podDisruptionBudget | default dict -}}
+{{- if $pdb.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "common.entity.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ include "common.entity.name" . }}
+spec:
+  {{- if hasKey $pdb "maxUnavailable" }}
+  maxUnavailable: {{ $pdb.maxUnavailable }}
+  {{- else }}
+  minAvailable: {{ $pdb.minAvailable | default 1 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "common.labelMatcher" . | indent 6 }}
+{{- end }}
+{{- end }}

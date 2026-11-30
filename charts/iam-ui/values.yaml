@@ -8,6 +8,15 @@ image:
   pullPolicy: IfNotPresent
 
 deployment:
+  # -- Number of pods. Unset keeps the Kubernetes default of one pod.
+  # replicas: 2
+  # -- Pod affinity of the Deployment pods.
+  affinity: {}
+  # -- Topology spread constraints of the Deployment pods, for example over zones.
+  topologySpreadConstraints: []
+  podDisruptionBudget:
+    # -- Render a PodDisruptionBudget for the pods. Use it with more than one replica.
+    enabled: false
   maxUnavailable: 0
   maxSurge: 5
 

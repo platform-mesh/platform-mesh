@@ -88,3 +88,14 @@ roles:
         - id: member
           displayName: Member
           description: Limited access to resources within the account. Can view and interact with resources but cannot administrate them.
+
+deployment:
+  # -- Number of pods. Unset keeps the Kubernetes default of one pod.
+  # replicas: 2
+  # -- Pod affinity of the Deployment pods.
+  affinity: {}
+  # -- Topology spread constraints of the Deployment pods, for example over zones.
+  topologySpreadConstraints: []
+  podDisruptionBudget:
+    # -- Render a PodDisruptionBudget for the pods. Use it with more than one replica.
+    enabled: false

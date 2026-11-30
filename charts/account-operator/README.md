@@ -15,9 +15,12 @@ A Helm chart to deploy platform-mesh Account-Operator
 | clusterScopedName.prefix | string | `""` | Prefix for the names of cluster-scoped resources (ClusterRoles, ClusterRoleBindings, webhook configurations), so several installations can share a cluster. A global.clusterScopedName value takes precedence over this one |
 | clusterScopedName.suffix | string | `""` | Suffix for the names of cluster-scoped resources |
 | controllers.accountInfo.enabled | bool | `true` | Enable AccountInfo controller |
+| deployment.affinity | object | `{}` | Pod affinity of the Deployment pods. |
+| deployment.podDisruptionBudget.enabled | bool | `false` | Render a PodDisruptionBudget for the pods. Use it with more than one replica. |
 | deployment.replicas | int | `1` |  |
 | deployment.specTemplate.annotations | object | `{}` | The annotations for the deployment |
 | deployment.specTemplate.labels | object | `{}` | The labels for the deployment |
+| deployment.topologySpreadConstraints | list | `[]` | Topology spread constraints of the Deployment pods, for example over zones. |
 | hostAliases.enabled | bool | `false` |  |
 | image.digest | string | `""` | The image digest (when set, overrides tag: registry/repository@digest) |
 | image.registry | string | `"ghcr.io"` | The image registry |

@@ -28,6 +28,9 @@ spec:
       {{- include "common.imagePullSecret" . | indent 6 }}
       {{- include "common.pod.securityContext" . | indent 6 }}
       terminationGracePeriodSeconds: {{ include "common.terminationGracePeriodSeconds" .}}
+      {{- with include "common.podPlacement" . }}
+      {{- . | nindent 6 }}
+      {{- end }}
 {{ include "common.hostAliases" $ | nindent 6 }}
       containers:
       - {{- include "common.podBasics" . | indent 8 }}

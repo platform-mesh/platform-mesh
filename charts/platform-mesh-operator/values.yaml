@@ -62,6 +62,13 @@ certificates:
     caSecretName: domain-certificate-ca
 
 deployment:
+  # -- Pod affinity of the Deployment pods.
+  affinity: {}
+  # -- Topology spread constraints of the Deployment pods, for example over zones.
+  topologySpreadConstraints: []
+  podDisruptionBudget:
+    # -- Render a PodDisruptionBudget for the pods. Use it with more than one replica.
+    enabled: false
   replicas: 1
 
 log:
