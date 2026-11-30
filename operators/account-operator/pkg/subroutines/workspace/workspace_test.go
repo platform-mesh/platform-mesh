@@ -40,6 +40,8 @@ import (
 	mccontext "sigs.k8s.io/multicluster-runtime/pkg/context"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 
+	kcpcore "github.com/kcp-dev/sdk/apis/core"
+	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 	conditionsapi "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
 )
@@ -289,25 +291,19 @@ func TestProcess(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			mgr := mocks.NewManager(t)
 			cluster := mocks.NewCluster(t)
-			orgsCluster := mocks.NewCluster(t)
-			orgsClient := mocks.NewClient(t)
-
-			mgr.EXPECT().
-				GetCluster(mock.Anything, multicluster.ClusterName("orgs-generated-id")).
-				Return(orgsCluster, nil).
-				Maybe()
-			mgr.EXPECT().
-				GetCluster(mock.Anything, mock.Anything).
-				Return(cluster, nil)
-
 			client := mocks.NewClient(t)
 			cluster.EXPECT().GetClient().Return(client)
-			orgsCluster.EXPECT().GetClient().Return(orgsClient).Maybe()
-
-			if test.orgsK8sMocks != nil {
-				if test.obj.Spec.Type == pmcorev1alpha1.AccountTypeOrg {
-					test.orgsK8sMocks(client)
-				} else {
+			if test.obj.Spec.Type == pmcorev1alpha1.AccountTypeOrg {
+				mgr.EXPECT().GetCluster(mock.Anything, multicluster.ClusterName("test")).Return(cluster, nil).Twice()
+				cluster.EXPECT().GetAPIReader().Return(orgPlacementClient(t, "root:orgs"))
+				test.orgsK8sMocks(client)
+			} else {
+				mgr.EXPECT().GetCluster(mock.Anything, multicluster.ClusterName("test")).Return(cluster, nil).Once()
+				if test.orgsK8sMocks != nil {
+					orgsCluster := mocks.NewCluster(t)
+					orgsClient := mocks.NewClient(t)
+					mgr.EXPECT().GetCluster(mock.Anything, multicluster.ClusterName("orgs-generated-id")).Return(orgsCluster, nil).Once()
+					orgsCluster.EXPECT().GetClient().Return(orgsClient)
 					test.orgsK8sMocks(orgsClient)
 				}
 			}
@@ -334,17 +330,34 @@ func TestProcess(t *testing.T) {
 	}
 }
 
-func TestWorkspaceCreationWithoutPathAlias(t *testing.T) {
+func orgPlacementClient(t *testing.T, path string) ctrlruntimeclient.Reader {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	require.NoError(t, kcpcorev1alpha1.AddToScheme(scheme))
+	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(&kcpcorev1alpha1.LogicalCluster{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        kcpcorev1alpha1.LogicalClusterName,
+			Annotations: map[string]string{kcpcore.LogicalClusterPathAnnotationKey: path},
+		},
+	}).Build()
+}
+
+func TestWorkspaceTypeLookup(t *testing.T) {
+	originUnavailable := errors.New("origin cluster not engaged")
 	for _, test := range []struct {
-		name        string
-		accountType pmcorev1alpha1.AccountType
-		parentID    string
-		originID    string
-		wantRequeue bool
+		name               string
+		accountType        pmcorev1alpha1.AccountType
+		parentID           string
+		originID           string
+		orgPath            string
+		lookupErr          error
+		wantPlacementError bool
 	}{
-		{name: "organization", accountType: pmcorev1alpha1.AccountTypeOrg, parentID: "orgs-generated-id"},
+		{name: "organization", accountType: pmcorev1alpha1.AccountTypeOrg, parentID: "orgs-generated-id", orgPath: "root:orgs"},
+		{name: "organization outside root:orgs", accountType: pmcorev1alpha1.AccountTypeOrg, parentID: "other-id", orgPath: "root:other", wantPlacementError: true},
 		{name: "nested account", accountType: pmcorev1alpha1.AccountTypeAccount, parentID: "parent-account-id", originID: "orgs-generated-id"},
-		{name: "organization origin not populated", accountType: pmcorev1alpha1.AccountTypeAccount, parentID: "parent-account-id", wantRequeue: true},
+		{name: "empty origin falls back to path", accountType: pmcorev1alpha1.AccountTypeAccount, parentID: "parent-account-id"},
+		{name: "unavailable origin returns its error", accountType: pmcorev1alpha1.AccountTypeAccount, parentID: "parent-account-id", originID: "orgs-generated-id", lookupErr: originUnavailable},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			scheme := runtime.NewScheme()
@@ -366,13 +379,28 @@ func TestWorkspaceCreationWithoutPathAlias(t *testing.T) {
 			mgr := mocks.NewManager(t)
 			parentCluster := mocks.NewCluster(t)
 			parentCluster.EXPECT().GetClient().Return(parentClient)
-			mgr.EXPECT().GetCluster(mock.Anything, multicluster.ClusterName(test.parentID)).Return(parentCluster, nil)
-			if test.accountType != pmcorev1alpha1.AccountTypeOrg && !test.wantRequeue {
-				orgsCluster := mocks.NewCluster(t)
-				orgsCluster.EXPECT().GetClient().Return(orgsClient)
-				mgr.EXPECT().GetCluster(mock.Anything, multicluster.ClusterName("orgs-generated-id")).Return(orgsCluster, nil)
+			parentLookup := mgr.EXPECT().GetCluster(mock.Anything, multicluster.ClusterName(test.parentID)).Return(parentCluster, nil)
+			if test.accountType == pmcorev1alpha1.AccountTypeOrg {
+				parentCluster.EXPECT().GetAPIReader().Return(orgPlacementClient(t, test.orgPath))
+				if test.wantPlacementError {
+					parentLookup.Once()
+				} else {
+					parentLookup.Twice()
+				}
+			} else {
+				parentLookup.Once()
+				lookupKey := test.originID
+				if lookupKey == "" {
+					lookupKey = "root:orgs"
+				}
+				if test.lookupErr != nil {
+					mgr.EXPECT().GetCluster(mock.Anything, multicluster.ClusterName(lookupKey)).Return(nil, test.lookupErr).Once()
+				} else {
+					orgsCluster := mocks.NewCluster(t)
+					orgsCluster.EXPECT().GetClient().Return(orgsClient)
+					mgr.EXPECT().GetCluster(mock.Anything, multicluster.ClusterName(lookupKey)).Return(orgsCluster, nil).Once()
+				}
 			}
-			mgr.EXPECT().GetCluster(mock.Anything, multicluster.ClusterName("root:orgs")).Return(nil, errors.New("cluster not found")).Maybe()
 			s, err := workspace.New(mgr)
 			require.NoError(t, err)
 			account := &pmcorev1alpha1.Account{
@@ -380,13 +408,18 @@ func TestWorkspaceCreationWithoutPathAlias(t *testing.T) {
 				Spec:       pmcorev1alpha1.AccountSpec{Type: test.accountType},
 			}
 			ctx := mccontext.WithCluster(t.Context(), multicluster.ClusterName(test.parentID))
-			result, err := s.Process(ctx, account)
-			require.NoError(t, err)
-			if test.wantRequeue {
-				assert.Positive(t, result.Requeue())
+			_, err = s.Process(ctx, account)
+			if test.lookupErr != nil || test.wantPlacementError {
+				if test.lookupErr != nil {
+					require.ErrorIs(t, err, test.lookupErr)
+				} else {
+					require.ErrorContains(t, err, test.orgPath)
+					require.ErrorContains(t, err, "root:orgs")
+				}
 				assert.True(t, apierrors.IsNotFound(parentClient.Get(ctx, ctrlruntimeclient.ObjectKey{Name: account.Name}, &kcptenancyv1alpha1.Workspace{})))
 				return
 			}
+			require.NoError(t, err)
 			var created kcptenancyv1alpha1.Workspace
 			require.NoError(t, parentClient.Get(ctx, ctrlruntimeclient.ObjectKey{Name: account.Name}, &created))
 			assert.Equal(t, wst.Name, string(created.Spec.Type.Name))
