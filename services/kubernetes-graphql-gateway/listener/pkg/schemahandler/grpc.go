@@ -45,6 +45,9 @@ type Event struct {
 }
 
 type GRPCHandler struct {
+	// mu makes each schema change and its publication one step, so subscribers
+	// see the changes of a cluster in the order the schemas map stores them.
+	mu      sync.Mutex
 	schemas sync.Map // map[string][]byte
 	bus     *broadcaster.Broadcaster[string, Event]
 	proto.UnimplementedSchemaHandlerServer
@@ -61,6 +64,8 @@ func NewGRPCHandler() *GRPCHandler {
 func (g *GRPCHandler) Delete(ctx context.Context, clusterName string) error {
 	log := log.FromContext(ctx)
 	log.V(8).Info("deleting schema for cluster", "cluster", clusterName)
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	g.schemas.Delete(clusterName)
 	g.bus.Publish(ctx, Event{
 		ClusterName: clusterName,
@@ -93,6 +98,8 @@ func (g *GRPCHandler) Write(ctx context.Context, schema []byte, clusterName stri
 	log := log.FromContext(ctx)
 	log.V(8).Info("writing schema for cluster", "cluster", clusterName)
 
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	_, loaded := g.schemas.Swap(clusterName, schema)
 
 	eventType := proto.SubscribeResponse_CREATED
