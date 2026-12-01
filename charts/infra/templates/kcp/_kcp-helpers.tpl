@@ -96,7 +96,7 @@ spec:
   storageClass: {{ . | quote }}
 {{- end }}
 {{- with .etcd.storageCapacity }}
-  storageCapacity: {{ . }}
+  storageCapacity: {{ . | quote }}
 {{- end }}
 {{- with .etcd.schedulingConstraints }}
   schedulingConstraints:

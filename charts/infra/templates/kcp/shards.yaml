@@ -15,8 +15,16 @@
 {{- $defaultSpec := dict "replicas" $.Values.kcp.rootShard.replicas "extraArgs" $.Values.kcp.rootShard.extraArgs "resources" $.Values.kcp.rootShard.resources "audit" (mustDeepCopy ($.Values.kcp.audit | default dict)) }}
 {{- $mergedSpec := mustMergeOverwrite $defaultSpec (.spec | default dict) }}
 {{- /* Placement replaces the root shard default as a whole; it is not merged key by key. */}}
-{{- $affinity := (.spec).affinity | default $.Values.kcp.rootShard.affinity }}
-{{- $topologySpreadConstraints := (.spec).topologySpreadConstraints | default $.Values.kcp.rootShard.topologySpreadConstraints }}
+{{- /* An explicit empty value clears it; only an absent or null value uses the root shard default. */}}
+{{- $shardSpec := .spec | default dict }}
+{{- $affinity := $.Values.kcp.rootShard.affinity }}
+{{- if and (hasKey $shardSpec "affinity") (not (kindIs "invalid" $shardSpec.affinity)) }}
+{{- $affinity = $shardSpec.affinity }}
+{{- end }}
+{{- $topologySpreadConstraints := $.Values.kcp.rootShard.topologySpreadConstraints }}
+{{- if and (hasKey $shardSpec "topologySpreadConstraints") (not (kindIs "invalid" $shardSpec.topologySpreadConstraints)) }}
+{{- $topologySpreadConstraints = $shardSpec.topologySpreadConstraints }}
+{{- end }}
 {{- /* Name the shard in audit errors only when it overrides audit itself. */}}
 {{- $auditPath := ternary (printf "kcp.shards[%s].spec.audit" $shardName) "kcp.audit" (hasKey (.spec | default dict) "audit") }}
 ---

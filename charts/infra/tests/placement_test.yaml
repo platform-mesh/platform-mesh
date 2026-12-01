@@ -304,3 +304,44 @@ tests:
         value: topology.kubernetes.io/zone
     - notExists:
         path: spec.deploymentTemplate.spec.template.spec.containers
+
+- it: clears the root shard placement with an explicit empty shard placement
+  templates:
+    - kcp/shards.yaml
+  set:
+    kcp.shards:
+      - name: nereus
+        spec:
+          affinity: {}
+          topologySpreadConstraints: []
+    kcp.rootShard.affinity:
+      podAntiAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              topologyKey: topology.kubernetes.io/zone
+    kcp.rootShard.topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: ScheduleAnyway
+  documentSelector:
+    path: kind
+    value: Shard
+  asserts:
+    - notExists:
+        path: spec.deploymentTemplate.spec.template.spec.affinity
+    - notExists:
+        path: spec.deploymentTemplate.spec.template.spec.topologySpreadConstraints
+
+- it: keeps a numeric-looking etcd storage capacity a string
+  templates:
+    - kcp/root-shard.yaml
+  documentSelector:
+    path: kind
+    value: Etcd
+  set:
+    kcp.etcd.storageCapacity: "010000000000"
+  asserts:
+    - equal:
+        path: spec.storageCapacity
+        value: "010000000000"
