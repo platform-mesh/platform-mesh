@@ -434,8 +434,14 @@ func TestClusterCache_RemovedHandlerCannotResetTheNewerMapper(t *testing.T) {
 	oldInformer.each(func(h toolscache.ResourceEventHandler) { oldHandlers = append(oldHandlers, h) })
 	require.Len(t, oldHandlers, 1)
 
+	before, _ := cc.Get(ws)
 	_ = engageResolved(ctx, t, cc, ws, newDisco.URL)
 	require.Eventually(t, func() bool { return oldInformer.count() == 0 }, 3*time.Second, time.Millisecond)
+	// The old handler is removed before the newer mapper is published.
+	require.Eventually(t, func() bool {
+		info, _ := cc.Get(ws)
+		return info.RESTMapper != before.RESTMapper
+	}, 3*time.Second, time.Millisecond)
 	assert.Equal(t, accountParent+"ws", parentOf(t, cc, ws, ""))
 	published, _ := cc.Get(ws)
 

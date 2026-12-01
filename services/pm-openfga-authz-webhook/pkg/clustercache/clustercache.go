@@ -341,6 +341,9 @@ func (c *clusterCache) tryResolve(ctx context.Context, name multicluster.Cluster
 type bindingWatch struct {
 	informer     cache.Informer
 	registration toolscache.ResourceEventHandlerRegistration
+	// stopCleanup disarms the cleanup that runs when the resolve context ends,
+	// so a replaced watch is not kept until then.
+	stopCleanup func() bool
 }
 
 func (w *bindingWatch) stop() {
@@ -398,20 +401,7 @@ func (c *clusterCache) watchAPIBindings(ctx context.Context, name multicluster.C
 
 	// Remove handlers outside bindingWatchesLock: removal takes informer locks,
 	// and the lock is shared by all clusters.
-	c.bindingWatchesLock.Lock()
-	if err := ctx.Err(); err != nil {
-		c.bindingWatchesLock.Unlock()
-		w.stop()
-		return err
-	}
-	old := c.bindingWatches[name]
-	c.bindingWatches[name] = w
-	c.bindingWatchesLock.Unlock()
-	if old != nil {
-		old.stop()
-	}
-
-	context.AfterFunc(ctx, func() {
+	w.stopCleanup = context.AfterFunc(ctx, func() {
 		c.bindingWatchesLock.Lock()
 		if c.bindingWatches[name] == w {
 			delete(c.bindingWatches, name)
@@ -419,6 +409,21 @@ func (c *clusterCache) watchAPIBindings(ctx context.Context, name multicluster.C
 		c.bindingWatchesLock.Unlock()
 		w.stop()
 	})
+
+	c.bindingWatchesLock.Lock()
+	if err := ctx.Err(); err != nil {
+		c.bindingWatchesLock.Unlock()
+		w.stopCleanup()
+		w.stop()
+		return err
+	}
+	old := c.bindingWatches[name]
+	c.bindingWatches[name] = w
+	c.bindingWatchesLock.Unlock()
+	if old != nil {
+		old.stopCleanup()
+		old.stop()
+	}
 
 	return nil
 }
