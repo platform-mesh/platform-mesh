@@ -230,6 +230,13 @@ func (o *Options) install(ctx context.Context, helm *helmClient, src *source) er
 		return err
 	}
 	upgrading := last != nil
+	var previousVersion string
+	if upgrading {
+		previousVersion, _, err = unstructured.NestedString(last.Config, "ocm", "version")
+		if err != nil {
+			return err
+		}
+	}
 	values, err := o.withIDP(ctx, helm, src, o.operatorValues(src, gatewayClusterIP))
 	if err != nil {
 		return err
@@ -238,8 +245,15 @@ func (o *Options) install(ctx context.Context, helm *helmClient, src *source) er
 	if err != nil {
 		return err
 	}
+	var helmControllerReplicas int32
+	if upgrading {
+		helmControllerReplicas, err = o.pauseHelmUpgrades(ctx, kube)
+		if err != nil {
+			return err
+		}
+	}
 
-	return o.step("Installing Platform Mesh operator", func() error {
+	err = o.step("Installing Platform Mesh operator", func() error {
 		if upgrading {
 			// The chart refuses to upgrade over a profile it created
 			// without deletion protection.
@@ -247,9 +261,8 @@ func (o *Options) install(ctx context.Context, helm *helmClient, src *source) er
 				return err
 			}
 		}
-		// Not waited for: the chart applies the PlatformMesh resource,
-		// and waitReady follows what the operator makes of it.
-		if err := helm.installOrUpgrade(ctx, operatorChart, src.operator, src.chartVersion, values, false, helmTimeout); err != nil {
+		// On upgrade, wait for the new operator before replacing the profile.
+		if err := helm.installOrUpgrade(ctx, operatorChart, src.operator, src.chartVersion, values, upgrading, helmTimeout); err != nil {
 			return err
 		}
 		if src.signingCert != nil {
@@ -267,16 +280,22 @@ func (o *Options) install(ctx context.Context, helm *helmClient, src *source) er
 		if !upgrading {
 			return nil
 		}
-		// Helm leaves the profile alone on an upgrade: it is the
-		// installation's own blueprint. A new version comes with a new
-		// kind profile though, which a user following the migration
-		// notes ends up with.
+		// Temporary migration step while charts ship profiles: Helm keeps the
+		// installed profile, so apply the target one explicitly. Remove this
+		// step when profiles disappear; pause/prepare/resume remains necessary.
 		manifest, err := helm.render(ctx, operatorChart, src.operator, src.chartVersion, values)
 		if err != nil {
 			return err
 		}
 		return o.applyProfile(ctx, kube, manifest)
 	})
+	if err != nil || !upgrading {
+		return err
+	}
+	if err := o.waitUpgradeSources(ctx, previousVersion); err != nil {
+		return err
+	}
+	return resumeHelmUpgrades(ctx, kube, helmControllerReplicas)
 }
 
 func (o *Options) kubeClient() (kubernetes.Interface, error) {
