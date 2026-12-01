@@ -21,8 +21,9 @@ spec:
     {{- toYaml . | nindent 4 }}
   {{- end }}
   {{- range $field := list "failoverDelay" "smartShutdownTimeout" "stopDelay" "switchoverDelay" }}
-  {{- with (get $.Values.cnpg.cluster $field) }}
-  {{ $field }}: {{ . }}
+  {{- $value := index $.Values.cnpg.cluster $field }}
+  {{- if not (kindIs "invalid" $value) }}
+  {{ $field }}: {{ $value }}
   {{- end }}
   {{- end }}
   managed:

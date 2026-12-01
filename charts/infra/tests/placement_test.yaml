@@ -60,6 +60,10 @@ tests:
     - notExists:
         path: spec.failoverDelay
     - notExists:
+        path: spec.smartShutdownTimeout
+    - notExists:
+        path: spec.stopDelay
+    - notExists:
         path: spec.switchoverDelay
 
 - it: passes placement and failover timing to the CNPG cluster
@@ -127,3 +131,176 @@ tests:
     - equal:
         path: spec.scheduling.topologySpreadConstraints[0].topologyKey
         value: topology.kubernetes.io/zone
+
+- it: renders an explicit zero CNPG timing value
+  templates:
+    - cnpg/cluster.yaml
+  set:
+    cnpg.enabled: true
+    cnpg.cluster.smartShutdownTimeout: 0
+    cnpg.cluster.failoverDelay: 0
+  asserts:
+    - equal:
+        path: spec.smartShutdownTimeout
+        value: 0
+    - equal:
+        path: spec.failoverDelay
+        value: 0
+    - notExists:
+        path: spec.stopDelay
+
+- it: keeps a numeric-looking etcd storage class a string
+  templates:
+    - kcp/root-shard.yaml
+  documentSelector:
+    path: kind
+    value: Etcd
+  set:
+    kcp.etcd.storageClass: "true"
+  asserts:
+    - equal:
+        path: spec.storageClass
+        value: "true"
+    - isKind:
+        of: Etcd
+
+- it: renders no placement on the root shard by default
+  templates:
+    - kcp/root-shard.yaml
+  documentSelector:
+    path: kind
+    value: RootShard
+  asserts:
+    - notExists:
+        path: spec.deploymentTemplate.spec.template.spec.affinity
+    - notExists:
+        path: spec.deploymentTemplate.spec.template.spec.topologySpreadConstraints
+
+- it: passes placement to the root shard and the shards
+  templates:
+    - kcp/root-shard.yaml
+    - kcp/shards.yaml
+  set:
+    kcp.rootShard.affinity:
+      podAntiAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              topologyKey: topology.kubernetes.io/zone
+    kcp.rootShard.topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: ScheduleAnyway
+  documentSelector:
+    path: kind
+    value: RootShard
+  asserts:
+    - equal:
+        path: spec.deploymentTemplate.spec.template.spec.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].weight
+        value: 100
+      template: kcp/root-shard.yaml
+    - equal:
+        path: spec.deploymentTemplate.spec.template.spec.topologySpreadConstraints[0].topologyKey
+        value: topology.kubernetes.io/zone
+      template: kcp/root-shard.yaml
+
+- it: uses the root shard placement on a shard without its own
+  templates:
+    - kcp/shards.yaml
+  set:
+    kcp.shards:
+      - name: nereus
+    kcp.rootShard.topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: ScheduleAnyway
+  documentSelector:
+    path: kind
+    value: Shard
+  asserts:
+    - equal:
+        path: spec.deploymentTemplate.spec.template.spec.topologySpreadConstraints[0].maxSkew
+        value: 1
+
+- it: replaces the root shard placement with the shard placement
+  templates:
+    - kcp/shards.yaml
+  set:
+    kcp.shards:
+      - name: nereus
+        spec:
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions:
+                      - key: pool
+                        operator: In
+                        values: [kcp]
+    kcp.rootShard.affinity:
+      podAntiAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              topologyKey: topology.kubernetes.io/zone
+  documentSelector:
+    path: kind
+    value: Shard
+  asserts:
+    - exists:
+        path: spec.deploymentTemplate.spec.template.spec.affinity.nodeAffinity
+    - notExists:
+        path: spec.deploymentTemplate.spec.template.spec.affinity.podAntiAffinity
+
+- it: passes placement to the front proxy
+  templates:
+    - kcp/front-proxy.yaml
+  set:
+    kcp.frontProxy.topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: ScheduleAnyway
+    kcp.frontProxy.affinity:
+      podAntiAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 50
+            podAffinityTerm:
+              topologyKey: kubernetes.io/hostname
+  documentSelector:
+    path: kind
+    value: FrontProxy
+  asserts:
+    - equal:
+        path: spec.deploymentTemplate.spec.template.spec.topologySpreadConstraints[0].topologyKey
+        value: topology.kubernetes.io/zone
+    - equal:
+        path: spec.deploymentTemplate.spec.template.spec.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].weight
+        value: 50
+
+- it: renders no deployment template on the cache server by default
+  templates:
+    - kcp/cache-server.yaml
+  documentSelector:
+    path: kind
+    value: CacheServer
+  asserts:
+    - notExists:
+        path: spec.deploymentTemplate
+
+- it: passes placement to the cache server without resources
+  templates:
+    - kcp/cache-server.yaml
+  set:
+    kcp.cacheServer.topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: ScheduleAnyway
+  documentSelector:
+    path: kind
+    value: CacheServer
+  asserts:
+    - equal:
+        path: spec.deploymentTemplate.spec.template.spec.topologySpreadConstraints[0].topologyKey
+        value: topology.kubernetes.io/zone
+    - notExists:
+        path: spec.deploymentTemplate.spec.template.spec.containers

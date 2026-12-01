@@ -119,6 +119,10 @@ kcp:
     name: cache-server
     replicas: ""
     resources: {}
+    # -- Affinity of the cache server pods.
+    affinity: {}
+    # -- Topology spread constraints of the cache server pods.
+    topologySpreadConstraints: []
     etcd:
       name: etcd-cache
       service:
@@ -170,6 +174,10 @@ kcp:
     #     memory: "1Gi"
     extraArgs:
     - --feature-gates=WorkspaceAuthentication=true,CacheAPIs=true
+    # -- Affinity of the root shard pods. Shards without their own spec.affinity use it too.
+    affinity: {}
+    # -- Topology spread constraints of the root shard pods. Shards without their own spec.topologySpreadConstraints use them too.
+    topologySpreadConstraints: []
   shards:
     - name: nereus
     - name: triton
@@ -186,6 +194,10 @@ kcp:
     #   requests:
     #     cpu: 100m
     #     memory: 128Mi
+    # -- Affinity of the front proxy pods.
+    affinity: {}
+    # -- Topology spread constraints of the front proxy pods.
+    topologySpreadConstraints: []
     additionalPathMappings:
       - path: /services/contentconfigurations
         backend: https://extension-manager-virtual-workspace.platform-mesh-system:8443
@@ -387,14 +399,14 @@ cnpg:
     affinity: {}
     # -- Topology spread constraints of the PostgreSQL instances.
     topologySpreadConstraints: []
-    # -- Seconds to wait before a failover after the primary fails (CNPG failoverDelay). 0 keeps the CNPG default.
-    failoverDelay: 0
-    # -- Seconds for a smart shutdown before a fast shutdown (CNPG smartShutdownTimeout). 0 keeps the CNPG default.
-    smartShutdownTimeout: 0
-    # -- Seconds to wait for an instance to stop (CNPG stopDelay). 0 keeps the CNPG default.
-    stopDelay: 0
-    # -- Seconds the primary has to shut down during a switchover (CNPG switchoverDelay). 0 keeps the CNPG default.
-    switchoverDelay: 0
+    # -- Seconds to wait before a failover after the primary fails (CNPG failoverDelay). Unset (null) keeps the CNPG default.
+    failoverDelay: null
+    # -- Seconds for a smart shutdown before a fast shutdown (CNPG smartShutdownTimeout). Unset (null) keeps the CNPG default. 0 skips the smart shutdown.
+    smartShutdownTimeout: null
+    # -- Seconds to wait for an instance to stop (CNPG stopDelay). Unset (null) keeps the CNPG default.
+    stopDelay: null
+    # -- Seconds the primary has to shut down during a switchover (CNPG switchoverDelay). Unset (null) keeps the CNPG default.
+    switchoverDelay: null
     postgresql:
       maxConnections: "200"
       sharedBuffers: "128MB"

@@ -7,7 +7,7 @@ Infrastructure dependencies for a Platform Mesh installation (kcp, Keycloak, cer
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | cnpg.cluster.affinity | object | `{}` | Pod affinity of the PostgreSQL instances (CNPG Cluster spec.affinity). |
-| cnpg.cluster.failoverDelay | int | `0` | Seconds to wait before a failover after the primary fails (CNPG failoverDelay). 0 keeps the CNPG default. |
+| cnpg.cluster.failoverDelay | string | `nil` | Seconds to wait before a failover after the primary fails (CNPG failoverDelay). Unset (null) keeps the CNPG default. |
 | cnpg.cluster.image.digest | string | `""` | PostgreSQL image digest (when set, overrides tag) |
 | cnpg.cluster.image.registry | string | `"ghcr.io"` | PostgreSQL image registry |
 | cnpg.cluster.image.repository | string | `"cloudnative-pg/postgresql"` | PostgreSQL image repository (without registry) |
@@ -16,10 +16,10 @@ Infrastructure dependencies for a Platform Mesh installation (kcp, Keycloak, cer
 | cnpg.cluster.name | string | `"platform-mesh-pg"` |  |
 | cnpg.cluster.postgresql.maxConnections | string | `"200"` |  |
 | cnpg.cluster.postgresql.sharedBuffers | string | `"128MB"` |  |
-| cnpg.cluster.smartShutdownTimeout | int | `0` | Seconds for a smart shutdown before a fast shutdown (CNPG smartShutdownTimeout). 0 keeps the CNPG default. |
-| cnpg.cluster.stopDelay | int | `0` | Seconds to wait for an instance to stop (CNPG stopDelay). 0 keeps the CNPG default. |
+| cnpg.cluster.smartShutdownTimeout | string | `nil` | Seconds for a smart shutdown before a fast shutdown (CNPG smartShutdownTimeout). Unset (null) keeps the CNPG default. 0 skips the smart shutdown. |
+| cnpg.cluster.stopDelay | string | `nil` | Seconds to wait for an instance to stop (CNPG stopDelay). Unset (null) keeps the CNPG default. |
 | cnpg.cluster.storage.size | string | `"2Gi"` |  |
-| cnpg.cluster.switchoverDelay | int | `0` | Seconds the primary has to shut down during a switchover (CNPG switchoverDelay). 0 keeps the CNPG default. |
+| cnpg.cluster.switchoverDelay | string | `nil` | Seconds the primary has to shut down during a switchover (CNPG switchoverDelay). Unset (null) keeps the CNPG default. |
 | cnpg.cluster.topologySpreadConstraints | list | `[]` | Topology spread constraints of the PostgreSQL instances. |
 | cnpg.databases[0].name | string | `"keycloak"` |  |
 | cnpg.databases[0].owner | string | `"keycloak"` |  |
@@ -98,12 +98,14 @@ Infrastructure dependencies for a Platform Mesh installation (kcp, Keycloak, cer
 | kcp.auth.oidc.usernameClaim | string | `"email"` |  |
 | kcp.auth.oidc.usernamePrefix | string | `""` |  |
 | kcp.auth.serviceAccount.enabled | bool | `true` |  |
+| kcp.cacheServer.affinity | object | `{}` | Affinity of the cache server pods. |
 | kcp.cacheServer.etcd.name | string | `"etcd-cache"` |  |
 | kcp.cacheServer.etcd.service.name | string | `"etcd-cache-client"` |  |
 | kcp.cacheServer.etcd.service.port | int | `2379` |  |
 | kcp.cacheServer.name | string | `"cache-server"` |  |
 | kcp.cacheServer.replicas | string | `""` |  |
 | kcp.cacheServer.resources | object | `{}` |  |
+| kcp.cacheServer.topologySpreadConstraints | list | `[]` | Topology spread constraints of the cache server pods. |
 | kcp.certificates.caSecretRef | object | `{}` | Existing CA to sign from directly. Secret must be of type kubernetes.io/tls and contain the CA certificate and its private key. Mutually exclusive with issuerRef. |
 | kcp.certificates.issuerRef | object | `{}` | Existing Issuer/ClusterIssuer that signs the kcp certificate chain. It must be able to issue CA certificates. Mutually exclusive with caSecretRef. |
 | kcp.etcd.backup.compression.enabled | bool | `false` |  |
@@ -151,20 +153,24 @@ Infrastructure dependencies for a Platform Mesh installation (kcp, Keycloak, cer
 | kcp.frontProxy.additionalPathMappings[1].path | string | `"/services/marketplace"` |  |
 | kcp.frontProxy.additionalPathMappings[1].proxy_client_cert | string | `"/etc/kcp-front-proxy/requestheader-client/tls.crt"` |  |
 | kcp.frontProxy.additionalPathMappings[1].proxy_client_key | string | `"/etc/kcp-front-proxy/requestheader-client/tls.key"` |  |
+| kcp.frontProxy.affinity | object | `{}` | Affinity of the front proxy pods. |
 | kcp.frontProxy.clusterIP | string | `""` |  |
 | kcp.frontProxy.extraArgs[0] | string | `"--feature-gates=WorkspaceAuthentication=true"` |  |
 | kcp.frontProxy.name | string | `"frontproxy"` |  |
 | kcp.frontProxy.replicas | int | `1` |  |
 | kcp.frontProxy.resources | object | `{}` | Optional resource requests and limits for the front proxy |
+| kcp.frontProxy.topologySpreadConstraints | list | `[]` | Topology spread constraints of the front proxy pods. |
 | kcp.image.repository | string | `"ghcr.io/kcp-dev/kcp"` |  |
 | kcp.image.tag | string | `"v0.33.6"` |  |
 | kcp.namespace | string | `"platform-mesh-system"` |  |
 | kcp.proxy.replicas | string | `""` |  |
+| kcp.rootShard.affinity | object | `{}` | Affinity of the root shard pods. Shards without their own spec.affinity use it too. |
 | kcp.rootShard.extraArgs[0] | string | `"--feature-gates=WorkspaceAuthentication=true,CacheAPIs=true"` |  |
 | kcp.rootShard.hostname | string | `""` | Hostname for the root shard. Empty uses root.kcp.<exposure.baseDomain>. |
 | kcp.rootShard.replicas | int | `1` |  |
 | kcp.rootShard.resources | object | `{}` | Optional resource requests and limits for the root shard |
 | kcp.rootShard.shardBaseURL | string | `""` | Base URL the root shard advertises. Empty uses the HTTPS root-shard URL, omitting port 443. Explicit values override it. |
+| kcp.rootShard.topologySpreadConstraints | list | `[]` | Topology spread constraints of the root shard pods. Shards without their own spec.topologySpreadConstraints use them too. |
 | kcp.shards[0].name | string | `"nereus"` |  |
 | kcp.shards[1].name | string | `"triton"` |  |
 | kcp.webhook.authorizationWebhookSecretName | string | `"kcp-webhook-secret"` |  |
