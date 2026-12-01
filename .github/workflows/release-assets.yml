@@ -28,6 +28,9 @@ on:
       - Taskfile.yaml
       - Taskfile.root.yaml
       - tools/Taskfile.yaml
+      # pm cross-compiles without cgo; a dependency change can break that.
+      - cmd/pm/go.mod
+      - cmd/pm/go.sum
       - hack/tools.checksums
       - hack/release/get-version/**
 

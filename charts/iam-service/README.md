@@ -6,6 +6,7 @@ A Helm chart for Kubernetes
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | caSecret | string | `"domain-certificate"` |  |
+| cors.allowedOrigins | list | `[]` | Origins that may call the service cross-origin, "*" in an entry is a wildcard (http://*.example.com). Empty leaves CORS handling off: behind the gateway the portal pages and the service share an origin. |
 | deployment.affinity | object | `{}` | Pod affinity of the Deployment pods. |
 | deployment.podDisruptionBudget.enabled | bool | `false` | Render a PodDisruptionBudget for the pods. It is rendered only when deployment.replicas is 2 or more. |
 | deployment.podDisruptionBudget.maxUnavailable | string | `nil` | Maximum number or percentage of unavailable pods. Set this or minAvailable, not both. |

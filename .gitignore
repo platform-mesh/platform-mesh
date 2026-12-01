@@ -84,5 +84,6 @@ tests/test-results/
 ocm/.ocmconfig
 /runtime-artifacts
 docs/deployment/migration-0.3/kcp-exports
-cmd/pm/.pm/
 AGENTS.md
+# pm start state, wherever it is run from
+.pm/

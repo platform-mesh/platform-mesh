@@ -129,8 +129,10 @@ from the tag:
    and creates the GitHub release with goreleaser
    ([`.goreleaser.yaml`](../../.goreleaser.yaml)), marked as prerelease for
    `-rc.N` tags. The release carries the assets
-   `pmctl_YY.MM.P_<os>_<arch>.tar.gz` (linux and darwin, amd64 and arm64)
-   and `pmctl_YY.MM.P_checksums.txt`.
+   `pmctl_YY.MM.P_<os>_<arch>.tar.gz` and `pm_YY.MM.P_<os>_<arch>.tar.gz`
+   (linux and darwin, amd64 and arm64; `pm start` runs Platform Mesh as one
+   process for development, see [cmd/pm](../../cmd/pm/README.md)) and
+   `platform-mesh_YY.MM.P_checksums.txt`.
    `task release-snapshot` builds the same assets into `dist/` without
    publishing anything; `release-assets.yml` runs it on pull requests that
    change the release configuration.
