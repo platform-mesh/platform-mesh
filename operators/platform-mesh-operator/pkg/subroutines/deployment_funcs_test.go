@@ -791,7 +791,8 @@ components:
 	s.Require().True(ok, "expected services key")
 	myService, ok := services["myservice"].(map[string]any)
 	s.Require().True(ok, "expected myservice in services")
-	s.Equal(true, myService["enabled"])
+	s.Equal(false, myService["enabled"], "profile enablement is ignored when spec.services is absent")
+	s.Equal("default", myService["namespace"], "deployment settings are retained")
 }
 
 func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_ReleaseNamespace() {
@@ -812,6 +813,7 @@ components:
       enabled: true
 `
 	sub, inst := s.newSubroutineWithProfile(profileYAML, config.RemoteClusterConfig{})
+	inst.Spec.Services = &pmcorev1alpha1.ServicesConfiguration{}
 
 	specValues := map[string]any{
 		"services": map[string]any{
@@ -832,6 +834,8 @@ components:
 	// Both base (from profile) and override (from spec.Values) should be present
 	s.Contains(services, "base")
 	s.Contains(services, "override")
+	s.Equal(false, services["base"].(map[string]any)["enabled"])
+	s.Equal(false, services["override"].(map[string]any)["enabled"], "spec.values enablement is ignored when spec.services is empty")
 }
 
 func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_DeploymentTechnologyDefault() {

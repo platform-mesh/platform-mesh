@@ -75,6 +75,12 @@ spec:
     component:
       name: platform-mesh
     referencePath: []
+  {{- if .Values.services }}
+  services:
+    {{- toYaml .Values.services | nindent 4 }}
+  {{- else }}
+  services: {}
+  {{- end }}
   featureToggles:
     - name: feature-accounts-in-accounts
     {{- if .Values.idp.allowUnverifiedEmails }}

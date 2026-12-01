@@ -138,6 +138,12 @@ func (h *helmClient) installOrUpgrade(ctx context.Context, name, ref, version st
 		return nil
 	}
 
+	// Helm upgrades do not reconcile crds/. Update them before the chart
+	// submits custom resources using the new schema.
+	if err := upgradeCRDs(ctx, cfg, chrt, values); err != nil {
+		return fmt.Errorf("upgrading %s CRDs: %w", name, err)
+	}
+
 	upgrade := action.NewUpgrade(cfg)
 	upgrade.Namespace = h.namespace
 	upgrade.Wait = wait

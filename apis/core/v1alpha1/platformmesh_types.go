@@ -32,9 +32,95 @@ type PlatformMeshSpec struct {
 	Wait             *WaitConfig          `json:"wait,omitempty"`
 	ProfileConfigMap *ConfigMapReference  `json:"profileConfigMap,omitempty"`
 
+	// Services is the source of truth for component service enablement.
+	// Only entries with enabled=true are selected; omitted services are disabled.
+	// An absent or empty object selects no component services. Service enablement
+	// flags in the profile and spec.values are ignored.
+	// Available services: account-operator, extension-manager-operator,
+	// pm-keycloak-operator, pm-openfga-operator, infra, kubernetes-graphql-gateway,
+	// iam-service, pm-openfga-authz-webhook, extension-manager-virtual-workspace,
+	// marketplace, portal, marketplace-ui, iam-ui, openfga, kcp-operator,
+	// keycloak-operator, cnpg-operator, terminal-controller-manager, observability.
+	// +optional
+	Services *ServicesConfiguration `json:"services,omitempty"`
+
 	// Authentication names the identity provider kcp and the portal use instead of Keycloak.
 	// +optional
 	Authentication *Authentication `json:"authentication,omitempty"`
+}
+
+// ServiceName identifies a supported PlatformMesh component service.
+type ServiceName string
+
+const (
+	AccountOperator                  ServiceName = "account-operator"
+	ExtensionManagerOperator         ServiceName = "extension-manager-operator"
+	PMKeycloakOperator               ServiceName = "pm-keycloak-operator"
+	PMOpenFGAOperator                ServiceName = "pm-openfga-operator"
+	Infra                            ServiceName = "infra"
+	KubernetesGraphQLGateway         ServiceName = "kubernetes-graphql-gateway"
+	IAMService                       ServiceName = "iam-service"
+	PMOpenFGAAuthzWebhook            ServiceName = "pm-openfga-authz-webhook"
+	ExtensionManagerVirtualWorkspace ServiceName = "extension-manager-virtual-workspace"
+	Marketplace                      ServiceName = "marketplace"
+	Portal                           ServiceName = "portal"
+	MarketplaceUI                    ServiceName = "marketplace-ui"
+	IAMUI                            ServiceName = "iam-ui"
+	OpenFGA                          ServiceName = "openfga"
+	KCPOperator                      ServiceName = "kcp-operator"
+	KeycloakOperator                 ServiceName = "keycloak-operator"
+	CNPGOperator                     ServiceName = "cnpg-operator"
+	TerminalControllerManager        ServiceName = "terminal-controller-manager"
+	Observability                    ServiceName = "observability"
+)
+
+// ServicesConfiguration configures the supported PlatformMesh component services.
+type ServicesConfiguration struct {
+	// +optional
+	AccountOperator *ServiceConfiguration `json:"account-operator,omitempty"`
+	// +optional
+	ExtensionManagerOperator *ServiceConfiguration `json:"extension-manager-operator,omitempty"`
+	// +optional
+	PMKeycloakOperator *ServiceConfiguration `json:"pm-keycloak-operator,omitempty"`
+	// +optional
+	PMOpenFGAOperator *ServiceConfiguration `json:"pm-openfga-operator,omitempty"`
+	// +optional
+	Infra *ServiceConfiguration `json:"infra,omitempty"`
+	// +optional
+	KubernetesGraphQLGateway *ServiceConfiguration `json:"kubernetes-graphql-gateway,omitempty"`
+	// +optional
+	IAMService *ServiceConfiguration `json:"iam-service,omitempty"`
+	// +optional
+	PMOpenFGAAuthzWebhook *ServiceConfiguration `json:"pm-openfga-authz-webhook,omitempty"`
+	// +optional
+	ExtensionManagerVirtualWorkspace *ServiceConfiguration `json:"extension-manager-virtual-workspace,omitempty"`
+	// +optional
+	Marketplace *ServiceConfiguration `json:"marketplace,omitempty"`
+	// +optional
+	Portal *ServiceConfiguration `json:"portal,omitempty"`
+	// +optional
+	MarketplaceUI *ServiceConfiguration `json:"marketplace-ui,omitempty"`
+	// +optional
+	IAMUI *ServiceConfiguration `json:"iam-ui,omitempty"`
+	// +optional
+	OpenFGA *ServiceConfiguration `json:"openfga,omitempty"`
+	// +optional
+	KCPOperator *ServiceConfiguration `json:"kcp-operator,omitempty"`
+	// +optional
+	KeycloakOperator *ServiceConfiguration `json:"keycloak-operator,omitempty"`
+	// +optional
+	CNPGOperator *ServiceConfiguration `json:"cnpg-operator,omitempty"`
+	// +optional
+	TerminalControllerManager *ServiceConfiguration `json:"terminal-controller-manager,omitempty"`
+	// +optional
+	Observability *ServiceConfiguration `json:"observability,omitempty"`
+}
+
+// ServiceConfiguration configures one supported component service.
+type ServiceConfiguration struct {
+	// Enabled controls whether the service should be deployed.
+	// +required
+	Enabled bool `json:"enabled"`
 }
 
 // Authentication configures the identity providers kcp trusts.

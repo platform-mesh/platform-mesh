@@ -15,7 +15,7 @@
 apiVersion: apis.kcp.io/v1alpha1
 kind: APIResourceSchema
 metadata:
-  name: v261123-32f2b379.platformmeshes.core.platform-mesh.io
+  name: v261130-84275ac0.platformmeshes.core.platform-mesh.io
 spec:
   group: core.platform-mesh.io
   names:
@@ -334,6 +334,228 @@ spec:
                   type: string
               required:
               - name
+              type: object
+            services:
+              description: |-
+                Services is the source of truth for component service enablement.
+                Only entries with enabled=true are selected; omitted services are disabled.
+                An absent or empty object selects no component services. Service enablement
+                flags in the profile and spec.values are ignored.
+                Available services: account-operator, extension-manager-operator,
+                pm-keycloak-operator, pm-openfga-operator, infra, kubernetes-graphql-gateway,
+                iam-service, pm-openfga-authz-webhook, extension-manager-virtual-workspace,
+                marketplace, portal, marketplace-ui, iam-ui, openfga, kcp-operator,
+                keycloak-operator, cnpg-operator, terminal-controller-manager, observability.
+              properties:
+                account-operator:
+                  description: ServiceConfiguration configures one supported component
+                    service.
+                  properties:
+                    enabled:
+                      description: Enabled controls whether the service should be
+                        deployed.
+                      type: boolean
+                  required:
+                  - enabled
+                  type: object
+                cnpg-operator:
+                  description: ServiceConfiguration configures one supported component
+                    service.
+                  properties:
+                    enabled:
+                      description: Enabled controls whether the service should be
+                        deployed.
+                      type: boolean
+                  required:
+                  - enabled
+                  type: object
+                extension-manager-operator:
+                  description: ServiceConfiguration configures one supported component
+                    service.
+                  properties:
+                    enabled:
+                      description: Enabled controls whether the service should be
+                        deployed.
+                      type: boolean
+                  required:
+                  - enabled
+                  type: object
+                extension-manager-virtual-workspace:
+                  description: ServiceConfiguration configures one supported component
+                    service.
+                  properties:
+                    enabled:
+                      description: Enabled controls whether the service should be
+                        deployed.
+                      type: boolean
+                  required:
+                  - enabled
+                  type: object
+                iam-service:
+                  description: ServiceConfiguration configures one supported component
+                    service.
+                  properties:
+                    enabled:
+                      description: Enabled controls whether the service should be
+                        deployed.
+                      type: boolean
+                  required:
+                  - enabled
+                  type: object
+                iam-ui:
+                  description: ServiceConfiguration configures one supported component
+                    service.
+                  properties:
+                    enabled:
+                      description: Enabled controls whether the service should be
+                        deployed.
+                      type: boolean
+                  required:
+                  - enabled
+                  type: object
+                infra:
+                  description: ServiceConfiguration configures one supported component
+                    service.
+                  properties:
+                    enabled:
+                      description: Enabled controls whether the service should be
+                        deployed.
+                      type: boolean
+                  required:
+                  - enabled
+                  type: object
+                kcp-operator:
+                  description: ServiceConfiguration configures one supported component
+                    service.
+                  properties:
+                    enabled:
+                      description: Enabled controls whether the service should be
+                        deployed.
+                      type: boolean
+                  required:
+                  - enabled
+                  type: object
+                keycloak-operator:
+                  description: ServiceConfiguration configures one supported component
+                    service.
+                  properties:
+                    enabled:
+                      description: Enabled controls whether the service should be
+                        deployed.
+                      type: boolean
+                  required:
+                  - enabled
+                  type: object
+                kubernetes-graphql-gateway:
+                  description: ServiceConfiguration configures one supported component
+                    service.
+                  properties:
+                    enabled:
+                      description: Enabled controls whether the service should be
+                        deployed.
+                      type: boolean
+                  required:
+                  - enabled
+                  type: object
+                marketplace:
+                  description: ServiceConfiguration configures one supported component
+                    service.
+                  properties:
+                    enabled:
+                      description: Enabled controls whether the service should be
+                        deployed.
+                      type: boolean
+                  required:
+                  - enabled
+                  type: object
+                marketplace-ui:
+                  description: ServiceConfiguration configures one supported component
+                    service.
+                  properties:
+                    enabled:
+                      description: Enabled controls whether the service should be
+                        deployed.
+                      type: boolean
+                  required:
+                  - enabled
+                  type: object
+                observability:
+                  description: ServiceConfiguration configures one supported component
+                    service.
+                  properties:
+                    enabled:
+                      description: Enabled controls whether the service should be
+                        deployed.
+                      type: boolean
+                  required:
+                  - enabled
+                  type: object
+                openfga:
+                  description: ServiceConfiguration configures one supported component
+                    service.
+                  properties:
+                    enabled:
+                      description: Enabled controls whether the service should be
+                        deployed.
+                      type: boolean
+                  required:
+                  - enabled
+                  type: object
+                pm-keycloak-operator:
+                  description: ServiceConfiguration configures one supported component
+                    service.
+                  properties:
+                    enabled:
+                      description: Enabled controls whether the service should be
+                        deployed.
+                      type: boolean
+                  required:
+                  - enabled
+                  type: object
+                pm-openfga-authz-webhook:
+                  description: ServiceConfiguration configures one supported component
+                    service.
+                  properties:
+                    enabled:
+                      description: Enabled controls whether the service should be
+                        deployed.
+                      type: boolean
+                  required:
+                  - enabled
+                  type: object
+                pm-openfga-operator:
+                  description: ServiceConfiguration configures one supported component
+                    service.
+                  properties:
+                    enabled:
+                      description: Enabled controls whether the service should be
+                        deployed.
+                      type: boolean
+                  required:
+                  - enabled
+                  type: object
+                portal:
+                  description: ServiceConfiguration configures one supported component
+                    service.
+                  properties:
+                    enabled:
+                      description: Enabled controls whether the service should be
+                        deployed.
+                      type: boolean
+                  required:
+                  - enabled
+                  type: object
+                terminal-controller-manager:
+                  description: ServiceConfiguration configures one supported component
+                    service.
+                  properties:
+                    enabled:
+                      description: Enabled controls whether the service should be
+                        deployed.
+                      type: boolean
+                  required:
+                  - enabled
+                  type: object
               type: object
             values:
               x-kubernetes-preserve-unknown-fields: true

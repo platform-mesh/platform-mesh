@@ -23,6 +23,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
@@ -32,6 +34,10 @@ import (
 func renderServiceHelmReleases(t *testing.T, profileYAML string) map[string]*unstructured.Unstructured {
 	t.Helper()
 	sub, inst := newSubroutineForProfile(t, profileYAML, platformMeshNamespace)
+	inst.Spec.Services = &pmcorev1alpha1.ServicesConfiguration{
+		Infra:       &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+		KCPOperator: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+	}
 
 	vars, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
 	require.NoError(t, err)
