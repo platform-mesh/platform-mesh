@@ -163,15 +163,17 @@ func TestGRPCHandler_SubscribeConcurrentWritesEndWithLatest(t *testing.T) {
 		}
 		wg.Wait()
 
+		// The subscriber delivers clusters in the order they became pending, so once the
+		// marker of another cluster arrives, every earlier change of "cluster" has arrived.
+		require.NoError(t, h.Write(ctx, []byte("done"), "marker"))
+
 		var last *proto.SubscribeResponse
-	drain:
 		for {
-			select {
-			case resp := <-stream.received:
-				last = resp
-			case <-time.After(100 * time.Millisecond):
-				break drain
+			resp := stream.expect(t)
+			if resp.ClusterName == "marker" {
+				break
 			}
+			last = resp
 		}
 		require.NotNil(t, last, "round %d", round)
 
