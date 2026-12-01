@@ -69,77 +69,15 @@ operator:
 hostAliases:
   enabled: false
 
-coreModule: |-
-
-  module core
-
-  type user
-
-  type role
-    relations
-      define assignee: [user,user:*]
-
-  type core_platform-mesh_io_account
-    relations
-      define parent: [core_platform-mesh_io_account]
-
-      define owner: [role#assignee] or owner from parent
-      define member: [role#assignee] or owner
-
-      define get: member
-      define update: member
-      define patch: member
-      define delete: owner
-
-      define create_core_platform-mesh_io_accounts: member
-      define list_core_platform-mesh_io_accounts: member
-      define watch_core_platform-mesh_io_accounts: member
-
-      # org and account specific
-      define watch: member
-
-      define create_core_platform-mesh_io_accountinfos: member
-      define list_core_platform-mesh_io_accountinfos: member
-      define watch_core_platform-mesh_io_accountinfos: member
-
-      define list_core_kcp_io_logicalclusters: member
-      define watch_core_kcp_io_logicalclusters: member
-
-      # IAM specific
-      define manage_iam_roles: owner
-      define get_iam_roles: member
-      define get_iam_users: member
-
-      # APIExport binding control
-      define bind_inherited: [apis_kcp_io_apiexport] or bind_inherited from parent
-      define bind: [apis_kcp_io_apiexport] or bind_inherited
-
-  type core_platform-mesh_io_accountinfo
-    relations
-      define parent: [core_platform-mesh_io_account]
-
-      define member: member from parent
-      define owner: owner from parent
-
-      define get: member
-      define watch: member
-
-      # IAM specific
-      define manage_iam_roles: owner
-      define get_iam_roles: member
-      define get_iam_users: member
-
-  type core_kcp_io_logicalcluster
-    relations
-      define parent: [core_platform-mesh_io_account]
-
-      define member: member from parent
-
-      define get: member
-      define watch: member
+# -- OpenFGA authorization model every organization's store starts from. Empty uses the model built into the operator
+coreModule: ""
 
 clusterScopedName:
   # -- Prefix for the names of cluster-scoped resources (ClusterRoles, ClusterRoleBindings), so several installations can share a cluster. A global.clusterScopedName value takes precedence over this one
   prefix: ""
   # -- Suffix for the names of cluster-scoped resources
   suffix: ""
+
+init:
+  # -- Install what the component owns in kcp (its APIExports, schemas, bindings and webhooks in root:platform-mesh-system) in an init container running the image's `init` command, with the component's own kcp kubeconfig. Needs the platform-mesh-operator to run with `componentsInit`, which then leaves these objects to the component and makes that kubeconfig admin of the component's workspace only
+  enabled: false

@@ -26,6 +26,11 @@ import (
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmkeycloakv1alpha1 "go.platform-mesh.io/apis/keycloak/v1alpha1"
+	pmkeycloakoperator "go.platform-mesh.io/apis/static-assets/components/pm-keycloak-operator"
+	pmopenfgaoperator "go.platform-mesh.io/apis/static-assets/components/pm-openfga-operator"
+	terminalcontrollermanager "go.platform-mesh.io/apis/static-assets/components/terminal-controller-manager"
+	kcpmanifests "go.platform-mesh.io/apis/static-assets/kcp"
+	pmbootstrap "go.platform-mesh.io/golang-commons/bootstrap"
 	pmconfig "go.platform-mesh.io/golang-commons/config"
 	gcerrors "go.platform-mesh.io/golang-commons/errors"
 	"go.platform-mesh.io/golang-commons/logger"
@@ -50,9 +55,9 @@ type KcpsetupSubroutine struct {
 	client    ctrlruntimeclient.Client
 	kcpHelper KcpHelper
 	helm      HelmGetter
-	// manifests is the kcp manifest tree applied during setup, usually the
-	// embedded manifests/kcp (see ApplyDirStructure for its layout).
-	manifests fs.FS
+	// manifests returns the kcp manifest tree applied during setup, usually
+	// kcpmanifests.Tree (see ApplyDirStructure for its layout).
+	manifests ManifestTree
 	// Cache for CA bundles to avoid redundant secret lookups
 	caBundleCache map[string]string
 	cfg           *config.OperatorConfig
@@ -66,7 +71,31 @@ const (
 	fieldManagerKcpSetup        = "platform-mesh-kcp-setup"
 )
 
-func NewKcpsetupSubroutine(client ctrlruntimeclient.Client, helper KcpHelper, cfg *config.OperatorConfig, manifests fs.FS, kcpUrl string) *KcpsetupSubroutine {
+// ManifestTree returns the kcp manifest tree of an installation in which
+// enabled says which components are switched on.
+type ManifestTree func(enabled func(component string) bool) (fs.FS, error)
+
+// ComponentEnabled says whether the PlatformMesh inst runs with a component
+// of static-assets/components. The feature toggles decide for the optional
+// ones; every other component is always part of an installation.
+func ComponentEnabled(inst *pmcorev1alpha1.PlatformMesh, component string) bool {
+	switch component {
+	case pmkeycloakoperator.Name:
+		return !HasFeatureToggle(inst, FeatureDisableKeycloak)
+	case pmopenfgaoperator.Name:
+		return !HasFeatureToggle(inst, FeatureDisableOpenFGA)
+	case terminalcontrollermanager.Name:
+		return HasFeatureToggle(inst, FeatureEnableTerminalControllerManager)
+	}
+	return true
+}
+
+// initializingComponents returns the components of inst that install objects of their own.
+func initializingComponents(inst *pmcorev1alpha1.PlatformMesh) []pmbootstrap.Component {
+	return kcpmanifests.Initializing(func(component string) bool { return ComponentEnabled(inst, component) })
+}
+
+func NewKcpsetupSubroutine(client ctrlruntimeclient.Client, helper KcpHelper, cfg *config.OperatorConfig, manifests ManifestTree, kcpUrl string) *KcpsetupSubroutine {
 	return &KcpsetupSubroutine{
 		client:        client,
 		manifests:     manifests,
@@ -203,9 +232,6 @@ func (r *KcpsetupSubroutine) createKcpResources(ctx context.Context, config *res
 	}
 	templateData["featureDisableEmailVerification"] = HasFeatureToggle(inst, "feature-disable-email-verification")
 	templateData["featureDisableContentConfigurations"] = HasFeatureToggle(inst, "feature-disable-contentconfigurations")
-	templateData["featureEnableTerminalControllerManager"] = HasFeatureToggle(inst, "feature-enable-terminal-controller-manager")
-	templateData["featureDisableKeycloak"] = HasFeatureToggle(inst, FeatureDisableKeycloak)
-	templateData["featureDisableOpenFGA"] = HasFeatureToggle(inst, FeatureDisableOpenFGA)
 	templateData["featureDisableIDPWebhook"] = idpWebhookDisabled(inst)
 	templateData["registrationAllowed"] = r.cfg.IDP.RegistrationAllowed
 	templateData["welcomeAdditionalRedirectUris"] = r.cfg.IDP.WelcomeAdditionalRedirectUris
@@ -253,7 +279,31 @@ func (r *KcpsetupSubroutine) createKcpResources(ctx context.Context, config *res
 		}
 	}
 
-	err = ApplyDirStructure(ctx, r.manifests, ".", "root", config, templateData, inst, r.kcpHelper, r.cfg.Subroutines.Deployment.IgnoredResources)
+	// The components of this installation decide what the tree holds: a
+	// component that is switched off brings neither its manifests nor its
+	// additions to the WorkspaceTypes.
+	enabled := func(component string) bool { return ComponentEnabled(inst, component) }
+	tree := r.manifests
+	if r.cfg.Subroutines.KcpSetup.ComponentsInit {
+		// The components install their own objects; the operator keeps
+		// what takes kcp admin.
+		tree = kcpmanifests.WiringTree
+	}
+	manifests, err := tree(enabled)
+	if err != nil {
+		log.Err(err).Msg("Failed to compose the kcp manifests")
+		return gcerrors.Wrap(err, "Failed to compose the kcp manifests")
+	}
+	err = ApplyDirStructure(ctx, manifests, ".", "root", config, templateData, inst, r.kcpHelper, r.cfg.Subroutines.Deployment.IgnoredResources)
+	if r.cfg.Subroutines.KcpSetup.ComponentsInit {
+		// Whether the wiring went through or not: it cannot until the
+		// components have installed the exports it refers to, and they
+		// cannot start without their kubeconfig.
+		if kubeconfigErr := ensureOperatorKubeconfigs(ctx, r.client, r.kcpHelper, config, r.cfg, inst, initializingComponents(inst)); kubeconfigErr != nil && err == nil {
+			log.Err(kubeconfigErr).Msg("Failed to ensure the kubeconfigs of the components")
+			return gcerrors.Wrap(kubeconfigErr, "Failed to ensure the kubeconfigs of the components")
+		}
+	}
 	if err != nil {
 		log.Err(err).Msg("Failed to apply dir structure")
 		return gcerrors.Wrap(err, "Failed to apply dir structure")

@@ -131,12 +131,9 @@ func (r *FeatureToggleSubroutine) Process(ctx context.Context, runtimeObj ctrlru
 				return subroutines.OK(), applyErr
 			}
 			log.Info().Msg("Enabled 'Account IAM UI' feature")
-		case "feature-enable-terminal-controller-manager":
-			_, applyErr := r.applyKcpManifests(ctx, inst, operatorCfg, "feature-enable-terminal-controller-manager")
-			if applyErr != nil {
-				log.Error().Err(applyErr).Msg("Failed to apply terminal-controller-manager manifests")
-				return subroutines.OK(), applyErr
-			}
+		case FeatureEnableTerminalControllerManager:
+			// The terminal-controller-manager is a component: KcpSetup
+			// applies its manifests with the rest of the tree.
 			log.Info().Msg("Enabled 'Terminal controller manager' feature")
 		case "feature-enable-provider-permissions":
 			_, applyErr := r.applyKcpManifests(ctx, inst, operatorCfg, "feature-enable-provider-permissions")

@@ -349,7 +349,7 @@ func (s *HelperTestSuite) TestReplaceTemplate_ParseError() {
 
 	result, err := ReplaceTemplate(templateData, templateBytes)
 	s.Assert().Error(err)
-	s.Assert().Contains(err.Error(), "Failed to parse template")
+	s.Assert().Contains(err.Error(), "parsing manifest template")
 	s.Assert().Empty(result)
 }
 
@@ -364,7 +364,7 @@ func (s *HelperTestSuite) TestReplaceTemplate_ExecuteError() {
 	// First, check parsing error because the template is malformed
 	_, parseErr := ReplaceTemplate(templateData, templateBytes)
 	s.Assert().Error(parseErr)
-	s.Assert().Contains(parseErr.Error(), "Failed to parse template")
+	s.Assert().Contains(parseErr.Error(), "parsing manifest template")
 
 	// Test case with missing key (text/template default behavior is to insert <no value>)
 	templateBytesMissingKey := []byte("Hello, {{ .Name }}. Your ID is {{ .ID }}.")

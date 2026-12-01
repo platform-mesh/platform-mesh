@@ -67,8 +67,6 @@ data:
               entries: *hostAliasesEntries
             crds:
               enabled: false
-            kcp:
-              apiExportEndpointSliceName: "core.platform-mesh.io"
             kubeconfigSecret: account-operator-kubeconfig
             log:
               level: debug
@@ -625,9 +623,6 @@ data:
             hostAliases:
               enabled: true
               entries: *hostAliasesEntries
-            deployment:
-              resourceSchemaName: "v250704-6d57f16.contentconfigurations.ui.platform-mesh.io"
-              resourceSchemaWorkspace: "root:platform-mesh-system"
         marketplace:
           suspend: true
           imageResources:

@@ -26,6 +26,7 @@ import (
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmopenfgav1alpha1 "go.platform-mesh.io/apis/openfga/v1alpha1"
+	pmopenfgaoperator "go.platform-mesh.io/apis/static-assets/components/pm-openfga-operator"
 	iclient "go.platform-mesh.io/pm-openfga-operator/internal/client"
 	"go.platform-mesh.io/pm-openfga-operator/internal/fga"
 	"go.platform-mesh.io/pm-openfga-operator/pkg/config"
@@ -41,11 +42,16 @@ import (
 	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 )
 
-// NewWorkspaceInitializer reads the core module from cfg.CoreModulePath.
+// NewWorkspaceInitializer reads the core module from cfg.CoreModulePath; without a path it is the one built into the
+// component (pmopenfgaoperator.CoreModule).
 func NewWorkspaceInitializer(cfg config.Config, mgr mcmanager.Manager, kcpClientGetter iclient.KCPClientGetter, creatorRelation, objectType string, kcpHelper iclient.KCPClientGetter) (*workspaceInitializer, error) {
-	res, err := os.ReadFile(cfg.CoreModulePath)
-	if err != nil {
-		return nil, fmt.Errorf("reading core module: %w", err)
+	res := []byte(pmopenfgaoperator.CoreModule)
+	if cfg.CoreModulePath != "" {
+		var err error
+		res, err = os.ReadFile(cfg.CoreModulePath)
+		if err != nil {
+			return nil, fmt.Errorf("reading core module: %w", err)
+		}
 	}
 
 	return &workspaceInitializer{

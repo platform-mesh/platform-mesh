@@ -340,7 +340,7 @@ The operator uses a subroutine-based architecture (`go.platform-mesh.io/subrouti
 The subroutines run in the following order on every reconcile:
 
 1. **Deployment** — renders Go templates and applies infra/component resources (HelmReleases, ArgoCD Applications, OCM Resources)
-2. **KcpSetup** — creates KCP workspaces and applies `apis/static-assets/kcp/` (embedded in the binary) to them
+2. **KcpSetup** — creates KCP workspaces and applies the manifests of the platform (`apis/static-assets/kcp/`) and of its components (`apis/static-assets/components/`), embedded in the binary, to them
 3. **ProviderSecret** — creates workspace-scoped kubeconfig secrets for all `providerConnections`
 4. **FeatureToggles** — applies feature-gated KCP manifests
 5. **Wait** — waits for deployment resources (e.g., HelmReleases) to reach a ready state
@@ -702,7 +702,8 @@ The Deployment subroutine manages the deployment of platform-mesh components:
 The KcpSetup subroutine handles initialization of the KCP environment:
 
 - Creates workspaces based on paths in `providerConnections`
-- Applies KCP manifests (APIExports, APIResourceSchemas, ContentConfigurations, etc.) from `apis/static-assets/kcp/`, which is embedded into the binary via the `embed.go` files in that tree
+- Applies KCP manifests (APIExports, APIResourceSchemas, ContentConfigurations, etc.) from `apis/static-assets/kcp/` and, for every component the installation runs with, `apis/static-assets/components/<component>/` (all embedded into the binary; `kcpmanifests.Tree` composes them)
+- With `--subroutines-kcp-setup-components-init` (chart value `componentsInit`), leaves the `init/` part of every component to the component: the operator applies the workspaces and the wiring only, and writes each component's `<component>-kubeconfig` Secret for a ServiceAccount `<component>-operator` that is admin of the component's workspace (`root:platform-mesh-system`) and of nothing else, instead of handing out kcp admin. The component charts run their `init` command in an init container with that kubeconfig when `init.enabled` is set. The operator is then the only holder of kcp admin
 - Sets up API bindings as specified in `extraDefaultAPIBindings`
 - Creates extra workspaces specified in `spec.kcp.extraWorkspaces`
 
