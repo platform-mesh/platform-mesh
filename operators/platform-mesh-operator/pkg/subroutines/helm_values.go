@@ -46,6 +46,27 @@ type helmKCPValues struct {
 	InternalFrontProxyURL string `json:"internalFrontProxyUrl"`
 }
 
+type enabledFlag struct {
+	Enabled bool `json:"enabled"`
+}
+
+type infraFeatureOverrides struct {
+	KCP      *kcpFeatureOverrides      `json:"kcp,omitempty"`
+	Keycloak *keycloakFeatureOverrides `json:"keycloak,omitempty"`
+}
+
+type kcpFeatureOverrides struct {
+	Webhook enabledFlag `json:"webhook"`
+}
+
+type keycloakFeatureOverrides struct {
+	Operator enabledFlag `json:"operator"`
+}
+
+type infraServiceOverride struct {
+	Values infraFeatureOverrides `json:"values"`
+}
+
 // Only the fields used for injection are decoded; other service settings stay in the original map.
 type helmService struct {
 	External bool           `json:"external,omitempty"`
@@ -103,4 +124,34 @@ func injectHelmValues(services map[string]any, values helmValues, log *logger.Lo
 	}
 	// Merge the typed fields back to preserve arbitrary service metadata and external components.
 	return merge.MergeMaps(services, resolved, log)
+}
+
+// buildInfraFeatureOverrides expresses feature-toggle decisions as chart inputs.
+// An absent toggle leaves that branch out so Helm keeps its normal defaults.
+func buildInfraFeatureOverrides(inst *pmcorev1alpha1.PlatformMesh) infraFeatureOverrides {
+	var overrides infraFeatureOverrides
+	if HasFeatureToggle(inst, FeatureDisableOpenFGA) {
+		overrides.KCP = &kcpFeatureOverrides{
+			Webhook: enabledFlag{Enabled: false},
+		}
+	}
+	if HasFeatureToggle(inst, FeatureDisableKeycloak) {
+		overrides.Keycloak = &keycloakFeatureOverrides{
+			Operator: enabledFlag{Enabled: false},
+		}
+	}
+	return overrides
+}
+
+func injectInfraFeatureOverrides(services map[string]any, overrides infraFeatureOverrides, log *logger.Logger) (map[string]any, error) {
+	if overrides.KCP == nil && overrides.Keycloak == nil {
+		return services, nil
+	}
+	serviceOverrides, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&map[string]infraServiceOverride{
+		"infra": {Values: overrides},
+	})
+	if err != nil {
+		return nil, errors.Wrap(err, "Failed to serialize infra feature Helm values")
+	}
+	return merge.MergeMaps(services, serviceOverrides, log)
 }

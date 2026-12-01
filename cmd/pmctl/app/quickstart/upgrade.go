@@ -1,0 +1,326 @@
+/*
+Copyright The Platform Mesh Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package quickstart
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/tools/clientcmd"
+)
+
+// pauseHelmUpgrades stops the old operator so it cannot undo suspension, drains
+// Helm actions, then stops helm-controller while target inputs are prepared.
+// The operator chart starts the new operator; Helm stays stopped on failure.
+func (o *Options) pauseHelmUpgrades(ctx context.Context, kube kubernetes.Interface) (int32, error) {
+	cfg, err := clientcmd.BuildConfigFromFlags("", o.Kubeconfig)
+	if err != nil {
+		return 0, err
+	}
+	client, err := dynamic.NewForConfig(cfg)
+	if err != nil {
+		return 0, err
+	}
+	releases := client.Resource(helmReleaseGVR).Namespace(namespace)
+	list, err := releases.List(ctx, metav1.ListOptions{LabelSelector: "core.platform-mesh.io/operator-created=true"})
+	if err != nil {
+		return 0, err
+	}
+	if _, err := o.stopController(ctx, kube, operatorChart); err != nil {
+		return 0, err
+	}
+	for _, release := range list.Items {
+		if _, err := releases.Patch(ctx, release.GetName(), types.MergePatchType, []byte(`{"spec":{"suspend":true}}`), metav1.PatchOptions{}); err != nil {
+			return 0, err
+		}
+	}
+	if err := o.poll(ctx, "Pausing component upgrades", func(ctx context.Context) (bool, string, error) {
+		list, err := releases.List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return false, "", err
+		}
+		for _, release := range list.Items {
+			if status, _ := condition(&release, "Reconciling"); status == string(metav1.ConditionTrue) {
+				return false, "waiting for " + release.GetName(), nil
+			}
+		}
+		return true, "", nil
+	}); err != nil {
+		return 0, err
+	}
+	return o.stopController(ctx, kube, "helm-controller")
+}
+
+func resumeHelmUpgrades(ctx context.Context, kube kubernetes.Interface, replicas int32) error {
+	// Target reconciliation restores each release's configured suspension.
+	deployments := kube.AppsV1().Deployments(namespace)
+	scale, err := deployments.GetScale(ctx, "helm-controller", metav1.GetOptions{})
+	if err != nil {
+		return err
+	}
+	scale.Spec.Replicas = replicas
+	_, err = deployments.UpdateScale(ctx, scale.Name, scale, metav1.UpdateOptions{})
+	return err
+}
+
+func (o *Options) stopController(ctx context.Context, kube kubernetes.Interface, name string) (int32, error) {
+	deployments := kube.AppsV1().Deployments(namespace)
+	deployment, err := deployments.Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return 0, err
+	}
+	scale, err := deployments.GetScale(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return 0, err
+	}
+	replicas := scale.Spec.Replicas
+	scale.Spec.Replicas = 0
+	if _, err := deployments.UpdateScale(ctx, name, scale, metav1.UpdateOptions{}); err != nil {
+		return 0, err
+	}
+	err = o.poll(ctx, "Stopping "+name, func(ctx context.Context) (bool, string, error) {
+		pods, err := kube.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{LabelSelector: metav1.FormatLabelSelector(deployment.Spec.Selector)})
+		return err == nil && len(pods.Items) == 0, "waiting for controller pods to terminate", err
+	})
+	return replicas, err
+}
+
+// waitUpgradeSources waits for the release's charts and image values while
+// helm-controller is stopped. Platform Mesh charts share the release version;
+// externally built components can keep their own versions.
+func (o *Options) waitUpgradeSources(ctx context.Context, previousVersion string) error {
+	cfg, err := clientcmd.BuildConfigFromFlags("", o.Kubeconfig)
+	if err != nil {
+		return err
+	}
+	client, err := dynamic.NewForConfig(cfg)
+	if err != nil {
+		return err
+	}
+	resourceGVR := schema.GroupVersionResource{Group: "delivery.ocm.software", Version: "v1alpha1", Resource: "resources"}
+	return o.poll(ctx, "Preparing component upgrades", func(ctx context.Context) (bool, string, error) {
+		component, err := client.Resource(componentGVR).Namespace(namespace).Get(ctx, "platform-mesh", metav1.GetOptions{})
+		if err != nil {
+			return false, "", err
+		}
+		componentVersion, _, err := unstructured.NestedString(component.Object, "status", "component", "version")
+		if err != nil {
+			return false, "", fmt.Errorf("reading OCM component version: %w", err)
+		}
+		if componentVersion != o.Version {
+			return false, "waiting for OCM component", nil
+		}
+		list, err := client.Resource(resourceGVR).Namespace(namespace).List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return false, "", err
+		}
+		for i := range list.Items {
+			ready, detail, err := checkUpgradeResource(ctx, client, &list.Items[i], o.Version, previousVersion)
+			if err != nil || !ready {
+				return false, detail, err
+			}
+		}
+		return true, "", nil
+	})
+}
+
+// checkUpgradeResource reports whether a resource blocks the upgrade.
+// Unrelated artifacts and resources without a HelmRelease do not block it.
+func checkUpgradeResource(
+	ctx context.Context,
+	client dynamic.Interface,
+	resource *unstructured.Unstructured,
+	targetVersion, previousVersion string,
+) (ready bool, detail string, err error) {
+	artifact := resource.GetAnnotations()["artifact"]
+	if artifact == "" {
+		artifact = resource.GetLabels()["artifact"]
+	}
+	if artifact != "chart" && artifact != "image" {
+		return true, "", nil
+	}
+
+	releaseName := resource.GetAnnotations()["for"]
+	if releaseName == "" {
+		releaseName = strings.TrimSuffix(resource.GetName(), "-"+artifact)
+	}
+	releaseNamespace := namespace
+	if ns, name, found := strings.Cut(releaseName, "/"); found {
+		releaseNamespace, releaseName = ns, name
+	}
+	release, err := client.Resource(helmReleaseGVR).Namespace(releaseNamespace).Get(ctx, releaseName, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return true, "", nil
+	}
+	if err != nil {
+		return false, "", err
+	}
+
+	componentName, _, err := unstructured.NestedString(resource.Object, "status", "component", "component")
+	if err != nil {
+		return false, "", fmt.Errorf("reading component name for %s: %w", resource.GetName(), err)
+	}
+	componentVersion, _, err := unstructured.NestedString(resource.Object, "status", "component", "version")
+	if err != nil {
+		return false, "", fmt.Errorf("reading component version for %s: %w", resource.GetName(), err)
+	}
+	resourceStatus, _ := condition(resource, "Ready")
+	if resourceStatus != string(metav1.ConditionTrue) {
+		return false, "waiting for " + resource.GetName(), nil
+	}
+	platformMeshChart := strings.HasPrefix(componentName, "github.com/platform-mesh/helm-charts/")
+	if platformMeshChart && componentVersion != targetVersion {
+		return false, "waiting for " + resource.GetName(), nil
+	}
+	// Retain the existing heuristic for resources still reporting the old release.
+	stillAtPreviousComponentVersion := targetVersion != previousVersion && componentVersion == previousVersion
+	if stillAtPreviousComponentVersion {
+		return false, "waiting for " + resource.GetName(), nil
+	}
+	resourceVersion, _, err := unstructured.NestedString(resource.Object, "status", "resource", "version")
+	if err != nil {
+		return false, "", fmt.Errorf("reading resource version for %s: %w", resource.GetName(), err)
+	}
+
+	switch artifact {
+	case "chart":
+		ociRepositoryGVR := schema.GroupVersionResource{Group: "source.toolkit.fluxcd.io", Version: "v1", Resource: "ocirepositories"}
+		sources := client.Resource(ociRepositoryGVR).Namespace(releaseNamespace)
+		return checkUpgradeChart(ctx, sources, release, releaseName, resourceVersion)
+	case "image":
+		matched, err := upgradeImageMatches(resource, release)
+		if err != nil {
+			return false, "", fmt.Errorf("reading image value for %s: %w", releaseName, err)
+		}
+		if !matched {
+			return false, "waiting for image injection for " + releaseName, nil
+		}
+	}
+	return true, "", nil
+}
+
+func checkUpgradeChart(
+	ctx context.Context,
+	sources dynamic.ResourceInterface,
+	release *unstructured.Unstructured,
+	releaseName, expectedVersion string,
+) (ready bool, detail string, err error) {
+	sourceName, _, err := unstructured.NestedString(release.Object, "spec", "chartRef", "name")
+	if err != nil {
+		return false, "", fmt.Errorf("reading chart source for %s: %w", releaseName, err)
+	}
+	if sourceName == "" {
+		// Inline chart sources pin the version alongside values; Flux
+		// waits for the matching HelmChart before applying them.
+		chartVersion, _, err := unstructured.NestedString(release.Object, "spec", "chart", "spec", "version")
+		if err != nil {
+			return false, "", fmt.Errorf("reading chart version for %s: %w", releaseName, err)
+		}
+		if chartVersion != expectedVersion {
+			return false, "waiting for chart version for " + releaseName, nil
+		}
+		return true, "", nil
+	}
+
+	source, err := sources.Get(ctx, sourceName, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return false, "waiting for chart source " + sourceName, nil
+	}
+	if err != nil {
+		return false, "", err
+	}
+	artifactRevision, _, err := unstructured.NestedString(source.Object, "status", "artifact", "revision")
+	if err != nil {
+		return false, "", fmt.Errorf("reading chart artifact revision for %s: %w", sourceName, err)
+	}
+	artifactVersion, _, _ := strings.Cut(artifactRevision, "@")
+	observedGeneration, _, err := unstructured.NestedInt64(source.Object, "status", "observedGeneration")
+	if err != nil {
+		return false, "", fmt.Errorf("reading observed generation for %s: %w", sourceName, err)
+	}
+	sourceStatus, _ := condition(source, "Ready")
+	if artifactVersion != expectedVersion {
+		return false, "waiting for chart source " + sourceName, nil
+	}
+	if observedGeneration != source.GetGeneration() {
+		return false, "waiting for chart source " + sourceName, nil
+	}
+	if sourceStatus != string(metav1.ConditionTrue) {
+		return false, "waiting for chart source " + sourceName, nil
+	}
+	return true, "", nil
+}
+
+type upgradeImage struct {
+	Registry   string `json:"registry"`
+	Repository string `json:"repository"`
+	Tag        string `json:"tag"`
+	Digest     string `json:"digest"`
+}
+
+// Compare coordinates as well as tags: relocated external images can keep
+// their tags, and an old digest would override an otherwise matching tag.
+func upgradeImageMatches(resource, release *unstructured.Unstructured) (bool, error) {
+	additional, _, err := unstructured.NestedMap(resource.Object, "status", "additional")
+	if err != nil {
+		return false, err
+	}
+	var expected upgradeImage
+	if additional != nil {
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(additional, &expected); err != nil {
+			return false, err
+		}
+	}
+	if expected.Tag == "" {
+		expected.Tag, _, err = unstructured.NestedString(resource.Object, "status", "resource", "version")
+		if err != nil {
+			return false, err
+		}
+	}
+	if expected.Registry == "" || expected.Repository == "" {
+		expected.Registry, expected.Repository, expected.Digest = "", "", ""
+	} else if resource.GetAnnotations()["image-ref"] == "combined" {
+		expected.Repository = expected.Registry + "/" + expected.Repository
+		expected.Registry, expected.Digest = "", ""
+	}
+	path := resource.GetAnnotations()["path"]
+	if path == "" {
+		path = "image.tag"
+	}
+	fields := append([]string{"spec", "values"}, strings.Split(path, ".")...)
+	parent, _, err := unstructured.NestedMap(release.Object, fields[:len(fields)-1]...)
+	if err != nil {
+		return false, err
+	}
+	var actual upgradeImage
+	if parent != nil {
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(parent, &actual); err != nil {
+			return false, err
+		}
+	}
+	actual.Tag, _, err = unstructured.NestedString(release.Object, fields...)
+	return expected.Tag != "" && actual == expected, err
+}

@@ -698,8 +698,17 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 		return nil, nil, err
 	}
 
-	// Inject operator-owned
+	// Validate before operator-owned values override explicit configuration.
+	if conflicts := featureToggleConflicts(inst, mergedServices); len(conflicts) > 0 {
+		return nil, nil, errors.New("Configuration enables what a feature toggle disables: %s", strings.Join(conflicts, ", "))
+	}
+
+	// Inject operator-owned chart inputs.
 	mergedServices, err = injectHelmValues(mergedServices, buildHelmValues(inst, r.cfgOperator), log)
+	if err != nil {
+		return nil, nil, err
+	}
+	mergedServices, err = injectInfraFeatureOverrides(mergedServices, buildInfraFeatureOverrides(inst), log)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -708,10 +717,6 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 	componentsNamespace := inst.Namespace
 	if deployNs, ok := values["deploymentNamespace"].(string); ok && deployNs != "" {
 		componentsNamespace = deployNs
-	}
-
-	if conflicts := featureToggleConflicts(inst, mergedServices); len(conflicts) > 0 {
-		return nil, nil, errors.New("Profile enables what a feature toggle disables: %s", strings.Join(conflicts, ", "))
 	}
 
 	// Drop dependencies on switched-off components: they are never rendered, so Flux would

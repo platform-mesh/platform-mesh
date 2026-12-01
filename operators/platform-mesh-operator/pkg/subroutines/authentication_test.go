@@ -252,6 +252,9 @@ func Test_buildComponentsTemplateVars_OIDCAuthentication(t *testing.T) {
 
 		assert.Equal(t, map[string]any{
 			"exposure": expectedExposure,
+			"keycloak": map[string]any{
+				"operator": map[string]any{"enabled": false},
+			},
 			"kcp": map[string]any{
 				"internalFrontProxyUrl": expectedFrontProxyURL,
 				"auth": map[string]any{
@@ -308,6 +311,9 @@ func Test_buildComponentsTemplateVars_OIDCAuthentication(t *testing.T) {
 		require.True(t, ok, "infra is a map")
 		assert.Equal(t, map[string]any{
 			"exposure": expectedExposure,
+			"keycloak": map[string]any{
+				"operator": map[string]any{"enabled": false},
+			},
 			"kcp": map[string]any{
 				"internalFrontProxyUrl": expectedFrontProxyURL,
 				"auth": map[string]any{
