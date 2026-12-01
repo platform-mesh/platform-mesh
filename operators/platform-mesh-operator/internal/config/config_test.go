@@ -21,6 +21,7 @@ import (
 
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 func TestNewOperatorConfig(t *testing.T) {
@@ -144,4 +145,30 @@ func TestOperatorConfigManagedProviderController(t *testing.T) {
 			assert.Equal(t, tc.expect, cfg.Controllers.ManagedProvider.Enabled, "ManagedProvider controller enabled")
 		})
 	}
+}
+
+func TestOperatorConfigIgnoredResourcesFlag(t *testing.T) {
+	cfg := NewOperatorConfig()
+	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	cfg.AddFlags(fs)
+
+	err := fs.Parse([]string{
+		"--subroutines-deployment-ignored-resources=path=root:orgs,group=openfga.platform-mesh.io,kind=Store,name=orgs",
+		"--subroutines-deployment-ignored-resources=kind=APIExport",
+	})
+	assert.NoError(t, err)
+
+	// Each flag value is one entry; its commas separate fields, not entries.
+	assert.Equal(t, []IgnoredResource{
+		{GroupVersionKind: schema.GroupVersionKind{Group: "openfga.platform-mesh.io", Kind: "Store"}, Path: "root:orgs", Name: "orgs"},
+		{GroupVersionKind: schema.GroupVersionKind{Kind: "APIExport"}},
+	}, cfg.Subroutines.Deployment.IgnoredResources)
+}
+
+func TestOperatorConfigIgnoredResourcesFlagUnset(t *testing.T) {
+	cfg := NewOperatorConfig()
+	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	cfg.AddFlags(fs)
+	assert.NoError(t, fs.Parse(nil))
+	assert.Empty(t, cfg.Subroutines.Deployment.IgnoredResources)
 }

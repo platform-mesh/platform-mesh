@@ -224,12 +224,9 @@ func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.Subroutines.Deployment.AuthorizationWebhookSecretCAName, "authorization-webhook-secret-ca-name", c.Subroutines.Deployment.AuthorizationWebhookSecretCAName, "Authorization webhook CA secret name")
 	fs.BoolVar(&c.Subroutines.Deployment.EnableIstio, "subroutines-deployment-enable-istio", c.Subroutines.Deployment.EnableIstio, "Enable Istio integration in deployment subroutine")
 
-	var ignoredResourcesRaw []string
-	fs.StringSliceVar(&ignoredResourcesRaw, "subroutines-deployment-ignored-resources", nil,
-		"Resources the operator will not apply, as a comma-separated list of path=<p>,group=<g>,version=<v>,kind=<k>,name=<n> entries (all fields optional)")
-	if fs.Changed("subroutines-deployment-ignored-resources") {
-		c.Subroutines.Deployment.IgnoredResources = ParseIgnoredResources(ignoredResourcesRaw)
-	}
+	fs.Var(&ignoredResourcesValue{target: &c.Subroutines.Deployment.IgnoredResources},
+		"subroutines-deployment-ignored-resources",
+		"A resource the operator will not apply, as path=<p>,group=<g>,version=<v>,kind=<k>,name=<n> (all fields optional). Repeat the flag for more resources.")
 
 	fs.BoolVar(&c.Subroutines.KcpSetup.Enabled, "subroutines-kcp-setup-enabled", c.Subroutines.KcpSetup.Enabled, "Enable KCP setup subroutine")
 	fs.StringVar(&c.Subroutines.KcpSetup.DomainCertificateCASecretName, "domain-certificate-ca-secret-name", c.Subroutines.KcpSetup.DomainCertificateCASecretName, "Domain certificate secret name")
@@ -275,6 +272,24 @@ func NewProvidersConfig() ProvidersConfig {
 		ProvidersAPIExportEndpointSliceWorkspace: "root:platform-mesh-system",
 	}
 }
+
+// ignoredResourcesValue parses each flag value into one IgnoredResource as the flag
+// is set. The commas of a value separate its fields, so a value is never split into
+// several entries that would each match more resources.
+type ignoredResourcesValue struct {
+	target *[]IgnoredResource
+	raw    []string
+}
+
+func (v *ignoredResourcesValue) String() string { return "[" + strings.Join(v.raw, " ") + "]" }
+
+func (v *ignoredResourcesValue) Set(value string) error {
+	v.raw = append(v.raw, value)
+	*v.target = append(*v.target, ParseIgnoredResources([]string{value})...)
+	return nil
+}
+
+func (v *ignoredResourcesValue) Type() string { return "stringArray" }
 
 // ParseIgnoredResources converts a slice of "path=<p>,group=<g>,version=<v>,kind=<k>,name=<n>"
 // strings into IgnoredResource entries. Unknown keys are silently ignored.
