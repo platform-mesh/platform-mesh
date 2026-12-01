@@ -417,3 +417,32 @@ func TestClusterCache_ReplacedResolveKeepsTheNewerWatch(t *testing.T) {
 		"the newer handler must stay")
 	assert.Equal(t, accountParent+"ws", parentOf(t, cc, ws, ""), "the newer mapper must stay")
 }
+
+// TestClusterCache_RemovedHandlerCannotResetTheNewerMapper covers a callback of
+// a replaced resolve that is still running after its handler was removed. It
+// must not replace the mapper that the newer resolve published.
+func TestClusterCache_RemovedHandlerCannotResetTheNewerMapper(t *testing.T) {
+	oldDisco, newDisco := newDiscoveryServer(t), newDiscoveryServer(t)
+	newDisco.namespaced.Store(false)
+	cc := newBindingCache(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	const ws = multicluster.ClusterName("ws")
+	oldInformer := engageResolved(ctx, t, cc, ws, oldDisco.URL)
+	var oldHandlers []toolscache.ResourceEventHandler
+	oldInformer.each(func(h toolscache.ResourceEventHandler) { oldHandlers = append(oldHandlers, h) })
+	require.Len(t, oldHandlers, 1)
+
+	_ = engageResolved(ctx, t, cc, ws, newDisco.URL)
+	require.Eventually(t, func() bool { return oldInformer.count() == 0 }, 3*time.Second, time.Millisecond)
+	assert.Equal(t, accountParent+"ws", parentOf(t, cc, ws, ""))
+	published, _ := cc.Get(ws)
+
+	// The removed handler delivers one more event.
+	oldHandlers[0].OnUpdate(binding(ws, "v1.widgets.sample.example"), binding(ws, "v2.widgets.sample.example"))
+
+	got, _ := cc.Get(ws)
+	assert.Same(t, published.RESTMapper, got.RESTMapper, "a removed handler must not reset the newer mapper")
+	assert.Equal(t, accountParent+"ws", parentOf(t, cc, ws, ""))
+}
