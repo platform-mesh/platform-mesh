@@ -68,9 +68,10 @@ else
     for c in $all_components; do
       path=$(yq ".components.\"$c\".path" "$registry")
       if [ "$path" = . ]; then
-        # The root module owns the Go files outside every other component.
+        # The root module owns the Go files outside every other component,
+        # cmd/pm (a module of its own, verified with the root) included.
         other_re=$(yq '.components[].path | select(. != ".")' "$registry" | sed 's|^|^|; s|$|/|' | paste -sd'|')
-        if { grep -E '^go\.(mod|sum)$|\.go$' <<<"$changed" || true; } | grep -qvE "$other_re"; then
+        if { grep -E '(^|/)go\.(mod|sum)$|\.go$' <<<"$changed" || true; } | grep -qvE "$other_re"; then
           selected_components+="$c"$'\n'
         fi
       elif grep -qE "^$path/" <<<"$changed"; then
