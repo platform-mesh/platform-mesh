@@ -19,6 +19,7 @@ package clustercache
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"sync"
@@ -95,6 +96,9 @@ type clusterCache struct {
 
 	mgr     mcmanager.Manager
 	backoff wait.Backoff
+	// bindingSyncTimeout bounds the wait for the APIBinding handler to see the
+	// current bindings before the RESTMapper is built.
+	bindingSyncTimeout time.Duration
 	// storeClusters serves Stores, which are exported by openfga.platform-mesh.io and not by the manager's export.
 	storeClusters ClusterGetter
 }
@@ -103,6 +107,10 @@ type Option func(*clusterCache)
 
 func WithBackoff(b wait.Backoff) Option {
 	return func(c *clusterCache) { c.backoff = b }
+}
+
+func WithBindingSyncTimeout(d time.Duration) Option {
+	return func(c *clusterCache) { c.bindingSyncTimeout = d }
 }
 
 func WithStoreClusters(g ClusterGetter) Option {
@@ -118,6 +126,8 @@ func New(mgr mcmanager.Manager, opts ...Option) (*clusterCache, error) {
 		mgr:            mgr,
 		backoff:        defaultBackoff,
 		storeClusters:  managerClusters{mgr: mgr},
+
+		bindingSyncTimeout: 30 * time.Second,
 	}
 	for _, opt := range opts {
 		opt(c)
@@ -277,12 +287,27 @@ func (c *clusterCache) tryResolve(ctx context.Context, name multicluster.Cluster
 	newRESTMapper := func() (meta.RESTMapper, error) {
 		return apiutil.NewDynamicRESTMapper(cfg, httpClient)
 	}
+
+	// The dynamic RESTMapper only reloads a group it does not know yet. When a
+	// bound schema changes, for example from namespaced to cluster-scoped, the
+	// cached mapping stays stale. So reset the mapper when an APIBinding
+	// changes. Set up that watch first and wait until it has seen the current
+	// bindings, so the mapper built below is not older than the watch.
+	watchErr := c.watchAPIBindings(ctx, name, cl, newRESTMapper)
+
 	restMapper, err := newRESTMapper()
 	if err != nil {
 		return false, err
 	}
 
 	c.cacheLock.Lock()
+	select {
+	case <-ctx.Done():
+		// A later Engage replaced this resolve; its own resolve fills the cache.
+		c.cacheLock.Unlock()
+		return true, nil
+	default:
+	}
 	c.cache[name] = ClusterInfo{
 		StoreID:         storeID,
 		RESTMapper:      restMapper,
@@ -292,11 +317,10 @@ func (c *clusterCache) tryResolve(ctx context.Context, name multicluster.Cluster
 	c.clustersByPath[annotationPath] = name
 	c.cacheLock.Unlock()
 
-	// The dynamic RESTMapper only reloads a group it does not know yet. When a
-	// bound schema changes, for example from namespaced to cluster-scoped, the
-	// cached mapping stays stale. Reset the mapper when an APIBinding changes.
-	if err := c.watchAPIBindings(ctx, name, cl, newRESTMapper); err != nil {
-		klog.ErrorS(err, "Failed to watch APIBindings, the RESTMapper is not refreshed on schema changes", "clusterName", name)
+	if watchErr != nil {
+		// Keep serving the cluster with the new mapper, and resolve again: a
+		// later try sets up the watch and builds a fresh mapper.
+		return false, fmt.Errorf("failed to watch APIBindings, retrying: %w", watchErr)
 	}
 
 	klog.V(5).InfoS("Cached cluster info",
@@ -319,8 +343,10 @@ func (w *bindingWatch) stop() {
 
 // watchAPIBindings resets the cached RESTMapper of the cluster whenever an
 // APIBinding in it is deleted, or created or updated with changed bound
-// resources. The handler is removed when ctx is done or when a later resolve
-// of the same cluster registers its own handler.
+// resources. It returns when the handler has seen the current bindings. The
+// handler is removed when ctx is done or when a later resolve of the same
+// cluster registers its own handler. A resolve whose ctx is already done does
+// not install its handler, so a replaced resolve cannot remove a newer one.
 func (c *clusterCache) watchAPIBindings(ctx context.Context, name multicluster.ClusterName, cl cluster.Cluster, newRESTMapper func() (meta.RESTMapper, error)) error {
 	inf, err := cl.GetCache().GetInformer(ctx, &kcpapisv1alpha1.APIBinding{}, cache.BlockUntilSynced(false))
 	if err != nil {
@@ -330,7 +356,7 @@ func (c *clusterCache) watchAPIBindings(ctx context.Context, name multicluster.C
 	reset := func() { c.resetRESTMapper(name, newRESTMapper) }
 	reg, err := inf.AddEventHandler(toolscache.ResourceEventHandlerDetailedFuncs{
 		AddFunc: func(_ any, isInInitialList bool) {
-			// The mapper was just built, so existing bindings are already reflected.
+			// The mapper is built after the initial list, so it already reflects these bindings.
 			if !isInInitialList {
 				reset()
 			}
@@ -350,7 +376,23 @@ func (c *clusterCache) watchAPIBindings(ctx context.Context, name multicluster.C
 	}
 
 	w := &bindingWatch{informer: inf, registration: reg}
+
+	syncCtx, cancel := context.WithTimeout(ctx, c.bindingSyncTimeout)
+	defer cancel()
+	if !toolscache.WaitForCacheSync(syncCtx.Done(), reg.HasSynced) {
+		w.stop()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return errors.New("timed out waiting for the APIBinding handler to sync")
+	}
+
 	c.bindingWatchesLock.Lock()
+	if ctx.Err() != nil {
+		c.bindingWatchesLock.Unlock()
+		w.stop()
+		return ctx.Err()
+	}
 	if old, ok := c.bindingWatches[name]; ok {
 		old.stop()
 	}

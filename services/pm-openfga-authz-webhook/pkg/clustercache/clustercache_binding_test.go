@@ -19,6 +19,7 @@ package clustercache_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -61,23 +62,34 @@ func (f *fakeCache) GetInformer(context.Context, ctrlruntimeclient.Object, ...ca
 
 type fakeRegistration struct {
 	toolscache.ResourceEventHandlerRegistration
+	informer *fakeInformer
 }
 
+func (r *fakeRegistration) HasSynced() bool { return !r.informer.unsynced.Load() }
+
 // fakeInformer records event handlers so a test can deliver APIBinding events.
+// Its handlers report synced unless unsynced is set. The first failAdds
+// AddEventHandler calls fail.
 type fakeInformer struct {
 	cache.Informer
+
+	unsynced atomic.Bool
+	failAdds atomic.Int32
 
 	mu       sync.Mutex
 	handlers map[*fakeRegistration]toolscache.ResourceEventHandler
 }
 
 func (f *fakeInformer) AddEventHandler(h toolscache.ResourceEventHandler) (toolscache.ResourceEventHandlerRegistration, error) {
+	if f.failAdds.Add(-1) >= 0 {
+		return nil, errors.New("injected AddEventHandler failure")
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.handlers == nil {
 		f.handlers = map[*fakeRegistration]toolscache.ResourceEventHandler{}
 	}
-	reg := &fakeRegistration{}
+	reg := &fakeRegistration{informer: f}
 	f.handlers[reg] = h
 	return reg, nil
 }
@@ -161,9 +173,22 @@ func newDiscoveryServer(t *testing.T) *discoveryServer {
 func engageResolved(ctx context.Context, t *testing.T, cc clustercache.Provider, name multicluster.ClusterName, host string) *fakeInformer {
 	t.Helper()
 
+	informer := &fakeInformer{}
+	require.NoError(t, cc.Engage(ctx, name, resolvingCluster(t, name, host, informer, 1)))
+	require.Eventually(t, func() bool {
+		_, ok := cc.Get(name)
+		return ok && informer.count() == 1
+	}, 3*time.Second, time.Millisecond, "expected cluster %s to be cached and watched", name)
+	return informer
+}
+
+// resolvingCluster returns a cluster whose LogicalCluster lookup succeeds
+// lookups times, and whose APIBinding events go to informer.
+func resolvingCluster(t *testing.T, name multicluster.ClusterName, host string, informer *fakeInformer, lookups int) *mocks.Cluster {
+	t.Helper()
+
 	cl := mocks.NewCluster(t)
 	k8sClient := mocks.NewClient(t)
-	informer := &fakeInformer{}
 	cl.EXPECT().GetClient().Return(k8sClient)
 	cl.EXPECT().GetConfig().Return(&rest.Config{Host: host})
 	cl.EXPECT().GetCache().Return(&fakeCache{informer: informer})
@@ -173,17 +198,11 @@ func engageResolved(ctx context.Context, t *testing.T, cc clustercache.Provider,
 			lc.SetAnnotations(map[string]string{"kcp.io/path": "root:orgs:myorg:" + string(name)})
 			lc.Object["spec"] = map[string]any{"owner": map[string]any{"cluster": "parent-cluster-id"}}
 			return nil
-		}).Once()
-
-	require.NoError(t, cc.Engage(ctx, name, cl))
-	require.Eventually(t, func() bool {
-		_, ok := cc.Get(name)
-		return ok && informer.count() == 1
-	}, 3*time.Second, time.Millisecond, "expected cluster %s to be cached and watched", name)
-	return informer
+		}).Times(lookups)
+	return cl
 }
 
-func newBindingCache(t *testing.T) clustercache.Provider {
+func newBindingCache(t *testing.T, opts ...clustercache.Option) clustercache.Provider {
 	t.Helper()
 	orgsCluster := mocks.NewCluster(t)
 	orgsClient := mocks.NewClient(t)
@@ -193,9 +212,10 @@ func newBindingCache(t *testing.T) clustercache.Provider {
 			obj.(*unstructured.Unstructured).Object = map[string]any{"status": map[string]any{"storeId": "store-id"}}
 			return nil
 		})
-	cc, err := clustercache.New(mocks.NewManager(t),
+	cc, err := clustercache.New(mocks.NewManager(t), append([]clustercache.Option{
 		clustercache.WithBackoff(fastBackoff),
-		clustercache.WithStoreClusters(storeClusters{"root:orgs": orgsCluster}))
+		clustercache.WithStoreClusters(storeClusters{"root:orgs": orgsCluster}),
+	}, opts...)...)
 	require.NoError(t, err)
 	return cc
 }
@@ -316,4 +336,84 @@ func TestClusterCache_APIBindingWatchStopsWithContext(t *testing.T) {
 	informer := engageResolved(ctx, t, cc, "ws", disco.URL)
 	cancel()
 	assert.Eventually(t, func() bool { return informer.count() == 0 }, time.Second, time.Millisecond)
+}
+
+// TestClusterCache_MapperIsBuiltAfterTheInitialBindings covers a schema
+// change that the informer delivers only with its first list. The cluster is
+// cached only after the handler has seen that list, so its mapper is current.
+func TestClusterCache_MapperIsBuiltAfterTheInitialBindings(t *testing.T) {
+	disco := newDiscoveryServer(t)
+	cc := newBindingCache(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	const ws = multicluster.ClusterName("ws")
+	informer := &fakeInformer{}
+	informer.unsynced.Store(true)
+	require.NoError(t, cc.Engage(ctx, ws, resolvingCluster(t, ws, disco.URL, informer, 1)))
+
+	require.Eventually(t, func() bool { return informer.count() == 1 }, 3*time.Second, time.Millisecond)
+	_, cached := cc.Get(ws)
+	assert.False(t, cached, "the cluster must not be cached before the APIBinding handler has synced")
+
+	// The first list carries the binding that is now cluster-scoped.
+	disco.namespaced.Store(false)
+	informer.each(func(h toolscache.ResourceEventHandler) { h.OnAdd(binding(ws, "v2.widgets.sample.example"), true) })
+	informer.unsynced.Store(false)
+
+	require.Eventually(t, func() bool { _, ok := cc.Get(ws); return ok }, 3*time.Second, time.Millisecond)
+	assert.Equal(t, accountParent+"ws", parentOf(t, cc, ws, ""))
+}
+
+// TestClusterCache_APIBindingWatchIsRetried covers a failed handler
+// registration. The cluster is served at once and the watch is set up on a
+// later try.
+func TestClusterCache_APIBindingWatchIsRetried(t *testing.T) {
+	disco := newDiscoveryServer(t)
+	cc := newBindingCache(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	const ws = multicluster.ClusterName("ws")
+	informer := &fakeInformer{}
+	informer.failAdds.Store(1)
+	require.NoError(t, cc.Engage(ctx, ws, resolvingCluster(t, ws, disco.URL, informer, 2)))
+
+	require.Eventually(t, func() bool {
+		_, ok := cc.Get(ws)
+		return ok && informer.count() == 1
+	}, 3*time.Second, time.Millisecond, "the watch must be set up on a retry")
+	assert.Equal(t, "core_namespace:ws/sample-space", parentOf(t, cc, ws, "sample-space"))
+
+	disco.namespaced.Store(false)
+	informer.each(func(h toolscache.ResourceEventHandler) {
+		h.OnUpdate(binding(ws, "v1.widgets.sample.example"), binding(ws, "v2.widgets.sample.example"))
+	})
+	assert.Equal(t, accountParent+"ws", parentOf(t, cc, ws, ""))
+}
+
+// TestClusterCache_ReplacedResolveKeepsTheNewerWatch covers two Engage calls
+// for one workspace whose resolves finish in reverse order. The older resolve
+// must not replace the newer handler or mapper.
+func TestClusterCache_ReplacedResolveKeepsTheNewerWatch(t *testing.T) {
+	oldDisco, newDisco := newDiscoveryServer(t), newDiscoveryServer(t)
+	newDisco.namespaced.Store(false)
+	cc := newBindingCache(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	const ws = multicluster.ClusterName("ws")
+	oldInformer := &fakeInformer{}
+	oldInformer.unsynced.Store(true)
+	require.NoError(t, cc.Engage(ctx, ws, resolvingCluster(t, ws, oldDisco.URL, oldInformer, 1)))
+	require.Eventually(t, func() bool { return oldInformer.count() == 1 }, 3*time.Second, time.Millisecond)
+
+	newInformer := engageResolved(ctx, t, cc, ws, newDisco.URL)
+	oldInformer.unsynced.Store(false) // the older resolve may now continue
+
+	assert.Eventually(t, func() bool { return oldInformer.count() == 0 }, 3*time.Second, time.Millisecond,
+		"the replaced resolve must remove its own handler")
+	assert.Never(t, func() bool { return newInformer.count() != 1 }, 300*time.Millisecond, 10*time.Millisecond,
+		"the newer handler must stay")
+	assert.Equal(t, accountParent+"ws", parentOf(t, cc, ws, ""), "the newer mapper must stay")
 }
