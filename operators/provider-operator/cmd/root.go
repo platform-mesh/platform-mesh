@@ -42,7 +42,7 @@ var (
 
 var rootCmd = &cobra.Command{
 	Use:   "provider-operator",
-	Short: "operator to reconcile Provider resources in kcp",
+	Short: "operator to reconcile Provider and Connection resources in kcp",
 }
 
 func init() {

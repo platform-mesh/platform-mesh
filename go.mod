@@ -12,9 +12,9 @@ replace (
 	go.platform-mesh.io/kro-composition-operator => ./operators/kro-composition-operator
 	go.platform-mesh.io/kubernetes-graphql-gateway => ./services/kubernetes-graphql-gateway
 	go.platform-mesh.io/pm-openfga-operator => ./operators/pm-openfga-operator
+	go.platform-mesh.io/remote-providers-agent-operator => ./operators/remote-providers-agent-operator
+	go.platform-mesh.io/remote-providers-agent-server => ./services/remote-providers-agent-server
 	go.platform-mesh.io/resource-broker => ./operators/resource-broker
-	go.platform-mesh.io/sdk-access-operator => ./operators/sdk-access-operator
-	go.platform-mesh.io/sdk-access-server => ./services/sdk-access-server
 	go.platform-mesh.io/subroutines => ./subroutines
 )
 

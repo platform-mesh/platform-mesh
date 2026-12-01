@@ -45,6 +45,12 @@ don't know, and kcp's owner binding in new workspaces names the plain ServiceAcc
 
   `status.phase` is deprecated and cleared.
 
+- **Connection** - a connection to a remote provider's cluster, in a Provider Workspace
+  in kcp (RFC 016). The reconciler runs the `/connect` handshake against the provider's
+  remote-providers-agent-server and delivers a kubeconfig for the referenced
+  ServiceAccount. Off by default: start with `--controllers-connection-enabled` and the
+  `--connection-*` flags.
+
 ## Status
 
 - `ManagedProvider` is not reconciled here, and the API is going away. Where this operator

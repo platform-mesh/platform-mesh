@@ -1,10 +1,11 @@
 module go.platform-mesh.io/provider-operator
 
-go 1.26.3
+go 1.26.10
 
 replace (
 	go.platform-mesh.io/apis => ../../apis
 	go.platform-mesh.io/golang-commons => ../../golang-commons
+	go.platform-mesh.io/remote-providers-agent-server => ../../services/remote-providers-agent-server
 )
 
 replace github.com/kcp-dev/multicluster-provider/client => github.com/kcp-dev/multicluster-provider/client v0.8.1-0.20260714141811-833f063357f8
@@ -20,6 +21,7 @@ require (
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.71.0
 	go.platform-mesh.io/apis v0.1.0
 	go.platform-mesh.io/golang-commons v0.20.0
+	go.platform-mesh.io/remote-providers-agent-server v0.0.0-00010101000000-000000000000
 	k8s.io/api v0.36.4
 	k8s.io/apimachinery v0.36.4
 	k8s.io/client-go v0.36.4
@@ -56,6 +58,7 @@ require (
 	github.com/go-openapi/swag/stringutils v0.29.2 // indirect
 	github.com/go-openapi/swag/typeutils v0.29.2 // indirect
 	github.com/go-openapi/swag/yamlutils v0.29.2 // indirect
+	github.com/golang-jwt/jwt/v5 v5.3.1 // indirect
 	github.com/google/gnostic-models v0.7.1 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect

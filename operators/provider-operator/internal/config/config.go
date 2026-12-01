@@ -25,8 +25,9 @@ import (
 
 // OperatorConfig holds the provider-operator flags.
 type OperatorConfig struct {
-	KCP       KCPConfig
-	Providers ProvidersConfig
+	KCP        KCPConfig
+	Providers  ProvidersConfig
+	Connection ConnectionConfig
 }
 
 // KCPConfig configures how the operator reaches kcp.
@@ -52,11 +53,54 @@ type ProvidersConfig struct {
 	KubeconfigTokenExpiration time.Duration
 }
 
+// Multi-provider wiring. ConnectionProviderName is the name under which
+// the providers.platform-mesh.io APIExport provider is registered with
+// the multi-provider; cluster names it engages are prefixed with
+// ConnectionProviderName + ProviderSeparator.
+const (
+	ProviderSeparator      = "#"
+	ConnectionProviderName = "apiexport-providers-platform-mesh"
+)
+
+// ConnectionConfig configures the Connection controller, which drives
+// the /connect handshake against remote providers agent servers.
+//
+// KCPKubeconfig is the operator's own kcp credential, scoped to the
+// providers.platform-mesh.io APIExport. KCPExternalURL and
+// KCPCABundlePath are not the operator's credential; they are
+// propagated into the /connect handshake body so the remote provider's
+// cluster can reach and trust PM's kcp.
+type ConnectionConfig struct {
+	// Enabled turns the Connection controller on.
+	Enabled bool
+
+	// KCPKubeconfig is the on-disk path to the operator's kcp kubeconfig.
+	KCPKubeconfig string
+
+	// APIExportEndpointSliceName is the name of the
+	// APIExportEndpointSlice the apiexport-provider engages. Must match
+	// the APIExport the kubeconfig is scoped to.
+	APIExportEndpointSliceName string
+
+	// KCPExternalURL is the publicly-reachable kcp URL propagated to
+	// remote provider clusters in the /connect handshake body. Required
+	// for the handshake.
+	KCPExternalURL string
+
+	// KCPCABundlePath is the path to a PEM-encoded CA bundle mounted into
+	// the operator's filesystem. Used as kcpCABundle in the /connect
+	// handshake body so the remote provider's cluster can trust kcp.
+	KCPCABundlePath string
+}
+
 func NewOperatorConfig() OperatorConfig {
 	return OperatorConfig{
 		Providers: ProvidersConfig{
 			APIExportEndpointSliceName: "providers.platform-mesh.io",
 			KubeconfigTokenExpiration:  time.Hour,
+		},
+		Connection: ConnectionConfig{
+			APIExportEndpointSliceName: "providers.platform-mesh.io",
 		},
 	}
 }
@@ -67,6 +111,12 @@ func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.Providers.APIExportEndpointSliceName, "providers-apiexport-endpointslice-name", c.Providers.APIExportEndpointSliceName, "Name of the providers.platform-mesh.io APIExportEndpointSlice")
 	fs.StringVar(&c.Providers.KubeconfigServerURL, "provider-kubeconfig-server-url", c.Providers.KubeconfigServerURL, "kcp base URL written into provider kubeconfigs (default: the server of --kcp-kubeconfig)")
 	fs.DurationVar(&c.Providers.KubeconfigTokenExpiration, "provider-kubeconfig-token-expiration", c.Providers.KubeconfigTokenExpiration, "Lifetime of the token in provider kubeconfigs; it is renewed after two thirds of it")
+
+	fs.BoolVar(&c.Connection.Enabled, "controllers-connection-enabled", c.Connection.Enabled, "Enable the Connection controller")
+	fs.StringVar(&c.Connection.KCPKubeconfig, "connection-kcp-kubeconfig", c.Connection.KCPKubeconfig, "Path to the Connection controller's kcp kubeconfig, scoped to the providers.platform-mesh.io APIExport")
+	fs.StringVar(&c.Connection.APIExportEndpointSliceName, "connection-apiexport-endpoint-slice-name", c.Connection.APIExportEndpointSliceName, "Name of the APIExportEndpointSlice the Connection controller's apiexport-provider engages")
+	fs.StringVar(&c.Connection.KCPExternalURL, "connection-kcp-external-url", c.Connection.KCPExternalURL, "Publicly-reachable kcp URL propagated into the /connect handshake body")
+	fs.StringVar(&c.Connection.KCPCABundlePath, "connection-kcp-ca-bundle-path", c.Connection.KCPCABundlePath, "Path to a PEM-encoded kcp CA bundle propagated into the /connect handshake body")
 }
 
 // Validate reports flags that are missing or out of range.

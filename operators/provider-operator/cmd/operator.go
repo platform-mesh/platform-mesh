@@ -28,6 +28,7 @@ import (
 	pmcontext "go.platform-mesh.io/golang-commons/context"
 	"go.platform-mesh.io/golang-commons/kcpconfig"
 	"go.platform-mesh.io/golang-commons/traces"
+	"go.platform-mesh.io/provider-operator/internal/controller/connection"
 	"go.platform-mesh.io/provider-operator/internal/controller/provider"
 
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -175,6 +176,18 @@ func RunController(_ *cobra.Command, _ []string) { // coverage-ignore
 		log.Fatal().Err(err).Str("controller", provider.ControllerName).Msg("unable to set up controller")
 	}
 
+	if operatorCfg.Connection.Enabled {
+		// Connections are served by the same providers.platform-mesh.io APIExport as
+		// Providers, so the controller shares the manager's apiexport provider.
+		connectionController, err := connection.NewController(mgr, &operatorCfg.Connection)
+		if err != nil {
+			log.Fatal().Err(err).Msg("unable to create Connection controller")
+		}
+		if err := connectionController.SetupWithManager(mgr, defaultCfg); err != nil {
+			log.Fatal().Err(err).Str("controller", connection.ControllerName).Msg("unable to set up controller")
+		}
+	}
+
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
 		log.Fatal().Err(err).Msg("unable to set up health check")
 	}
@@ -187,3 +200,4 @@ func RunController(_ *cobra.Command, _ []string) { // coverage-ignore
 		log.Fatal().Err(err).Msg("problem running manager")
 	}
 }
+

@@ -62,7 +62,6 @@ vars:
     - virtual-workspaces
 
     # operators
-    - access-operator
     - account-operator
     - backup-operator
     - extension-manager-operator
@@ -179,7 +178,7 @@ tasks:
           authz   core + OpenFGA, pm-openfga-operator, pm-openfga-authz-webhook
           iam     authz + Keycloak, pm-keycloak-operator, iam-service, iam-ui
           api     core + kubernetes-graphql-gateway, marketplace, extension-manager-virtual-workspace
-          extern  core, access-operator
+          extern  core
           ui      api + iam + portal + extern, marketplace-ui, extension-manager-operator
           vw      kcp access and MCP virtual workspaces (charts kcp-access-vw, kcp-mcp-vw)
           e2e     HTTPBin provider fixture and a second kcp shard

@@ -1,0 +1,38 @@
+---
+# Server-side RBAC: reads Tenant to resolve the sub claim, reads the
+# owned token Secret to recover the HMAC key, and creates
+# TenantConnection CRs + delivered-kubeconfig Secrets on a successful
+# handshake.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "common.entity.name" . }}
+rules:
+  - apiGroups: ["remote.providers.platform-mesh.io"]
+    resources: ["tenants"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["remote.providers.platform-mesh.io"]
+    resources: ["tenantconnections"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["remote.providers.platform-mesh.io"]
+    resources: ["tenants/status", "tenantconnections/status"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "common.entity.name" . }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "common.entity.name" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "common.entity.name" . }}
+    namespace: {{ .Release.Namespace }}

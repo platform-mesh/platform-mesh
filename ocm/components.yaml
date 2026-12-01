@@ -64,10 +64,6 @@ components:
   virtual-workspaces:
     path: golang-commons/virtual-workspaces
   # --- operators -------------------------------------------------------------
-  access-operator:
-    path: operators/access-operator
-    image: access-operator
-    chart: charts/access-operator
   account-operator:
     path: operators/account-operator
     image: account-operator
@@ -115,10 +111,10 @@ components:
     path: operators/pm-openfga-operator
     image: pm-openfga-operator
     chart: charts/pm-openfga-operator
-  sdk-access-operator:
-    path: operators/sdk-access-operator
-    image: sdk-access-operator
-    chart: charts/sdk-access-operator
+  remote-providers-agent-operator:
+    path: operators/remote-providers-agent-operator
+    image: remote-providers-agent-operator
+    chart: charts/remote-providers-agent-operator
   terminal-controller-manager:
     path: operators/terminal-controller-manager
     image: terminal-controller-manager
@@ -142,9 +138,9 @@ components:
     path: services/marketplace
     image: marketplace
     chart: charts/marketplace
-  sdk-access-server:
-    path: services/sdk-access-server
-    image: sdk-access-server
-    chart: charts/sdk-access-server
+  remote-providers-agent-server:
+    path: services/remote-providers-agent-server
+    image: remote-providers-agent-server
+    chart: charts/remote-providers-agent-server
 
   # --- tests -----------------------------------------------------------------
