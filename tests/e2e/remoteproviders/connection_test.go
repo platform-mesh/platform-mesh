@@ -199,19 +199,19 @@ func TestHandshakeHappyPath(t *testing.T) {
 	}
 	require.NoError(t, acctCl.Create(ctx, conn))
 
-	// 7. HandshakeCompleted=True / HandshakeSucceeded is the terminal
+	// 7. KubeconfigDelivered=True / HandshakeSucceeded is the terminal
 	// happy-path signal on the PM side.
 	wait.Eventually(t, func() (bool, string) {
 		cur := &pmprovidersv1alpha1.Connection{}
 		if err := acctCl.Get(ctx, ctrlruntimeclient.ObjectKey{Name: conn.Name, Namespace: conn.Namespace}, cur); err != nil {
 			return false, err.Error()
 		}
-		cond := meta.FindStatusCondition(cur.Status.Conditions, pmprovidersv1alpha1.ConnectionConditionHandshakeCompleted)
+		cond := meta.FindStatusCondition(cur.Status.Conditions, pmprovidersv1alpha1.ConnectionConditionKubeconfigDelivered)
 		if cond == nil {
-			return false, "HandshakeCompleted condition not set yet"
+			return false, "KubeconfigDelivered condition not set yet"
 		}
 		if cond.Status != metav1.ConditionTrue || cond.Reason != pmprovidersv1alpha1.ConnectionHandshakeSucceededReason {
-			return false, fmt.Sprintf("HandshakeCompleted=%s reason=%s: %s", cond.Status, cond.Reason, cond.Message)
+			return false, fmt.Sprintf("KubeconfigDelivered=%s reason=%s: %s", cond.Status, cond.Reason, cond.Message)
 		}
 		return true, ""
 	}, readinessTimeout, pollInterval, "Connection should reach HandshakeSucceeded")

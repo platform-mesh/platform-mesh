@@ -49,7 +49,7 @@ func (*validateReconciler) reconcile(ctx context.Context, cl ctrlruntimeclient.C
 			setValid(conn, metav1.ConditionFalse,
 				pmprovidersv1alpha1.ConnectionRegistrationTokenSecretMissingReason,
 				fmt.Sprintf("Secret %s/%s not found", conn.Namespace, ref.Name))
-			clearConnected(conn)
+			clearKubeconfigDelivered(conn)
 			return agentclient.Token{}, ctrl.Result{RequeueAfter: retryRejected}, true, nil
 		}
 		return agentclient.Token{}, ctrl.Result{}, true, fmt.Errorf("get registration-token Secret %s/%s: %w", conn.Namespace, ref.Name, err)
@@ -59,7 +59,7 @@ func (*validateReconciler) reconcile(ctx context.Context, cl ctrlruntimeclient.C
 		setValid(conn, metav1.ConditionFalse,
 			pmprovidersv1alpha1.ConnectionRegistrationTokenSecretMissingReason,
 			fmt.Sprintf("Secret %s/%s has no value at key %q", conn.Namespace, ref.Name, key))
-		clearConnected(conn)
+		clearKubeconfigDelivered(conn)
 		return agentclient.Token{}, ctrl.Result{RequeueAfter: retryRejected}, true, nil
 	}
 
@@ -68,12 +68,12 @@ func (*validateReconciler) reconcile(ctx context.Context, cl ctrlruntimeclient.C
 		setValid(conn, metav1.ConditionFalse,
 			pmprovidersv1alpha1.ConnectionInvalidRegistrationTokenReason,
 			fmt.Sprintf("registration token did not parse: %v", err))
-		clearConnected(conn)
+		clearKubeconfigDelivered(conn)
 		return agentclient.Token{}, ctrl.Result{RequeueAfter: retryRejected}, true, nil
 	}
 
 	setValid(conn, metav1.ConditionTrue,
-		pmprovidersv1alpha1.ConnectionAcceptedReason,
+		pmprovidersv1alpha1.ConnectionValidReason,
 		"Connection is valid")
 	return parsed, ctrl.Result{}, false, nil
 }

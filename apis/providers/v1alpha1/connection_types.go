@@ -26,17 +26,19 @@ const (
 	// ConnectionConditionValid indicates whether local state is valid.
 	ConnectionConditionValid = "Valid"
 
-	// ConnectionConditionHandshakeCompleted indicates the state
-	// of the handshake towards the remote side.
-	ConnectionConditionHandshakeCompleted = "HandshakeCompleted"
+	// ConnectionConditionKubeconfigDelivered indicates whether the
+	// /connect handshake handed the ServiceAccount's kubeconfig over to
+	// the remote side. It reflects a one-shot delivery, not an ongoing
+	// connection: PM does not observe the remote side afterwards.
+	ConnectionConditionKubeconfigDelivered = "KubeconfigDelivered"
 )
 
-// Reasons for the Accepted condition.
+// Reasons for the Valid condition.
 const (
-	// ConnectionAcceptedReason is set when the spec validated and the
-	// mirror Secret and operator config resolved; the operator will
-	// attempt the /connect dial.
-	ConnectionAcceptedReason = "Accepted"
+	// ConnectionValidReason is set when the spec validated and the
+	// registration-token Secret resolved; the operator will attempt the
+	// /connect dial.
+	ConnectionValidReason = "Valid"
 
 	// ConnectionRegistrationTokenSecretMissingReason is set when the
 	// Secret named by spec.registrationTokenSecretRef is missing or lacks
@@ -48,10 +50,10 @@ const (
 	ConnectionInvalidRegistrationTokenReason = "InvalidRegistrationToken"
 )
 
-// Reasons for the HandshakeCompleted condition.
+// Reasons for the KubeconfigDelivered condition.
 const (
-	// ConnectionHandshakeSucceededReason is set on the Connected
-	// condition after a successful /connect 200.
+	// ConnectionHandshakeSucceededReason is set on the
+	// KubeconfigDelivered condition after a successful /connect 200.
 	ConnectionHandshakeSucceededReason = "HandshakeSucceeded"
 
 	// ConnectionServerUnreachableReason is set when provider-operator
@@ -114,8 +116,9 @@ type ConnectionStatus struct {
 	// conditions represent the current state of the Connection.
 	//
 	// Known condition types are:
-	//   - "Accepted": spec validated and local state resolved.
-	//   - "Connected": state of the /connect connection to the remote side.
+	//   - "Valid": spec validated and the registration token resolved.
+	//   - "KubeconfigDelivered": the /connect handshake delivered the
+	//     kubeconfig to the remote side.
 	// +listType=map
 	// +listMapKey=type
 	// +optional
@@ -130,16 +133,16 @@ type ConnectionStatus struct {
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:scope=Namespaced
-// +kubebuilder:printcolumn:JSONPath=".status.conditions[?(@.type=='Connected')].status",name="Connected",type=string
-// +kubebuilder:printcolumn:JSONPath=".status.conditions[?(@.type=='Connected')].reason",name="Reason",type=string,priority=1
+// +kubebuilder:printcolumn:JSONPath=".status.conditions[?(@.type=='KubeconfigDelivered')].status",name="Delivered",type=string
+// +kubebuilder:printcolumn:JSONPath=".status.conditions[?(@.type=='KubeconfigDelivered')].reason",name="Reason",type=string,priority=1
 // +kubebuilder:printcolumn:JSONPath=".spec.url",name="URL",type=string,priority=1
 // +kubebuilder:printcolumn:JSONPath=".metadata.creationTimestamp",name="Age",type=date
 
 // Connection is the PM-side view of a connection to a remote Provider's
 // cluster. It is created in the Provider Workspace by the provider
 // reconciler on a successful ProviderConnectionRequest and consumed by
-// provider-operator, which runs the /connect handshake and marks the
-// Connection Connected.
+// provider-operator, which runs the /connect handshake once and marks
+// the Connection KubeconfigDelivered.
 //
 // Connection is torn down with the Provider Workspace on Provider
 // deletion.

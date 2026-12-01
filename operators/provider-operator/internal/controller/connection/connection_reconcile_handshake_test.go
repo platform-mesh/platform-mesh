@@ -46,7 +46,7 @@ func newHandshakeReconciler(invalidated *string) *handshakeReconciler {
 	}
 }
 
-func TestHandshake_200_MarksConnected(t *testing.T) {
+func TestHandshake_200_MarksKubeconfigDelivered(t *testing.T) {
 	var gotBody agentclientv1.HandshakeRequest
 	var gotAuth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -64,9 +64,9 @@ func TestHandshake_200_MarksConnected(t *testing.T) {
 		t.Fatalf("reconcile: %v", err)
 	}
 
-	cond := apimeta.FindStatusCondition(fx.conn.Status.Conditions, pmprovidersv1alpha1.ConnectionConditionHandshakeCompleted)
+	cond := apimeta.FindStatusCondition(fx.conn.Status.Conditions, pmprovidersv1alpha1.ConnectionConditionKubeconfigDelivered)
 	if cond == nil || cond.Status != metav1.ConditionTrue || cond.Reason != pmprovidersv1alpha1.ConnectionHandshakeSucceededReason {
-		t.Errorf("Connected condition = %+v, want True/HandshakeSucceeded", cond)
+		t.Errorf("KubeconfigDelivered condition = %+v, want True/HandshakeSucceeded", cond)
 	}
 	if len(gotAuth) < len("Bearer ") || gotAuth[:7] != "Bearer " {
 		t.Errorf("Authorization header = %q, want Bearer <jwt>", gotAuth)
@@ -102,9 +102,9 @@ func TestHandshake_DialFailure_InvalidatesCache(t *testing.T) {
 	if invalidated != url {
 		t.Errorf("invalidateVer called with %q, want %q", invalidated, url)
 	}
-	cond := apimeta.FindStatusCondition(fx.conn.Status.Conditions, pmprovidersv1alpha1.ConnectionConditionHandshakeCompleted)
+	cond := apimeta.FindStatusCondition(fx.conn.Status.Conditions, pmprovidersv1alpha1.ConnectionConditionKubeconfigDelivered)
 	if cond == nil || cond.Reason != pmprovidersv1alpha1.ConnectionServerUnreachableReason {
-		t.Errorf("Connected condition = %+v, want ServerUnreachable", cond)
+		t.Errorf("KubeconfigDelivered condition = %+v, want ServerUnreachable", cond)
 	}
 }
 
@@ -124,8 +124,8 @@ func TestHandshake_UnexpectedStatus_UnreachableReason(t *testing.T) {
 	if res.RequeueAfter != retryOther {
 		t.Errorf("RequeueAfter = %v, want %v", res.RequeueAfter, retryOther)
 	}
-	cond := apimeta.FindStatusCondition(fx.conn.Status.Conditions, pmprovidersv1alpha1.ConnectionConditionHandshakeCompleted)
+	cond := apimeta.FindStatusCondition(fx.conn.Status.Conditions, pmprovidersv1alpha1.ConnectionConditionKubeconfigDelivered)
 	if cond == nil || cond.Reason != pmprovidersv1alpha1.ConnectionServerUnreachableReason {
-		t.Errorf("Connected condition = %+v, want ServerUnreachable", cond)
+		t.Errorf("KubeconfigDelivered condition = %+v, want ServerUnreachable", cond)
 	}
 }

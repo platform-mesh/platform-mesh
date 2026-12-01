@@ -64,9 +64,9 @@ func TestSAToken_EmptyToken_SetsPending(t *testing.T) {
 	if !done || res.RequeueAfter != retrySATokenEmpty {
 		t.Errorf("expected done=true with RequeueAfter=%v, got done=%v res=%+v", retrySATokenEmpty, done, res)
 	}
-	cond := apimeta.FindStatusCondition(fx.conn.Status.Conditions, pmprovidersv1alpha1.ConnectionConditionHandshakeCompleted)
+	cond := apimeta.FindStatusCondition(fx.conn.Status.Conditions, pmprovidersv1alpha1.ConnectionConditionKubeconfigDelivered)
 	if cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != pmprovidersv1alpha1.ConnectionSATokenPendingReason {
-		t.Errorf("Connected condition = %+v, want False/SATokenPending", cond)
+		t.Errorf("KubeconfigDelivered condition = %+v, want False/SATokenPending", cond)
 	}
 }
 

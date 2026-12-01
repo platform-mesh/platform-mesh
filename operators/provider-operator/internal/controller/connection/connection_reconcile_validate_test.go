@@ -28,7 +28,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-func TestValidate_ValidToken_SetsAccepted(t *testing.T) {
+func TestValidate_ValidToken_SetsValid(t *testing.T) {
 	fx := newFixture(t, "https://provider.example")
 	cl := fake.NewClientBuilder().WithScheme(newTestScheme(t)).WithObjects(fx.conn, fx.secret).Build()
 
@@ -44,8 +44,8 @@ func TestValidate_ValidToken_SetsAccepted(t *testing.T) {
 		t.Errorf("parsed token = %+v, want %+v", parsed, fx.token)
 	}
 	cond := apimeta.FindStatusCondition(fx.conn.Status.Conditions, pmprovidersv1alpha1.ConnectionConditionValid)
-	if cond == nil || cond.Status != metav1.ConditionTrue || cond.Reason != pmprovidersv1alpha1.ConnectionAcceptedReason {
-		t.Errorf("Valid condition = %+v, want True/Accepted", cond)
+	if cond == nil || cond.Status != metav1.ConditionTrue || cond.Reason != pmprovidersv1alpha1.ConnectionValidReason {
+		t.Errorf("Valid condition = %+v, want True/Valid", cond)
 	}
 }
 
@@ -104,7 +104,7 @@ func TestValidate_InvalidToken_SetsReasonAndStops(t *testing.T) {
 	if cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != pmprovidersv1alpha1.ConnectionInvalidRegistrationTokenReason {
 		t.Errorf("Valid condition = %+v, want False/InvalidRegistrationToken", cond)
 	}
-	if c := apimeta.FindStatusCondition(fx.conn.Status.Conditions, pmprovidersv1alpha1.ConnectionConditionHandshakeCompleted); c != nil {
-		t.Errorf("Connected condition must be cleared on invalid token, got %+v", c)
+	if c := apimeta.FindStatusCondition(fx.conn.Status.Conditions, pmprovidersv1alpha1.ConnectionConditionKubeconfigDelivered); c != nil {
+		t.Errorf("KubeconfigDelivered condition must be cleared on invalid token, got %+v", c)
 	}
 }

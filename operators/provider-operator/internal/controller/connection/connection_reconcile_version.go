@@ -70,8 +70,8 @@ type versionReconciler struct {
 }
 
 // reconcile returns the picked version. On probe failure it sets
-// Connected=False/ServerUnreachable; on no overlap it sets
-// Connected=False/UnsupportedProtocolVersion. Either stops the chain.
+// KubeconfigDelivered=False/ServerUnreachable; on no overlap it sets
+// KubeconfigDelivered=False/UnsupportedProtocolVersion. Either stops the chain.
 func (v *versionReconciler) reconcile(ctx context.Context, httpClient *http.Client, conn *pmprovidersv1alpha1.Connection) (string, ctrl.Result, bool, error) {
 	log := logger.LoadLoggerFromContext(ctx)
 
@@ -81,13 +81,13 @@ func (v *versionReconciler) reconcile(ctx context.Context, httpClient *http.Clie
 	picked, serverVersions, err := negotiateVersion(ctx, httpClient, conn.Spec.URL)
 	if err != nil {
 		log.Info().Err(err).Str("url", conn.Spec.URL).Msg("version probe failed")
-		setConnected(conn, metav1.ConditionFalse,
+		setKubeconfigDelivered(conn, metav1.ConditionFalse,
 			pmprovidersv1alpha1.ConnectionServerUnreachableReason,
 			fmt.Sprintf("probe %s/versions: %v", conn.Spec.URL, err))
 		return "", ctrl.Result{RequeueAfter: retryUnreachable}, true, nil
 	}
 	if picked == "" {
-		setConnected(conn, metav1.ConditionFalse,
+		setKubeconfigDelivered(conn, metav1.ConditionFalse,
 			pmprovidersv1alpha1.ConnectionUnsupportedProtocolVersionReason,
 			fmt.Sprintf("no mutually supported handshake version: provider offers %v, operator supports %v",
 				serverVersions, agentclient.SupportedVersions))

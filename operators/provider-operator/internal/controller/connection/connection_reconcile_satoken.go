@@ -36,7 +36,7 @@ type saTokenReconciler struct {
 
 // reconcile returns the SA bearer token on success. When the k8s
 // SA-token controller has not yet populated the Secret the minter
-// returns ("", nil) and this phase sets Connected=False/SATokenPending
+// returns ("", nil) and this phase sets KubeconfigDelivered=False/SATokenPending
 // with a short requeue.
 func (s *saTokenReconciler) reconcile(ctx context.Context, cl ctrlruntimeclient.Client, conn *pmprovidersv1alpha1.Connection) (string, ctrl.Result, bool, error) {
 	saToken, err := s.mintTokenForServiceAccount(ctx, cl, conn.Spec.ServiceAccountRef.Name, conn.Namespace)
@@ -44,7 +44,7 @@ func (s *saTokenReconciler) reconcile(ctx context.Context, cl ctrlruntimeclient.
 		return "", ctrl.Result{}, true, fmt.Errorf("mint SA token for %s/%s: %w", conn.Namespace, conn.Spec.ServiceAccountRef.Name, err)
 	}
 	if saToken == "" {
-		setConnected(conn, metav1.ConditionFalse,
+		setKubeconfigDelivered(conn, metav1.ConditionFalse,
 			pmprovidersv1alpha1.ConnectionSATokenPendingReason,
 			"waiting for k8s SA-token controller to populate the SA-token Secret")
 		return "", ctrl.Result{RequeueAfter: retrySATokenEmpty}, true, nil

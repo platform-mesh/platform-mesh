@@ -107,10 +107,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, req mcreconcile.Request) (ct
 		return ctrl.Result{}, nil
 	}
 
-	// Already connected — nothing to do until spec changes. A spec
+	// Already delivered — nothing to do until spec changes. A spec
 	// change (e.g. fresh registration token) bumps Generation and we re-run
 	// the handshake.
-	if isConnected(conn) && conn.Status.ObservedGeneration == conn.Generation {
+	if isKubeconfigDelivered(conn) && conn.Status.ObservedGeneration == conn.Generation {
 		return ctrl.Result{}, nil
 	}
 
@@ -165,10 +165,10 @@ func (r *Reconciler) doReconcile(ctx context.Context, cl ctrlruntimeclient.Clien
 	return r.handshake.reconcile(ctx, httpClient, conn, clusterName, version, parsed, saToken)
 }
 
-// isConnected reports whether the Connection currently holds a
-// Connected=True condition.
-func isConnected(conn *pmprovidersv1alpha1.Connection) bool {
-	c := apimeta.FindStatusCondition(conn.Status.Conditions, pmprovidersv1alpha1.ConnectionConditionHandshakeCompleted)
+// isKubeconfigDelivered reports whether the Connection currently holds a
+// KubeconfigDelivered=True condition.
+func isKubeconfigDelivered(conn *pmprovidersv1alpha1.Connection) bool {
+	c := apimeta.FindStatusCondition(conn.Status.Conditions, pmprovidersv1alpha1.ConnectionConditionKubeconfigDelivered)
 	return c != nil && c.Status == metav1.ConditionTrue
 }
 
@@ -176,12 +176,12 @@ func setValid(conn *pmprovidersv1alpha1.Connection, status metav1.ConditionStatu
 	setCondition(conn, pmprovidersv1alpha1.ConnectionConditionValid, status, reason, msg)
 }
 
-func setConnected(conn *pmprovidersv1alpha1.Connection, status metav1.ConditionStatus, reason, msg string) {
-	setCondition(conn, pmprovidersv1alpha1.ConnectionConditionHandshakeCompleted, status, reason, msg)
+func setKubeconfigDelivered(conn *pmprovidersv1alpha1.Connection, status metav1.ConditionStatus, reason, msg string) {
+	setCondition(conn, pmprovidersv1alpha1.ConnectionConditionKubeconfigDelivered, status, reason, msg)
 }
 
-func clearConnected(conn *pmprovidersv1alpha1.Connection) {
-	apimeta.RemoveStatusCondition(&conn.Status.Conditions, pmprovidersv1alpha1.ConnectionConditionHandshakeCompleted)
+func clearKubeconfigDelivered(conn *pmprovidersv1alpha1.Connection) {
+	apimeta.RemoveStatusCondition(&conn.Status.Conditions, pmprovidersv1alpha1.ConnectionConditionKubeconfigDelivered)
 }
 
 func setCondition(conn *pmprovidersv1alpha1.Connection, condType string, status metav1.ConditionStatus, reason, msg string) {

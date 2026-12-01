@@ -99,9 +99,9 @@ func TestVersion_ProbeFails_SetsUnreachable(t *testing.T) {
 	if !done || res.RequeueAfter != retryUnreachable {
 		t.Errorf("expected done=true RequeueAfter=%v, got done=%v res=%+v", retryUnreachable, done, res)
 	}
-	cond := apimeta.FindStatusCondition(fx.conn.Status.Conditions, pmprovidersv1alpha1.ConnectionConditionHandshakeCompleted)
+	cond := apimeta.FindStatusCondition(fx.conn.Status.Conditions, pmprovidersv1alpha1.ConnectionConditionKubeconfigDelivered)
 	if cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != pmprovidersv1alpha1.ConnectionServerUnreachableReason {
-		t.Errorf("Connected condition = %+v, want False/ServerUnreachable", cond)
+		t.Errorf("KubeconfigDelivered condition = %+v, want False/ServerUnreachable", cond)
 	}
 }
 
@@ -123,9 +123,9 @@ func TestVersion_NoOverlap_SetsUnsupported(t *testing.T) {
 	if !done || res.RequeueAfter != retryRejected {
 		t.Errorf("expected done=true RequeueAfter=%v, got done=%v res=%+v", retryRejected, done, res)
 	}
-	cond := apimeta.FindStatusCondition(fx.conn.Status.Conditions, pmprovidersv1alpha1.ConnectionConditionHandshakeCompleted)
+	cond := apimeta.FindStatusCondition(fx.conn.Status.Conditions, pmprovidersv1alpha1.ConnectionConditionKubeconfigDelivered)
 	if cond == nil || cond.Reason != pmprovidersv1alpha1.ConnectionUnsupportedProtocolVersionReason {
-		t.Errorf("Connected condition = %+v, want UnsupportedProtocolVersion", cond)
+		t.Errorf("KubeconfigDelivered condition = %+v, want UnsupportedProtocolVersion", cond)
 	}
 }
 

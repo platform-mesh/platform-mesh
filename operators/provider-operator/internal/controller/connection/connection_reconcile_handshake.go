@@ -46,9 +46,8 @@ type handshakeReconciler struct {
 	invalidateVer  func(baseURL string)
 }
 
-// reconcile maps the POST response to a Connected condition:
-// 200 → True/HandshakeSucceeded, 202 → False/HandshakePending,
-// 403 → False/HandshakeRejected, other / dial error →
+// reconcile maps the POST response to the KubeconfigDelivered condition:
+// 200 → True/HandshakeSucceeded, any other status or a dial error →
 // False/ServerUnreachable.
 func (h *handshakeReconciler) reconcile(
 	ctx context.Context,
@@ -99,7 +98,7 @@ func (h *handshakeReconciler) reconcile(
 	if err != nil {
 		log.Info().Err(err).Str("url", connectURL).Msg("/connect dial failed")
 		h.invalidateVer(conn.Spec.URL)
-		setConnected(conn, metav1.ConditionFalse,
+		setKubeconfigDelivered(conn, metav1.ConditionFalse,
 			pmprovidersv1alpha1.ConnectionServerUnreachableReason,
 			fmt.Sprintf("dial %s: %v", connectURL, err))
 		return ctrl.Result{RequeueAfter: retryUnreachable}, nil
@@ -109,13 +108,13 @@ func (h *handshakeReconciler) reconcile(
 
 	switch resp.StatusCode {
 	case http.StatusOK:
-		setConnected(conn, metav1.ConditionTrue,
+		setKubeconfigDelivered(conn, metav1.ConditionTrue,
 			pmprovidersv1alpha1.ConnectionHandshakeSucceededReason,
 			"handshake completed")
 		log.Info().Str("url", connectURL).Msg("handshake succeeded")
 		return ctrl.Result{}, nil
 	default:
-		setConnected(conn, metav1.ConditionFalse,
+		setKubeconfigDelivered(conn, metav1.ConditionFalse,
 			pmprovidersv1alpha1.ConnectionServerUnreachableReason,
 			fmt.Sprintf("unexpected %d from /connect: %s", resp.StatusCode, trim(string(respBody))))
 		return ctrl.Result{RequeueAfter: retryOther}, nil
