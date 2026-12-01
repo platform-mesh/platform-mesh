@@ -3,6 +3,17 @@
 A Helm chart to automate bootstrapping of new environment
 
 ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)
+## Service selection
+
+Set `services.<service-name>.enabled` to enable or disable a service:
+
+```shell
+helm upgrade platform-mesh-operator ./charts/platform-mesh-operator \
+  --namespace platform-mesh-system --reuse-values \
+  --set services.marketplace.enabled=false \
+  --set services.terminal-controller-manager.enabled=true
+```
+
 ## Profile lifecycle
 
 With `ocm.enabled=true`, Helm creates `platform-mesh-profile` once during install,
@@ -55,18 +66,21 @@ repeatedly apply install-mode renders must manage the profile separately.
 | kcp | object | `{"frontProxyPort":null}` | kcp connectivity configuration (used when ocm.enabled=true). |
 | kcp.frontProxyPort | string | `nil` | Internal kcp front-proxy Service port; empty uses gateway.port, matching the derived FrontProxy external port. |
 | log.level | string | `"info"` | log level. Permissible values: debug, info, warn, error |
-| ocm | object | `{"enabled":false,"installSigningCertificate":true,"profile":"production","repository":"ghcr.io/platform-mesh","signatureName":"v26.11.platform-mesh.platform-mesh","version":"0.5.2"}` | When enabled, manages the OCM Repository/Component CRs and the PlatformMesh CR, and creates the profile ConfigMap once on Helm install if absent. Helm upgrades preserve the existing profile. Disable to supply PlatformMesh resources from a separate GitOps source. |
+| ocm | object | `{"bundledTrustedRoot":true,"enabled":false,"installSigningCertificate":true,"profile":"production","repository":"ghcr.io/platform-mesh","signatureName":"platform-mesh","signingIdentity":"","signingIssuer":"https://token.actions.githubusercontent.com","version":"0.5.2"}` | When enabled, manages the OCM Repository/Component CRs and the PlatformMesh CR, and creates the profile ConfigMap once on Helm install if absent. Helm upgrades preserve the existing profile. Disable to supply PlatformMesh resources from a separate GitOps source. |
+| ocm.bundledTrustedRoot | bool | `true` | Verify keyless signatures with the Sigstore trusted root bundled in the chart, without access to Sigstore. Set to false to have the OCM controller fetch the current trusted root instead. |
 | ocm.enabled | bool | `false` | Enable the bundled installation resources. Keep enabled on upgrades to continue managing the OCM and PlatformMesh resources. |
 | ocm.installSigningCertificate | bool | `true` | Set to false when the OCM component is signed by a different trusted key, the Secret ocm-signing-public-cert must then exist with a .ocmconfig key verifying ocm.signatureName. |
 | ocm.profile | string | `"production"` | Initial profile, applied only on Helm install when no profile ConfigMap exists. Changes on upgrade do not update the profile. `production` assumes the infrastructure prerequisites already exist. |
 | ocm.repository | string | `"ghcr.io/platform-mesh"` | OCI registry (and optional path) the Platform Mesh OCM components are read from. Point this at a mirror, or at a fork's registry, to install from there. |
-| ocm.signatureName | string | `"v26.11.platform-mesh.platform-mesh"` | Name of the OCM signature the components are verified against. The name selects the signing key: Platform Mesh 26.10.x and older are signed as `platform-mesh.platform-mesh`. |
+| ocm.signatureName | string | `"platform-mesh"` | Name of the OCM signature the components are verified against. `platform-mesh` is the keyless signature of a release. Releases signed with a key need their name: `v26.11.platform-mesh.platform-mesh`, or `platform-mesh.platform-mesh` for Platform Mesh 26.10.x and older. |
+| ocm.signingIdentity | string | `""` | Identity that must have made a keyless signature. Empty derives the release workflow at the tag of `ocm.version`; set it for prereleases, forks and mirrors. |
+| ocm.signingIssuer | string | `"https://token.actions.githubusercontent.com"` | OIDC issuer of `ocm.signingIdentity`. |
 | ocm.version | string | `"0.5.2"` | Platform Mesh OCM component version to reconcile. |
 | operator.leaderElect | bool | `true` |  |
 | platformMesh | object | `{"authentication":{},"extraFeatureToggles":[],"values":{}}` | Additions to the PlatformMesh resource (used when ocm.enabled=true). |
 | platformMesh.authentication | object | `{}` | `spec.authentication` of the PlatformMesh resource: the OIDC issuer kcp and the portal use instead of Keycloak. Needs the `feature-disable-keycloak` toggle. |
 | platformMesh.extraFeatureToggles | list | `[]` | Feature toggles to set on the PlatformMesh resource, next to the ones the chart sets, e.g. `feature-disable-keycloak`. |
-| platformMesh.values | object | `{}` | `spec.values` of the PlatformMesh resource: values merged over the services of the profile, e.g. to disable a service. |
+| platformMesh.values | object | `{}` | `spec.values` of the PlatformMesh resource: component chart values and deployment settings merged over the profile. Set service enabled flags in the top-level services map; they become spec.services. |
 | remoteInfra.enabled | bool | `false` | Enables reconciliation of PlatformMesh resources on remote clusters |
 | remoteInfra.secretKey | string | `"kubeconfig"` |  |
 | remoteInfra.secretName | string | `"platform-mesh-kubeconfig"` | Name of the secret containing the kubeconfig for remote cluster access where the PlatformMesh resources will be deployed |
@@ -75,6 +89,25 @@ repeatedly apply install-mode renders must manage the profile separately.
 | remoteRuntime.infra.secretName | string | `"platform-mesh-secret"` | Name of the secret containing Runtime cluster kubeconfig |
 | remoteRuntime.secretKey | string | `"kubeconfig"` |  |
 | remoteRuntime.secretName | string | `"platform-mesh-secret"` | Name of the secret containing the kubeconfig for the cluster where the created Infra artifacts will be created. NOTE: target deployment will always be same as the cluster where the Platform Mesh resource lives. |
+| services.account-operator.enabled | bool | `true` |  |
+| services.cnpg-operator.enabled | bool | `false` |  |
+| services.extension-manager-operator.enabled | bool | `true` |  |
+| services.extension-manager-virtual-workspace.enabled | bool | `true` |  |
+| services.iam-service.enabled | bool | `true` |  |
+| services.iam-ui.enabled | bool | `true` |  |
+| services.infra.enabled | bool | `true` |  |
+| services.kcp-operator.enabled | bool | `true` |  |
+| services.keycloak-operator.enabled | bool | `false` |  |
+| services.kubernetes-graphql-gateway.enabled | bool | `true` |  |
+| services.marketplace-ui.enabled | bool | `true` |  |
+| services.marketplace.enabled | bool | `true` |  |
+| services.observability.enabled | bool | `false` |  |
+| services.openfga.enabled | bool | `true` |  |
+| services.pm-keycloak-operator.enabled | bool | `true` |  |
+| services.pm-openfga-authz-webhook.enabled | bool | `true` |  |
+| services.pm-openfga-operator.enabled | bool | `true` |  |
+| services.portal.enabled | bool | `true` |  |
+| services.terminal-controller-manager.enabled | bool | `false` |  |
 | tracing.collector.endpoint | string | `"observability-opentelemetry-collector.observability.svc.cluster.local:4317"` |  |
 | tracing.enabled | bool | `false` |  |
 

@@ -19,7 +19,6 @@ package cmd
 import (
 	"errors"
 
-	"github.com/go-logr/logr"
 	"github.com/spf13/cobra"
 
 	platformeshconfig "go.platform-mesh.io/golang-commons/config"
@@ -39,7 +38,6 @@ var (
 	generatorCfg   config.Config
 	systemCfg      config.Config
 	log            *logger.Logger
-	setupLog       logr.Logger
 )
 
 var rootCmd = &cobra.Command{
@@ -97,7 +95,6 @@ func initLog() { // coverage-ignore
 	}
 
 	ctrl.SetLogger(log.Logr())
-	setupLog = ctrl.Log.WithName("setup") // coverage-ignore
 }
 
 func Execute() {

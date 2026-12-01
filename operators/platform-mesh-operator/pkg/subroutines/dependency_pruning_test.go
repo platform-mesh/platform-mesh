@@ -48,7 +48,7 @@ infra:
 components:
   services:
     observability:
-      enabled: true
+      enabled: false
       dependsOn:
       - name: prometheus-operator-crds
         namespace: test-ns
@@ -61,12 +61,16 @@ components:
       - name: keycloak-operator
       values: {}
     keycloak-operator:
-      enabled: false
+      enabled: true
       values: {}
 `
 
 func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_DropsDependenciesOnDisabledComponents() {
 	sub, inst := s.newSubroutineWithProfile(disabledDependencyProfileYAML, config.RemoteClusterConfig{})
+	inst.Spec.Services = &pmcorev1alpha1.ServicesConfiguration{
+		Observability: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+		Portal:        &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+	}
 
 	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
 	s.Require().NoError(err)
@@ -75,6 +79,8 @@ func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_DropsDependenci
 	services := values["services"].(map[string]any)
 
 	observability := services["observability"].(map[string]any)
+	s.Equal(true, observability["enabled"], "the CR enables observability despite its profile flag")
+	s.Equal(false, services["keycloak-operator"].(map[string]any)["enabled"], "omitted services are disabled despite their profile flags")
 	s.Equal([]any{
 		map[string]any{"name": "prometheus-operator-crds", "namespace": "test-ns"},
 	}, observability["dependsOn"],
@@ -104,6 +110,9 @@ components:
       values: {}
 `
 	sub, inst := s.newSubroutineWithProfile(profile, config.RemoteClusterConfig{})
+	inst.Spec.Services = &pmcorev1alpha1.ServicesConfiguration{
+		Observability: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+	}
 
 	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
 	s.Require().NoError(err)
@@ -136,6 +145,9 @@ components:
       values: {}
 `
 	sub, inst := s.newSubroutineWithProfile(profile, config.RemoteClusterConfig{})
+	inst.Spec.Services = &pmcorev1alpha1.ServicesConfiguration{
+		Observability: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+	}
 
 	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
 	s.Require().NoError(err)
@@ -342,7 +354,7 @@ func Test_featureToggleConflicts(t *testing.T) {
 	})
 }
 
-func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_RefusesTogglesConflictingWithProfile() {
+func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_RefusesTogglesConflictingWithServices() {
 	profile := `
 infra: {}
 components:
@@ -361,6 +373,10 @@ components:
       values: {}
 `
 	sub, inst := s.newSubroutineWithProfile(profile, config.RemoteClusterConfig{})
+	inst.Spec.Services = &pmcorev1alpha1.ServicesConfiguration{
+		PMKeycloakOperator: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+		Infra:              &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+	}
 	inst.Spec.FeatureToggles = []pmcorev1alpha1.FeatureToggle{{Name: FeatureDisableKeycloak}}
 
 	_, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})

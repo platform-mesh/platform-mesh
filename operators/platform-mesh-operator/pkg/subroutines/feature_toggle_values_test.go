@@ -165,22 +165,25 @@ infra: {}
 components:
   services:
     infra:
-      enabled: true
       values: {}
 `
 	for _, tc := range []struct {
-		name     string
-		override string
-		wantErr  bool
+		name          string
+		override      string
+		wantErr       bool
+		disabledInfra bool
 	}{
 		{name: "missing flags"},
 		{name: "explicit false", override: `{"services":{"infra":{"values":{"kcp":{"webhook":{"enabled":false}}}}}}`},
 		{name: "explicit true", override: `{"services":{"infra":{"values":{"kcp":{"webhook":{"enabled":true}}}}}}`, wantErr: true},
-		{name: "disabled infra still conflicts", override: `{"services":{"infra":{"enabled":false,"values":{"kcp":{"webhook":{"enabled":true}}}}}}`, wantErr: true},
+		{name: "disabled infra still conflicts", override: `{"services":{"infra":{"values":{"kcp":{"webhook":{"enabled":true}}}}}}`, wantErr: true, disabledInfra: true},
 		{name: "malformed flag", override: `{"services":{"infra":{"values":{"kcp":{"webhook":{"enabled":"false"}}}}}}`, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sub, inst := newSubroutineForProfile(t, profile, platformMeshNamespace)
+			inst.Spec.Services = &pmcorev1alpha1.ServicesConfiguration{
+				Infra: &pmcorev1alpha1.ServiceConfiguration{Enabled: !tc.disabledInfra},
+			}
 			inst.Spec.FeatureToggles = []pmcorev1alpha1.FeatureToggle{{Name: FeatureDisableOpenFGA}, {Name: FeatureDisableKeycloak}}
 			inst.Spec.Values.Raw = []byte(tc.override)
 			vars, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})

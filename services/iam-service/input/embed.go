@@ -14,23 +14,12 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package main
+// Package input holds the default input files of iam-service.
+package input
 
-import "testing"
+import _ "embed"
 
-func TestRender(t *testing.T) {
-	values := map[string]string{"PM_VERSION": "26.11.0", "COMMIT": "abc"}
-
-	got, err := render("version: ${PM_VERSION}\ncommit: ${COMMIT}\nagain: ${PM_VERSION}\nprice: $5\n", values)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "version: 26.11.0\ncommit: abc\nagain: 26.11.0\nprice: $5\n"
-	if got != want {
-		t.Errorf("render() = %q, want %q", got, want)
-	}
-
-	if _, err := render("url: ${REPO_URL}\n", values); err == nil {
-		t.Error("render() with a placeholder that has no value: expected an error")
-	}
-}
+// DefaultRoles is the content of the default roles file (roles.yaml).
+//
+//go:embed roles.yaml
+var DefaultRoles []byte

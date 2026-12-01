@@ -63,6 +63,7 @@ vars:
 
     # operators
     - account-operator
+    - backup-operator
     - extension-manager-operator
     - extension-manager-virtual-workspace
     - kro-composition-operator
@@ -105,6 +106,7 @@ tasks:
       TILT: { sh: 'env -u UGET_CHECKSUMS -u UGET_DIRECTORY UGET_PRINT_PATH=absolute task --dir {{.ROOT_DIR}} tools:tilt' }
     cmds:
       - KIND={{.KIND}} hack/kind.sh up --config contrib/tilt/kind.yaml
+      - contrib/tilt/hack/export-kind-kubeconfig.sh
       - contrib/tilt/hack/print-urls.sh
       # Arguments after `--` go to the Tiltfile, e.g. task tilt:up -- core --frontend-cors
       - 'PATH="{{dir .KIND}}:$PATH" {{.TILT}} up -f ./contrib/tilt/Tiltfile -- {{.CLI_ARGS}}'
@@ -119,6 +121,7 @@ tasks:
       TILT: { sh: 'env -u UGET_CHECKSUMS -u UGET_DIRECTORY UGET_PRINT_PATH=absolute task --dir {{.ROOT_DIR}} tools:tilt' }
     cmds:
       - KIND={{.KIND}} hack/kind.sh up --config contrib/tilt/kind.yaml
+      - contrib/tilt/hack/export-kind-kubeconfig.sh
       - 'PATH="{{dir .KIND}}:$PATH" {{.TILT}} ci -f ./contrib/tilt/Tiltfile {{.CLI_ARGS}}'
 
 # TODO: We can remove these once Portal start emitting a proper CA in the UI kubeconfig.
@@ -151,6 +154,8 @@ tasks:
           task tilt:up -- --without=keycloak   leave Keycloak (and iam-service, iam-ui, pm-keycloak-operator) out
           task tilt:up -- --without=openfga    leave OpenFGA (and pm-openfga-authz-webhook, pm-openfga-operator) out
           task tilt:up -- --with=dex           Dex with static users as identity provider of kcp, disables Keycloak
+          task tilt:up -- --with=provider-operator
+                                               provider-operator reconciles the ManagedProviders
           task tilt:e2e                        run the e2e suites (Go, then portal) against Tilt
           task tilt:trust                      trust the environment's CA on this machine, for the browser and
                                                kubeconfigs from the portal; again after recreating the cluster
@@ -306,8 +311,7 @@ tasks:
     desc: Build the pmctl CLI into bin/pmctl (VERSION= to override the stamped version). Also built by `task build-root`.
     cmds:
       - task --taskfile Taskfile.root.yaml pmctl {{if .VERSION}}VERSION={{.VERSION}}{{end}}
-  # The release assets: pmctl for every platform and the rendered root
-  # component-constructor.yaml, see .goreleaser.yaml.
+  # The release assets: pmctl for every platform, see .goreleaser.yaml.
   release-snapshot:
     desc: Build the release assets into dist/ without publishing anything (VERSION= to override the version).
     cmds:
@@ -331,7 +335,6 @@ tasks:
         sh: task --taskfile Taskfile.root.yaml pmctl-ldflags VERSION={{.TAG}}
     env:
       GORELEASER_CURRENT_TAG: '{{.TAG}}'
-      PM_VERSION: '{{.TAG | trimPrefix "v"}}'
       LDFLAGS: '{{.LDFLAGS}}'
     cmds:
       - '{{.GORELEASER}} {{.ARGS}}'

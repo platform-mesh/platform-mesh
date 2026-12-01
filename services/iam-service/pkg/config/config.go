@@ -24,6 +24,8 @@ import (
 )
 
 type IDMConfig struct {
+	// Provider selects the identity provider integration: "keycloak" or "none".
+	Provider        string
 	ExcludedTenants []string
 }
 
@@ -65,14 +67,21 @@ type RolesConfig struct {
 }
 
 type ServiceConfig struct {
-	Port       int
-	OpenFGA    OpenFGAConfig
-	JWT        JWTConfig
-	IDM        IDMConfig
-	Keycloak   KeycloakConfig
-	Pagination PaginationConfig
-	Sorting    SortingConfig
-	Roles      RolesConfig
+	Port int
+	// ListenAddress is the address (host:port) the HTTP server binds to. If
+	// empty the server binds to Port on all interfaces.
+	ListenAddress string
+	// KCPWorkspace is the workspace the component runs against in kcp: the rest
+	// config, and with it the APIExportEndpointSlices and the local manager
+	// client, is pointed at it. Empty keeps the workspace of the kubeconfig.
+	KCPWorkspace string
+	OpenFGA      OpenFGAConfig
+	JWT          JWTConfig
+	IDM          IDMConfig
+	Keycloak     KeycloakConfig
+	Pagination   PaginationConfig
+	Sorting      SortingConfig
+	Roles        RolesConfig
 }
 
 func NewServiceConfig() *ServiceConfig {
@@ -86,6 +95,7 @@ func NewServiceConfig() *ServiceConfig {
 			UserIDClaim: "sub",
 		},
 		IDM: IDMConfig{
+			Provider:        "keycloak",
 			ExcludedTenants: []string{"welcome"},
 		},
 		Keycloak: KeycloakConfig{
@@ -114,11 +124,14 @@ func NewServiceConfig() *ServiceConfig {
 
 func (c *ServiceConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.IntVar(&c.Port, "port", c.Port, "Set the service port")
+	fs.StringVar(&c.ListenAddress, "listen-address", c.ListenAddress, "Set the address (host:port) the service binds to, overrides --port")
+	fs.StringVar(&c.KCPWorkspace, "kcp-workspace", c.KCPWorkspace, "Workspace the component runs against in kcp, replacing the path of the kubeconfig; empty keeps the workspace the kubeconfig points at")
 
 	fs.StringVar(&c.OpenFGA.GRPCAddr, "openfga-grpc-addr", c.OpenFGA.GRPCAddr, "Set OpenFGA gRPC address")
 	fs.DurationVar(&c.OpenFGA.StoreCacheTTL, "openfga-store-cache-ttl", c.OpenFGA.StoreCacheTTL, "Set OpenFGA store cache TTL")
 
 	fs.StringVar(&c.JWT.UserIDClaim, "jwt-user-id-claim", c.JWT.UserIDClaim, "Set JWT user id claim")
+	fs.StringVar(&c.IDM.Provider, "idm-provider", c.IDM.Provider, "Set the identity provider integration: keycloak, or none to run without a user directory")
 	fs.StringSliceVar(&c.IDM.ExcludedTenants, "excluded-tenants", c.IDM.ExcludedTenants, "Set IDM excluded tenants")
 
 	fs.StringVar(&c.Keycloak.BaseURL, "keycloak-base-url", c.Keycloak.BaseURL, "Set Keycloak base URL")
@@ -131,6 +144,6 @@ func (c *ServiceConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.IntVar(&c.Pagination.DefaultPage, "pagination-default-page", c.Pagination.DefaultPage, "Set default pagination page")
 	fs.StringVar(&c.Sorting.DefaultField, "sorting-default-field", c.Sorting.DefaultField, "Set default sorting field")
 	fs.StringVar(&c.Sorting.DefaultDirection, "sorting-default-direction", c.Sorting.DefaultDirection, "Set default sorting direction")
-	fs.StringVar(&c.Roles.FilePath, "roles-file-path", c.Roles.FilePath, "Set roles file path")
+	fs.StringVar(&c.Roles.FilePath, "roles-file-path", c.Roles.FilePath, "Set roles file path, empty uses the built-in default roles")
 	fs.BoolVar(&c.Roles.UseProviderPermissionsRetriever, "use-provider-permissions-retriever", c.Roles.UseProviderPermissionsRetriever, "Use ProviderPermissions resources for role retrieval instead of file-based roles")
 }

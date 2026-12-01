@@ -37,7 +37,7 @@ data:
               artifact: image
               for: account-operator
           syncWave: 4
-          enabled: true
+          dependsOn: []
           values: {}
         extension-manager-operator:
           imageResources:
@@ -46,10 +46,9 @@ data:
               artifact: image
               for: extension-manager-operator
           syncWave: 4
-          enabled: true
+          dependsOn: []
           values: {}
         infra:
-          enabled: true
           imageResources:
           - name: keycloak-image
             resource: keycloak-image
@@ -114,7 +113,7 @@ data:
                 - name: nereus
                 - name: triton
         iam-ui:
-          enabled: true
+          dependsOn: []
           syncWave: 4
           imageResources:
           - annotations:
@@ -129,7 +128,7 @@ data:
               artifact: image
               for: iam-service
           syncWave: 4
-          enabled: true
+          dependsOn: []
           values: {}
         kcp:
           external: true
@@ -139,7 +138,7 @@ data:
           # The chart comes from kcp's Helm repository, not from an OCI registry
           # (third_party/kcp-operator/component-constructor.yaml).
           helmRepo: true
-          enabled: true
+          dependsOn: []
           imageResources:
           - name: kcp-operator-image
             annotations:
@@ -149,6 +148,8 @@ data:
               image-ref: combined
           targetNamespace: platform-mesh-system
           values: {}
+        keycloak-operator: {}
+        cnpg-operator: {}
         kubernetes-graphql-gateway:
           imageResources:
           - annotations:
@@ -156,7 +157,7 @@ data:
               artifact: image
               for: kubernetes-graphql-gateway
           syncWave: 4
-          enabled: true
+          dependsOn: []
           values:
             gateway:
               playground: true
@@ -171,7 +172,6 @@ data:
             tracing:
               enabled: false
         openfga:
-          enabled: true
           external: true
           syncWave: 2
           suspend: true
@@ -257,7 +257,7 @@ data:
               artifact: image
               for: portal
           syncWave: 4
-          enabled: true
+          dependsOn: []
           values:
             environment: kind
         pm-openfga-authz-webhook:
@@ -267,7 +267,7 @@ data:
               artifact: image
               for: pm-openfga-authz-webhook
           syncWave: 4
-          enabled: true
+          dependsOn: []
           values: {}
         pm-keycloak-operator:
           imageResources:
@@ -276,7 +276,7 @@ data:
               artifact: image
               for: pm-keycloak-operator
           syncWave: 4
-          enabled: true
+          dependsOn: []
           values:
             idp:
               allowUnverifiedEmails: false
@@ -288,7 +288,7 @@ data:
               artifact: image
               for: pm-openfga-operator
           syncWave: 4
-          enabled: true
+          dependsOn: []
           values: {}
         extension-manager-virtual-workspace:
           imageResources:
@@ -297,7 +297,7 @@ data:
               artifact: image
               for: extension-manager-virtual-workspace
           syncWave: 4
-          enabled: true
+          dependsOn: []
           targetNamespace: platform-mesh-system
           values: {}
         marketplace:
@@ -307,15 +307,19 @@ data:
               artifact: image
               for: marketplace
           syncWave: 4
-          enabled: true
+          dependsOn: []
           targetNamespace: platform-mesh-system
           values: {}
         marketplace-ui:
-          enabled: true
+          dependsOn: []
           imageResources:
           - annotations:
               repo: oci
               artifact: image
               for: marketplace-ui
           values: {}
+        terminal-controller-manager: {}
+        observability:
+          syncWave: 4
+          # when enabled, enable opentelemetryOperator and prometheusOperatorCRDs component as well
       targetNamespace: platform-mesh-system

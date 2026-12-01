@@ -29,7 +29,10 @@ import (
 )
 
 type WebhooksConfig struct {
-	Enabled                bool
+	Enabled bool
+	// Host is the address the webhook server binds to. Empty means all
+	// interfaces.
+	Host                   string
 	CertDir                string
 	Port                   int
 	DenyList               string
@@ -68,6 +71,10 @@ type ControllersConfig struct {
 }
 
 type KcpConfig struct {
+	// Workspace is the workspace the component runs against in kcp: the rest
+	// config, and with it the APIExportEndpointSlices and the local manager
+	// client, is pointed at it. Empty keeps the workspace of the kubeconfig.
+	Workspace                  string
 	ApiExportEndpointSliceName string
 	ProviderWorkspace          string
 }
@@ -216,6 +223,7 @@ func NewOperatorConfig() OperatorConfig {
 
 func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.BoolVar(&c.Webhooks.Enabled, "webhooks-enabled", c.Webhooks.Enabled, "Enable webhook server")
+	fs.StringVar(&c.Webhooks.Host, "webhooks-host", c.Webhooks.Host, "Set the address the webhook server binds to; empty means all interfaces")
 	fs.StringVar(&c.Webhooks.CertDir, "webhooks-cert-dir", c.Webhooks.CertDir, "Set webhook certificate directory")
 	fs.IntVar(&c.Webhooks.Port, "webhooks-port", c.Webhooks.Port, "Set webhook server port")
 	fs.StringVar(&c.Webhooks.DenyList, "webhooks-deny-list", c.Webhooks.DenyList, "Comma-separated list of denied account names")
@@ -228,6 +236,7 @@ func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 
 	fs.BoolVar(&c.Controllers.AccountInfo.Enabled, "controllers-account-info-enabled", c.Controllers.AccountInfo.Enabled, "Enable account info controller")
 
+	fs.StringVar(&c.Kcp.Workspace, "kcp-workspace", c.Kcp.Workspace, "Workspace the component runs against in kcp, replacing the path of the kubeconfig; empty keeps the workspace the kubeconfig points at")
 	fs.StringVar(&c.Kcp.ApiExportEndpointSliceName, "kcp-api-export-endpoint-slice-name", c.Kcp.ApiExportEndpointSliceName, "Set APIExportEndpointSlice name")
 	fs.StringVar(&c.Kcp.ProviderWorkspace, "kcp-provider-workspace", c.Kcp.ProviderWorkspace, "Set provider workspace")
 

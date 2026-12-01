@@ -690,6 +690,14 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 		return nil, nil, errors.Wrap(err, "Failed to merge services from PlatformMesh.spec.Values with profile-components.yaml services")
 	}
 
+	mergedServices, err = applyServiceEnablement(mergedServices, inst.Spec.Services)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := injectDefaultImageResources(mergedServices); err != nil {
+		return nil, nil, err
+	}
+
 	// Validate before operator-owned values override explicit configuration.
 	if conflicts := featureToggleConflicts(inst, mergedServices); len(conflicts) > 0 {
 		return nil, nil, errors.New("Configuration enables what a feature toggle disables: %s", strings.Join(conflicts, ", "))
