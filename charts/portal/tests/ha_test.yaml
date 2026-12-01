@@ -45,6 +45,7 @@ tests:
   - it: renders a PodDisruptionBudget for the chart pods
     template: pdb.yaml
     set:
+      deployment.replicas: 2
       deployment.podDisruptionBudget.enabled: true
     asserts:
       - isKind:
@@ -58,6 +59,7 @@ tests:
   - it: uses maxUnavailable when it is set
     template: pdb.yaml
     set:
+      deployment.replicas: 2
       deployment.podDisruptionBudget:
         enabled: true
         maxUnavailable: 1
@@ -67,3 +69,61 @@ tests:
           value: 1
       - notExists:
           path: spec.minAvailable
+  - it: renders no PodDisruptionBudget for a single pod
+    template: pdb.yaml
+    set:
+      deployment.podDisruptionBudget.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: renders no PodDisruptionBudget for an explicit single replica
+    template: pdb.yaml
+    set:
+      deployment.replicas: 1
+      deployment.podDisruptionBudget.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: keeps an explicit zero minAvailable
+    template: pdb.yaml
+    set:
+      deployment.replicas: 2
+      deployment.podDisruptionBudget:
+        enabled: true
+        minAvailable: 0
+    asserts:
+      - equal:
+          path: spec.minAvailable
+          value: 0
+      - notExists:
+          path: spec.maxUnavailable
+  - it: accepts a percentage
+    template: pdb.yaml
+    set:
+      deployment.replicas: 3
+      deployment.podDisruptionBudget:
+        enabled: true
+        maxUnavailable: 34%
+    asserts:
+      - equal:
+          path: spec.maxUnavailable
+          value: 34%
+  - it: rejects minAvailable together with maxUnavailable
+    template: pdb.yaml
+    set:
+      deployment.replicas: 2
+      deployment.podDisruptionBudget:
+        enabled: true
+        minAvailable: 1
+        maxUnavailable: 1
+    asserts:
+      - failedTemplate:
+          errorMessage: "deployment.podDisruptionBudget: set minAvailable or maxUnavailable, not both"
+  - it: renders an explicit zero replica count
+    template: deploy.yaml
+    set:
+      deployment.replicas: 0
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 0

@@ -13,6 +13,12 @@ Helm Chart for the Platform Mesh Portal
 | auth.default.clientId | string | `"welcome"` | client id |
 | auth.default.discoveryUrl | string | `""` | Explicit discovery URL; empty derives the public Keycloak realm discovery URL. |
 | caSecret | string | `"domain-certificate"` | Name of the Secret containing the domain TLS CA certificate (key: ca.crt). Trusted independently when set alone. When webhookCaSecret is also set, a combine-ca init container merges both CAs into /etc/ssl/certs/ca-bundle.crt. |
+| deployment.affinity | object | `{}` | Pod affinity of the Deployment pods. |
+| deployment.podDisruptionBudget.enabled | bool | `false` | Render a PodDisruptionBudget for the pods. It is rendered only when deployment.replicas is 2 or more. |
+| deployment.podDisruptionBudget.maxUnavailable | string | `nil` | Maximum number or percentage of unavailable pods. Set this or minAvailable, not both. |
+| deployment.podDisruptionBudget.minAvailable | string | `nil` | Minimum number or percentage of available pods. Set this or maxUnavailable, not both. With neither, minAvailable is 1. |
+| deployment.replicas | string | `nil` | Number of pods, for example 2. Unset (null) keeps the Kubernetes default of one pod. |
+| deployment.topologySpreadConstraints | list | `[]` | Topology spread constraints of the Deployment pods, for example over zones. |
 | developmentLandcsape | string | `"false"` | development landscape toggle. Set to "true" only in local/dev environments to enable dev-only UI features. Permissible values: "true", "false" |
 | environment | string | `""` | environment label propagated to observability (e.g. logs, traces). Permissible values: any string (e.g. production, staging, development) |
 | exposure.baseDomain | string | `""` | Public hostname without protocol or port. Required for public resources; the platform-mesh operator supplies it from PlatformMesh.spec.exposure. |

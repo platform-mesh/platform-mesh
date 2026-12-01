@@ -49,7 +49,9 @@ repeatedly apply install-mode renders must manage the profile separately.
 | clusterScopedName.suffix | string | `""` | Suffix for the names of cluster-scoped resources |
 | crds.enabled | bool | `true` |  |
 | deployment.affinity | object | `{}` | Pod affinity of the Deployment pods. |
-| deployment.podDisruptionBudget.enabled | bool | `false` | Render a PodDisruptionBudget for the pods. Use it with more than one replica. |
+| deployment.podDisruptionBudget.enabled | bool | `false` | Render a PodDisruptionBudget for the pods. It is rendered only when deployment.replicas is 2 or more. |
+| deployment.podDisruptionBudget.maxUnavailable | string | `nil` | Maximum number or percentage of unavailable pods. Set this or minAvailable, not both. |
+| deployment.podDisruptionBudget.minAvailable | string | `nil` | Minimum number or percentage of available pods. Set this or maxUnavailable, not both. With neither, minAvailable is 1. |
 | deployment.replicas | int | `1` |  |
 | deployment.topologySpreadConstraints | list | `[]` | Topology spread constraints of the Deployment pods, for example over zones. |
 | extraArgs[0] | string | `"--subroutines-feature-toggles-enabled=true"` |  |
