@@ -86,7 +86,7 @@ tasks:
   e2e:backup:
     desc: 'Run tests/e2e/backup against the cluster of KUBECONFIG (context KIND_CONTEXT, default kind-platform-mesh). ADMIN_KUBECONFIG defaults to the kcp admin kubeconfig of that cluster.'
     env:
-      E2E_BACKUP: 'true'
+      E2E_SUITES: serial
       KIND_CONTEXT: '{{.KIND_CONTEXT | default "kind-platform-mesh"}}'
     cmds:
       - |
