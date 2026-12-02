@@ -6,6 +6,7 @@ A Helm chart for Kubernetes
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | caSecret | string | `"domain-certificate"` |  |
+| cors.allowedOrigins | list | `[]` | Origins that may call the service cross-origin, "*" in an entry is a wildcard (http://*.example.com). Empty leaves CORS handling off: behind the gateway the portal pages and the service share an origin. |
 | exposure.baseDomain | string | `""` | Public hostname without protocol or port. Required for public resources; the platform-mesh operator supplies it from PlatformMesh.spec.exposure. |
 | exposure.normalizedPort | string | `""` | URL port string derived by the platform-mesh operator from protocol and port: empty for HTTP/80 or HTTPS/443, otherwise ":<port>". |
 | exposure.port | int | `443` | Public port. |

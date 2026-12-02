@@ -52,6 +52,10 @@ hostAliases:
 openfga:
   endpoint: openfga.platform-mesh-system.svc.cluster.local:8081
 
+cors:
+  # -- Origins that may call the service cross-origin, "*" in an entry is a wildcard (http://*.example.com). Empty leaves CORS handling off: behind the gateway the portal pages and the service share an origin.
+  allowedOrigins: []
+
 idm:
   # -- Identity provider integration: keycloak, or none to run without a user directory. With none the keycloak values are ignored and the client secret is not needed.
   provider: keycloak
