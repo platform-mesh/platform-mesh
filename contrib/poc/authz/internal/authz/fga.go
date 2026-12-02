@@ -21,12 +21,14 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
 	fga "github.com/openfga/api/proto/openfga/v1"
 	language "github.com/openfga/language/pkg/go/transformer"
 
+	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 )
 
@@ -253,4 +255,45 @@ func (b *FGA) Tuples(a Account, subject, role string) (assignment, link *fga.Tup
 	roleObject := fmt.Sprintf("role:%s/%s/%s/%s", b.objectType(), a.Origin, a.Name, role)
 	return &fga.TupleKey{User: "user:" + subject, Relation: "assignee", Object: roleObject},
 		&fga.TupleKey{User: roleObject + "#assignee", Relation: role, Object: object}
+}
+
+func validateRoleAssignment(g *pmauthorizationv1alpha1.RoleAssignment) error {
+	if g.UID == "" {
+		return fmt.Errorf("grant must be persisted before projection")
+	}
+	if g.Spec.Subject.Kind != "User" || g.Spec.Subject.Name == "" || g.Spec.Subject.Name == "*" || strings.Contains(g.Spec.Subject.Name, "#") {
+		return fmt.Errorf("only a non-empty canonical User is supported")
+	}
+	if g.Spec.RoleRef != pmauthorizationv1alpha1.RoleAssignmentRoleOwner && g.Spec.RoleRef != pmauthorizationv1alpha1.RoleAssignmentRoleMember {
+		return fmt.Errorf("unsupported role %q", g.Spec.RoleRef)
+	}
+	return nil
+}
+
+// GrantTuples records which tuple keys still belong to another live grant.
+type GrantTuples struct {
+	Assignment bool
+	RoleLink   bool
+}
+
+func (b *FGA) ApplyRoleAssignment(ctx context.Context, a Account, g *pmauthorizationv1alpha1.RoleAssignment, shared GrantTuples) error {
+	if err := validateRoleAssignment(g); err != nil {
+		return err
+	}
+	assignment, link := b.Tuples(a, g.Spec.Subject.Name, g.Spec.RoleRef)
+	req := &fga.WriteRequest{StoreId: a.StoreID}
+	if g.DeletionTimestamp.IsZero() {
+		req.Writes = &fga.WriteRequestWrites{TupleKeys: []*fga.TupleKey{link, assignment}, OnDuplicate: "ignore"}
+	} else {
+		if shared.Assignment {
+			return nil
+		}
+		deletes := []*fga.TupleKeyWithoutCondition{{User: assignment.User, Relation: assignment.Relation, Object: assignment.Object}}
+		if !shared.RoleLink {
+			deletes = append(deletes, &fga.TupleKeyWithoutCondition{User: link.User, Relation: link.Relation, Object: link.Object})
+		}
+		req.Deletes = &fga.WriteRequestDeletes{TupleKeys: deletes, OnMissing: "ignore"}
+	}
+	_, err := b.Client.Write(ctx, req)
+	return err
 }

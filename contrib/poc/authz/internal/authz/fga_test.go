@@ -26,7 +26,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 
+	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+	k8stypes "k8s.io/apimachinery/pkg/types"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -131,4 +133,75 @@ func TestAccountFromInfo(t *testing.T) {
 	_, err = AccountFromInfo(info("store", "", "team-a"))
 	require.Error(t, err)
 	require.NotErrorIs(t, err, ErrStorePending)
+}
+
+// recordingOrgStore keeps the tuples of every store in memory and the requests it
+// received.
+type recordingOrgStore struct {
+	fga.OpenFGAServiceClient
+	tuples   map[string]bool
+	requests []*fga.WriteRequest
+}
+
+func newRecordingOrgStore() *recordingOrgStore { return &recordingOrgStore{tuples: map[string]bool{}} }
+
+func storeTupleID(store string, k *fga.TupleKey) string {
+	return store + "|" + k.User + "|" + k.Relation + "|" + k.Object
+}
+
+func (m *recordingOrgStore) Write(_ context.Context, req *fga.WriteRequest, _ ...grpc.CallOption) (*fga.WriteResponse, error) {
+	m.requests = append(m.requests, req)
+	for _, k := range req.GetWrites().GetTupleKeys() {
+		m.tuples[storeTupleID(req.StoreId, k)] = true
+	}
+	for _, k := range req.GetDeletes().GetTupleKeys() {
+		delete(m.tuples, storeTupleID(req.StoreId, &fga.TupleKey{User: k.User, Relation: k.Relation, Object: k.Object}))
+	}
+	return &fga.WriteResponse{}, nil
+}
+
+func (m *recordingOrgStore) has(store, user, relation, object string) bool {
+	return m.tuples[storeTupleID(store, &fga.TupleKey{User: user, Relation: relation, Object: object})]
+}
+
+func newRoleAssignment(name, user, role string) *pmauthorizationv1alpha1.RoleAssignment {
+	return &pmauthorizationv1alpha1.RoleAssignment{
+		ObjectMeta: metav1.ObjectMeta{Name: name, UID: k8stypes.UID("uid-" + name), Generation: 1},
+		Spec:       pmauthorizationv1alpha1.RoleAssignmentSpec{Subject: pmauthorizationv1alpha1.RoleAssignmentSubject{Kind: "User", Name: user}, RoleRef: role},
+	}
+}
+
+func TestFGAApplyIsIdempotentAndKeepsTheRoleLink(t *testing.T) {
+	ctx := t.Context()
+	a := Account{StoreID: "store", Origin: "org-cluster", Name: "team-a"}
+	m := newRecordingOrgStore()
+	b := &FGA{Client: m}
+	g := newRoleAssignment("g", "alice@example.com", pmauthorizationv1alpha1.RoleAssignmentRoleMember)
+	assignment, link := b.Tuples(a, "alice@example.com", "member")
+
+	require.NoError(t, b.ApplyRoleAssignment(ctx, a, g, GrantTuples{}))
+	require.Len(t, m.requests, 1)
+	require.Equal(t, "store", m.requests[0].StoreId)
+	require.Equal(t, "ignore", m.requests[0].Writes.OnDuplicate, "tuples iam-service or the operator wrote must not fail the write")
+	require.True(t, m.has("store", assignment.User, assignment.Relation, assignment.Object))
+	require.True(t, m.has("store", link.User, link.Relation, link.Object))
+
+	g.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+	require.NoError(t, b.ApplyRoleAssignment(ctx, a, g, GrantTuples{Assignment: true, RoleLink: true}), "shared")
+	require.Len(t, m.requests, 1, "a shared assignment is not touched")
+
+	require.NoError(t, b.ApplyRoleAssignment(ctx, a, g, GrantTuples{RoleLink: true}))
+	require.Equal(t, "ignore", m.requests[1].Deletes.OnMissing)
+	require.False(t, m.has("store", assignment.User, assignment.Relation, assignment.Object))
+	require.True(t, m.has("store", link.User, link.Relation, link.Object), "the role link is shared by every assignee")
+
+	require.NoError(t, b.ApplyRoleAssignment(ctx, a, g, GrantTuples{}))
+	require.False(t, m.has("store", link.User, link.Relation, link.Object), "the last assignment releases the role link")
+}
+
+func TestFGAApplyRejectsInvalidIntent(t *testing.T) {
+	m := newRecordingOrgStore()
+	g := newRoleAssignment("g", "alice@example.com", "admin")
+	require.Error(t, (&FGA{Client: m}).ApplyRoleAssignment(t.Context(), Account{StoreID: "store"}, g, GrantTuples{}))
+	require.Empty(t, m.requests)
 }
