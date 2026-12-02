@@ -61,6 +61,17 @@ tasks:
       - go -C operators/account-operator test ./pkg/subroutines/authorizationintent
       - python3 -B -m unittest discover -s contrib/poc/authz -p 'test_*.py'
 
+  generate:
+    deps: [':tools:controller-gen', ':tools:apigen']
+    desc: Regenerate the authorization.platform-mesh.io deepcopy, CRD and APIResourceSchema.
+    cmds:
+      - '{{.ROOT_DIR}}/bin/controller-gen object:headerFile={{.ROOT_DIR}}/hack/boilerplate/boilerplate.go.txt paths={{.ROOT_DIR}}/apis/authorization/...'
+      - '{{.ROOT_DIR}}/bin/controller-gen crd:headerFile={{.ROOT_DIR}}/hack/boilerplate/boilerplate.yaml.txt paths={{.ROOT_DIR}}/apis/authorization/... output:crd:artifacts:config={{.ROOT_DIR}}/contrib/poc/authz/config/crd'
+      - '{{.ROOT_DIR}}/bin/apigen --input-dir {{.ROOT_DIR}}/contrib/poc/authz/config/crd --output-dir {{.ROOT_DIR}}/contrib/poc/authz/config/apigen --header-file {{.ROOT_DIR}}/hack/boilerplate/boilerplate.yaml.txt'
+      # The deployed copies are curated by hand (apis/static-assets/README.md):
+      # copy a changed schema into apis/static-assets/kcp/01-platform-mesh-system
+      # and point the APIExport at its new name.
+
   experiment:
     desc: Run an explicit failure/recovery experiment on the dedicated PoC cluster.
     env:
