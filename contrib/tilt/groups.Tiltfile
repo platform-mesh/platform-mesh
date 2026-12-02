@@ -36,7 +36,7 @@ GROUPS = {
     "vw": ["kcp-access-vw", "kcp-mcp-vw"],
     # Fixtures of the e2e suites: HTTPBin provider and a second kcp shard.
     "e2e": ["httpbin", "kcp-triton"],
-    # Everything; what `task tilt:e2e` expects.
+    # Everything; what `task test-e2e` expects.
     "full": ["ui", "e2e"],
 }
 
