@@ -19,6 +19,7 @@ package authz
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -52,6 +53,7 @@ type workspace
 
 // FGA owns a dedicated experimental store; it never changes legacy stores.
 type FGA struct {
+	ObjectType       string
 	Client           fga.OpenFGAServiceClient
 	StoreID, ModelID string
 	mu               sync.Mutex
@@ -200,4 +202,55 @@ func (b *FGA) Check(ctx context.Context, user, workspace, relation string) (bool
 		return false, err
 	}
 	return res.Allowed, nil
+}
+
+// DefaultObjectType is the OpenFGA type of a Platform Mesh account, the
+// default of pm-openfga-operator's --fga-object-type.
+const DefaultObjectType = "core_platform-mesh_io_account"
+
+// ErrStorePending reports an account workspace whose organization store is not
+// recorded in its AccountInfo yet.
+var ErrStorePending = errors.New("the OpenFGA store of the organization is not recorded in AccountInfo yet")
+
+// Account is an account as the organization's store knows it. The object is
+// <type>:<origin>/<name>, where origin is the logical cluster holding the
+// Account resource, i.e. the parent workspace.
+type Account struct {
+	StoreID string
+	Origin  string
+	Name    string
+}
+
+// AccountFromInfo reads the account of a workspace from its AccountInfo.
+func AccountFromInfo(info *pmcorev1alpha1.AccountInfo) (Account, error) {
+	a := Account{StoreID: info.Spec.FGA.Store.Id, Origin: info.Spec.Account.OriginClusterId, Name: info.Spec.Account.Name}
+	if a.Origin == "" || a.Name == "" {
+		return Account{}, fmt.Errorf("AccountInfo does not name the account yet")
+	}
+	if a.StoreID == "" {
+		return Account{}, ErrStorePending
+	}
+	return a, nil
+}
+
+func (b *FGA) objectType() string {
+	if b.ObjectType == "" {
+		return DefaultObjectType
+	}
+	return b.ObjectType
+}
+
+// Tuples returns the two tuples main uses for a role assignment, the same ones
+// iam-service writes (services/iam-service/pkg/fga/invite.go) and
+// pm-openfga-operator writes for the creator (internal/fga/tuples.go):
+//
+//	user:<subject>                     assignee  role:<type>/<origin>/<name>/<role>
+//	role:<type>/<origin>/<name>/<role>#assignee  <role>  <type>:<origin>/<name>
+//
+// The subject is the kcp username, as pm-openfga-authz-webhook checks it.
+func (b *FGA) Tuples(a Account, subject, role string) (assignment, link *fga.TupleKey) {
+	object := fmt.Sprintf("%s:%s/%s", b.objectType(), a.Origin, a.Name)
+	roleObject := fmt.Sprintf("role:%s/%s/%s/%s", b.objectType(), a.Origin, a.Name, role)
+	return &fga.TupleKey{User: "user:" + subject, Relation: "assignee", Object: roleObject},
+		&fga.TupleKey{User: roleObject + "#assignee", Relation: role, Object: object}
 }

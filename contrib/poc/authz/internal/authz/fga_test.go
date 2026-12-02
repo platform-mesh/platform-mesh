@@ -23,6 +23,7 @@ import (
 	"time"
 
 	fga "github.com/openfga/api/proto/openfga/v1"
+	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
@@ -87,4 +88,47 @@ func TestFGARetryAfterUnknownWriteOutcome(t *testing.T) {
 	if len(m.tuples) != 0 {
 		t.Fatal("revocation left permissions behind")
 	}
+}
+
+func TestFGATuplesUseMainFormat(t *testing.T) {
+	a := Account{StoreID: "store", Origin: "org-cluster", Name: "team-a"}
+	for _, test := range []struct {
+		name, objectType, role string
+		assignment, link       *fga.TupleKey
+	}{
+		{
+			name: "owner", role: "owner",
+			assignment: &fga.TupleKey{User: "user:alice@example.com", Relation: "assignee", Object: "role:core_platform-mesh_io_account/org-cluster/team-a/owner"},
+			link:       &fga.TupleKey{User: "role:core_platform-mesh_io_account/org-cluster/team-a/owner#assignee", Relation: "owner", Object: "core_platform-mesh_io_account:org-cluster/team-a"},
+		},
+		{
+			name: "member with a configured object type", objectType: "account", role: "member",
+			assignment: &fga.TupleKey{User: "user:alice@example.com", Relation: "assignee", Object: "role:account/org-cluster/team-a/member"},
+			link:       &fga.TupleKey{User: "role:account/org-cluster/team-a/member#assignee", Relation: "member", Object: "account:org-cluster/team-a"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			assignment, link := (&FGA{ObjectType: test.objectType}).Tuples(a, "alice@example.com", test.role)
+			require.Equal(t, test.assignment, assignment)
+			require.Equal(t, test.link, link)
+		})
+	}
+}
+
+func TestAccountFromInfo(t *testing.T) {
+	info := func(store, origin, name string) *pmcorev1alpha1.AccountInfo {
+		return &pmcorev1alpha1.AccountInfo{Spec: pmcorev1alpha1.AccountInfoSpec{
+			FGA:     pmcorev1alpha1.FGAInfo{Store: pmcorev1alpha1.StoreInfo{Id: store}},
+			Account: pmcorev1alpha1.AccountLocation{Name: name, OriginClusterId: origin},
+		}}
+	}
+	a, err := AccountFromInfo(info("store", "org-cluster", "team-a"))
+	require.NoError(t, err)
+	require.Equal(t, Account{StoreID: "store", Origin: "org-cluster", Name: "team-a"}, a)
+
+	_, err = AccountFromInfo(info("", "org-cluster", "team-a"))
+	require.ErrorIs(t, err, ErrStorePending)
+	_, err = AccountFromInfo(info("store", "", "team-a"))
+	require.Error(t, err)
+	require.NotErrorIs(t, err, ErrStorePending)
 }
