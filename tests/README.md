@@ -141,7 +141,7 @@ The `framework/` directory holds what the suites share:
 - `framework/pm` is the deployed Platform Mesh a test runs against. For the
   e2e tests it builds it from the environment: the runtime cluster from
   `KUBECONFIG`, kcp from `ADMIN_KUBECONFIG`, the Keycloak admin client from
-  `KEYCLOAK_BASE_URL`, all of which `task tilt:e2e` sets. A test that
+  `KEYCLOAK_BASE_URL`, all of which `task test-e2e` sets. A test that
   deploys Platform Mesh itself implements `pm.Installation`. It also holds
   the clients (`pm.NewClient`, with the one scheme of the framework, kept
   between calls), and what there is to do with the `PlatformMesh` object

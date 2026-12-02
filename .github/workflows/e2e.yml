@@ -13,7 +13,7 @@
 # limitations under the License.
 
 # Full-platform e2e: Tilt builds the stack from source on kind
-# (`task tilt:ci`), then `task tilt:e2e` runs the black-box Go suites in
+# (`task tilt:ci`), then `task test-e2e` runs the black-box Go suites in
 # tests/e2e (e.g. the platform-mesh-operator scenarios) followed by the
 # Playwright portal suite against that cluster.
 name: e2e
@@ -146,7 +146,7 @@ jobs:
           ACCOUNT_READY_TIMEOUT_SECONDS: "600"
         run: |
           set -o pipefail
-          task tilt:e2e |& tee e2e.log
+          task test-e2e |& tee e2e.log
 
       - name: Dump cluster diagnostics
         if: failure()

@@ -27,7 +27,7 @@ This operator is the bootstrap and installation orchestrator for Platform Mesh. 
 ### Runtime model
 - The manager is a standard controller-runtime manager, not a multicluster-runtime manager.
 - `cmd/operator.go` starts the operator with `platformmeshcontext.StartContext(...)`, controller-runtime logging, and a single `PlatformMesh` reconciler.
-- Local development uses `.env` through `task run`; e2e scenarios run against the Tilt cluster (`task tilt:ci`, then `task tilt:e2e` from the repository root).
+- Local development uses `.env` through `task run`; e2e scenarios run against the Tilt cluster (`task tilt:ci`, then `task test-e2e` from the repository root).
 
 ### Reconciliation model
 - The core reconciler lives under `internal/controller` and delegates most real work into subroutines in `pkg/subroutines`.
@@ -41,7 +41,7 @@ This operator is the bootstrap and installation orchestrator for Platform Mesh. 
 
 ### Testing and local execution
 - `task test` runs the unit tests.
-- `tests/e2e/platform-mesh-operator` (repository root) holds the e2e scenarios; run them with `task tilt:e2e` against a Tilt cluster.
+- `tests/e2e/platform-mesh-operator` (repository root) holds the e2e scenarios; run them with `task test-e2e` against a Tilt cluster.
 - `task cover` enforces thresholds from `.testcoverage.yml`.
 - If tests fail in CI, the Taskfile already contains extra diagnostics for HelmReleases, pods, OpenFGA, and related bootstrap resources.
 
@@ -49,7 +49,7 @@ This operator is the bootstrap and installation orchestrator for Platform Mesh. 
 - `task fmt` — format Go code.
 - `task lint` — run formatting plus golangci-lint.
 - `task test` — run the standard local test flow.
-- `task tilt:e2e` (repository root) — run the e2e scenarios against the Tilt cluster.
+- `task test-e2e` (repository root) — run the e2e scenarios against the Tilt cluster.
 - `task cover` — enforce coverage thresholds from `.testcoverage.yml`.
 - `task validate` — run lint and tests together.
 - `task manifests` — regenerate CRDs.
