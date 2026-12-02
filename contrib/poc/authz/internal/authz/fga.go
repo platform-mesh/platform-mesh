@@ -21,6 +21,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +31,8 @@ import (
 
 	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+
+	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // Model mirrors the upstream account roles: owner is inherited by descendant
@@ -270,13 +273,33 @@ func validateRoleAssignment(g *pmauthorizationv1alpha1.RoleAssignment) error {
 	return nil
 }
 
-// GrantTuples records which tuple keys still belong to another live grant.
-type GrantTuples struct {
+// sharedRoleAssignmentTuples records which tuples another RoleAssignment still needs.
+type sharedRoleAssignmentTuples struct {
 	Assignment bool
 	RoleLink   bool
 }
 
-func (b *FGA) ApplyRoleAssignment(ctx context.Context, a Account, g *pmauthorizationv1alpha1.RoleAssignment, shared GrantTuples) error {
+// An active RoleAssignment with the projection finalizer keeps the role link.
+// If the subject also matches, it keeps the user assignment tuple.
+func sharedTuples(ctx context.Context, c ctrlruntimeclient.Reader, g *pmauthorizationv1alpha1.RoleAssignment) (sharedRoleAssignmentTuples, error) {
+	var shared sharedRoleAssignmentTuples
+	var grants pmauthorizationv1alpha1.RoleAssignmentList
+	if err := c.List(ctx, &grants); err != nil {
+		return shared, err
+	}
+	for _, other := range grants.Items {
+		if other.UID == g.UID || !slices.Contains(other.Finalizers, pmauthorizationv1alpha1.RoleAssignmentFinalizer) || !other.DeletionTimestamp.IsZero() || other.Spec.RoleRef != g.Spec.RoleRef {
+			continue
+		}
+		shared.RoleLink = true
+		if other.Spec.Subject == g.Spec.Subject {
+			shared.Assignment = true
+		}
+	}
+	return shared, nil
+}
+
+func (b *FGA) ApplyRoleAssignment(ctx context.Context, a Account, g *pmauthorizationv1alpha1.RoleAssignment, workspace ctrlruntimeclient.Reader) error {
 	if err := validateRoleAssignment(g); err != nil {
 		return err
 	}
@@ -285,6 +308,10 @@ func (b *FGA) ApplyRoleAssignment(ctx context.Context, a Account, g *pmauthoriza
 	if g.DeletionTimestamp.IsZero() {
 		req.Writes = &fga.WriteRequestWrites{TupleKeys: []*fga.TupleKey{link, assignment}, OnDuplicate: "ignore"}
 	} else {
+		shared, err := sharedTuples(ctx, workspace, g)
+		if err != nil {
+			return fmt.Errorf("listing workspace role assignments: %w", err)
+		}
 		if shared.Assignment {
 			return nil
 		}

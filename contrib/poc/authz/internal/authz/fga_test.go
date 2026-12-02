@@ -28,7 +28,9 @@ import (
 
 	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+	"k8s.io/apimachinery/pkg/runtime"
 	k8stypes "k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -178,8 +180,17 @@ func TestFGAApplyIsIdempotentAndKeepsTheRoleLink(t *testing.T) {
 	b := &FGA{Client: m}
 	g := newRoleAssignment("g", "alice@example.com", pmauthorizationv1alpha1.RoleAssignmentRoleMember)
 	assignment, link := b.Tuples(a, "alice@example.com", "member")
+	scheme := runtime.NewScheme()
+	require.NoError(t, pmauthorizationv1alpha1.AddToScheme(scheme))
+	duplicate := newRoleAssignment("duplicate", g.Spec.Subject.Name, "member")
+	bob := newRoleAssignment("bob", "bob@example.com", "member")
+	for _, other := range []*pmauthorizationv1alpha1.RoleAssignment{duplicate, bob} {
+		other.Finalizers = []string{pmauthorizationv1alpha1.RoleAssignmentFinalizer}
+	}
+	pending := newRoleAssignment("pending", g.Spec.Subject.Name, "member")
+	workspace := fake.NewClientBuilder().WithScheme(scheme).WithObjects(g, duplicate, bob, pending).Build()
 
-	require.NoError(t, b.ApplyRoleAssignment(ctx, a, g, GrantTuples{}))
+	require.NoError(t, b.ApplyRoleAssignment(ctx, a, g, workspace))
 	require.Len(t, m.requests, 1)
 	require.Equal(t, "store", m.requests[0].StoreId)
 	require.Equal(t, "ignore", m.requests[0].Writes.OnDuplicate, "tuples iam-service or the operator wrote must not fail the write")
@@ -187,21 +198,23 @@ func TestFGAApplyIsIdempotentAndKeepsTheRoleLink(t *testing.T) {
 	require.True(t, m.has("store", link.User, link.Relation, link.Object))
 
 	g.DeletionTimestamp = &metav1.Time{Time: time.Now()}
-	require.NoError(t, b.ApplyRoleAssignment(ctx, a, g, GrantTuples{Assignment: true, RoleLink: true}), "shared")
+	require.NoError(t, b.ApplyRoleAssignment(ctx, a, g, workspace), "shared")
 	require.Len(t, m.requests, 1, "a shared assignment is not touched")
 
-	require.NoError(t, b.ApplyRoleAssignment(ctx, a, g, GrantTuples{RoleLink: true}))
+	require.NoError(t, workspace.Delete(ctx, duplicate))
+	require.NoError(t, b.ApplyRoleAssignment(ctx, a, g, workspace))
 	require.Equal(t, "ignore", m.requests[1].Deletes.OnMissing)
 	require.False(t, m.has("store", assignment.User, assignment.Relation, assignment.Object))
 	require.True(t, m.has("store", link.User, link.Relation, link.Object), "the role link is shared by every assignee")
 
-	require.NoError(t, b.ApplyRoleAssignment(ctx, a, g, GrantTuples{}))
+	require.NoError(t, workspace.Delete(ctx, bob))
+	require.NoError(t, b.ApplyRoleAssignment(ctx, a, g, workspace))
 	require.False(t, m.has("store", link.User, link.Relation, link.Object), "the last assignment releases the role link")
 }
 
 func TestFGAApplyRejectsInvalidIntent(t *testing.T) {
 	m := newRecordingOrgStore()
 	g := newRoleAssignment("g", "alice@example.com", "admin")
-	require.Error(t, (&FGA{Client: m}).ApplyRoleAssignment(t.Context(), Account{StoreID: "store"}, g, GrantTuples{}))
+	require.Error(t, (&FGA{Client: m}).ApplyRoleAssignment(t.Context(), Account{StoreID: "store"}, g, nil))
 	require.Empty(t, m.requests)
 }
