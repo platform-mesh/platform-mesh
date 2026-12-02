@@ -22,7 +22,9 @@ import (
 	"time"
 
 	"go.platform-mesh.io/account-operator/pkg/clusteredname"
+	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+	"go.platform-mesh.io/golang-commons/kcpconfig"
 	"go.platform-mesh.io/subroutines"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -44,11 +46,36 @@ const (
 	CreatedAnnotation = "authz.platform-mesh.io/bootstrap-created"
 )
 
+// ClientFor returns a client for one logical cluster that serves the
+// authorization.platform-mesh.io API.
+type ClientFor func(cluster string) (ctrlruntimeclient.Client, error)
+
 // AuthorizationIntent grants the creator owner access inside the new account
 // workspace and waits for its projection before the Account becomes ready. The
 // Account lifecycle runs finalizers in reverse order, so grant cleanup completes
 // while the target workspace still exists.
-type AuthorizationIntent struct{ Manager mcmanager.Manager }
+//
+// The Manager watches the core.platform-mesh.io export and is used to find the
+// Account's Workspace. Grants belong to authorization.platform-mesh.io, which
+// that export's virtual workspace does not serve, so the account workspace is
+// reached through ClientFor.
+type AuthorizationIntent struct {
+	Manager   mcmanager.Manager
+	ClientFor ClientFor
+}
+
+// New returns the subroutine. Account workspaces are addressed with the
+// operator's own kcp credentials, the ones its manager was created with.
+func New(mgr mcmanager.Manager) *AuthorizationIntent {
+	local := mgr.GetLocalManager()
+	return &AuthorizationIntent{Manager: mgr, ClientFor: func(cluster string) (ctrlruntimeclient.Client, error) {
+		cfg, err := kcpconfig.ForWorkspace(local.GetConfig(), cluster)
+		if err != nil {
+			return nil, err
+		}
+		return ctrlruntimeclient.New(cfg, ctrlruntimeclient.Options{Scheme: local.GetScheme()})
+	}}
+}
 
 func (s *AuthorizationIntent) GetName() string { return "AuthorizationIntent" }
 
@@ -75,11 +102,11 @@ func (s *AuthorizationIntent) accountClient(ctx context.Context, account *pmcore
 	if ws.Spec.Cluster == "" || (usable && ws.Status.Phase != kcpcorev1alpha1.LogicalClusterPhaseInitializing && ws.Status.Phase != kcpcorev1alpha1.LogicalClusterPhaseReady) {
 		return nil, nil
 	}
-	cluster, err := s.Manager.GetCluster(ctx, multicluster.ClusterName(ws.Spec.Cluster))
+	c, err := s.ClientFor(ws.Spec.Cluster)
 	if err != nil {
-		return nil, fmt.Errorf("getting account cluster: %w", err)
+		return nil, fmt.Errorf("getting account workspace client: %w", err)
 	}
-	return cluster.GetClient(), nil
+	return c, nil
 }
 
 func (s *AuthorizationIntent) Process(ctx context.Context, obj ctrlruntimeclient.Object) (subroutines.Result, error) {
@@ -94,20 +121,20 @@ func (s *AuthorizationIntent) Process(ctx context.Context, obj ctrlruntimeclient
 	if c == nil {
 		return subroutines.StopWithRequeue(time.Second, "waiting for account workspace"), nil
 	}
-	var grant pmcorev1alpha1.AuthorizationGrant
+	var grant pmauthorizationv1alpha1.RoleAssignment
 	if err := c.Get(ctx, ctrlruntimeclient.ObjectKey{Name: CreatorGrantName}, &grant); apierrors.IsNotFound(err) {
 		if account.Annotations[CreatedAnnotation] == "true" {
 			// Deleting the creator grant revoked it; do not restore access.
 			return subroutines.OK(), nil
 		}
-		grant = pmcorev1alpha1.AuthorizationGrant{
+		grant = pmauthorizationv1alpha1.RoleAssignment{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:   CreatorGrantName,
 				Labels: map[string]string{"authz.platform-mesh.io/bootstrap": "true"},
 			},
-			Spec: pmcorev1alpha1.AuthorizationGrantSpec{
-				Subject: pmcorev1alpha1.GrantSubject{Kind: "User", Name: *account.Spec.Creator},
-				RoleRef: pmcorev1alpha1.AuthorizationGrantRoleOwner,
+			Spec: pmauthorizationv1alpha1.RoleAssignmentSpec{
+				Subject: pmauthorizationv1alpha1.RoleAssignmentSubject{Kind: "User", Name: *account.Spec.Creator},
+				RoleRef: pmauthorizationv1alpha1.RoleAssignmentRoleOwner,
 			},
 		}
 		if err := c.Create(ctx, &grant); err != nil {
@@ -142,7 +169,7 @@ func (s *AuthorizationIntent) Finalize(ctx context.Context, obj ctrlruntimeclien
 		// No scheduled workspace, so no grant in it was ever projected.
 		return subroutines.OK(), nil
 	}
-	var grants pmcorev1alpha1.AuthorizationGrantList
+	var grants pmauthorizationv1alpha1.RoleAssignmentList
 	if err := c.List(ctx, &grants); err != nil {
 		return subroutines.OK(), err
 	}

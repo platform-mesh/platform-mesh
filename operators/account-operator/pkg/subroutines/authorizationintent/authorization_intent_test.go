@@ -26,6 +26,7 @@ import (
 
 	"go.platform-mesh.io/account-operator/pkg/subroutines/authorizationintent"
 	"go.platform-mesh.io/account-operator/pkg/subroutines/mocks"
+	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -49,12 +50,14 @@ type fixture struct {
 	sub     *authorizationintent.AuthorizationIntent
 }
 
-// newFixture wires a parent workspace holding the Account's Workspace and the
-// account's own workspace, reached through the multicluster manager.
+// newFixture wires a parent workspace holding the Account's Workspace, reached
+// through the multicluster manager, and the account's own workspace, reached
+// through ClientFor.
 func newFixture(t *testing.T, phase kcpcorev1alpha1.LogicalClusterPhaseType, withWorkspace bool, grants ...ctrlruntimeclient.Object) fixture {
 	t.Helper()
 	s := runtime.NewScheme()
 	require.NoError(t, pmcorev1alpha1.AddToScheme(s))
+	require.NoError(t, pmauthorizationv1alpha1.AddToScheme(s))
 	require.NoError(t, kcptenancyv1alpha1.AddToScheme(s))
 	creator := "creator@example.com"
 	account := &pmcorev1alpha1.Account{ObjectMeta: metav1.ObjectMeta{Name: "a", UID: "account"}, Spec: pmcorev1alpha1.AccountSpec{Creator: &creator}}
@@ -64,21 +67,21 @@ func newFixture(t *testing.T, phase kcpcorev1alpha1.LogicalClusterPhaseType, wit
 		parentBuilder = parentBuilder.WithObjects(ws)
 	}
 	parent := parentBuilder.Build()
-	child := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&pmcorev1alpha1.AuthorizationGrant{}).WithObjects(grants...).Build()
+	child := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&pmauthorizationv1alpha1.RoleAssignment{}).WithObjects(grants...).Build()
 
 	parentCluster := mocks.NewCluster(t)
 	parentCluster.EXPECT().GetClient().Return(parent).Maybe()
-	childCluster := mocks.NewCluster(t)
-	childCluster.EXPECT().GetClient().Return(child).Maybe()
 	mgr := mocks.NewManager(t)
 	mgr.EXPECT().GetCluster(mock.Anything, multicluster.ClusterName("parent-cluster")).Return(parentCluster, nil).Maybe()
-	mgr.EXPECT().GetCluster(mock.Anything, multicluster.ClusterName("account-cluster")).Return(childCluster, nil).Maybe()
 	return fixture{
 		ctx:     mccontext.WithCluster(t.Context(), "parent-cluster"),
 		account: account,
 		parent:  parent,
 		child:   child,
-		sub:     &authorizationintent.AuthorizationIntent{Manager: mgr},
+		sub: &authorizationintent.AuthorizationIntent{Manager: mgr, ClientFor: func(cluster string) (ctrlruntimeclient.Client, error) {
+			require.Equal(t, "account-cluster", cluster)
+			return child, nil
+		}},
 	}
 }
 
@@ -88,10 +91,10 @@ func TestProcessGrantsCreatorOwnerInAccountWorkspace(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, res.IsStopWithRequeue(), "Account must wait for the projection")
 
-	var g pmcorev1alpha1.AuthorizationGrant
+	var g pmauthorizationv1alpha1.RoleAssignment
 	require.NoError(t, f.child.Get(f.ctx, ctrlruntimeclient.ObjectKey{Name: authorizationintent.CreatorGrantName}, &g))
-	require.Equal(t, pmcorev1alpha1.AuthorizationGrantRoleOwner, g.Spec.RoleRef)
-	require.Equal(t, pmcorev1alpha1.GrantSubject{Kind: "User", Name: "creator@example.com"}, g.Spec.Subject)
+	require.Equal(t, pmauthorizationv1alpha1.RoleAssignmentRoleOwner, g.Spec.RoleRef)
+	require.Equal(t, pmauthorizationv1alpha1.RoleAssignmentSubject{Kind: "User", Name: "creator@example.com"}, g.Spec.Subject)
 	require.Empty(t, f.account.Annotations[authorizationintent.CreatedAnnotation])
 
 	meta.SetStatusCondition(&g.Status.Conditions, metav1.Condition{Type: "Reconciled", Status: metav1.ConditionTrue, Reason: "Reconciled", ObservedGeneration: g.Generation})
@@ -109,7 +112,7 @@ func TestProcessDoesNotRestoreDeletedCreatorGrant(t *testing.T) {
 	res, err := f.sub.Process(f.ctx, f.account)
 	require.NoError(t, err)
 	require.True(t, res.IsContinue())
-	var g pmcorev1alpha1.AuthorizationGrant
+	var g pmauthorizationv1alpha1.RoleAssignment
 	require.True(t, apierrors.IsNotFound(f.child.Get(f.ctx, ctrlruntimeclient.ObjectKey{Name: authorizationintent.CreatorGrantName}, &g)), "creator access resurrected")
 }
 
@@ -132,15 +135,15 @@ func TestProcessWaitsForAccountWorkspace(t *testing.T) {
 }
 
 func TestFinalizeRevokesEveryGrantInAccountWorkspace(t *testing.T) {
-	grant := func(name string) *pmcorev1alpha1.AuthorizationGrant {
-		return &pmcorev1alpha1.AuthorizationGrant{ObjectMeta: metav1.ObjectMeta{Name: name, Finalizers: []string{pmcorev1alpha1.AuthorizationGrantFinalizer}}}
+	grant := func(name string) *pmauthorizationv1alpha1.RoleAssignment {
+		return &pmauthorizationv1alpha1.RoleAssignment{ObjectMeta: metav1.ObjectMeta{Name: name, Finalizers: []string{pmauthorizationv1alpha1.RoleAssignmentFinalizer}}}
 	}
 	// Cleanup must not depend on the workspace still being ready.
 	f := newFixture(t, kcpcorev1alpha1.LogicalClusterPhaseUnavailable, true, grant("creator"), grant("member"))
 	res, err := f.sub.Finalize(f.ctx, f.account)
 	require.NoError(t, err)
 	require.True(t, res.IsStopWithRequeue())
-	var grants pmcorev1alpha1.AuthorizationGrantList
+	var grants pmauthorizationv1alpha1.RoleAssignmentList
 	require.NoError(t, f.child.List(f.ctx, &grants))
 	require.Len(t, grants.Items, 2)
 	for i := range grants.Items {

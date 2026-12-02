@@ -32,6 +32,7 @@ import (
 
 	"go.platform-mesh.io/account-operator/internal/controller"
 	"go.platform-mesh.io/account-operator/pkg/config"
+	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	platformmeshconfig "go.platform-mesh.io/golang-commons/config"
 	"go.platform-mesh.io/golang-commons/kcpconfig"
@@ -75,6 +76,7 @@ func (d Deps) common() *platformmeshconfig.CommonServiceConfig {
 func AddToScheme(s *runtime.Scheme) error {
 	for _, add := range []func(*runtime.Scheme) error{
 		pmcorev1alpha1.AddToScheme,
+		pmauthorizationv1alpha1.AddToScheme,
 		kcpapisv1alpha1.AddToScheme,
 		kcpcorev1alpha1.AddToScheme,
 		kcptenancyv1alpha1.AddToScheme,

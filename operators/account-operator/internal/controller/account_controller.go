@@ -100,7 +100,7 @@ func NewAccountReconciler(log *logger.Logger, mgr mcmanager.Manager, cfg config.
 	}
 
 	if cfg.Subroutines.AuthorizationIntent {
-		subs = append(subs, &authorizationintent.AuthorizationIntent{Manager: mgr})
+		subs = append(subs, authorizationintent.New(mgr))
 	}
 
 	rl, err := ratelimiter.NewStaticThenExponentialRateLimiter[mcreconcile.Request](ratelimiter.NewConfig())
