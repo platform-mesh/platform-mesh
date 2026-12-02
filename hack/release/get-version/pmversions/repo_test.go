@@ -1,5 +1,3 @@
-//go:build integration
-
 /*
 Copyright The Platform Mesh Authors.
 
@@ -16,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package releasenotes
+package pmversions_test
 
 import (
 	"fmt"
@@ -27,7 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.platform-mesh.io/platform-mesh/hack/release/get-version/pmversions"
-	"go.platform-mesh.io/platform-mesh/tests/integration/release-notes/scratchrepo"
+	"go.platform-mesh.io/platform-mesh/hack/release/internal/scratchrepo"
 )
 
 // thisMonth is the development base of a commit made now, vYY.MM.9999.

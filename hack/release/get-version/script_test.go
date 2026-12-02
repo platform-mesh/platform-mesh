@@ -1,5 +1,3 @@
-//go:build integration
-
 /*
 Copyright The Platform Mesh Authors.
 
@@ -16,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package releasenotes
+package main
 
 import (
 	"os"
@@ -27,20 +25,13 @@ import (
 	"github.com/rogpeppe/go-internal/testscript"
 )
 
-// TestScript runs testdata/script/*.txtar against the release commands,
-// built once from the repository and put on PATH.
+// TestScript runs testdata/script/*.txtar against get-version, built once
+// from this package and put on PATH.
 func TestScript(t *testing.T) {
 	bin := t.TempDir()
-	root, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, cmd := range []string{"get-version", "release-notes"} {
-		build := exec.CommandContext(t.Context(), "go", "build", "-o", filepath.Join(bin, cmd), "go.platform-mesh.io/platform-mesh/hack/release/"+cmd)
-		build.Dir = root
-		if out, err := build.CombinedOutput(); err != nil {
-			t.Fatalf("building %s: %v: %s", cmd, err, out)
-		}
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", filepath.Join(bin, "get-version"), ".")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("building get-version: %v: %s", err, out)
 	}
 
 	testscript.Run(t, testscript.Params{

@@ -1,5 +1,3 @@
-//go:build integration
-
 /*
 Copyright The Platform Mesh Authors.
 
@@ -16,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package releasenotes
+package releasenotes_test
 
 import (
 	"os"
@@ -26,8 +24,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.platform-mesh.io/platform-mesh/hack/release/internal/scratchrepo"
 	"go.platform-mesh.io/platform-mesh/hack/release/release-notes/releasenotes"
-	"go.platform-mesh.io/platform-mesh/tests/integration/release-notes/scratchrepo"
 )
 
 func scratchRepo(t *testing.T) {

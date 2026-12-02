@@ -21,6 +21,6 @@ limitations under the License.
 // components built in other repositories from GitHub, and executes the
 // embedded template. The git-backed pieces (Ref, FirstParentLog,
 // Components, GroupChanges, ShowFile, ReadChart, OtherComponentRows,
-// ThirdPartyVersions) are exported for the integration tests under
-// tests/integration/release-notes.
+// ThirdPartyVersions) are exported for the tests in repo_test.go, which run
+// them against a scratch git repository.
 package releasenotes
