@@ -37,7 +37,7 @@ GROUPS = {
     # Fixtures of the e2e suites: HTTPBin provider, a second kcp shard, and
     # the remote providers agent as the remote side of Connections.
     "e2e": ["httpbin", "kcp-triton", "remote-providers-agent-operator", "remote-providers-agent-server"],
-    # Everything; what `task tilt:e2e` expects.
+    # Everything; what `task test-e2e` expects.
     "full": ["ui", "e2e"],
 }
 

@@ -17,7 +17,7 @@ limitations under the License.
 // Package pm gives the e2e tests the Platform Mesh they run against: the
 // runtime cluster from KUBECONFIG (context KIND_CONTEXT when set) and kcp
 // from ADMIN_KUBECONFIG, and Keycloak from KEYCLOAK_BASE_URL. On a Tilt
-// cluster, `task tilt:e2e` sets them all.
+// cluster, `task test-e2e` sets them all.
 //
 //	cl, err := client.New(pm.Kube(t), client.Options{Scheme: scheme.New(t)})
 //	orgs, err := client.New(pm.KCP(t, "root:orgs"), client.Options{Scheme: scheme.New(t)})
@@ -38,7 +38,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 )
 
-const hint = "the e2e tests run against a deployed Platform Mesh; on a Tilt cluster run `task tilt:e2e`"
+const hint = "the e2e tests run against a deployed Platform Mesh; on a Tilt cluster run `task test-e2e`"
 
 // Kube is the config of the runtime cluster, where the operators and the
 // PlatformMesh resource live.
