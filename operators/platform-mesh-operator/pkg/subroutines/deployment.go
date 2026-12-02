@@ -637,6 +637,9 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 	} else {
 		baseServices = make(map[string]any)
 	}
+	if err := injectServiceDefaults(baseServices); err != nil {
+		return nil, nil, err
+	}
 
 	// Before spec.Values is merged, which keeps the last word.
 	if err := applyOIDCAuthentication(inst, baseServices, log); err != nil {
@@ -692,9 +695,6 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 
 	mergedServices, err = applyServiceEnablement(mergedServices, inst.Spec.Services)
 	if err != nil {
-		return nil, nil, err
-	}
-	if err := injectDefaultImageResources(mergedServices); err != nil {
 		return nil, nil, err
 	}
 

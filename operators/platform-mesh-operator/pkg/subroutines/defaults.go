@@ -215,11 +215,14 @@ var DEFAULT_WAIT_CONFIG = pmcorev1alpha1.WaitConfig{
 	},
 }
 
-// DefaultImageResources defines each service's OCM image mappings.
+// DefaultImageResources defines each service's deployment metadata and OCM image mappings.
+// Services with Suspend set start after their OCM image has been injected.
 var DefaultImageResources = []ServiceDefaults{
 	// Platform Mesh operators.
 	{
 		ServiceName: pmcorev1alpha1.AccountOperator,
+		Suspend:     true,
+		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
@@ -233,6 +236,8 @@ var DefaultImageResources = []ServiceDefaults{
 	},
 	{
 		ServiceName: pmcorev1alpha1.ExtensionManagerOperator,
+		Suspend:     true,
+		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
@@ -246,6 +251,8 @@ var DefaultImageResources = []ServiceDefaults{
 	},
 	{
 		ServiceName: pmcorev1alpha1.PMKeycloakOperator,
+		Suspend:     true,
+		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
@@ -259,6 +266,8 @@ var DefaultImageResources = []ServiceDefaults{
 	},
 	{
 		ServiceName: pmcorev1alpha1.PMOpenFGAOperator,
+		Suspend:     true,
+		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
@@ -348,6 +357,8 @@ var DefaultImageResources = []ServiceDefaults{
 	},
 	{
 		ServiceName: pmcorev1alpha1.KubernetesGraphQLGateway,
+		Suspend:     true,
+		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
@@ -361,6 +372,8 @@ var DefaultImageResources = []ServiceDefaults{
 	},
 	{
 		ServiceName: pmcorev1alpha1.IAMService,
+		Suspend:     true,
+		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
@@ -374,6 +387,8 @@ var DefaultImageResources = []ServiceDefaults{
 	},
 	{
 		ServiceName: pmcorev1alpha1.PMOpenFGAAuthzWebhook,
+		Suspend:     true,
+		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
@@ -387,6 +402,8 @@ var DefaultImageResources = []ServiceDefaults{
 	},
 	{
 		ServiceName: pmcorev1alpha1.ExtensionManagerVirtualWorkspace,
+		Suspend:     true,
+		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
@@ -400,6 +417,8 @@ var DefaultImageResources = []ServiceDefaults{
 	},
 	{
 		ServiceName: pmcorev1alpha1.Marketplace,
+		Suspend:     true,
+		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
@@ -415,6 +434,8 @@ var DefaultImageResources = []ServiceDefaults{
 	// UI.
 	{
 		ServiceName: pmcorev1alpha1.Portal,
+		Suspend:     true,
+		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
@@ -428,6 +449,7 @@ var DefaultImageResources = []ServiceDefaults{
 	},
 	{
 		ServiceName: pmcorev1alpha1.MarketplaceUI,
+		Suspend:     true,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
@@ -441,6 +463,8 @@ var DefaultImageResources = []ServiceDefaults{
 	},
 	{
 		ServiceName: pmcorev1alpha1.IAMUI,
+		Suspend:     true,
+		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
@@ -455,7 +479,14 @@ var DefaultImageResources = []ServiceDefaults{
 
 	// Third party tools.
 	{
+		ServiceName: "kcp",
+		External:    true,
+	},
+	{
 		ServiceName: pmcorev1alpha1.OpenFGA,
+		Suspend:     true,
+		SyncWave:    2,
+		External:    true,
 		ImageResources: []ImageResource{
 			{
 				Name: "openfga-image",
@@ -471,6 +502,10 @@ var DefaultImageResources = []ServiceDefaults{
 	},
 	{
 		ServiceName: pmcorev1alpha1.KCPOperator,
+		SyncWave:    1,
+		External:    true,
+		// The kcp-operator chart is published in a Helm repository.
+		HelmRepo: true,
 		ImageResources: []ImageResource{
 			{
 				Name: "kcp-operator-image",
@@ -559,6 +594,7 @@ var DefaultImageResources = []ServiceDefaults{
 	},
 	{
 		ServiceName: pmcorev1alpha1.Observability,
+		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Name:         "otel-collector-image",
