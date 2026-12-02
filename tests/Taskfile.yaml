@@ -67,7 +67,7 @@ tasks:
       - go test -count=1 -v -timeout 180m ./upgrade/ {{.ADDITIONAL_COMMAND_ARGS}}
   # --- e2e: against a deployed Platform Mesh (KUBECONFIG, ADMIN_KUBECONFIG) --
   e2e:
-    desc: 'Run tests/e2e Go suites against the cluster KUBECONFIG points at, then the portal suite (TEST_RUN_ID= for the sharded portal run).'
+    desc: 'Run tests/e2e Go suites, then the portal suite, against the environment already exported (KUBECONFIG, ADMIN_KUBECONFIG, ...). Use task test-e2e, which loads the Tilt environment.'
     vars:
       TEST_RUN_ID: '{{.TEST_RUN_ID | default (now | unixEpoch | printf "%.8s")}}'
     cmds:
@@ -75,7 +75,7 @@ tasks:
       - task: portal-e2e:default
         vars: {TEST_RUN_ID: '{{.TEST_RUN_ID}}'}
   e2e:go:
-    desc: 'Only the Go e2e suites (no Playwright).'
+    desc: 'Only the Go e2e suites (no Playwright), against the environment already exported (. contrib/tilt/env.sh for Tilt).'
     cmds:
       - go test -count=1 -timeout 60m ./e2e/... {{.ADDITIONAL_COMMAND_ARGS}}
   # --- e2e of the backup-operator: it stops kcp and restores etcd, so it runs alone ---
