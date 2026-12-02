@@ -24,9 +24,6 @@ data:
                 - name: triton
         kubernetes-graphql-gateway:
           values:
-            gateway:
-              playground: true
-              logLevel: trace
             gatewayApi:
               enabled: true
             kubeConfig:
@@ -34,8 +31,6 @@ data:
               secretName: kubernetes-graphql-gateway-kubeconfig
             sentry:
               environment: dev
-            tracing:
-              enabled: false
         openfga:
           values:
             autoscaling:
