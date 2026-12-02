@@ -13,16 +13,20 @@
 # limitations under the License.
 
 load("../../lib/component.Tiltfile", "component", "gate", "wait")
+load("../../lib/helpers.py", "profile_values")
+load("../../lib/settings.Tiltfile", "TEMPLATE_VARS")
 
 
 def _wait(c, ctx):
+    values = profile_values("infra", TEMPLATE_VARS)
+    roles = values.get("cnpg", {}).get("roles", {})
+    secrets = [roles.get(role, {}).get("secretRef", "cnpg-{}-user".format(role)) for role in ["keycloak", "openfga"]]
+    if ctx.selected("keycloak"):
+        secrets.append(values["keycloak"]["operator"].get("admin", {}).get("secretRef", "keycloak-admin"))
     # PlatformMesh readiness needs PostgreSQL; only wait for the CR to be applied.
     gate(
         c.name,
-        [
-            wait("secret/cnpg-keycloak-user", "create", timeout="3m"),
-            wait("secret/cnpg-openfga-user", "create", timeout="3m"),
-        ],
+        [wait("secret/" + secret, "create", timeout="3m") for secret in secrets],
         [ctx.deployed("platformmesh")],
         c.label,
     )

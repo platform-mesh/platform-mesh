@@ -298,6 +298,7 @@ def service(name, namespace, tvars, path=None, deps=[], overrides={}, workloads=
         blob = encode_yaml_stream([o for o in decode_yaml_stream(blob) if o and not exclude(o)])
     if path:
         component_binary(name, path, deps, IMAGE_PREFIX + name, labels=labels)
+        resource_deps = resource_deps + ['build:{}'.format(name)]
         blob = writable_rootfs(blob, IMAGE_PREFIX + name)
     k8s_yaml(blob)
     # RBAC, certificates, routes: everything the chart renders besides pods.

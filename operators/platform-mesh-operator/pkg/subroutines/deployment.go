@@ -1156,7 +1156,7 @@ func (r *DeploymentSubroutine) renderAndApplyComponentsInfraTemplates(ctx contex
 		log.Error().Err(err).Msg("Failed to build components template data for infra")
 		return "", nil, err
 	}
-	if err := r.reconcileCredentials(ctx, inst, tmplVars); err != nil {
+	if err := r.ensureInfraCredentials(ctx, inst, tmplVars); err != nil {
 		return "", nil, err
 	}
 

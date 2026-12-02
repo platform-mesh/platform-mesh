@@ -74,7 +74,7 @@ def _deploy(c, ctx):
             # PMO provisions credentials; Tilt still deploys the chart.
             profile["components"]["services"]["infra"] = {
                 "enabled": False,
-                "values": {k: values[k] for k in ["credentials", "cnpg", "keycloak"]},
+                "values": {k: values[k] for k in ["cnpg", "keycloak"]},
             }
             o["data"]["profile.yaml"] = str(encode_yaml(profile))
     manifest = encode_yaml_stream(objects)

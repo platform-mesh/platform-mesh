@@ -1,41 +1,35 @@
 # Installation credentials
 
-Keycloak generates admin credentials natively. Database password generation is enabled for kind and opt-in elsewhere.
+The infra chart references Secrets; PMO generates missing credentials for enabled CNPG/Keycloak components in every profile, using random 256-bit passwords. Existing Secret data is preserved. PMO adds Helm `keep` and Argo `Prune=false` annotations. Generated Secrets survive uninstall; back up credentials with PostgreSQL.
 
-| Secret | Default username | Created by |
+| Infra value | Default Secret | Default username |
 | --- | --- | --- |
-| keycloak-initial-admin | temp-admin | Keycloak operator |
-| cnpg-keycloak-user | keycloak | User or platform-mesh-operator |
-| cnpg-openfga-user | openfga | User or platform-mesh-operator |
+| `cnpg.roles.keycloak.secretRef` | `cnpg-keycloak-user` | `keycloak` |
+| `cnpg.roles.openfga.secretRef` | `cnpg-openfga-user` | `openfga` |
+| `keycloak.operator.admin.secretRef` | `keycloak-admin` | `keycloak-admin` |
 
-## Configuration
+## Supplied Secrets
 
-Supply both database Secrets in the runtime namespace (normally `platform-mesh-system`), with `username` and `password` keys. Usernames must match `cnpg.roles.<role>.username`. For custom Secret names, set `cnpg.roles.<role>.existingSecret`; also set the OpenFGA service's `datastore.existingSecret` to match its role Secret. Supplied references are never generated or overwritten.
+Create Secrets with `username` and `password` keys in the infra target namespace, normally `platform-mesh-system`, before installation. CNPG usernames must match `cnpg.roles.<role>.username`. A missing role or admin Secret is generated, including custom names. Installing the infra chart without PMO requires supplying these Secrets yourself.
 
-Alternatively, set `spec.values.services.infra.values.credentials.enabled: true` on the PlatformMesh resource, or `components.services.infra.values.credentials.enabled: true` in a custom profile. PMO creates missing CNPG credentials before deploying components. Setting it to `false` preserves existing Secrets and native admin generation.
+Keep consumers aligned when changing names:
 
-Generated passwords have 256 bits of randomness. Existing and compatible legacy passwords are preserved. Secrets survive uninstall: back them up with PostgreSQL. Deleting Secrets does not rotate database passwords.
+- `keycloak.operator.db.secretRef` defaults to `cnpg-keycloak-user`; set it to the Keycloak role Secret, or a supplied Secret for an external database. PMO does not generate external database credentials.
+- Set the OpenFGA service's `datastore.existingSecret` to its role Secret.
+- Set the `pm-keycloak-operator` service's `keycloakSecret` and `initContainer.keycloakUser` to the admin Secret and username.
 
-Under the infra service values:
+## Upgrades
 
-- `keycloak.operator.admin.existingSecret` selects supplied admin credentials. Also set the `pm-keycloak-operator` service's `keycloakSecret` and `initContainer.keycloakUser` to match.
-- `keycloak.operator.db.existingSecret` selects supplied database credentials; required for external databases unless `db.password` is set.
-- Existing Secrets need `username`/`password` keys and cannot be combined with the corresponding password override.
-- For explicit shared-database passwords, prefer `cnpg.roles.<role>.password`. If also setting `keycloak.operator.db.password`, keep it equal to the Keycloak role password.
+Inline passwords and infra `existingSecret` values are no longer supported. Before upgrading:
 
-## Existing installations
+1. Back up existing credentials. Keep the current database passwords in the referenced role Secrets. For the default shared database, verify `cnpg-keycloak-user` matches the working Keycloak database credentials.
+2. Replace infra `existingSecret` settings with `secretRef` and align the consumers above. Remove inline passwords and `credentials.enabled`. Preserve the existing admin Secret and username; installations using native generation should reference `keycloak-initial-admin` and `temp-admin`.
+3. Put custom settings under `PlatformMesh.spec.values.services`, because `pmctl quickstart` replaces the shipped profile. Upgrade PMO before the infra chart so existing referenced Secrets receive the retention annotation.
 
-`pmctl quickstart` preserves credential settings when replacing the profile. Ordinary Helm upgrades retain profiles, so older kind profiles need an explicit generation opt-in.
+Standard installations reuse `cnpg-keycloak-user`, `cnpg-openfga-user`, and `keycloak-admin`. The separate `keycloak-db-credentials` Secret is no longer used. Changing the bootstrap admin Secret does not change an admin account already stored in Keycloak.
 
-To migrate legacy credentials:
+## Password changes and access
 
-1. Keep existing password overrides during the first chart upgrade, which adds Secret retention annotations.
-2. Enable `credentials.enabled`. Remove obsolete `credentials-image` profile entries if upgrading from the Job implementation.
-3. After that upgrade, set `keycloak.operator.admin.existingSecret` to the existing admin Secret before removing its password override. Keep the `pm-keycloak-operator` Secret and username settings aligned.
-4. Remove database password overrides only after the retention upgrade. Keycloak can read `cnpg-keycloak-user` directly, or retain `keycloak.operator.db.existingSecret: keycloak-db-credentials`. PMO rejects conflicting credentials.
+Edit a database Secret to change its password. CNPG updates the role; the Keycloak operator detects referenced Secret changes. Restart OpenFGA to reload its credential environment variables. PMO does not rotate existing credentials.
 
-Do not switch an existing database to `keycloak-initial-admin`: changing the bootstrap Secret does not reset its stored admin account.
-
-## Retrieve admin credentials
-
-Use the Secret referenced by `Keycloak.spec.bootstrapAdmin.user.secret` (`keycloak-initial-admin` for fresh installs), or source `contrib/tilt/env.sh` to load `KEYCLOAK_ADMIN_USER` and `KEYCLOAK_ADMIN_PASSWORD`.
+Change admin passwords in Keycloak, then update the admin Secret. Retrieve credentials from the Secret named by `Keycloak.spec.bootstrapAdmin.user.secret`, or source `contrib/tilt/env.sh` for local testing.

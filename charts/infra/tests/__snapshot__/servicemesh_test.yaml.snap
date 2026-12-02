@@ -32,17 +32,17 @@ keycloak operator enabled renders all resources:
           value: /keycloak
       bootstrapAdmin:
         user:
-          secret: keycloak-initial-admin
+          secret: keycloak-admin
       db:
         database: keycloak
         host: platform-mesh-pg-rw.platform-mesh-system.svc.cluster.local
         passwordSecret:
           key: password
-          name: test-keycloak-db
+          name: cnpg-keycloak-user
         port: 5432
         usernameSecret:
           key: username
-          name: test-keycloak-db
+          name: cnpg-keycloak-user
         vendor: postgres
       hostname:
         backchannelDynamic: true

@@ -9,7 +9,6 @@ release:
 templates:
   - cnpg/cluster.yaml
   - cnpg/databases.yaml
-  - cnpg/secrets.yaml
 tests:
 - it: cnpg disabled by default
   asserts:
@@ -36,12 +35,33 @@ tests:
   set:
     cnpg:
       enabled: true
-      roles:
-        keycloak:
-          password: keycloak-password
-        openfga:
-          password: openfga-password
   asserts:
     - equal:
         path: metadata.annotations["helm.sh/resource-policy"]
         value: keep
+- it: roles reference the default credential Secrets
+  templates:
+    - cnpg/cluster.yaml
+  set:
+    cnpg.enabled: true
+  asserts:
+    - equal:
+        path: spec.managed.roles[0].passwordSecret.name
+        value: cnpg-keycloak-user
+    - equal:
+        path: spec.managed.roles[1].passwordSecret.name
+        value: cnpg-openfga-user
+- it: roles reference configured credential Secrets
+  templates:
+    - cnpg/cluster.yaml
+  set:
+    cnpg.enabled: true
+    cnpg.roles.keycloak.secretRef: my-keycloak-db
+    cnpg.roles.openfga.secretRef: my-openfga-db
+  asserts:
+    - equal:
+        path: spec.managed.roles[0].passwordSecret.name
+        value: my-keycloak-db
+    - equal:
+        path: spec.managed.roles[1].passwordSecret.name
+        value: my-openfga-db

@@ -214,12 +214,6 @@ data:
               cluster:
                 # Chart default is 2 instances; one is enough for the e2e.
                 instances: 1
-              # same as helm-charts local-setup, keycloak must match keycloak.operator.db.password
-              roles:
-                keycloak:
-                  password: keycloak-password
-                openfga:
-                  password: openfga-password
             cors:
               enabled: true
             gatewayApi:
@@ -230,9 +224,6 @@ data:
               enabled: true
               operator:
                 enabled: true
-                # same as helm-charts local-setup, the infra chart creates keycloak-db-credentials only when this is set
-                db:
-                  password: keycloak-password
                 # Chart default requests 750m / 1Gi; trimmed for the default CI runner.
                 resources:
                   requests:

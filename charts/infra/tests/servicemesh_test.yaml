@@ -4,8 +4,6 @@ set:
 suite: Test service-mesh manifests
 templates:
   - keycloak/httproute.yaml
-  - keycloak/db-secret.yaml
-  - keycloak/admin-secret.yaml
   - keycloak/keycloak.yaml
   - gatewayapi/gateway.yaml
 release:
@@ -118,23 +116,17 @@ tests:
       any: true
 - it: keycloak operator disabled by default
   templates:
-  - keycloak/db-secret.yaml
-  - keycloak/admin-secret.yaml
   - keycloak/keycloak.yaml
   asserts:
   - hasDocuments:
       count: 0
 - it: keycloak operator enabled renders all resources
   templates:
-  - keycloak/db-secret.yaml
-  - keycloak/admin-secret.yaml
   - keycloak/keycloak.yaml
   set:
     keycloak:
       operator:
         enabled: true
-        db:
-          existingSecret: test-keycloak-db
         image:
           registry: ghcr.io
           repository: platform-mesh/custom-images/keycloak
@@ -142,6 +134,38 @@ tests:
           digest: ""
   asserts:
   - matchSnapshot: {}
+- it: keycloak references the default credential Secrets
+  templates:
+  - keycloak/keycloak.yaml
+  set:
+    keycloak.operator.enabled: true
+  asserts:
+  - equal:
+      path: spec.db.usernameSecret.name
+      value: cnpg-keycloak-user
+  - equal:
+      path: spec.db.passwordSecret.name
+      value: cnpg-keycloak-user
+  - equal:
+      path: spec.bootstrapAdmin.user.secret
+      value: keycloak-admin
+- it: keycloak references configured credential Secrets
+  templates:
+  - keycloak/keycloak.yaml
+  set:
+    keycloak.operator.enabled: true
+    keycloak.operator.db.secretRef: external-keycloak-db
+    keycloak.operator.admin.secretRef: my-keycloak-admin
+  asserts:
+  - equal:
+      path: spec.db.usernameSecret.name
+      value: external-keycloak-db
+  - equal:
+      path: spec.db.passwordSecret.name
+      value: external-keycloak-db
+  - equal:
+      path: spec.bootstrapAdmin.user.secret
+      value: my-keycloak-admin
 - it: keycloak pod gets hostAliases when enabled
   templates:
   - keycloak/keycloak.yaml
@@ -149,8 +173,6 @@ tests:
     keycloak:
       operator:
         enabled: true
-        db:
-          existingSecret: test-keycloak-db
     hostAliases:
       enabled: true
       entries:
@@ -171,8 +193,6 @@ tests:
     keycloak:
       operator:
         enabled: true
-        db:
-          existingSecret: test-keycloak-db
         caSecret: domain-certificate-ca
   asserts:
   - equal:
@@ -181,7 +201,6 @@ tests:
 - it: renders the Keycloak serving path with the operator-supplied normalized port
   set:
     keycloak.operator.enabled: true
-    keycloak.operator.db.existingSecret: test-keycloak-db
     exposure.port: 8443
     exposure.normalizedPort: ":8443"
   asserts:
@@ -193,7 +212,6 @@ tests:
 - it: retains an explicit Keycloak advertised URL
   set:
     keycloak.operator.enabled: true
-    keycloak.operator.db.existingSecret: test-keycloak-db
     keycloak.operator.hostname: https://identity.example.net/keycloak
   asserts:
   - template: keycloak/keycloak.yaml

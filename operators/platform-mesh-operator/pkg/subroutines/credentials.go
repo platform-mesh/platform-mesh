@@ -20,10 +20,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	"go.platform-mesh.io/golang-commons/logger"
@@ -33,197 +31,148 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-type databaseRoleCredentials struct {
-	Username       string `json:"username"`
-	Password       string `json:"password"`
-	ExistingSecret string `json:"existingSecret"`
+const (
+	helmResourcePolicyAnnotation = "helm.sh/resource-policy"
+	helmResourcePolicyKeep       = "keep"
+	argoSyncOptionsAnnotation    = "argocd.argoproj.io/sync-options"
+	generatedPasswordBytes       = 32
+)
+
+type infraCredential struct {
+	name string
+	// Empty values are filled with independently generated passwords.
+	data map[string]string
 }
 
-// Only values needed for credential provisioning are decoded here. Helm remains
-// responsible for explicit password overrides and Keycloak's native admin Secret.
-type infraCredentialValues struct {
-	TargetNamespace string `json:"targetNamespace"`
-	Values          struct {
-		Credentials struct {
-			Enabled bool `json:"enabled"`
-		} `json:"credentials"`
-		CNPG struct {
-			Enabled bool `json:"enabled"`
-			Cluster struct {
-				Name string `json:"name"`
-			} `json:"cluster"`
-			Roles struct {
-				Keycloak databaseRoleCredentials `json:"keycloak"`
-				OpenFGA  databaseRoleCredentials `json:"openfga"`
-			} `json:"roles"`
-		} `json:"cnpg"`
-		Keycloak struct {
-			Operator struct {
-				Enabled bool `json:"enabled"`
-				DB      struct {
-					databaseRoleCredentials
-					Host string `json:"host"`
-				} `json:"db"`
-			} `json:"operator"`
-		} `json:"keycloak"`
-	} `json:"values"`
-}
-
-type credentialSource struct {
-	name, username, password string
-	required, readOnly       bool
-}
-
-func (r *DeploymentSubroutine) reconcileCredentials(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, templateVars map[string]any) error {
-	infra, found, err := unstructured.NestedMap(templateVars, "values", "services", "infra")
+// ensureInfraCredentials creates missing referenced Secrets before deploying infra.
+// Existing data is preserved; annotations protect it from Helm deletion and Argo pruning.
+func (r *DeploymentSubroutine) ensureInfraCredentials(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, tmplVars map[string]any) error {
+	infra, found, err := unstructured.NestedMap(tmplVars, "values", "services", "infra")
 	if err != nil {
 		return fmt.Errorf("invalid infra credential configuration")
 	}
 	if !found {
 		return nil
 	}
-	var cfg infraCredentialValues
-	cfg.Values.CNPG.Cluster.Name = "platform-mesh-pg"
-	cfg.Values.CNPG.Roles.Keycloak.Username = "keycloak"
-	cfg.Values.CNPG.Roles.OpenFGA.Username = "openfga"
-	cfg.Values.Keycloak.Operator.DB.Host = "platform-mesh-pg-rw.platform-mesh-system.svc.cluster.local"
-	raw, err := json.Marshal(infra)
+	// Tilt deploys the chart itself, so component flags control generation.
+	values, _, err := unstructured.NestedMap(infra, "values")
 	if err != nil {
 		return fmt.Errorf("invalid infra credential configuration")
 	}
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return fmt.Errorf("invalid infra credential configuration")
-	}
-	// Tilt opts in while disabling the infra service's Helm/OCM deployment.
-	if !cfg.Values.Credentials.Enabled || !cfg.Values.CNPG.Enabled {
-		return nil
-	}
 	namespace := inst.Namespace
-	if templateVars["deploymentTechnology"] != deploymentTechArgoCD && cfg.TargetNamespace != "" {
-		namespace = cfg.TargetNamespace
+	if tmplVars["deploymentTechnology"] != deploymentTechArgoCD {
+		namespace = nestedString(infra, namespace, "targetNamespace")
 	}
-	roles := []databaseRoleCredentials{cfg.Values.CNPG.Roles.Keycloak, cfg.Values.CNPG.Roles.OpenFGA}
-	groups := make([][]credentialSource, 0, len(roles))
-	for i, name := range []string{"cnpg-keycloak-user", "cnpg-openfga-user"} {
-		role := roles[i]
-		if role.Username == "" || role.ExistingSecret != "" && role.Password != "" {
-			return fmt.Errorf("CNPG roles require a username and cannot combine existingSecret with password")
-		}
-		if role.ExistingSecret != "" {
-			name = role.ExistingSecret
-		}
-		groups = append(groups, []credentialSource{{name: name, username: role.Username, password: role.Password, required: role.ExistingSecret != "", readOnly: role.ExistingSecret != ""}})
-	}
-	db := cfg.Values.Keycloak.Operator.DB
-	if db.Username == "" {
-		db.Username = cfg.Values.CNPG.Roles.Keycloak.Username
-		if db.Password != "" {
-			db.Username = "keycloak" // The chart's explicit DB Secret username default.
+	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
+	for _, cred := range infraCredentials(values) {
+		if err := r.ensureCredential(ctx, namespace, cred, log); err != nil {
+			return err
 		}
 	}
-	if db.ExistingSecret != "" && db.Password != "" {
-		return fmt.Errorf("keycloak db.existingSecret and db.password cannot be combined")
-	}
-	host := cfg.Values.CNPG.Cluster.Name + "-rw"
-	shared := db.Host == host || db.Host == host+"."+namespace || db.Host == host+"."+namespace+".svc" || strings.HasPrefix(db.Host, host+"."+namespace+".svc.")
-	if cfg.Values.Keycloak.Operator.Enabled && shared {
-		name := db.ExistingSecret
-		if name == "" {
-			name = "keycloak-db-credentials"
-		}
-		if name == groups[0][0].name {
-			groups[0][0].required = true
-		} else {
-			groups[0] = append(groups[0], credentialSource{name: name, username: db.Username, password: db.Password, required: db.ExistingSecret != "", readOnly: true})
-		}
-	}
-	return r.createMissingCredentials(ctx, namespace, groups)
+	return nil
 }
 
-func (r *DeploymentSubroutine) createMissingCredentials(ctx context.Context, namespace string, groups [][]credentialSource) error {
-	var pending []*corev1.Secret
-	// Validate every group before creating anything, including legacy aliases.
-	for _, group := range groups {
-		var password, username string
-		var missing []string
-		for _, source := range group {
-			if username != "" && username != source.username {
-				return fmt.Errorf("keycloak and CNPG usernames must match")
-			}
-			username = source.username
-			candidate := source.password
-			if candidate == "" {
-				secret := &corev1.Secret{}
-				err := r.clientRuntime.Get(ctx, types.NamespacedName{Namespace: namespace, Name: source.name}, secret)
-				switch {
-				case apierrors.IsNotFound(err):
-					if source.required {
-						return fmt.Errorf("credential Secret %s/%s must already exist", namespace, source.name)
-					}
-					if !source.readOnly {
-						missing = append(missing, source.name)
-					}
-				case err != nil:
-					return fmt.Errorf("cannot read credential Secret %s/%s (%s)", namespace, source.name, apierrors.ReasonForError(err))
-				default:
-					if err := validateCredentialSecret(secret, username); err != nil {
-						return err
-					}
-					candidate = string(secret.Data["password"])
-				}
-			}
-			if candidate != "" {
-				if password != "" && password != candidate {
-					return fmt.Errorf("keycloak and CNPG passwords must match; existing Secrets were not changed")
-				}
-				password = candidate
-			}
-		}
-		if len(missing) == 0 {
-			continue
-		}
-		if password == "" {
-			random := make([]byte, 32)
-			if _, err := rand.Read(random); err != nil {
-				return fmt.Errorf("cannot generate database credentials")
-			}
-			password = hex.EncodeToString(random)
-		}
-		for _, name := range missing {
-			pending = append(pending, &corev1.Secret{
-				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
-				Type:       corev1.SecretTypeOpaque,
-				Data:       map[string][]byte{"username": []byte(username), "password": []byte(password)},
+func infraCredentials(values map[string]any) []infraCredential {
+	var creds []infraCredential
+	if enabled, _, _ := unstructured.NestedBool(values, "cnpg", "enabled"); enabled {
+		for _, role := range []struct{ role, defaultSecret, defaultUser string }{
+			{"keycloak", "cnpg-keycloak-user", "keycloak"},
+			{"openfga", "cnpg-openfga-user", "openfga"},
+		} {
+			creds = append(creds, infraCredential{
+				name: nestedString(values, role.defaultSecret, "cnpg", "roles", role.role, "secretRef"),
+				data: map[string]string{
+					"username": nestedString(values, role.defaultUser, "cnpg", "roles", role.role, "username"),
+					"password": "",
+				},
 			})
 		}
 	}
-	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
-	for _, secret := range pending {
-		if err := r.clientRuntime.Create(ctx, secret); err != nil {
-			if apierrors.IsAlreadyExists(err) {
-				winner := &corev1.Secret{}
-				if readErr := r.clientRuntime.Get(ctx, types.NamespacedName{Namespace: namespace, Name: secret.Name}, winner); readErr == nil {
-					if err := validateCredentialSecret(winner, string(secret.Data["username"])); err != nil {
-						return err
-					}
-					if string(winner.Data["password"]) == string(secret.Data["password"]) {
-						continue
-					}
-				}
-				return fmt.Errorf("credential Secret %s/%s was created concurrently; retry reconciliation", namespace, secret.Name)
-			}
-			return fmt.Errorf("cannot create credential Secret %s/%s (%s)", namespace, secret.Name, apierrors.ReasonForError(err))
-		}
-		log.Info().Str("namespace", namespace).Str("secret", secret.Name).Msg("Created database credential Secret")
+	if enabled, _, _ := unstructured.NestedBool(values, "keycloak", "operator", "enabled"); enabled {
+		creds = append(creds, infraCredential{
+			name: nestedString(values, "keycloak-admin", "keycloak", "operator", "admin", "secretRef"),
+			data: map[string]string{
+				"username": nestedString(values, "keycloak-admin", "keycloak", "operator", "admin", "username"),
+				"password": "",
+				"secret":   "",
+			},
+		})
 	}
+	return creds
+}
+
+func (r *DeploymentSubroutine) ensureCredential(ctx context.Context, namespace string, cred infraCredential, log *logger.Logger) error {
+	secret := &corev1.Secret{}
+	err := r.clientRuntime.Get(ctx, types.NamespacedName{Namespace: namespace, Name: cred.name}, secret)
+	switch {
+	case err == nil:
+		options := []string{}
+		for _, option := range strings.Split(secret.Annotations[argoSyncOptionsAnnotation], ",") {
+			option = strings.TrimSpace(option)
+			if option != "" && !strings.HasPrefix(option, "Prune=") {
+				options = append(options, option)
+			}
+		}
+		syncOptions := strings.Join(append(options, "Prune=false"), ",")
+		if secret.Annotations[helmResourcePolicyAnnotation] == helmResourcePolicyKeep && secret.Annotations[argoSyncOptionsAnnotation] == syncOptions {
+			return nil
+		}
+		patch := ctrlruntimeclient.MergeFrom(secret.DeepCopy())
+		if secret.Annotations == nil {
+			secret.Annotations = map[string]string{}
+		}
+		secret.Annotations[helmResourcePolicyAnnotation] = helmResourcePolicyKeep
+		secret.Annotations[argoSyncOptionsAnnotation] = syncOptions
+		if err := r.clientRuntime.Patch(ctx, secret, patch); err != nil {
+			return fmt.Errorf("cannot preserve credential Secret %s/%s (%s)", namespace, cred.name, apierrors.ReasonForError(err))
+		}
+		log.Info().Str("namespace", namespace).Str("secret", cred.name).Msg("Preserved existing credential Secret")
+		return nil
+	case !apierrors.IsNotFound(err):
+		return fmt.Errorf("cannot read credential Secret %s/%s (%s)", namespace, cred.name, apierrors.ReasonForError(err))
+	}
+
+	data := make(map[string][]byte, len(cred.data))
+	for key, value := range cred.data {
+		if value == "" {
+			value, err = randomPassword()
+			if err != nil {
+				return err
+			}
+		}
+		data[key] = []byte(value)
+	}
+	secret = &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        cred.name,
+			Namespace:   namespace,
+			Labels:      map[string]string{"core.platform-mesh.io/operator-created": "true"},
+			Annotations: map[string]string{helmResourcePolicyAnnotation: helmResourcePolicyKeep, argoSyncOptionsAnnotation: "Prune=false"},
+		},
+		Type: corev1.SecretTypeOpaque,
+		Data: data,
+	}
+	if err := r.clientRuntime.Create(ctx, secret); err != nil {
+		return fmt.Errorf("cannot create credential Secret %s/%s (%s)", namespace, cred.name, apierrors.ReasonForError(err))
+	}
+	log.Info().Str("namespace", namespace).Str("secret", cred.name).Msg("Generated credential Secret")
 	return nil
 }
 
-func validateCredentialSecret(secret *corev1.Secret, username string) error {
-	if string(secret.Data["username"]) != username || len(secret.Data["password"]) == 0 || !utf8.Valid(secret.Data["password"]) {
-		return fmt.Errorf("credential Secret %s/%s requires the configured username and a non-empty UTF-8 password", secret.Namespace, secret.Name)
+func randomPassword() (string, error) {
+	b := make([]byte, generatedPasswordBytes)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("cannot generate credentials")
 	}
-	return nil
+	return hex.EncodeToString(b), nil
+}
+
+func nestedString(obj map[string]any, fallback string, fields ...string) string {
+	if value, found, err := unstructured.NestedString(obj, fields...); err == nil && found && value != "" {
+		return value
+	}
+	return fallback
 }

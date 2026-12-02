@@ -19,19 +19,18 @@ package subroutines
 import (
 	"context"
 	"encoding/hex"
-	"fmt"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+	"go.platform-mesh.io/golang-commons/context/keys"
+	"go.platform-mesh.io/golang-commons/logger"
 
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/types"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -39,209 +38,232 @@ import (
 )
 
 const generatedCredentialValues = `
-credentials: {enabled: true}
 cnpg: {enabled: true}
 keycloak: {operator: {enabled: true}}
 `
 
 func credentialTestVars(t *testing.T, values string) map[string]any {
 	t.Helper()
+	if values == "" {
+		return map[string]any{"values": map[string]any{"services": map[string]any{}}}
+	}
 	var parsed map[string]any
 	require.NoError(t, yaml.Unmarshal([]byte(values), &parsed))
 	return map[string]any{
-		"deploymentTechnology": "fluxcd",
-		"values":               map[string]any{"services": map[string]any{"infra": map[string]any{"enabled": false, "values": parsed}}},
+		"deploymentTechnology": deploymentTechFluxCD,
+		"values": map[string]any{"services": map[string]any{
+			"infra": map[string]any{"enabled": true, "values": parsed},
+		}},
 	}
 }
 
-func credentialTestSecret(name, username, password string) *corev1.Secret {
+func credentialTestContext(t *testing.T) context.Context {
+	t.Helper()
+	log, err := logger.New(logger.DefaultConfig())
+	require.NoError(t, err)
+	return context.WithValue(t.Context(), keys.LoggerCtxKey, log)
+}
+
+func credentialTestSecret(name string, kept bool) *corev1.Secret {
+	annotations := map[string]string{"other": "retained"}
+	if kept {
+		annotations[helmResourcePolicyAnnotation] = helmResourcePolicyKeep
+	}
 	return &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "platform-mesh-system"},
-		Data:       map[string][]byte{"username": []byte(username), "password": []byte(password), "extra": []byte("retained")},
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "platform-mesh-system", Annotations: annotations},
+		Data:       map[string][]byte{"username": []byte("provided"), "password": []byte("provided"), "extra": []byte("retained")},
 	}
 }
 
-func TestReconcileCredentials(t *testing.T) {
+func TestEnsureInfraCredentials(t *testing.T) {
+	defaults := map[string]string{"cnpg-keycloak-user": "keycloak", "cnpg-openfga-user": "openfga", "keycloak-admin": "keycloak-admin"}
 	tests := []struct {
 		name     string
 		values   string
+		tilt     bool
+		want     map[string]string
 		existing []*corev1.Secret
-		created  []string
-		err      string
-		password string
 	}{
-		{name: "default off", values: `cnpg: {enabled: true}`},
-		{name: "explicitly off", values: `credentials: {enabled: false}
-cnpg: {enabled: true}`},
-		{name: "CNPG off", values: `credentials: {enabled: true}`},
-		{name: "generate independently of Helm deployment", values: generatedCredentialValues, created: []string{"cnpg-keycloak-user", "cnpg-openfga-user"}},
-		{name: "explicit role passwords remain Helm owned", values: `credentials: {enabled: true}
-cnpg: {enabled: true, roles: {keycloak: {password: explicit}, openfga: {password: explicit}}}`},
-		{name: "explicit DB password seeds role", values: `credentials: {enabled: true}
-cnpg: {enabled: true}
-keycloak: {operator: {enabled: true, db: {password: explicit}}}`, created: []string{"cnpg-keycloak-user", "cnpg-openfga-user"}, password: "explicit"},
-		{name: "legacy password reused", values: generatedCredentialValues, existing: []*corev1.Secret{credentialTestSecret("keycloak-db-credentials", "keycloak", "legacy")}, created: []string{"cnpg-keycloak-user", "cnpg-openfga-user"}, password: "legacy"},
-		{name: "supplied role Secret", values: `credentials: {enabled: true}
-cnpg: {enabled: true, roles: {keycloak: {existingSecret: supplied}}}`, existing: []*corev1.Secret{credentialTestSecret("supplied", "keycloak", "external")}, created: []string{"cnpg-openfga-user"}},
-		{name: "missing supplied role never generated", values: `credentials: {enabled: true}
-cnpg: {enabled: true, roles: {keycloak: {existingSecret: supplied}}}`, err: "must already exist"},
-		{name: "supplied DB Secret reused", values: `credentials: {enabled: true}
-cnpg: {enabled: true}
-keycloak: {operator: {enabled: true, db: {existingSecret: supplied}}}`, existing: []*corev1.Secret{credentialTestSecret("supplied", "keycloak", "external")}, created: []string{"cnpg-keycloak-user", "cnpg-openfga-user"}, password: "external"},
-		{name: "explicit reference to generated name must exist", values: `credentials: {enabled: true}
-cnpg: {enabled: true}
-keycloak: {operator: {enabled: true, db: {existingSecret: cnpg-keycloak-user}}}`, err: "must already exist"},
-		{name: "external DB is not provisioned", values: `credentials: {enabled: true}
-cnpg: {enabled: true}
-keycloak: {operator: {enabled: true, db: {host: database.example, existingSecret: external-db}}}`, created: []string{"cnpg-keycloak-user", "cnpg-openfga-user"}},
-		{name: "invalid second group creates nothing", values: generatedCredentialValues, existing: []*corev1.Secret{credentialTestSecret("cnpg-openfga-user", "openfga", "")}, err: "non-empty"},
-		{name: "existing username mismatch", values: generatedCredentialValues, existing: []*corev1.Secret{credentialTestSecret("cnpg-keycloak-user", "wrong", "legacy")}, err: "configured username"},
-		{name: "invalid credential encoding", values: generatedCredentialValues, existing: []*corev1.Secret{credentialTestSecret("cnpg-openfga-user", "openfga", string([]byte{0xff}))}, err: "UTF-8"},
-		{name: "legacy password conflict", values: generatedCredentialValues, existing: []*corev1.Secret{credentialTestSecret("keycloak-db-credentials", "keycloak", "old"), credentialTestSecret("cnpg-keycloak-user", "keycloak", "different")}, err: "passwords must match"},
-		{name: "configured password conflict", values: `credentials: {enabled: true}
-cnpg: {enabled: true, roles: {keycloak: {password: first}}}
-keycloak: {operator: {enabled: true, db: {password: second}}}`, err: "passwords must match"},
-		{name: "configured username conflict", values: `credentials: {enabled: true}
-cnpg: {enabled: true}
-keycloak: {operator: {enabled: true, db: {username: different, password: explicit}}}`, err: "usernames must match"},
-		{name: "explicit DB Secret retains its default username", values: `credentials: {enabled: true}
-cnpg: {enabled: true, roles: {keycloak: {username: custom}}}
-keycloak: {operator: {enabled: true, db: {password: explicit}}}`, err: "usernames must match"},
-		{name: "role reference and password conflict", values: `credentials: {enabled: true}
-cnpg: {enabled: true, roles: {keycloak: {existingSecret: supplied, password: explicit}}}`, err: "cannot combine"},
-		{name: "DB reference and password conflict", values: `credentials: {enabled: true}
-cnpg: {enabled: true}
-keycloak: {operator: {enabled: true, db: {existingSecret: supplied, password: explicit}}}`, err: "cannot be combined"},
-		{name: "invalid config does not disclose value", values: `credentials: {enabled: sensitive-value}`, err: "invalid infra credential configuration"},
+		{name: "missing infra service"},
+		{name: "missing component flags", values: `{}`},
+		{name: "disabled components", values: `cnpg: {enabled: false}
+keycloak: {operator: {enabled: false}}`},
+		{name: "CNPG only", values: `cnpg: {enabled: true}`, want: map[string]string{"cnpg-keycloak-user": "keycloak", "cnpg-openfga-user": "openfga"}},
+		{name: "Keycloak only", values: `keycloak: {operator: {enabled: true}}`, want: map[string]string{"keycloak-admin": "keycloak-admin"}},
+		{name: "default references", values: generatedCredentialValues, want: defaults},
+		{name: "Tilt owns infra deployment", values: generatedCredentialValues, tilt: true, want: defaults},
+		{name: "custom references and usernames", values: `cnpg:
+  enabled: true
+  roles:
+    keycloak: {secretRef: custom-db, username: database-user}
+    openfga: {secretRef: custom-fga, username: fga-user}
+keycloak: {operator: {enabled: true, admin: {secretRef: custom-admin, username: root}}}`, want: map[string]string{"custom-db": "database-user", "custom-fga": "fga-user", "custom-admin": "root"}},
+		{name: "adopt existing data", values: generatedCredentialValues, want: defaults, existing: []*corev1.Secret{credentialTestSecret("cnpg-keycloak-user", false), credentialTestSecret("keycloak-admin", false)}},
+		{name: "preserve already kept data", values: generatedCredentialValues, want: defaults, existing: []*corev1.Secret{credentialTestSecret("keycloak-admin", true)}},
+		{name: "preserve supplied custom reference", values: `keycloak: {operator: {enabled: true, admin: {secretRef: supplied}}}`, want: map[string]string{"supplied": "keycloak-admin"}, existing: []*corev1.Secret{credentialTestSecret("supplied", false)}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			scheme := runtime.NewScheme()
-			require.NoError(t, corev1.AddToScheme(scheme))
-			builder := fake.NewClientBuilder().WithScheme(scheme)
+			builder := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme)
+			originals := map[string]*corev1.Secret{}
 			for _, secret := range tt.existing {
 				builder.WithObjects(secret.DeepCopy())
+				originals[secret.Name] = secret
 			}
 			cl := builder.Build()
 			r := &DeploymentSubroutine{clientRuntime: cl}
 			inst := &pmcorev1alpha1.PlatformMesh{ObjectMeta: metav1.ObjectMeta{Namespace: "platform-mesh-system"}}
-			err := r.reconcileCredentials(t.Context(), inst, credentialTestVars(t, tt.values))
-			if tt.err != "" {
-				require.ErrorContains(t, err, tt.err)
-				require.NotContains(t, err.Error(), "sensitive-value")
-			} else {
-				require.NoError(t, err)
+			vars := credentialTestVars(t, tt.values)
+			if tt.tilt {
+				vars["values"].(map[string]any)["services"].(map[string]any)["infra"].(map[string]any)["enabled"] = false
 			}
+			ctx := credentialTestContext(t)
+			require.NoError(t, r.ensureInfraCredentials(ctx, inst, vars))
 			var all corev1.SecretList
-			require.NoError(t, cl.List(t.Context(), &all))
-			require.Len(t, all.Items, len(tt.existing)+len(tt.created))
-			for _, original := range tt.existing {
-				var actual corev1.Secret
-				require.NoError(t, cl.Get(t.Context(), ctrlruntimeclient.ObjectKeyFromObject(original), &actual))
-				require.Equal(t, original.Data, actual.Data)
-			}
-			for _, name := range tt.created {
-				var secret corev1.Secret
-				require.NoError(t, cl.Get(t.Context(), types.NamespacedName{Namespace: inst.Namespace, Name: name}, &secret))
+			require.NoError(t, cl.List(ctx, &all))
+			require.Len(t, all.Items, len(tt.want))
+			randomValues := map[string]bool{}
+			for _, secret := range all.Items {
+				username, found := tt.want[secret.Name]
+				require.True(t, found)
+				require.Equal(t, helmResourcePolicyKeep, secret.Annotations[helmResourcePolicyAnnotation])
+				require.Equal(t, "Prune=false", secret.Annotations[argoSyncOptionsAnnotation])
+				if original := originals[secret.Name]; original != nil {
+					require.Equal(t, original.Data, secret.Data)
+					require.Equal(t, "retained", secret.Annotations["other"])
+					continue
+				}
+				require.Equal(t, username, string(secret.Data["username"]))
+				require.Equal(t, corev1.SecretTypeOpaque, secret.Type)
 				require.Empty(t, secret.OwnerReferences)
-				require.Empty(t, secret.Annotations)
-				if name == "cnpg-keycloak-user" && tt.password != "" {
-					require.Equal(t, tt.password, string(secret.Data["password"]))
-				} else {
-					decoded, err := hex.DecodeString(string(secret.Data["password"]))
+				for key, value := range secret.Data {
+					if key == "username" {
+						continue
+					}
+					decoded, err := hex.DecodeString(string(value))
 					require.NoError(t, err)
 					require.Len(t, decoded, 32)
+					require.False(t, randomValues[string(value)], "credentials must be generated independently")
+					randomValues[string(value)] = true
+				}
+				require.NotEmpty(t, secret.Data["password"])
+				if secret.Name == "keycloak-admin" || secret.Name == "custom-admin" {
+					require.NotEmpty(t, secret.Data["secret"])
 				}
 			}
-			if tt.err == "" {
-				require.NoError(t, r.reconcileCredentials(t.Context(), inst, credentialTestVars(t, tt.values)))
-				var again corev1.SecretList
-				require.NoError(t, cl.List(t.Context(), &again))
-				require.Equal(t, all.Items, again.Items)
-			}
+			require.NoError(t, r.ensureInfraCredentials(ctx, inst, vars))
+			var again corev1.SecretList
+			require.NoError(t, cl.List(ctx, &again))
+			require.Equal(t, all.Items, again.Items)
+		})
+	}
+}
+
+func TestCredentialAdoptionPreventsArgoPruning(t *testing.T) {
+	for _, tt := range []struct{ options, want string }{
+		{"", "Prune=false"},
+		{"Prune=false", "Prune=false"},
+		{"ServerSideApply=true", "ServerSideApply=true,Prune=false"},
+		{"Prune=true, Delete=false,ServerSideApply=true", "Delete=false,ServerSideApply=true,Prune=false"},
+	} {
+		t.Run(tt.options, func(t *testing.T) {
+			original := credentialTestSecret("keycloak-admin", true)
+			original.Annotations[argoSyncOptionsAnnotation] = tt.options
+			cl := fake.NewClientBuilder().WithObjects(original.DeepCopy()).Build()
+			r := &DeploymentSubroutine{clientRuntime: cl}
+			inst := &pmcorev1alpha1.PlatformMesh{ObjectMeta: metav1.ObjectMeta{Namespace: original.Namespace}}
+			vars := credentialTestVars(t, `keycloak: {operator: {enabled: true}}`)
+			ctx := credentialTestContext(t)
+			require.NoError(t, r.ensureInfraCredentials(ctx, inst, vars))
+			var secret corev1.Secret
+			require.NoError(t, cl.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(original), &secret))
+			require.Equal(t, tt.want, secret.Annotations[argoSyncOptionsAnnotation])
+			require.Equal(t, helmResourcePolicyKeep, secret.Annotations[helmResourcePolicyAnnotation])
+			require.Equal(t, "retained", secret.Annotations["other"])
+			require.Equal(t, original.Data, secret.Data)
+			require.NoError(t, r.ensureInfraCredentials(ctx, inst, vars))
+			var again corev1.Secret
+			require.NoError(t, cl.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(original), &again))
+			require.Equal(t, secret, again)
 		})
 	}
 }
 
 func TestCredentialNamespaceAndRuntimeClient(t *testing.T) {
-	for _, technology := range []string{deploymentTechFluxCD, deploymentTechArgoCD} {
-		t.Run(technology, func(t *testing.T) {
+	for _, tt := range []struct{ technology, target, want string }{
+		{deploymentTechFluxCD, "target", "target"},
+		{deploymentTechFluxCD, "", "runtime"},
+		{deploymentTechArgoCD, "target", "runtime"},
+	} {
+		t.Run(tt.technology+"/"+tt.target, func(t *testing.T) {
 			cl := fake.NewClientBuilder().Build()
 			infra := fake.NewClientBuilder().Build()
 			r := &DeploymentSubroutine{clientRuntime: cl, clientInfra: infra}
-			vars := credentialTestVars(t, `credentials: {enabled: true}
-cnpg: {enabled: true, roles: {keycloak: {username: custom}}}`)
-			vars["deploymentTechnology"] = technology
-			vars["values"].(map[string]any)["services"].(map[string]any)["infra"].(map[string]any)["targetNamespace"] = "custom-namespace"
+			vars := credentialTestVars(t, generatedCredentialValues)
+			vars["deploymentTechnology"] = tt.technology
+			vars["values"].(map[string]any)["services"].(map[string]any)["infra"].(map[string]any)["targetNamespace"] = tt.target
 			inst := &pmcorev1alpha1.PlatformMesh{ObjectMeta: metav1.ObjectMeta{Namespace: "runtime"}}
-			require.NoError(t, r.reconcileCredentials(t.Context(), inst, vars))
-			wantNamespace := "custom-namespace"
-			if technology == deploymentTechArgoCD {
-				wantNamespace = inst.Namespace
-			}
-			var secret corev1.Secret
-			require.NoError(t, cl.Get(t.Context(), types.NamespacedName{Namespace: wantNamespace, Name: "cnpg-keycloak-user"}, &secret))
-			require.Equal(t, "custom", string(secret.Data["username"]))
+			ctx := credentialTestContext(t)
+			require.NoError(t, r.ensureInfraCredentials(ctx, inst, vars))
 			var all corev1.SecretList
-			require.NoError(t, infra.List(t.Context(), &all))
+			require.NoError(t, cl.List(ctx, &all))
+			require.Len(t, all.Items, 3)
+			for _, secret := range all.Items {
+				require.Equal(t, tt.want, secret.Namespace)
+			}
+			require.NoError(t, infra.List(ctx, &all))
 			require.Empty(t, all.Items)
 		})
 	}
 }
 
-func TestCredentialConcurrentCreate(t *testing.T) {
-	for _, matching := range []bool{true, false} {
-		t.Run(fmt.Sprintf("matching=%t", matching), func(t *testing.T) {
-			base := fake.NewClientBuilder().Build()
-			raced := false
-			cl := interceptor.NewClient(base, interceptor.Funcs{Create: func(ctx context.Context, cl ctrlruntimeclient.WithWatch, obj ctrlruntimeclient.Object, opts ...ctrlruntimeclient.CreateOption) error {
-				if !raced {
-					raced = true
-					winner := obj.(*corev1.Secret).DeepCopy()
-					if !matching {
-						winner.Data["password"] = []byte("concurrent")
-					}
-					require.NoError(t, cl.Create(ctx, winner))
-					return apierrors.NewAlreadyExists(schema.GroupResource{Resource: "secrets"}, obj.GetName())
-				}
-				return cl.Create(ctx, obj, opts...)
-			}})
-			r := &DeploymentSubroutine{clientRuntime: cl}
-			inst := &pmcorev1alpha1.PlatformMesh{ObjectMeta: metav1.ObjectMeta{Namespace: "platform-mesh-system"}}
-			vars := credentialTestVars(t, generatedCredentialValues)
-			err := r.reconcileCredentials(t.Context(), inst, vars)
-			if matching {
-				require.NoError(t, err)
-			} else {
-				require.ErrorContains(t, err, "retry reconciliation")
-			}
-			require.NoError(t, r.reconcileCredentials(t.Context(), inst, vars))
-			var all corev1.SecretList
-			require.NoError(t, base.List(t.Context(), &all))
-			require.Len(t, all.Items, 2)
-			require.NotEqual(t, all.Items[0].Data["password"], all.Items[1].Data["password"])
-		})
-	}
-}
-
-func TestCredentialAPIErrorsDoNotExposeData(t *testing.T) {
-	for _, operation := range []string{"read", "create"} {
+func TestCredentialErrors(t *testing.T) {
+	for _, operation := range []string{"read", "create", "preserve", "invalid service", "invalid values"} {
 		t.Run(operation, func(t *testing.T) {
 			hooks := interceptor.Funcs{}
-			if operation == "read" {
+			failure := errors.New("private-password")
+			builder := fake.NewClientBuilder()
+			want := "cannot " + operation + " credential Secret"
+			switch operation {
+			case "read":
 				hooks.Get = func(context.Context, ctrlruntimeclient.WithWatch, ctrlruntimeclient.ObjectKey, ctrlruntimeclient.Object, ...ctrlruntimeclient.GetOption) error {
-					return fmt.Errorf("sensitive-password")
+					return failure
 				}
-			} else {
+			case "create":
 				hooks.Create = func(context.Context, ctrlruntimeclient.WithWatch, ctrlruntimeclient.Object, ...ctrlruntimeclient.CreateOption) error {
-					return fmt.Errorf("sensitive-password")
+					return failure
 				}
+			case "preserve":
+				builder.WithObjects(credentialTestSecret("keycloak-admin", false))
+				hooks.Patch = func(context.Context, ctrlruntimeclient.WithWatch, ctrlruntimeclient.Object, ctrlruntimeclient.Patch, ...ctrlruntimeclient.PatchOption) error {
+					return failure
+				}
+			default:
+				want = "invalid infra credential configuration"
 			}
-			r := &DeploymentSubroutine{clientRuntime: fake.NewClientBuilder().WithInterceptorFuncs(hooks).Build()}
-			inst := &pmcorev1alpha1.PlatformMesh{ObjectMeta: metav1.ObjectMeta{Namespace: "platform-mesh-system"}}
-			err := r.reconcileCredentials(t.Context(), inst, credentialTestVars(t, generatedCredentialValues))
-			require.ErrorContains(t, err, "cannot "+operation+" credential Secret")
-			require.NotContains(t, err.Error(), "sensitive-password")
+			cl := builder.WithInterceptorFuncs(hooks).Build()
+			r := &DeploymentSubroutine{clientRuntime: cl}
+			vars := credentialTestVars(t, `keycloak: {operator: {enabled: true}}`)
+			services := vars["values"].(map[string]any)["services"].(map[string]any)
+			switch operation {
+			case "invalid service":
+				services["infra"] = "private-password"
+			case "invalid values":
+				services["infra"].(map[string]any)["values"] = "private-password"
+			}
+			ctx := credentialTestContext(t)
+			err := r.ensureInfraCredentials(ctx, &pmcorev1alpha1.PlatformMesh{ObjectMeta: metav1.ObjectMeta{Namespace: "platform-mesh-system"}}, vars)
+			require.ErrorContains(t, err, want)
+			require.NotContains(t, err.Error(), "private-password")
+			var all corev1.SecretList
+			require.NoError(t, cl.List(ctx, &all))
+			if operation == "preserve" {
+				require.Len(t, all.Items, 1)
+				require.Equal(t, credentialTestSecret("keycloak-admin", false).Data, all.Items[0].Data)
+				require.NotContains(t, all.Items[0].Annotations, helmResourcePolicyAnnotation)
+			} else {
+				require.Empty(t, all.Items)
+			}
 		})
 	}
 }

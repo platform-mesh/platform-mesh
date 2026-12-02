@@ -18,7 +18,7 @@
 # spec.authentication.
 #
 # Tilt deploys charts; its PlatformMesh component adds credential settings
-# so PMO provisions database Secrets alongside the kcp setup.
+# so PMO provisions credential Secrets alongside the kcp setup.
 apiVersion: core.platform-mesh.io/v1alpha1
 kind: PlatformMesh
 metadata:
