@@ -4,8 +4,6 @@ set:
 suite: Test service-mesh manifests
 templates:
   - keycloak/httproute.yaml
-  - keycloak/db-secret.yaml
-  - keycloak/admin-secret.yaml
   - keycloak/keycloak.yaml
   - gatewayapi/gateway.yaml
 release:
@@ -118,16 +116,12 @@ tests:
       any: true
 - it: keycloak operator disabled by default
   templates:
-  - keycloak/db-secret.yaml
-  - keycloak/admin-secret.yaml
   - keycloak/keycloak.yaml
   asserts:
   - hasDocuments:
       count: 0
 - it: keycloak operator enabled renders all resources
   templates:
-  - keycloak/db-secret.yaml
-  - keycloak/admin-secret.yaml
   - keycloak/keycloak.yaml
   set:
     keycloak:
@@ -140,6 +134,72 @@ tests:
           digest: ""
   asserts:
   - matchSnapshot: {}
+- it: keycloak references the default credential Secrets
+  templates:
+  - keycloak/keycloak.yaml
+  set:
+    keycloak.operator.enabled: true
+  asserts:
+  - equal:
+      path: spec.db.usernameSecret.name
+      value: cnpg-keycloak-user
+  - equal:
+      path: spec.db.passwordSecret.name
+      value: cnpg-keycloak-user
+  - equal:
+      path: spec.bootstrapAdmin.user.secret
+      value: keycloak-admin
+- it: keycloak references configured credential Secrets
+  templates:
+  - keycloak/keycloak.yaml
+  set:
+    keycloak.operator.enabled: true
+    keycloak.operator.db.secretRef: external-keycloak-db
+    keycloak.operator.admin.secretRef: my-keycloak-admin
+  asserts:
+  - equal:
+      path: spec.db.usernameSecret.name
+      value: external-keycloak-db
+  - equal:
+      path: spec.db.passwordSecret.name
+      value: external-keycloak-db
+  - equal:
+      path: spec.bootstrapAdmin.user.secret
+      value: my-keycloak-admin
+- it: keycloak uses default Secrets for empty references
+  templates:
+  - keycloak/keycloak.yaml
+  set:
+    keycloak.operator.enabled: true
+    keycloak.operator.db.secretRef: ""
+    keycloak.operator.admin.secretRef: ""
+  asserts:
+  - equal:
+      path: spec.db.usernameSecret.name
+      value: cnpg-keycloak-user
+  - equal:
+      path: spec.db.passwordSecret.name
+      value: cnpg-keycloak-user
+  - equal:
+      path: spec.bootstrapAdmin.user.secret
+      value: keycloak-admin
+- it: keycloak uses default Secrets for null references
+  templates:
+  - keycloak/keycloak.yaml
+  set:
+    keycloak.operator.enabled: true
+    keycloak.operator.db.secretRef: null
+    keycloak.operator.admin.secretRef: null
+  asserts:
+  - equal:
+      path: spec.db.usernameSecret.name
+      value: cnpg-keycloak-user
+  - equal:
+      path: spec.db.passwordSecret.name
+      value: cnpg-keycloak-user
+  - equal:
+      path: spec.bootstrapAdmin.user.secret
+      value: keycloak-admin
 - it: keycloak pod gets hostAliases when enabled
   templates:
   - keycloak/keycloak.yaml

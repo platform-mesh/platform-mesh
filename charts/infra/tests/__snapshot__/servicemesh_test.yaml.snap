@@ -1,26 +1,5 @@
 keycloak operator enabled renders all resources:
   1: |
-    apiVersion: v1
-    kind: Secret
-    metadata:
-      name: keycloak-admin
-      namespace: platform-mesh-system
-    stringData:
-      password: admin
-      secret: admin
-      username: keycloak-admin
-    type: Opaque
-  2: |
-    apiVersion: v1
-    kind: Secret
-    metadata:
-      name: keycloak-db-credentials
-      namespace: platform-mesh-system
-    stringData:
-      password: keycloak-password
-      username: keycloak
-    type: Opaque
-  3: |
     apiVersion: k8s.keycloak.org/v2beta1
     kind: Keycloak
     metadata:
@@ -38,11 +17,11 @@ keycloak operator enabled renders all resources:
         host: platform-mesh-pg-rw.platform-mesh-system.svc.cluster.local
         passwordSecret:
           key: password
-          name: keycloak-db-credentials
+          name: cnpg-keycloak-user
         port: 5432
         usernameSecret:
           key: username
-          name: keycloak-db-credentials
+          name: cnpg-keycloak-user
         vendor: postgres
       hostname:
         backchannelDynamic: true

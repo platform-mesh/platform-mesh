@@ -14,10 +14,10 @@ spec:
     port: {{ .Values.keycloak.operator.db.port }}
     database: {{ .Values.keycloak.operator.db.database }}
     usernameSecret:
-      name: keycloak-db-credentials
+      name: {{ default "cnpg-keycloak-user" .Values.keycloak.operator.db.secretRef | quote }}
       key: username
     passwordSecret:
-      name: keycloak-db-credentials
+      name: {{ default "cnpg-keycloak-user" .Values.keycloak.operator.db.secretRef | quote }}
       key: password
   http:
     httpEnabled: {{ .Values.keycloak.operator.httpEnabled }}
@@ -38,7 +38,7 @@ spec:
       value: /keycloak
   bootstrapAdmin:
     user:
-      secret: keycloak-admin
+      secret: {{ default "keycloak-admin" .Values.keycloak.operator.admin.secretRef | quote }}
   {{- if .Values.keycloak.operator.caSecret }}
   truststores:
     domain-ca:

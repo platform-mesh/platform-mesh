@@ -46,7 +46,7 @@ Manages the Keycloak identity provider of a Platform Mesh installation (keycloak
 | keycloak.baseUrl | string | `""` | Explicit Keycloak base URL for the operator and init container; empty derives the public URL plus /keycloak. |
 | keycloak.client.secret.key | string | `"client_secret"` |  |
 | keycloak.client.secret.name | string | `"pm-keycloak-operator-client-secret"` |  |
-| keycloakSecret | string | `"keycloak-admin"` | Name of the secret containing Keycloak admin credentials (keys: username, password, secret) |
+| keycloakSecret | string | `"keycloak-admin"` | Name of the Secret containing Keycloak admin credentials (keys: username, password) |
 | kubeconfigSecret | string | `"pm-keycloak-operator-kubeconfig"` | The kubeconfig secret for the operator |
 | log.level | string | `"info"` | Log level |
 | log.noJson | bool | `true` | Disable JSON log formatting |
