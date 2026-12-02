@@ -5,13 +5,6 @@ metadata:
   namespace: platform-mesh-system
 data:
   profile.yaml: |
-    infra:
-      deploymentTechnology: fluxcd
-      ocm:
-        component:
-          name: platform-mesh
-        repo:
-          name: platform-mesh
     components:
       # -- Change hostaliases here and all involved components will get the same hostaliases
       hostAliasesEntries: &hostAliasesEntries
@@ -21,12 +14,6 @@ data:
             - "{{ .baseDomain }}"
             - "kcp.api.{{ .baseDomain }}"
             - "root.kcp.{{ .baseDomain }}"
-      deploymentTechnology: fluxcd
-      ocm:
-        component:
-          name: platform-mesh
-        repo:
-          name: platform-mesh
       services:
         account-operator:
           values:

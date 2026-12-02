@@ -27,6 +27,7 @@ configure extraVolumes and extraVolumeMounts:
           containers:
             - args:
                 - operator
+                - --deployment-technology=fluxcd
                 - --gateway-class-name=traefik
                 - --leader-elect
                 - --metrics-bind-address=:9090
@@ -122,6 +123,7 @@ configure hosAliases:
           containers:
             - args:
                 - operator
+                - --deployment-technology=fluxcd
                 - --gateway-class-name=traefik
                 - --leader-elect
                 - --metrics-bind-address=:9090
@@ -217,6 +219,7 @@ deployment with tracing:
           containers:
             - args:
                 - operator
+                - --deployment-technology=fluxcd
                 - --gateway-class-name=traefik
                 - --leader-elect
                 - --metrics-bind-address=:9090
@@ -311,6 +314,7 @@ disables istio sidecar injection:
           containers:
             - args:
                 - operator
+                - --deployment-technology=fluxcd
                 - --gateway-class-name=traefik
                 - --leader-elect
                 - --metrics-bind-address=:9090
@@ -401,6 +405,7 @@ enable remote PlatformMesh and Infra:
           containers:
             - args:
                 - operator
+                - --deployment-technology=fluxcd
                 - --gateway-class-name=traefik
                 - --leader-elect
                 - --metrics-bind-address=:9090
@@ -517,6 +522,7 @@ enables istio sidecar injection:
           containers:
             - args:
                 - operator
+                - --deployment-technology=fluxcd
                 - --gateway-class-name=traefik
                 - --leader-elect
                 - --metrics-bind-address=:9090
@@ -785,6 +791,7 @@ operator match the snapshot:
           containers:
             - args:
                 - operator
+                - --deployment-technology=fluxcd
                 - --gateway-class-name=traefik
                 - --leader-elect
                 - --metrics-bind-address=:9090

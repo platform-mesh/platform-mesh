@@ -5,22 +5,9 @@ metadata:
   namespace: platform-mesh-system
 data:
   profile.yaml: |
-    infra:
-      deploymentTechnology: fluxcd
-      ocm:
-        component:
-          name: platform-mesh
-        repo:
-          name: platform-mesh
     components:
       # Production workloads resolve public Platform Mesh hostnames through DNS.
       # Do not route them to an implementation-specific Service ClusterIP.
-      deploymentTechnology: fluxcd
-      ocm:
-        component:
-          name: platform-mesh
-        repo:
-          name: platform-mesh
       services:
         infra:
           values:
