@@ -166,6 +166,40 @@ tests:
   - equal:
       path: spec.bootstrapAdmin.user.secret
       value: my-keycloak-admin
+- it: keycloak uses default Secrets for empty references
+  templates:
+  - keycloak/keycloak.yaml
+  set:
+    keycloak.operator.enabled: true
+    keycloak.operator.db.secretRef: ""
+    keycloak.operator.admin.secretRef: ""
+  asserts:
+  - equal:
+      path: spec.db.usernameSecret.name
+      value: cnpg-keycloak-user
+  - equal:
+      path: spec.db.passwordSecret.name
+      value: cnpg-keycloak-user
+  - equal:
+      path: spec.bootstrapAdmin.user.secret
+      value: keycloak-admin
+- it: keycloak uses default Secrets for null references
+  templates:
+  - keycloak/keycloak.yaml
+  set:
+    keycloak.operator.enabled: true
+    keycloak.operator.db.secretRef: null
+    keycloak.operator.admin.secretRef: null
+  asserts:
+  - equal:
+      path: spec.db.usernameSecret.name
+      value: cnpg-keycloak-user
+  - equal:
+      path: spec.db.passwordSecret.name
+      value: cnpg-keycloak-user
+  - equal:
+      path: spec.bootstrapAdmin.user.secret
+      value: keycloak-admin
 - it: keycloak pod gets hostAliases when enabled
   templates:
   - keycloak/keycloak.yaml

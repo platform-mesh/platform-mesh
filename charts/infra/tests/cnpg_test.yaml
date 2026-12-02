@@ -65,3 +65,31 @@ tests:
     - equal:
         path: spec.managed.roles[1].passwordSecret.name
         value: my-openfga-db
+- it: roles use default Secrets for empty references
+  templates:
+    - cnpg/cluster.yaml
+  set:
+    cnpg.enabled: true
+    cnpg.roles.keycloak.secretRef: ""
+    cnpg.roles.openfga.secretRef: ""
+  asserts:
+    - equal:
+        path: spec.managed.roles[0].passwordSecret.name
+        value: cnpg-keycloak-user
+    - equal:
+        path: spec.managed.roles[1].passwordSecret.name
+        value: cnpg-openfga-user
+- it: roles use default Secrets for null references
+  templates:
+    - cnpg/cluster.yaml
+  set:
+    cnpg.enabled: true
+    cnpg.roles.keycloak.secretRef: null
+    cnpg.roles.openfga.secretRef: null
+  asserts:
+    - equal:
+        path: spec.managed.roles[0].passwordSecret.name
+        value: cnpg-keycloak-user
+    - equal:
+        path: spec.managed.roles[1].passwordSecret.name
+        value: cnpg-openfga-user

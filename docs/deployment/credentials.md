@@ -20,13 +20,7 @@ Keep consumers aligned when changing names:
 
 ## Upgrades
 
-Inline passwords and infra `existingSecret` values are no longer supported. Before upgrading:
-
-1. Back up existing credentials. Keep the current database passwords in the referenced role Secrets. For the default shared database, verify `cnpg-keycloak-user` matches the working Keycloak database credentials.
-2. Replace infra `existingSecret` settings with `secretRef` and align the consumers above. Remove inline passwords and `credentials.enabled`. Preserve the existing admin Secret and username; installations using native generation should reference `keycloak-initial-admin` and `temp-admin`.
-3. Put custom settings under `PlatformMesh.spec.values.services`, because `pmctl quickstart` replaces the shipped profile. Upgrade PMO before the infra chart so existing referenced Secrets receive the retention annotation.
-
-Standard installations reuse `cnpg-keycloak-user`, `cnpg-openfga-user`, and `keycloak-admin`. The separate `keycloak-db-credentials` Secret is no longer used. Changing the bootstrap admin Secret does not change an admin account already stored in Keycloak.
+Inline passwords, infra `existingSecret`, and `credentials.enabled` are no longer supported. Follow the [credential migration](migration-v26.12/migration-credentials.md) **before changing values or upgrading**.
 
 ## Password changes and access
 
