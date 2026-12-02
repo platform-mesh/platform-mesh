@@ -127,6 +127,39 @@ func TestAccountTuplesSubroutine_Process(t *testing.T) {
 	assert.NoError(t, err)
 }
 
+// Without creator tuples only the parent tuple is written; the creator's access
+// comes from an RoleAssignment projector (experimental).
+func TestAccountTuplesSubroutine_ProcessWithoutCreatorTuples(t *testing.T) {
+	storeIDGetter := mocks.NewMockStoreIDGetter(t)
+	kcpHelper := mocks.NewMockKCPClientGetter(t)
+	parentClient := mocks.NewMockClient(t)
+	fgaClient := mocks.NewMockOpenFGAServiceClient(t)
+
+	storeIDGetter.EXPECT().Get(mock.Anything, "myorg").Return("store-id", nil)
+	mockParentLogicalCluster(kcpHelper, parentClient)
+	kcpHelper.EXPECT().NewClientForLogicalCluster(mock.Anything, mock.Anything).Return(parentClient, nil).Once()
+	creator := "user@example.com"
+	parentClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "myaccount"}, mock.Anything).
+		RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
+			if acc, ok := o.(*pmcorev1alpha1.Account); ok {
+				acc.Spec.Creator = &creator
+			}
+			return nil
+		}).Once()
+
+	fgaClient.EXPECT().Write(mock.Anything, mock.MatchedBy(func(req *openfgav1.WriteRequest) bool {
+		if req.Writes == nil || len(req.Writes.TupleKeys) != 1 {
+			return false
+		}
+		tk := req.Writes.TupleKeys[0]
+		return tk.Relation == "parent" && tk.User == "account:grand-cluster-id/myorg" && tk.Object == "account:"+parentClusterID+"/myaccount"
+	})).Return(&openfgav1.WriteResponse{}, nil).Once()
+
+	sub := subroutine.NewAccountTuplesSubroutine(nil, fgaClient, storeIDGetter, "creator", "parent", "account", kcpHelper).WithoutCreatorTuples(true)
+	_, err := sub.Process(context.Background(), newAccountLogicalCluster())
+	assert.NoError(t, err)
+}
+
 func TestAccountTuplesSubroutine_Initialize(t *testing.T) {
 	tests := []struct {
 		name        string

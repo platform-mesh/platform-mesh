@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmopenfgav1alpha1 "go.platform-mesh.io/apis/openfga/v1alpha1"
 	"go.platform-mesh.io/pm-openfga-operator/internal/subroutine/mocks"
 	"go.platform-mesh.io/pm-openfga-operator/pkg/config"
@@ -32,6 +33,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -144,4 +146,30 @@ func newWorkspaceInitializerTerminateSubroutine(t *testing.T, objs ...ctrlruntim
 	clientGetter.EXPECT().NewClientForLogicalCluster(context.Background(), config.OrgsClusterPath).Return(cl, nil).Once()
 
 	return &workspaceInitializer{kcpClientGetter: clientGetter}, cl
+}
+
+func TestInitializerPublishesStoreBeforeAccountReady(t *testing.T) {
+	ctx := context.Background()
+	creator := "creator"
+	acc := &pmcorev1alpha1.Account{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: pmcorev1alpha1.AccountSpec{Creator: &creator}}
+	ai := &pmcorev1alpha1.AccountInfo{ObjectMeta: metav1.ObjectMeta{Name: "account"}}
+	ai.Spec.Account.Name = "acme"
+	ai.Spec.Account.OriginClusterId = "orgs"
+	store := orgStore("acme")
+	store.Status.StoreID = "org-store"
+	orgs := newOrgResourceFakeClient(t, acc, store)
+	target := newOrgResourceFakeClient(t, ai)
+	mgr := mocks.NewMockManager(t)
+	cluster := mocks.NewMockCluster(t)
+	mgr.EXPECT().ClusterFromContext(mock.Anything).Return(cluster, nil)
+	cluster.EXPECT().GetClient().Return(target)
+	getter := mocks.NewMockKCPClientGetter(t)
+	getter.EXPECT().NewClientForLogicalCluster(ctx, config.OrgsClusterPath).Return(orgs, nil)
+	sub := &workspaceInitializer{mgr: mgr, kcpClientGetter: getter, cfg: config.Config{CreatorTuplesDisabled: true}, creatorRelation: "owner", objectType: "core_platform-mesh_io_account"}
+	for range 2 {
+		_, err := sub.Initialize(ctx, logicalClusterForOrg("acme"))
+		require.NoError(t, err)
+	}
+	require.NoError(t, target.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "account"}, ai))
+	require.Equal(t, "org-store", ai.Spec.FGA.Store.Id)
 }

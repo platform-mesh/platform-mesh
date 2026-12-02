@@ -88,7 +88,11 @@ type Config struct {
 	MigrateAuthorizationModels bool
 	AllowMemberTuplesEnabled   bool
 	RekeyOrphanedTuplesEnabled bool
-	Initializer                InitializerConfig
+	// CreatorTuplesDisabled is experimental (authZ PoC): the creator's owner
+	// tuples are left to a RoleAssignment projector, so that deleting the
+	// creator's grant revokes the access. Parent tuples are still written.
+	CreatorTuplesDisabled bool
+	Initializer           InitializerConfig
 }
 
 func NewConfig() Config {
@@ -141,6 +145,7 @@ func (c *Config) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.WorkspaceTypeName, "workspace-type-name", c.WorkspaceTypeName, "Set the workspace type name")
 	fs.BoolVar(&c.MigrateAuthorizationModels, "migrate-authorization-models", c.MigrateAuthorizationModels, "Enable one-time authorization model migration")
 	fs.BoolVar(&c.AllowMemberTuplesEnabled, "allow-member-tuples-enabled", c.AllowMemberTuplesEnabled, "Enable allow-member tuples management")
+	fs.BoolVar(&c.CreatorTuplesDisabled, "creator-tuples-disabled", c.CreatorTuplesDisabled, "Experimental: delegate creator owner tuples to the RoleAssignment projector")
 	fs.BoolVar(&c.RekeyOrphanedTuplesEnabled, "rekey-orphaned-tuples-enabled", c.RekeyOrphanedTuplesEnabled, "Enable re-keying of org tuples orphaned by a workspace re-creation (cluster-id change)")
 	fs.BoolVar(&c.Initializer.WorkspaceInitializerEnabled, "initializer-workspace-enabled", c.Initializer.WorkspaceInitializerEnabled, "Enable workspace initialization")
 }
