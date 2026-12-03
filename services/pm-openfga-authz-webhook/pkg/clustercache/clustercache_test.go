@@ -92,8 +92,9 @@ func newFixture(t *testing.T, s spec) fixture {
 
 	cl.EXPECT().GetClient().Return(k8sClient)
 	if s.storeID != "" {
-		// GetConfig is only reached on the full success path (after storeId).
+		// GetConfig and GetCache are only reached on the full success path (after storeId).
 		cl.EXPECT().GetConfig().Return(&rest.Config{Host: "https://example.com"})
+		cl.EXPECT().GetCache().Return(&fakeCache{informer: &fakeInformer{}})
 	}
 
 	var gets atomic.Int32
