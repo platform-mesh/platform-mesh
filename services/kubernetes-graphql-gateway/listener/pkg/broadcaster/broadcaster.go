@@ -19,6 +19,8 @@ package broadcaster
 import (
 	"context"
 	"sync"
+
+	"k8s.io/client-go/util/workqueue"
 )
 
 // Broadcaster is a generic pub/sub mechanism that broadcasts messages to all subscribers.
@@ -32,11 +34,14 @@ type Broadcaster[K comparable, T any] struct {
 	subscribers map[*subscriber[K, T]]struct{}
 }
 
+// subscriber queues the keys with undelivered messages in a workqueue. The
+// workqueue keeps each queued key once, in the order of the first add, and
+// its Get blocks until a key is queued or the queue shuts down. latest holds
+// the newest message for each queued key.
 type subscriber[K comparable, T any] struct {
-	mu      sync.Mutex
-	pending map[K]T
-	order   []K
-	notify  chan struct{}
+	queue  workqueue.TypedInterface[K]
+	mu     sync.Mutex
+	latest map[K]T
 }
 
 // New creates a new Broadcaster instance. key returns the key of a message.
@@ -53,14 +58,19 @@ func New[K comparable, T any](key func(T) K) *Broadcaster[K, T] {
 // and the channel is then closed.
 func (b *Broadcaster[K, T]) Subscribe(ctx context.Context) <-chan T {
 	sub := &subscriber[K, T]{
-		pending: make(map[K]T),
-		notify:  make(chan struct{}, 1),
+		queue:  workqueue.NewTyped[K](),
+		latest: make(map[K]T),
 	}
 	out := make(chan T)
 
 	b.mu.Lock()
 	b.subscribers[sub] = struct{}{}
 	b.mu.Unlock()
+
+	go func() {
+		<-ctx.Done()
+		sub.queue.ShutDown()
+	}()
 
 	go func() {
 		defer func() {
@@ -71,22 +81,23 @@ func (b *Broadcaster[K, T]) Subscribe(ctx context.Context) <-chan T {
 		}()
 
 		for {
+			k, shutdown := sub.queue.Get()
+			if shutdown {
+				return
+			}
+			// Done before take: a publish for k after this point queues k again
+			// in publish order, before any key published later. A publish before
+			// this point is in latest and goes out with this delivery.
+			sub.queue.Done(k)
+			msg, ok := sub.take(k)
+			if !ok {
+				// An earlier delivery of k already carried this message.
+				continue
+			}
 			select {
+			case out <- msg:
 			case <-ctx.Done():
 				return
-			case <-sub.notify:
-			}
-
-			for {
-				msg, ok := sub.next()
-				if !ok {
-					break
-				}
-				select {
-				case out <- msg:
-				case <-ctx.Done():
-					return
-				}
 			}
 		}
 	}()
@@ -116,30 +127,18 @@ func (b *Broadcaster[K, T]) SubscriberCount() int {
 
 func (s *subscriber[K, T]) add(k K, data T) {
 	s.mu.Lock()
-	if _, exists := s.pending[k]; !exists {
-		s.order = append(s.order, k)
-	}
-	s.pending[k] = data
+	s.latest[k] = data
 	s.mu.Unlock()
-
-	select {
-	case s.notify <- struct{}{}:
-	default:
-	}
+	s.queue.Add(k)
 }
 
-// next removes and returns the oldest pending message.
-func (s *subscriber[K, T]) next() (T, bool) {
+// take removes and returns the latest message for k. It returns false when
+// there is no message: a publish can store a message and queue k after Done
+// and before take, so this delivery sends it and the queued k finds nothing.
+func (s *subscriber[K, T]) take(k K) (T, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	if len(s.order) == 0 {
-		var zero T
-		return zero, false
-	}
-	k := s.order[0]
-	s.order = s.order[1:]
-	msg := s.pending[k]
-	delete(s.pending, k)
-	return msg, true
+	msg, ok := s.latest[k]
+	delete(s.latest, k)
+	return msg, ok
 }
