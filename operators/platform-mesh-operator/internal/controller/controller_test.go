@@ -26,6 +26,7 @@ import (
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmconfig "go.platform-mesh.io/golang-commons/config"
+	"go.platform-mesh.io/golang-commons/controller/filter"
 	"go.platform-mesh.io/platform-mesh-operator/internal/config"
 	"go.platform-mesh.io/platform-mesh-operator/pkg/subroutines"
 
@@ -38,11 +39,13 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/events"
 	"k8s.io/client-go/tools/record"
+	"k8s.io/client-go/util/workqueue"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/cluster"
 	ctrlconfig "sigs.k8s.io/controller-runtime/pkg/config"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	ctrlmanager "sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -50,6 +53,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/conversion"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
+	mcreconcile "sigs.k8s.io/multicluster-runtime/pkg/reconcile"
 )
 
 // fakeCtrlManager implements sigs.k8s.io/controller-runtime/pkg/manager.Manager for unit tests.
@@ -472,4 +476,58 @@ func (s *NewPlatformMeshReconcilerTestSuite) Test_featureTogglesSubroutineEnable
 	s.Require().NoError(err)
 	s.NotNil(r)
 	s.NotNil(r.lifecycle)
+}
+
+func (s *MapConfigMapTestSuite) Test_profileConfigMapHandler_enqueuesReferencingPlatformMesh() {
+	pm := &pmcorev1alpha1.PlatformMesh{
+		ObjectMeta: metav1.ObjectMeta{Name: "my-pm", Namespace: "default"},
+	}
+	fakeClient := fake.NewClientBuilder().WithScheme(s.scheme).WithObjects(pm).Build()
+	r := s.newReconcilerWithClient(fakeClient)
+	queue := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[mcreconcile.Request]())
+	defer queue.ShutDown()
+
+	h := r.profileConfigMapHandler()("", nil)
+	oldCM := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "my-pm-profile", Namespace: "default"},
+		Data:       map[string]string{"profile.yaml": "a: 1"},
+	}
+	newCM := oldCM.DeepCopy()
+	newCM.Data["profile.yaml"] = "a: 2"
+	h.Update(context.Background(), event.TypedUpdateEvent[ctrlruntimeclient.Object]{ObjectOld: oldCM, ObjectNew: newCM}, queue)
+
+	s.Require().Equal(1, queue.Len())
+	req, _ := queue.Get()
+	s.Equal(mcreconcile.Request{
+		Request: reconcile.Request{NamespacedName: types.NamespacedName{Name: "my-pm", Namespace: "default"}},
+	}, req)
+}
+
+func (s *MapConfigMapTestSuite) Test_debugLabel_onlyMatchingPlatformMeshIsQueued() {
+	// Both installations use one unlabeled profile ConfigMap. Only the operator
+	// with the same debug label value as the PlatformMesh may queue it.
+	plain := &pmcorev1alpha1.PlatformMesh{
+		ObjectMeta: metav1.ObjectMeta{Name: "plain", Namespace: "default"},
+		Spec: pmcorev1alpha1.PlatformMeshSpec{
+			ProfileConfigMap: &pmcorev1alpha1.ConfigMapReference{Name: "shared-profile"},
+		},
+	}
+	debug := &pmcorev1alpha1.PlatformMesh{
+		ObjectMeta: metav1.ObjectMeta{Name: "debug", Namespace: "default", Labels: map[string]string{filter.DebugLabel: "dev"}},
+		Spec: pmcorev1alpha1.PlatformMeshSpec{
+			ProfileConfigMap: &pmcorev1alpha1.ConfigMapReference{Name: "shared-profile"},
+		},
+	}
+	fakeClient := fake.NewClientBuilder().WithScheme(s.scheme).WithObjects(plain, debug).Build()
+	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "shared-profile", Namespace: "default"}}
+
+	r := &PlatformMeshReconciler{client: fakeClient}
+	reqs := r.mapConfigMapToPlatformMesh(context.Background(), cm)
+	s.Require().Len(reqs, 1)
+	s.Equal("plain", reqs[0].Name)
+
+	r = &PlatformMeshReconciler{client: fakeClient, debugLabelValue: "dev"}
+	reqs = r.mapConfigMapToPlatformMesh(context.Background(), cm)
+	s.Require().Len(reqs, 1)
+	s.Equal("debug", reqs[0].Name)
 }
