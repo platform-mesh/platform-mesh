@@ -46,7 +46,7 @@ The assignment lives with the workspace, so a recreated account starts with a ne
 
 A provider can make a workspace eligible to bind its API. After the binding exists, the workspace's role rules decide which users may act on its resources. Removing eligibility affects future bindings. Existing bindings and resource access have their own lifecycles.
 
-In RBAC mode the experiment handles exact paths under `root:orgs`. It binds the kcp-issued `system:cluster:<id>` group to exporter-side `bind` on the named export. The consumer workspace still controls local APIBinding creation. The portability suite creates its fixture binding as administrator. Ordinary-user binding, wildcard eligibility and maximal permission policy parity remain open. [Fixture policy](provider-policy.yaml) · [Policy implementation](internal/authz/policy.go) · [kcp cross-workspace binding test](https://github.com/kcp-dev/kcp/blob/v0.33.5/test/e2e/apibinding/cross_workspace_auth_test.go#L113-L139)
+In RBAC mode the experiment accepts the two forms OpenFGA accepts: an exact account path under `root:orgs`, or such a path with a trailing `:*` for the account and everything below it. `:root:orgs:*` makes every organization and account eligible, as in the platform's default policy. Other wildcards are rejected as `UnsupportedCapability`. Native RBAC has no hierarchy, so the projector expands each expression to the accounts that match their `AccountInfo` path and binds the kcp-issued `system:cluster:<id>` group of each one to exporter-side `bind` on the named export. The bindings are spread over 16 fixed buckets per policy and found again by label, so removing a policy or an account removes its grant. A new account becomes eligible on the next reconciliation, not instantly. The consumer workspace still controls local APIBinding creation. The portability suite creates its fixture binding as administrator. Ordinary-user binding and maximal permission policy parity remain open. [Policy implementation](internal/authz/policy.go) · [kcp cross-workspace binding test](https://github.com/kcp-dev/kcp/blob/v0.33.5/test/e2e/apibinding/cross_workspace_auth_test.go#L113-L139)
 
 ## 4. Follow the account through the system
 
@@ -95,4 +95,4 @@ task authz-poc:fixtures -- baseline
 task authz-poc:validate -- baseline
 ```
 
-After provisioning fixtures on a PoC cluster, the [experiment runner](experiments.sh) can also exercise outages, projector restarts and disposable-account recreation. Run `task authz-poc:experiment EXPERIMENT=outage` on OpenFGA, or use `EXPERIMENT=restart` or `EXPERIMENT=recreate` on either backend.
+After provisioning fixtures on a PoC cluster, the [experiment runner](experiments.sh) can also exercise outages, projector restarts, disposable-account recreation and wildcard binding eligibility. Run `task authz-poc:experiment EXPERIMENT=outage` on OpenFGA, use `EXPERIMENT=restart` or `EXPERIMENT=recreate` on either backend, or `EXPERIMENT=eligibility` on RBAC.

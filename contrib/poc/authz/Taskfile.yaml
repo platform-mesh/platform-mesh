@@ -79,7 +79,7 @@ tasks:
       # and point the APIExport at its new name.
 
   experiment:
-    desc: Run an explicit failure/recovery experiment on the dedicated PoC cluster.
+    desc: Run an explicit failure, recovery or eligibility experiment on the dedicated PoC cluster.
     env:
       KUBECONFIG: '{{.ROOT_DIR}}/contrib/tilt/.secret/kcp-admin.kubeconfig'
     cmds:

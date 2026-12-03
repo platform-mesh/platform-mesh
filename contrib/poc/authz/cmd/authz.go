@@ -102,6 +102,9 @@ func init() {
 			}
 			if name == "core" {
 				controller.Bindings = provider.Lister()
+				// The same cache lists AccountInfos, which expand wildcard
+				// APIExportPolicy expressions to accounts.
+				reconciler.Accounts = provider.Lister()
 			}
 		}
 		mgr, err := mcmanager.New(exportCfg, providers, mcmanager.Options{Scheme: scheme, Metrics: metricsserver.Options{BindAddress: "0"}})

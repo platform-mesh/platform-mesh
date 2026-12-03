@@ -101,10 +101,9 @@ def _deploy(c, ctx):
         cmd=[_BOOTSTRAP],
     )
 
-    # authZ PoC without OpenFGA: openfga.platform-mesh.io is not served, so the
-    # PoC projects the deprecated core APIExportPolicy itself.
-    rbac_poc = ctx.selected("authz-controller") and not ctx.selected("openfga")
-    policy = "../poc/authz/provider-policy.yaml" if rbac_poc else "manifests/httpbin-apiexportpolicy.yaml"
+    # The same policy serves both authZ backends: pm-openfga-operator projects it
+    # into OpenFGA, and without OpenFGA the authZ PoC projects it into RBAC.
+    policy = "manifests/httpbin-apiexportpolicy.yaml"
     # apiexportpolicies exist in root:orgs once the kcp setup has finished.
     local_resource(
         "httpbin-apiexportpolicy",

@@ -38,12 +38,21 @@ type ClientFor func(string) (ctrlruntimeclient.Client, error)
 
 var ErrPermissionNotExpressible = errors.New("permission not expressible")
 
+// AccountLister lists AccountInfos across all account workspaces. The core
+// export's aggregate cache satisfies it.
+type AccountLister interface {
+	List(ctx context.Context, list ctrlruntimeclient.ObjectList, opts ...ctrlruntimeclient.ListOption) error
+}
+
 // Reconciler projects assignments into the selected backend. An assignment lives in the
 // account workspace it governs, so its logical cluster is the projection target.
 type Reconciler struct {
 	ClientFor ClientFor
 	Backend   string
 	FGA       *FGA
+	// Accounts enumerates the accounts a wildcard APIExportPolicy expression
+	// matches. Only the RBAC backend projects policies.
+	Accounts AccountLister
 }
 
 // Policies reconciles binding eligibility in one workspace. The PoC still
