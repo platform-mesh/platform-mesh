@@ -221,8 +221,12 @@ var DefaultImageResources = []ServiceDefaults{
 	// Platform Mesh operators.
 	{
 		ServiceName: pmcorev1alpha1.AccountOperator,
-		Suspend:     true,
-		SyncWave:    4,
+		// Installed once its image is known: a HelmRelease applied before the
+		// operator has filled in the image runs the chart's default, and Flux
+		// then waits out the install timeout on an image that may not exist.
+		// The same goes for the services below.
+		Suspend:  true,
+		SyncWave: 4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
