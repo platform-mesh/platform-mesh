@@ -50,7 +50,7 @@ type infraCredential struct {
 // ensureInfraCredentials creates missing referenced Secrets before deploying infra.
 // Existing data is preserved; annotations protect it from Helm deletion and Argo pruning.
 func (r *DeploymentSubroutine) ensureInfraCredentials(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, tmplVars map[string]any) error {
-	infra, found, err := unstructured.NestedMap(tmplVars, "values", "services", "infra")
+	values, found, err := unstructured.NestedMap(tmplVars, "values", "services", "infra", "values")
 	if err != nil {
 		return fmt.Errorf("invalid infra credential configuration")
 	}
@@ -58,13 +58,9 @@ func (r *DeploymentSubroutine) ensureInfraCredentials(ctx context.Context, inst 
 		return nil
 	}
 	// Tilt deploys the chart itself, so component flags control generation.
-	values, _, err := unstructured.NestedMap(infra, "values")
-	if err != nil {
-		return fmt.Errorf("invalid infra credential configuration")
-	}
 	namespace := inst.Namespace
 	if tmplVars["deploymentTechnology"] != deploymentTechArgoCD {
-		namespace = nestedString(infra, namespace, "targetNamespace")
+		namespace = nestedString(tmplVars, namespace, "values", "services", "infra", "targetNamespace")
 	}
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 	for _, cred := range infraCredentials(values) {

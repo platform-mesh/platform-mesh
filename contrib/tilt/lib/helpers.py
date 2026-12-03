@@ -82,19 +82,19 @@ def _deep_merge(base, overrides):
 def profile_values(service, tvars, overrides={}):
     """Merge static profile settings and overrides, then inject the shared contract.
 
+    Services without profile entries use chart defaults.
     tvars:     runtime inputs (baseDomain, port, internalFrontProxyUrl, gatewayClassName)
     overrides: deep-merged on top of the profile's values
     """
     profile = str(decode_yaml(read_file(KIND_PROFILE))['data']['profile.yaml'])
     services = decode_yaml(profile)['components']['services']
-    if service not in services:
-        fail('{} is not a service in {}'.format(service, KIND_PROFILE))
-    values = services[service].get('values', {})
+    service_config = services.get(service, {})
+    values = service_config.get('values', {})
     # Tilt uses sslip.io; ignore the kind profile's gateway Service host aliases.
     if 'hostAliases' in values:
         values['hostAliases'] = {'enabled': False}
     values = _deep_merge(values, overrides)
-    if services[service].get('external', False):
+    if service_config.get('external', False):
         return values
     protocol = tvars.get('protocol', 'https')
     port = int(tvars['port'])
