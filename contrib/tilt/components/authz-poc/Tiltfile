@@ -1,0 +1,39 @@
+# Copyright The Platform Mesh Authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+load("../../lib/component.Tiltfile", "component")
+load("../../lib/helpers.py", "IMAGE_PREFIX", "TILT_DIR", "component_binary")
+load("../../../poc/authz/probes.py", "configure_authz_probes")
+
+_IMAGE = IMAGE_PREFIX + "authz-poc"
+_FGA = "--fga-target=openfga:8081"
+
+def _projector(c, ctx):
+    component_binary("authz-poc", "contrib/poc/authz/cmd", ["contrib/poc/authz/internal", "apis", "go.mod", "go.sum"], _IMAGE, labels=[c.label])
+    deployment = read_yaml(os.path.join(TILT_DIR, "components/authz-poc/projector.yaml"))
+    container = deployment["spec"]["template"]["spec"]["containers"][0]
+    container["image"] = _IMAGE + ":dev"
+    # The backend follows main's toggle: without the openfga component Tilt sets
+    # feature-disable-openfga, and assignments are projected into native RBAC.
+    if ctx.selected("openfga"):
+        container["args"].extend(["--backend=openfga", _FGA])
+    else:
+        container["args"].append("--backend=rbac")
+    configure_authz_probes(container)
+    k8s_yaml(encode_yaml(deployment))
+    k8s_resource(c.name, resource_deps=ctx.deps, labels=[c.label])
+
+COMPONENTS = [
+    component(name="authz-controller", label="authz-poc", needs=["export-kcp-admin-kubeconfig"], runtime=_projector),
+]

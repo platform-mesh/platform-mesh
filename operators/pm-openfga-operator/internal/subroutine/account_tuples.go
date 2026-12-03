@@ -19,6 +19,7 @@ package subroutine
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
@@ -48,6 +49,16 @@ type AccountTuplesSubroutine struct {
 	parentRelation  string
 	creatorRelation string
 	kcpClientGetter iclient.KCPClientGetter
+	// withoutCreator leaves the creator's owner tuples to a
+	// RoleAssignment projector (experimental).
+	withoutCreator bool
+}
+
+// WithoutCreatorTuples makes the subroutine write only the parent tuple; the
+// creator's access then comes from a RoleAssignment (experimental).
+func (s *AccountTuplesSubroutine) WithoutCreatorTuples(without bool) *AccountTuplesSubroutine {
+	s.withoutCreator = without
+	return s
 }
 
 // Process implements subroutines.Processor.
@@ -111,6 +122,9 @@ func (s *AccountTuplesSubroutine) reconcile(ctx context.Context, obj ctrlruntime
 	})
 	if err != nil {
 		return subroutines.OK(), fmt.Errorf("building tuples for account: %w", err)
+	}
+	if s.withoutCreator {
+		tuples = slices.DeleteFunc(tuples, func(t pmopenfgav1alpha1.Tuple) bool { return t.Relation != s.parentRelation })
 	}
 	if err := fga.NewTupleManager(s.fga, storeID, fga.AuthorizationModelIDLatest, logger.LoadLoggerFromContext(ctx)).Apply(ctx, tuples); err != nil {
 		return subroutines.OK(), fmt.Errorf("applying tuples for Account: %w", err)

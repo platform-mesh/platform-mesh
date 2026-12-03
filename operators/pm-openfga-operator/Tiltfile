@@ -14,19 +14,30 @@
 
 load("../../contrib/tilt/lib/component.Tiltfile", "component", "go_service")
 
+_WORKLOADS = [
+    "pm-openfga-operator",
+    "pm-openfga-operator-generator",
+    "pm-openfga-operator-initializer",
+    "pm-openfga-operator-system",
+    "pm-openfga-operator-terminator",
+]
+
+
+def _deploy(c, ctx):
+    overrides = {}
+    if ctx.selected("authz-controller"):
+        # authZ PoC: the creator's access comes from its RoleAssignment, so
+        # that deleting the assignment revokes it. Both the account reconciler and
+        # the org initializer write creator tuples.
+        args = ["--creator-tuples-disabled"]
+        overrides = {"operator": {"extraArgs": args}, "initializer": {"extraArgs": args}}
+    return go_service(path="operators/pm-openfga-operator", workloads=_WORKLOADS, overrides=overrides)(c, ctx)
+
+
 COMPONENT = component(
     name="pm-openfga-operator",
     label="authz",
     needs=["platform-mesh-operator", "openfga"],
     alongside=["platformmesh"],
-    runtime=go_service(
-        path="operators/pm-openfga-operator",
-        workloads=[
-            "pm-openfga-operator",
-            "pm-openfga-operator-generator",
-            "pm-openfga-operator-initializer",
-            "pm-openfga-operator-system",
-            "pm-openfga-operator-terminator",
-        ],
-    ),
+    runtime=_deploy,
 )

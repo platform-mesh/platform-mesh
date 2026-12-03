@@ -53,21 +53,23 @@ import (
 type selfSubjectAccessReviewer func(ctx context.Context, workspacePath, authHeader string, attrs *authorizationv1.ResourceAttributes) (bool, error)
 
 type AuthorizedDirective struct {
-	air      accountinfo.Retriever
-	wcClient workspace.ClientFactory
-	ssar     selfSubjectAccessReviewer
-	log      *logger.Logger
+	air        accountinfo.Retriever
+	wcClient   workspace.ClientFactory
+	coreClient workspace.ClientFactory
+	ssar       selfSubjectAccessReviewer
+	log        *logger.Logger
 }
 
 // NewAuthorizedDirective creates the directive that authorizes GraphQL fields by
 // issuing a native SelfSubjectAccessReview (SSAR) against the user's workspace.
 // The check flows kcp -> pm-openfga-authz-webhook -> OpenFGA, so OpenFGA stays an
 // implementation detail rather than a direct dependency of iam-service.
-func NewAuthorizedDirective(air accountinfo.Retriever, cf workspace.ClientFactory, restCfg *rest.Config, log *logger.Logger) *AuthorizedDirective {
+func NewAuthorizedDirective(air accountinfo.Retriever, cf, coreClient workspace.ClientFactory, restCfg *rest.Config, log *logger.Logger) *AuthorizedDirective {
 	d := &AuthorizedDirective{
-		air:      air,
-		wcClient: cf,
-		log:      log,
+		air:        air,
+		wcClient:   cf,
+		coreClient: coreClient,
+		log:        log,
 	}
 	d.ssar = newRESTSelfSubjectAccessReviewer(restCfg, log)
 	return d
@@ -77,10 +79,11 @@ func NewAuthorizedDirective(air accountinfo.Retriever, cf workspace.ClientFactor
 // implementation. Intended for testing with a fake reviewer.
 func NewAuthorizedDirectiveWithReviewer(air accountinfo.Retriever, cf workspace.ClientFactory, ssar selfSubjectAccessReviewer, log *logger.Logger) *AuthorizedDirective {
 	return &AuthorizedDirective{
-		air:      air,
-		wcClient: cf,
-		ssar:     ssar,
-		log:      log,
+		air:        air,
+		wcClient:   cf,
+		coreClient: cf,
+		ssar:       ssar,
+		log:        log,
 	}
 }
 
@@ -140,7 +143,12 @@ func (a AuthorizedDirective) Authorized(ctx context.Context, _ any, next graphql
 	ctx = appcontext.SetClusterId(ctx, clusterId)
 
 	// Test if resource exists
-	wsClient, err := a.wcClient.New(ctx, multicluster.ClusterName(rctx.AccountPath))
+	factory := a.wcClient
+	if rctx.Group == "core.platform-mesh.io" {
+		// Read core resources through their APIExport using IAM's provider identity.
+		factory = a.coreClient
+	}
+	wsClient, err := factory.New(ctx, multicluster.ClusterName(clusterId))
 	if err != nil { // coverage-ignore
 		return nil, errors.Wrap(err, "failed to get workspace client")
 	}
@@ -307,23 +315,13 @@ func (t *authHeaderRoundTripper) RoundTrip(req *http.Request) (*http.Response, e
 }
 
 func (a AuthorizedDirective) testIfResourceExists(ctx context.Context, rctx *graph.ResourceContext, wsClient ctrlruntimeclient.Client) (bool, error) {
-	gvr := schema.GroupVersionResource{
-		Group:    rctx.Group,
-		Resource: rctx.Kind,
-	}
-
-	gvr, err := wsClient.RESTMapper().ResourceFor(gvr)
+	mapping, err := wsClient.RESTMapper().RESTMapping(schema.GroupKind{Group: rctx.Group, Kind: rctx.Kind})
 	if err != nil {
-		return false, errors.Wrap(err, "failed to get GVR for resource")
-	}
-
-	gvk, err := wsClient.RESTMapper().KindFor(gvr)
-	if err != nil { // coverage-ignore
-		return false, errors.Wrap(err, "failed to get GVK for resource")
+		return false, errors.Wrap(err, "failed to resolve resource kind")
 	}
 
 	resource := &unstructured.Unstructured{}
-	resource.SetGroupVersionKind(gvk)
+	resource.SetGroupVersionKind(mapping.GroupVersionKind)
 
 	// Try to get the resource
 	clObj := ctrlruntimeclient.ObjectKey{Name: rctx.Resource.Name}
@@ -332,9 +330,7 @@ func (a AuthorizedDirective) testIfResourceExists(ctx context.Context, rctx *gra
 	}
 	err = wsClient.Get(ctx, clObj, resource)
 	if err != nil {
-		if ctrlruntimeclient.IgnoreNotFound(err) == nil {
-			return false, nil
-		}
+		return false, ctrlruntimeclient.IgnoreNotFound(err)
 	}
 	return true, nil
 }

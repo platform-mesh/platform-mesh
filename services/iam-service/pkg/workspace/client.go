@@ -79,3 +79,14 @@ func (c *ClusterClientFactory) New(_ context.Context, accountPath multicluster.C
 	path := logicalcluster.NewPath(string(accountPath))
 	return c.client.Cluster(path), nil
 }
+
+// ProviderClients scopes each request to a workspace through the named APIExport.
+type ProviderClients struct{ Provider multicluster.Provider }
+
+func (f ProviderClients) New(ctx context.Context, name multicluster.ClusterName) (ctrlruntimeclient.Client, error) {
+	cluster, err := f.Provider.Get(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	return cluster.GetClient(), nil
+}

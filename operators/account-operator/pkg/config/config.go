@@ -56,10 +56,11 @@ type AccountInfoSubroutineConfig struct {
 }
 
 type SubroutinesConfig struct {
-	WorkspaceType  WorkspaceTypeSubroutineConfig
-	Workspace      WorkspaceSubroutineConfig
-	WorkspaceReady WorkspaceReadySubroutineConfig
-	AccountInfo    AccountInfoSubroutineConfig
+	AuthorizationIntent bool
+	WorkspaceType       WorkspaceTypeSubroutineConfig
+	Workspace           WorkspaceSubroutineConfig
+	WorkspaceReady      WorkspaceReadySubroutineConfig
+	AccountInfo         AccountInfoSubroutineConfig
 }
 
 type AccountInfoControllerConfig struct {
@@ -229,6 +230,7 @@ func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.Webhooks.DenyList, "webhooks-deny-list", c.Webhooks.DenyList, "Comma-separated list of denied account names")
 	fs.StringSliceVar(&c.Webhooks.AdditionalAccountTypes, "webhooks-additional-account-types", c.Webhooks.AdditionalAccountTypes, "Additional allowed account types")
 
+	fs.BoolVar(&c.Subroutines.AuthorizationIntent, "authorization-intent-enabled", c.Subroutines.AuthorizationIntent, "Publish experimental creator RoleAssignments and wait for projection")
 	fs.BoolVar(&c.Subroutines.WorkspaceType.Enabled, "subroutines-workspace-type-enabled", c.Subroutines.WorkspaceType.Enabled, "Enable workspace type subroutine")
 	fs.BoolVar(&c.Subroutines.Workspace.Enabled, "subroutines-workspace-enabled", c.Subroutines.Workspace.Enabled, "Enable workspace subroutine")
 	fs.BoolVar(&c.Subroutines.WorkspaceReady.Enabled, "subroutines-workspace-ready-enabled", c.Subroutines.WorkspaceReady.Enabled, "Enable workspace ready subroutine")

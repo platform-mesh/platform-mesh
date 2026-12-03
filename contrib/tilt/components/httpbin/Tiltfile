@@ -101,16 +101,19 @@ def _deploy(c, ctx):
         cmd=[_BOOTSTRAP],
     )
 
+    # The same policy serves both authZ backends: pm-openfga-operator projects it
+    # into OpenFGA, and without OpenFGA the authZ PoC projects it into RBAC.
+    policy = "manifests/httpbin-apiexportpolicy.yaml"
     # apiexportpolicies exist in root:orgs once the kcp setup has finished.
     local_resource(
         "httpbin-apiexportpolicy",
         labels=[c.label],
         allow_parallel=True,
         resource_deps=[ctx.ready("platformmesh"), "httpbin-provider-bootstrap"],
-        deps=[os.path.join(TILT_DIR, "manifests/httpbin-apiexportpolicy.yaml")],
+        deps=[os.path.join(TILT_DIR, policy)],
         dir=TILT_DIR,
-        cmd="kubectl --kubeconfig .secret/kcp-admin.kubeconfig --server {}/clusters/root:orgs apply -f manifests/httpbin-apiexportpolicy.yaml".format(
-            KCP_URL
+        cmd="kubectl --kubeconfig .secret/kcp-admin.kubeconfig --server {}/clusters/root:orgs apply -f {}".format(
+            KCP_URL, policy
         ),
     )
 

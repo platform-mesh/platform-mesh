@@ -16,7 +16,7 @@ limitations under the License.
 // Package none implements the identity provider integration for installations
 // that have no user directory to query, e.g. a plain OIDC issuer without an
 // admin API. Users are known only by the identifier that is found in their
-// tokens and in OpenFGA tuples, which is the email address.
+// tokens and role assignments, normally the email address.
 package none
 
 import (
@@ -27,6 +27,8 @@ import (
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
+	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
+	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmcontext "go.platform-mesh.io/golang-commons/context"
 	"go.platform-mesh.io/golang-commons/errors"
 	appcontext "go.platform-mesh.io/iam-service/pkg/context"
@@ -34,6 +36,11 @@ import (
 	"go.platform-mesh.io/iam-service/pkg/graph"
 	"go.platform-mesh.io/iam-service/pkg/idm"
 	idmmw "go.platform-mesh.io/iam-service/pkg/middleware/idm"
+	"go.platform-mesh.io/iam-service/pkg/workspace"
+
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/util/validation"
+	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 )
 
 const (
@@ -50,14 +57,20 @@ var (
 
 // Directory is a idm.UserDirectory that is not backed by an identity provider.
 type Directory struct {
-	fga    openfgav1.OpenFGAServiceClient
-	stores store.StoreHelper
+	fga                            openfgav1.OpenFGAServiceClient
+	stores                         store.StoreHelper
+	coreClients, assignmentClients workspace.ClientFactory
 }
 
 // New returns a Directory. The OpenFGA client and store helper are used to
 // derive the known users of an organization from its role assignments.
 func New(fga openfgav1.OpenFGAServiceClient, stores store.StoreHelper) *Directory {
 	return &Directory{fga: fga, stores: stores}
+}
+
+// NewFromRoleAssignments discovers users from role assignments in the organization and its accounts.
+func NewFromRoleAssignments(coreClients, assignmentClients workspace.ClientFactory) *Directory {
+	return &Directory{coreClients: coreClients, assignmentClients: assignmentClients}
 }
 
 // UserByMail returns a user that consists of nothing but the given email
@@ -74,23 +87,77 @@ func (d *Directory) UserByMail(_ context.Context, email string) (*graph.User, er
 	return newUser(email), nil
 }
 
-// GetUsers returns the users that can be derived without a directory: every
-// user that has a role assigned in the OpenFGA store of the request's
-// organization, and the caller.
+// GetUsers returns the caller and users with assignments in the request's organization.
 func (d *Directory) GetUsers(ctx context.Context) ([]*graph.User, error) {
 	kctx, err := appcontext.GetKCPContext(ctx)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to get kcp user context")
 	}
 
-	storeID, err := d.stores.GetStoreID(ctx, d.fga, kctx.OrganizationName)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to get store ID for organization %s", kctx.OrganizationName)
-	}
-
 	emails := map[string]struct{}{}
 	if webToken, err := pmcontext.GetWebTokenFromContext(ctx); err == nil && webToken.Mail != "" {
 		emails[webToken.Mail] = struct{}{}
+	}
+
+	if d.assignmentClients != nil {
+		err = d.assignmentUsers(ctx, kctx.OrganizationName, emails)
+	} else {
+		err = d.tupleUsers(ctx, kctx.OrganizationName, emails)
+	}
+	if err != nil {
+		return nil, err
+	}
+	users := make([]*graph.User, 0, len(emails))
+	for email := range emails {
+		users = append(users, newUser(email))
+	}
+	sort.Slice(users, func(i, j int) bool { return users[i].Email < users[j].Email })
+
+	return users, nil
+}
+
+func (d *Directory) assignmentUsers(ctx context.Context, org string, emails map[string]struct{}) error {
+	if len(validation.IsDNS1123Label(org)) != 0 {
+		return errors.New("invalid organization name")
+	}
+	paths := []multicluster.ClusterName{multicluster.ClusterName("root:orgs:" + org)}
+	for len(paths) > 0 {
+		path := paths[0]
+		paths = paths[1:]
+		assignmentClient, err := d.assignmentClients.New(ctx, path)
+		if err != nil {
+			return err
+		}
+		var assignments pmauthorizationv1alpha1.RoleAssignmentList
+		if err := assignmentClient.List(ctx, &assignments); err != nil {
+			return err
+		}
+		for _, assignment := range assignments.Items {
+			if assignment.DeletionTimestamp.IsZero() && assignment.Spec.Subject.Kind == "User" && assignment.Spec.Subject.Name != "" {
+				emails[assignment.Spec.Subject.Name] = struct{}{}
+			}
+		}
+		accounts, err := d.coreClients.New(ctx, path)
+		if err != nil {
+			return err
+		}
+		var children pmcorev1alpha1.AccountList
+		if err := accounts.List(ctx, &children); err != nil {
+			return err
+		}
+		for _, child := range children.Items {
+			if child.DeletionTimestamp.IsZero() && meta.IsStatusConditionTrue(child.Status.Conditions, "Ready") {
+				paths = append(paths, path+":"+multicluster.ClusterName(child.Name))
+			}
+		}
+	}
+	return nil
+}
+
+func (d *Directory) tupleUsers(ctx context.Context, org string, emails map[string]struct{}) error {
+	storeID, err := d.stores.GetStoreID(ctx, d.fga, org)
+	if err != nil {
+		return errors.Wrap(err, "failed to get store ID for organization %s", org)
 	}
 
 	// OpenFGA cannot filter tuples by object type alone, so all tuples of the
@@ -103,7 +170,7 @@ func (d *Directory) GetUsers(ctx context.Context) ([]*graph.User, error) {
 			ContinuationToken: continuationToken,
 		})
 		if err != nil {
-			return nil, errors.Wrap(err, "failed to read role assignments of organization %s", kctx.OrganizationName)
+			return errors.Wrap(err, "failed to read role assignments of organization %s", org)
 		}
 
 		for _, tuple := range res.GetTuples() {
@@ -118,13 +185,7 @@ func (d *Directory) GetUsers(ctx context.Context) ([]*graph.User, error) {
 		}
 	}
 
-	users := make([]*graph.User, 0, len(emails))
-	for email := range emails {
-		users = append(users, newUser(email))
-	}
-	sort.Slice(users, func(i, j int) bool { return users[i].Email < users[j].Email })
-
-	return users, nil
+	return nil
 }
 
 // EnrichUserRoles sets the user id of every user to its email address, which
