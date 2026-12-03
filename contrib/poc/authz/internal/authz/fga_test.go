@@ -27,11 +27,11 @@ import (
 
 	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	k8stypes "k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func TestFGATuplesUseMainFormat(t *testing.T) {

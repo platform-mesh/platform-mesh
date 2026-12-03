@@ -15,7 +15,8 @@
 version: '3'
 vars:
   KIND_CLUSTER_NAME: '{{.KIND_CLUSTER_NAME | default "platform-mesh-authz"}}'
-  CONTEXT: 'kind-{{.KIND_CLUSTER_NAME}}'
+  # Not CONTEXT: the root Taskfile's image builds read that as their build context.
+  POC_CONTEXT: 'kind-{{.KIND_CLUSTER_NAME}}'
   EVIDENCE_ROOT: '{{.EVIDENCE_ROOT | default "contrib/poc/authz/results"}}'
 tasks:
   up:
@@ -23,13 +24,13 @@ tasks:
     env:
       KIND_CLUSTER_NAME: '{{.KIND_CLUSTER_NAME}}'
     cmds:
-      - task tilt:up -- iam e2e authz-controller --with=dex --context={{.CONTEXT}} {{.CLI_ARGS}}
+      - task tilt:up -- iam e2e authz-controller --with=dex --context={{.POC_CONTEXT}} {{.CLI_ARGS}}
   fixtures:
     desc: Provision the administrator-owned PoC organizations, accounts and namespaces.
     env:
       KUBECONFIG: '{{.ROOT_DIR}}/contrib/tilt/.secret/kcp-admin.kubeconfig'
     cmds:
-      - bash contrib/poc/authz/evidence.sh "{{.CONTEXT}}" "{{.EVIDENCE_ROOT}}" {{.CLI_ARGS}}
+      - bash contrib/poc/authz/evidence.sh "{{.POC_CONTEXT}}" "{{.EVIDENCE_ROOT}}" {{.CLI_ARGS}}
       - bash contrib/poc/authz/fixtures.sh {{.CLI_ARGS}}
   validate:
     env:
@@ -39,7 +40,7 @@ tasks:
       REVISION:
         sh: 'git describe --always --dirty'
     cmds:
-      - bash contrib/poc/authz/validate.sh "{{.CONTEXT}}" "{{.EVIDENCE_ROOT}}" "{{.REVISION}}" {{.CLI_ARGS}}
+      - bash contrib/poc/authz/validate.sh "{{.POC_CONTEXT}}" "{{.EVIDENCE_ROOT}}" "{{.REVISION}}" {{.CLI_ARGS}}
   demo:
     cmds:
       - task: fixtures
@@ -83,4 +84,4 @@ tasks:
     env:
       KUBECONFIG: '{{.ROOT_DIR}}/contrib/tilt/.secret/kcp-admin.kubeconfig'
     cmds:
-      - bash contrib/poc/authz/experiments.sh {{.CONTEXT}} {{.EXPERIMENT}}
+      - bash contrib/poc/authz/experiments.sh {{.POC_CONTEXT}} {{.EXPERIMENT}}
