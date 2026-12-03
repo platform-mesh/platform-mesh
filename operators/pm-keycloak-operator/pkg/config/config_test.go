@@ -42,6 +42,25 @@ func TestNewConfig(t *testing.T) {
 	assert.Nil(t, cfg.AdditionalAudiences)
 }
 
+func TestNewConfig_SMTPCredentialsFromEnv(t *testing.T) {
+	t.Setenv("IDP_SMTP_USER", "mailer")
+	t.Setenv("IDP_SMTP_PASSWORD", "from-secret")
+
+	cfg := NewConfig()
+	assert.Equal(t, "mailer", cfg.IDP.SMTPUser)
+	assert.Equal(t, "from-secret", cfg.IDP.SMTPPassword)
+
+	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	cfg.AddFlags(fs)
+	assert.Equal(t, "from-secret", cfg.IDP.SMTPPassword)
+	assert.NotContains(t, fs.FlagUsages(), "from-secret")
+	assert.NotContains(t, fs.FlagUsages(), "mailer")
+
+	require.NoError(t, fs.Parse([]string{"--idp-smtp-password=from-flag"}))
+	assert.Equal(t, "mailer", cfg.IDP.SMTPUser)
+	assert.Equal(t, "from-flag", cfg.IDP.SMTPPassword)
+}
+
 func TestConfigAddFlags(t *testing.T) {
 	cfg := NewConfig()
 	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)

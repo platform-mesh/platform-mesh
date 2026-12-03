@@ -26,6 +26,9 @@ Manages the Keycloak identity provider of a Platform Mesh installation (keycloak
 | idp.allowUnverifiedEmails | Development only | `false` | Allow login without email verification. Must be false in production. |
 | idp.registrationAllowed | Development only | `false` | Allow self-registration of new users via IDP. Must be false in production. |
 | idp.setDefaultPassword | Development only | `false` | Set a default password for new users. Must be false in production. |
+| idp.smtp.existingSecret.name | string | `""` | Name of a Secret with the SMTP user and password. The operator reads them as IDP_SMTP_USER and IDP_SMTP_PASSWORD. |
+| idp.smtp.existingSecret.passwordKey | string | `"password"` | Key of the SMTP password in the Secret |
+| idp.smtp.existingSecret.userKey | string | `"user"` | Key of the SMTP user in the Secret |
 | idp.smtp.fromAddress | string | `""` | Email address used as the sender for IDP notifications |
 | idp.smtp.port | string | `""` | SMTP server port |
 | idp.smtp.server | string | `""` | SMTP server hostname |

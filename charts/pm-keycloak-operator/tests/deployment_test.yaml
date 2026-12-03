@@ -127,3 +127,35 @@ tests:
         path: data["config.yaml"]
         pattern: 'keycloakBaseURL: "https://example\.com:8443/keycloak"'
     template: init-container-config.yaml
+  - it: reads SMTP credentials from an existing Secret
+    set:
+      idp.smtp.existingSecret.name: smtp-credentials
+    template: deployment.yaml
+    asserts:
+    - contains:
+        path: spec.template.spec.containers[0].env
+        content:
+          name: IDP_SMTP_USER
+          valueFrom:
+            secretKeyRef:
+              name: smtp-credentials
+              key: user
+    - contains:
+        path: spec.template.spec.containers[0].env
+        content:
+          name: IDP_SMTP_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: smtp-credentials
+              key: password
+    - notMatchRegex:
+        path: spec.template.spec.containers[0].args[*]
+        pattern: smtp-password
+  - it: renders no SMTP credentials without an existing Secret
+    template: deployment.yaml
+    asserts:
+    - notContains:
+        path: spec.template.spec.containers[0].env
+        any: true
+        content:
+          name: IDP_SMTP_PASSWORD
