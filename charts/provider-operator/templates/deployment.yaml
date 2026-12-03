@@ -25,12 +25,17 @@ spec:
         {{- include "common.PortsMetricsHealth" . | nindent 10 }}
         args:
           - operator
-          - --kcp-namespace={{ .Release.Namespace }}
-          - --kcp-front-proxy-port={{ .Values.kcp.frontProxyPort }}
+          - --kcp-kubeconfig=/kcp-kubeconfig/kubeconfig
           {{- include "common.commonOperatorArgs" . | indent 8 }}
         env:
         {{- include "common.basicEnvironment" . | nindent 10 }}
         volumeMounts:
+          - name: kcp-kubeconfig
+            mountPath: /kcp-kubeconfig
+            readOnly: true
           {{- include "common.extraVolumeMounts" . | nindent 10 }}
       volumes:
+        - name: kcp-kubeconfig
+          secret:
+            secretName: {{ required "kubeconfigSecret is required" .Values.kubeconfigSecret }}
         {{- include "common.extraVolumes" . | nindent 8 }}

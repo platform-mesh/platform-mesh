@@ -33,6 +33,7 @@ import (
 	"go.platform-mesh.io/platform-mesh/tests/framework/wait"
 
 	corev1 "k8s.io/api/core/v1"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/clientcmd"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
@@ -109,8 +110,12 @@ func createReadyProvider(t *testing.T, cl ctrlruntimeclient.Client, provider *pm
 		if err := cl.Get(t.Context(), ctrlruntimeclient.ObjectKeyFromObject(provider), current); err != nil {
 			return nil, err
 		}
-		if current.Status.Phase != pmprovidersv1alpha1.ProviderPhaseReady {
-			return nil, fmt.Errorf("%w: phase is %q", wait.ErrNotReady, current.Status.Phase)
+		if !apimeta.IsStatusConditionTrue(current.Status.Conditions, pmprovidersv1alpha1.ProviderConditionReady) {
+			msg := "no Ready condition"
+			if c := apimeta.FindStatusCondition(current.Status.Conditions, pmprovidersv1alpha1.ProviderConditionReady); c != nil {
+				msg = c.Reason + ": " + c.Message
+			}
+			return nil, fmt.Errorf("%w: %s", wait.ErrNotReady, msg)
 		}
 		return current, nil
 	})

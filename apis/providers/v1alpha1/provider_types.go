@@ -21,12 +21,54 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+// Deprecated: Provider phases are replaced by conditions, see ProviderConditionReady.
+// provider-operator does not set status.phase. The constants are removed together with
+// platform-mesh-operator's Provider controller.
 const (
 	ProviderPhasePending                = "Pending"
 	ProviderPhaseProvisioningWorkspace  = "ProvisioningWorkspace"
 	ProviderPhaseProvisioningKubeconfig = "ProvisioningKubeconfig"
 	ProviderPhaseReady                  = "Ready"
 	ProviderPhaseDeleting               = "Deleting"
+)
+
+// Provider condition types.
+const (
+	// ProviderConditionReady is True when the provider workspace exists and the kubeconfig
+	// Secret holds a valid token for it. It summarizes the other conditions.
+	ProviderConditionReady = "Ready"
+
+	// ProviderConditionWorkspaceReady is True when the provider workspace under
+	// root:providers exists and is Ready.
+	ProviderConditionWorkspaceReady = "WorkspaceReady"
+
+	// ProviderConditionKubeconfigReady is True when the Secret referenced by
+	// status.providerKubeconfigSecretRef holds a kubeconfig with an unexpired token for
+	// the provider workspace.
+	ProviderConditionKubeconfigReady = "KubeconfigReady"
+)
+
+// Provider condition reasons.
+const (
+	// ProviderReadyReason: Ready is True.
+	ProviderReadyReason = "Ready"
+	// ProviderNotReadyReason: Ready is False because another condition is not True.
+	ProviderNotReadyReason = "NotReady"
+	// ProviderDeletingReason: the Provider is being deleted and its resources are removed.
+	ProviderDeletingReason = "Deleting"
+
+	// ProviderWorkspaceProvisioningReason: the provider workspace exists but is not Ready yet.
+	ProviderWorkspaceProvisioningReason = "WorkspaceProvisioning"
+	// ProviderWorkspaceFailedReason: the provider workspace could not be created or read.
+	ProviderWorkspaceFailedReason = "WorkspaceFailed"
+
+	// ProviderKubeconfigIssuedReason: the kubeconfig Secret holds a valid token.
+	ProviderKubeconfigIssuedReason = "KubeconfigIssued"
+	// ProviderKubeconfigPendingReason: the kubeconfig waits for the provider workspace or its root CA.
+	ProviderKubeconfigPendingReason = "KubeconfigPending"
+	// ProviderKubeconfigFailedReason: the ServiceAccount, its RBAC, its token or the
+	// kubeconfig Secret could not be written.
+	ProviderKubeconfigFailedReason = "KubeconfigFailed"
 )
 
 // ProviderSpec defines the desired state of Provider.
@@ -63,7 +105,10 @@ type KubeconfigSecretSpec struct {
 
 // ProviderStatus defines the observed state of Provider.
 type ProviderStatus struct {
-	// phase summarises the bootstrap state of the Provider (e.g. "Pending", "Ready").
+	// phase is not set by provider-operator; read the Ready condition instead.
+	//
+	// Deprecated: replaced by conditions. Removed together with platform-mesh-operator's
+	// Provider controller.
 	// +optional
 	Phase string `json:"phase,omitempty"`
 
@@ -86,9 +131,10 @@ type ProviderStatus struct {
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:scope=Cluster
-// +kubebuilder:printcolumn:JSONPath=".status.phase",name="Phase",type=string,description="Bootstrap phase"
-// +kubebuilder:printcolumn:JSONPath=".status.kubeconfigSecretRef.name",name="KubeconfigSecret",type=string,description="Name of the generated kubeconfig Secret"
-// +kubebuilder:printcolumn:JSONPath=".status.conditions[?(@.type=='Ready')].status",name="Ready",type=string,description="Shows if resource is ready"
+// +kubebuilder:printcolumn:JSONPath=".status.conditions[?(@.type=='Ready')].status",name="Ready",type=string,description="Whether the provider workspace and its kubeconfig are ready"
+// +kubebuilder:printcolumn:JSONPath=".status.conditions[?(@.type=='Ready')].reason",name="Reason",type=string,description="Why the Provider is (not) ready"
+// +kubebuilder:printcolumn:JSONPath=".status.providerKubeconfigSecretRef.name",name="KubeconfigSecret",type=string,description="Name of the generated kubeconfig Secret"
+// +kubebuilder:printcolumn:JSONPath=".metadata.creationTimestamp",name="Age",type=date
 
 // Provider is the Schema for the providers API.
 // It is a kcp-level resource that bootstraps provider RBAC and credentials.

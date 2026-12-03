@@ -38,7 +38,15 @@ def _deploy(c, ctx):
                         "--kcp-front-proxy-port={}".format(PORT),
                         "--kcp-url=" + KCP_FRONT_PROXY_URL,
                     ]
-                    + (["--controllers-managed-provider-enabled=false"] if ctx.selected("provider-operator") else []),
+                    # provider-operator reconciles Providers. ManagedProviders stay here until they are removed.
+                    + (
+                        [
+                            "--subroutines-providers-workspace-enabled=false",
+                            "--subroutines-providers-kubeconfig-enabled=false",
+                        ]
+                        if ctx.selected("provider-operator")
+                        else []
+                    ),
                     "extraEnvs": [{"name": "SSL_CERT_FILE", "value": "/etc/platform-mesh-ca/ca.crt"}],
                     "extraVolumeMounts": [
                         {"name": "platform-mesh-ca", "mountPath": "/etc/platform-mesh-ca", "readOnly": True}

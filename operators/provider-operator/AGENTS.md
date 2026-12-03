@@ -1,43 +1,42 @@
 ## Repository Description
-- `provider-operator` reconciles `ManagedProvider` and `Provider` resources (API group `providers.platform-mesh.io`, types in `go.platform-mesh.io/apis/providers/v1alpha1`).
-- `ManagedProvider` lives on the runtime cluster. Its reconciler creates the matching `Provider` in kcp, waits for it, copies the provider's scoped kubeconfig to the runtime cluster and deploys the provider's Flux components.
-- `Provider` lives in kcp and is watched through the providers APIExport. Its reconciler creates the provider's workspace under `root:providers` and a kubeconfig scoped to that workspace.
-- This is a Go operator built around [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime), [multicluster-runtime](https://github.com/kubernetes-sigs/multicluster-runtime), and [multicluster-provider](https://github.com/kcp-dev/multicluster-provider).
+- `provider-operator` reconciles `Provider` resources (API group `providers.platform-mesh.io`, types in `go.platform-mesh.io/apis/providers/v1alpha1`).
+- `Provider` lives in kcp and is watched through the providers APIExport. Its reconciler creates the provider's workspace under `root:providers` and a kubeconfig scoped to that workspace, written into the user's workspace.
+- This is a Go operator built on [multicluster-runtime](https://github.com/kubernetes-sigs/multicluster-runtime) with the `apiexport` provider of [multicluster-provider](https://github.com/kcp-dev/multicluster-provider). It does not use the `go.platform-mesh.io/subroutines` lifecycle.
 - Read the org-wide [AGENTS.md](https://github.com/platform-mesh/.github/blob/main/AGENTS.md) for general conventions.
 
 ## Status
-- The `ManagedProvider` controller and its subroutines (`ProviderResource`, `WaitProvider`, `KubeconfigCopy`, `Deploy`) are copied from `platform-mesh-operator` and registered in `cmd/operator.go`. platform-mesh-operator's `WaitPlatformMesh` subroutine is not copied.
-- The `Provider` controller still lives only in `platform-mesh-operator` (`internal/controller/providers`, `pkg/subroutines/providers`).
-- Nothing deploys this operator yet (no image, no chart). `platform-mesh-operator` runs both controllers in production. Never run both operators against the same cluster: both would reconcile every `ManagedProvider`.
-- The code under `internal/` and `pkg/` is a copy of `platform-mesh-operator`'s, with only import paths changed. Until that copy is removed, a bug fix belongs in both operators.
+- `ManagedProvider` is not reconciled here. platform-mesh-operator still runs that controller; the API is going away.
+- platform-mesh-operator still runs its own Provider controller in production. Never run both against the same kcp: both would reconcile every Provider.
+- `Provider.status.phase` is deprecated; this operator clears it. platform-mesh-operator's ManagedProvider flow still waits for it.
 
 ## Core Principles
-- Keep changes small and local. Provider onboarding spans the runtime cluster, kcp workspaces and Flux deployments.
-- Prefer the existing lifecycle and subroutine patterns over introducing a second reconciliation style.
+- Keep changes small and local. Provider onboarding spans kcp workspaces, ServiceAccounts and credentials in other teams' workspaces.
 - Verify behavior before finishing. Start with focused tests, then broader validation if needed.
 - Keep this file focused on agent execution and repository-specific constraints.
 
 ## Project Structure
 - `main.go`: entry point, calls `cmd.Execute()`.
-- `cmd`: cobra root command, common flags and the `operator` subcommand that wires the manager and registers the controllers.
-- `internal/config`: operator configuration and its flags (`--kcp-*`, `--subroutines-managed-provider-*`).
-- `internal/controller/providers`: the `ManagedProvider` controller; it only builds the subroutine chain.
-- `internal/ociref`, `pkg/ocm`: OCI and OCM reference parsing used by the `Deploy` subroutine.
-- `pkg/subroutines`: the kcp client helper (`KcpHelper`) and admin kubeconfig building.
-- `pkg/subroutines/providers`: the subroutines, one file each, with their tests.
-- `pkg/subroutines/mocks`: generated mockery mocks; `pkg/subroutines/test`: test fixtures.
-- `config`: kustomize manifests for local use (manager, RBAC, metrics). `config/rbac/role.yaml` is generated. Production deploys through the Helm chart.
+- `cmd`: cobra root command, scheme, and the `operator` subcommand that builds the manager and registers the controller.
+- `internal/config`: operator flags (`--kcp-kubeconfig`, `--providers-*`, `--provider-kubeconfig-*`).
+- `internal/controller/provider`: the Provider controller, laid out like kcp's controllers:
+  - `provider_controller.go`: options, `SetupWithManager`, `Reconcile` (read, run the reconcilers on a copy, patch finalizers and status);
+  - `provider_reconcile.go`: the ordered list of reconcilers and the loop that runs them;
+  - `provider_reconcile_<step>.go`: one step each (`finalizer`, `workspace`, `serviceaccount`, `kubeconfig`, `ready`).
+- `config`: kustomize manifests for local use (manager, leader election and metrics RBAC). Production deploys through the Helm chart in `charts/provider-operator`.
 
 ## Architecture
-This is not a plain single-cluster controller-runtime operator.
 
 ### Runtime model
-- `cmd/operator.go` creates an `mcmanager.Manager` from `sigs.k8s.io/multicluster-runtime` with the `multi` provider.
-- `ManagedProvider` is reconciled on the local (runtime) cluster; `Provider` is reconciled in the kcp workspaces the providers APIExport endpoint slice exposes, through an `apiexport` provider added to the `multi` provider.
-- Every controller sets `WithEngageWithLocalCluster` and/or `WithEngageWithProviderClusters` in `For()`, so it only receives events from the clusters it is meant for.
+- The operator talks to kcp only, through `--kcp-kubeconfig` (an admin kubeconfig for `root:platform-mesh-system`, created by platform-mesh-operator as `provider-operator-kubeconfig`). The cluster it runs in holds only the leader-election lease.
+- `cmd/operator.go` creates an `mcmanager.Manager` with the `apiexport` provider pointed at the `providers.platform-mesh.io` APIExportEndpointSlice. Controllers set `WithEngageWithLocalCluster(false)` and `WithEngageWithProviderClusters(true)`.
+- Workspaces outside the APIExport (`root:providers` and the provider workspaces) are reached by path through a `github.com/kcp-dev/multicluster-provider/client` `ClusterClient`, built in `cmd/operator.go` from the kcp base URL (`golang-commons/kcpconfig.Root`).
 
 ### Reconciliation model
-- Reconcilers delegate to the shared lifecycle manager from `go.platform-mesh.io/subroutines`; behavior lives in subroutines, not in ad-hoc reconcile logic.
+- `Reconcile` hands the reconcilers the cluster's cached client, which reaches the user's workspace through the APIExport virtual workspace. The operator's view of the user's Secrets is limited by the permission claims, not by avoiding the cache; reads of Secrets cache whatever the `secrets` claim exposes.
+- Each reconciler implements `reconcile(ctx, client, provider) (result, error)`, changes the Provider in memory and handles deletion itself. On deletion the reconcilers run in reverse order.
+- A reconciler that changes finalizers stops the sequence, so they are persisted before anything outside the workspace is created.
+- Status is expressed as conditions (`WorkspaceReady`, `KubeconfigReady`, summarized by `Ready`); the condition types and reasons live in the apis module. `updateReadyCondition` runs after the sequence, even when it stopped or failed.
+- Things the operator cannot watch (workspaces in `root:providers`, token expiry) are polled through `RequeueAfter`.
 
 ## Commands
 Run from this directory:
@@ -46,22 +45,23 @@ Run from this directory:
 - `task test`: run unit tests.
 - `task cover`: run tests with coverage output.
 - `task build`: compile all packages.
-- `task generate`: regenerate `config/rbac/role.yaml` from the RBAC markers and the mocks from `.mockery.yaml`.
+- `task generate`: nothing to generate; kept so that the root `task generate` can fan out.
 - `task docker-build`: build the image (build context is the repository root).
 
 Run from the repository root:
 - `task verify-provider-operator`: lint, `go.mod` tidiness and license headers, as CI runs them.
 
 ## Code Conventions
-- Keep controller wiring in the controller package and provider behavior in subroutines.
+- Keep controller wiring in `provider_controller.go` and behavior in the `provider_reconcile_<step>.go` files; add a step as a new reconciler rather than growing an existing one.
+- Inject what tests cannot fake with a client (e.g. token minting, the clock) as a function field of the reconciler.
 - Add or update `_test.go` files together with behavior changes.
 - Keep logging structured and never log kubeconfigs, tokens or other secret contents.
-- Require published versions of `go.platform-mesh.io/apis`, `golang-commons` and `subroutines` in `go.mod`, with local `replace` directives for development.
+- Require published versions of `go.platform-mesh.io/apis` and `golang-commons` in `go.mod`, with local `replace` directives for development.
 
 ## Do Not
 - Edit generated files by hand.
 - Reuse `platform-mesh-operator`'s leader election ID; both operators run in the same namespace.
-- Treat changes to provider workspaces, scoped kubeconfigs or Flux deployments as low-risk local-only changes.
+- Treat changes to provider workspaces or scoped kubeconfigs as low-risk local-only changes.
 
 ## Hard Boundaries
 - Do not invent new local workflows when a `task` target already exists.
