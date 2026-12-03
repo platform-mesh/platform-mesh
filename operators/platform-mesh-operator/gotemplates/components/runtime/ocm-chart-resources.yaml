@@ -35,11 +35,7 @@ metadata:
   {{- end }}
 spec:
   componentRef:
-    {{- if (($config.ocm).component).name }}
-    name: {{ $config.ocm.component.name }}
-    {{- else }}
     name: {{ $values.ocm.component.name }}
-    {{- end }}
   resource:
     byReference:
       resource:
@@ -66,11 +62,7 @@ spec:
   ocmConfig:
     - kind: Repository
       apiVersion: delivery.ocm.software/v1alpha1
-      {{- if (($config.ocm).repo).name }}
-      name: {{ $config.ocm.repo.name }}
-      {{- else }}
       name: {{ $values.ocm.repo.name }}
-      {{- end }}
       namespace: {{ $.releaseNamespace }}
     - kind: Secret
       apiVersion: v1

@@ -793,49 +793,6 @@ func GetClientScheme() *runtime.Scheme {
 	return scheme
 }
 
-func GetDeploymentTechnologyFromProfile(ctx context.Context, cl ctrlruntimeclient.Client, inst *pmcorev1alpha1.PlatformMesh) (string, error) {
-	var configMapName, configMapNamespace string
-	if inst.Spec.ProfileConfigMap != nil {
-		configMapName = inst.Spec.ProfileConfigMap.Name
-		configMapNamespace = inst.Spec.ProfileConfigMap.Namespace
-		if configMapNamespace == "" {
-			configMapNamespace = inst.Namespace
-		}
-	} else {
-		configMapName = inst.Name + "-profile"
-		configMapNamespace = inst.Namespace
-	}
-
-	configMap := &corev1.ConfigMap{}
-	if err := cl.Get(ctx, types.NamespacedName{Name: configMapName, Namespace: configMapNamespace}, configMap); err != nil {
-		return "", fmt.Errorf("failed to get profile ConfigMap %s/%s: %w", configMapNamespace, configMapName, err)
-	}
-
-	profileYAML, ok := configMap.Data[profileConfigMapKey]
-	if !ok {
-		return "", fmt.Errorf("profile ConfigMap %s/%s does not contain key %s", configMapNamespace, configMapName, profileConfigMapKey)
-	}
-
-	var profile map[string]any
-	if err := yaml.Unmarshal([]byte(profileYAML), &profile); err != nil {
-		return "", fmt.Errorf("failed to parse profile YAML from ConfigMap %s/%s: %w", configMapNamespace, configMapName, err)
-	}
-
-	if infra, ok := profile["infra"].(map[string]any); ok {
-		if dt, ok := infra["deploymentTechnology"].(string); ok && dt != "" {
-			return strings.ToLower(dt), nil
-		}
-	}
-
-	if components, ok := profile["components"].(map[string]any); ok {
-		if dt, ok := components["deploymentTechnology"].(string); ok && dt != "" {
-			return strings.ToLower(dt), nil
-		}
-	}
-
-	return "fluxcd", nil
-}
-
 func getExternalKcpHost(inst *pmcorev1alpha1.PlatformMesh, cfg *config.OperatorConfig) string {
 	// If kcp-url is explicitly configured, use it
 	if cfg.KCP.Url != "" {

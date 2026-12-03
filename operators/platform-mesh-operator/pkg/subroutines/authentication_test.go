@@ -330,7 +330,7 @@ func Test_buildComponentsTemplateVars_OIDCAuthentication(t *testing.T) {
 		}, infra["values"])
 	})
 
-	t.Run("a service absent from the profile stays absent", func(t *testing.T) {
+	t.Run("a service absent from the profile receives authentication settings", func(t *testing.T) {
 		t.Parallel()
 
 		sub, inst := oidcTestInstance(t, `
@@ -341,10 +341,20 @@ components:
       enabled: true
       values: {}
 `)
+		inst.Spec.Services = &pmcorev1alpha1.ServicesConfiguration{
+			Portal: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+		}
 		services := servicesOf(t, sub, inst)
 
 		assert.Contains(t, services, "infra")
-		assert.NotContains(t, services, "portal")
+		portal, ok := services["portal"].(map[string]any)
+		require.True(t, ok, "portal is a map")
+		assert.Equal(t, true, portal["enabled"])
+		assert.Equal(t, map[string]any{
+			"default": map[string]any{
+				"discoveryUrl": "https://issuer.example/dex/.well-known/openid-configuration",
+			},
+		}, portal["values"].(map[string]any)["auth"])
 	})
 
 	t.Run("refused while Keycloak is not disabled", func(t *testing.T) {

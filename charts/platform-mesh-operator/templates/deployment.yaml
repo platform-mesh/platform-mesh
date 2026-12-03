@@ -29,6 +29,7 @@ spec:
         {{- include "common.healthAndReadiness" . | indent 8 }}
         args:
           - operator
+          - --deployment-technology={{ .Values.infra.deploymentTechnology }}
           - --gateway-class-name={{ .Values.gateway.className | default "traefik" }}
           {{- include "common.commonOperatorArgs" . | indent 8 }}
           {{- if .Values.ocm.enabled }}
