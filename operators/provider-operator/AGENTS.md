@@ -5,9 +5,9 @@
 - Read the org-wide [AGENTS.md](https://github.com/platform-mesh/.github/blob/main/AGENTS.md) for general conventions.
 
 ## Status
-- `ManagedProvider` is not reconciled here. platform-mesh-operator still runs that controller; the API is going away.
-- platform-mesh-operator still runs its own Provider controller in production. Never run both against the same kcp: both would reconcile every Provider.
-- `Provider.status.phase` is deprecated; this operator clears it. platform-mesh-operator's ManagedProvider flow still waits for it.
+- `ManagedProvider` is not reconciled here, and the API is going away. Where this operator runs, ManagedProviders are unsupported and platform-mesh-operator runs with `--controllers-managed-provider-enabled=false`.
+- platform-mesh-operator still runs its own Provider controller in production. Never run both against the same kcp: both would reconcile every Provider. Start platform-mesh-operator with `--controllers-provider-enabled=false` when deploying this operator.
+- `Provider.status.phase` is deprecated; this operator clears it.
 
 ## Core Principles
 - Keep changes small and local. Provider onboarding spans kcp workspaces, ServiceAccounts and credentials in other teams' workspaces.

@@ -47,13 +47,13 @@ don't know, and kcp's owner binding in new workspaces names the plain ServiceAcc
 
 ## Status
 
-- `ManagedProvider` is not reconciled here; platform-mesh-operator still runs that
-  controller, and the API is going away.
-- platform-mesh-operator also still runs a Provider controller. Don't run both against
-  the same kcp. With Tilt, `--with=provider-operator` switches off platform-mesh-operator's
-  Provider subroutines, but its Provider lifecycle still runs and writes conditions.
-- platform-mesh-operator's ManagedProvider controller waits for `Provider.status.phase` to be
-  `Ready`, which this operator does not set.
+- `ManagedProvider` is not reconciled here, and the API is going away. Where this operator
+  runs, ManagedProviders are not supported.
+- platform-mesh-operator still runs Provider and ManagedProvider controllers. When deploying
+  this operator, start platform-mesh-operator with `--controllers-provider-enabled=false` and
+  `--controllers-managed-provider-enabled=false` (its ManagedProvider flow waits for
+  `Provider.status.phase`, which this operator does not set). With Tilt,
+  `--with=provider-operator` does both.
 
 ## Getting started
 
