@@ -79,8 +79,10 @@ tests/e2e/portal/node_modules/
 tests/e2e/portal/*.png
 tests/node_modules/
 tests/test-results/
+*.pyc
 *.kubeconfig
 ocm/.ocmconfig
 /runtime-artifacts
 docs/deployment/migration-0.3/kcp-exports
 cmd/pm/.pm/
+AGENTS.md

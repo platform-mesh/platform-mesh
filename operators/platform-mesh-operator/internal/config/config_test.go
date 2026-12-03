@@ -21,6 +21,8 @@ import (
 
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
+
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 func TestNewOperatorConfig(t *testing.T) {
@@ -146,6 +148,81 @@ func TestOperatorConfigManagedProviderController(t *testing.T) {
 
 			assert.NoError(t, err)
 			assert.Equal(t, tc.expect, cfg.Controllers.ManagedProvider.Enabled, "ManagedProvider controller enabled")
+		})
+	}
+}
+
+func TestOperatorConfigIgnoredResourcesFlag(t *testing.T) {
+	cfg := NewOperatorConfig()
+	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	cfg.AddFlags(fs)
+
+	err := fs.Parse([]string{
+		"--subroutines-deployment-ignored-resources=path=root:orgs,group=openfga.platform-mesh.io,kind=Store,name=orgs",
+		"--subroutines-deployment-ignored-resources=kind=APIExport",
+	})
+	assert.NoError(t, err)
+
+	// Each flag value is one entry; its commas separate fields, not entries.
+	assert.Equal(t, []IgnoredResource{
+		{GroupVersionKind: schema.GroupVersionKind{Group: "openfga.platform-mesh.io", Kind: "Store"}, Path: "root:orgs", Name: "orgs"},
+		{GroupVersionKind: schema.GroupVersionKind{Kind: "APIExport"}},
+	}, cfg.Subroutines.Deployment.IgnoredResources)
+}
+
+func TestOperatorConfigIgnoredResourcesFlagUnset(t *testing.T) {
+	cfg := NewOperatorConfig()
+	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	cfg.AddFlags(fs)
+	assert.NoError(t, fs.Parse(nil))
+	assert.Empty(t, cfg.Subroutines.Deployment.IgnoredResources)
+}
+
+func TestOperatorConfigIgnoredResourcesFlagString(t *testing.T) {
+	cfg := NewOperatorConfig()
+	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	cfg.AddFlags(fs)
+
+	assert.NoError(t, fs.Parse([]string{
+		"--subroutines-deployment-ignored-resources= kind = Store , path=root:orgs",
+		"--subroutines-deployment-ignored-resources=version=v1alpha1",
+	}))
+
+	flag := fs.Lookup("subroutines-deployment-ignored-resources")
+	assert.Equal(t, "resourceSelector", flag.Value.Type())
+	assert.Equal(t, "path=root:orgs,kind=Store; version=v1alpha1", flag.Value.String())
+}
+
+func TestOperatorConfigIgnoredResourcesFlagInvalid(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+		err   string
+	}{
+		{name: "empty", value: "", err: "want key=value"},
+		{name: "whitespace", value: "  ", err: "want key=value"},
+		{name: "unknown field", value: "knd=Store", err: `unknown field "knd"`},
+		{name: "typo next to a valid field", value: "path=root:orgs,knd=Store", err: `unknown field "knd"`},
+		{name: "missing value", value: "path=root:orgs,kind=", err: "want key=value"},
+		{name: "missing equals", value: "path=root:orgs,Store", err: "want key=value"},
+		{name: "empty field", value: "path=root:orgs,,kind=Store", err: "want key=value"},
+		{name: "repeated field", value: "kind=Store,kind=APIExport", err: `field "kind" repeated`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := NewOperatorConfig()
+			fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+			cfg.AddFlags(fs)
+
+			err := fs.Parse([]string{
+				"--subroutines-deployment-ignored-resources=kind=APIExport",
+				"--subroutines-deployment-ignored-resources=" + tt.value,
+			})
+			assert.ErrorContains(t, err, tt.err)
+			// The earlier valid entry stays; the invalid one adds nothing.
+			assert.Equal(t, []IgnoredResource{
+				{GroupVersionKind: schema.GroupVersionKind{Kind: "APIExport"}},
+			}, cfg.Subroutines.Deployment.IgnoredResources)
 		})
 	}
 }

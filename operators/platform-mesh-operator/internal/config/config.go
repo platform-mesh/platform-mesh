@@ -17,6 +17,7 @@ limitations under the License.
 package config
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -239,12 +240,9 @@ func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.Subroutines.Deployment.AuthorizationWebhookSecretCAName, "authorization-webhook-secret-ca-name", c.Subroutines.Deployment.AuthorizationWebhookSecretCAName, "Authorization webhook CA secret name")
 	fs.BoolVar(&c.Subroutines.Deployment.EnableIstio, "subroutines-deployment-enable-istio", c.Subroutines.Deployment.EnableIstio, "Enable Istio integration in deployment subroutine")
 
-	var ignoredResourcesRaw []string
-	fs.StringSliceVar(&ignoredResourcesRaw, "subroutines-deployment-ignored-resources", nil,
-		"Resources the operator will not apply, as a comma-separated list of path=<p>,group=<g>,version=<v>,kind=<k>,name=<n> entries (all fields optional)")
-	if fs.Changed("subroutines-deployment-ignored-resources") {
-		c.Subroutines.Deployment.IgnoredResources = ParseIgnoredResources(ignoredResourcesRaw)
-	}
+	fs.Var(&ignoredResourcesValue{target: &c.Subroutines.Deployment.IgnoredResources},
+		"subroutines-deployment-ignored-resources",
+		"A resource the operator will not apply, as path=<p>,group=<g>,version=<v>,kind=<k>,name=<n> (set at least one field; an unset field matches any value). Repeat the flag for more resources.")
 
 	fs.BoolVar(&c.Subroutines.KcpSetup.Enabled, "subroutines-kcp-setup-enabled", c.Subroutines.KcpSetup.Enabled, "Enable KCP setup subroutine")
 	fs.StringVar(&c.Subroutines.KcpSetup.DomainCertificateCASecretName, "domain-certificate-ca-secret-name", c.Subroutines.KcpSetup.DomainCertificateCASecretName, "Domain certificate secret name")
@@ -291,31 +289,80 @@ func NewProvidersConfig() ProvidersConfig {
 	}
 }
 
-// ParseIgnoredResources converts a slice of "path=<p>,group=<g>,version=<v>,kind=<k>,name=<n>"
-// strings into IgnoredResource entries. Unknown keys are silently ignored.
-func ParseIgnoredResources(raw []string) []IgnoredResource {
-	result := make([]IgnoredResource, 0, len(raw))
-	for _, entry := range raw {
-		var ir IgnoredResource
-		for _, part := range strings.Split(entry, ",") {
-			kv := strings.SplitN(strings.TrimSpace(part), "=", 2)
-			if len(kv) != 2 {
-				continue
-			}
-			switch strings.TrimSpace(kv[0]) {
-			case "path":
-				ir.Path = strings.TrimSpace(kv[1])
-			case "group":
-				ir.Group = strings.TrimSpace(kv[1])
-			case "version":
-				ir.Version = strings.TrimSpace(kv[1])
-			case "kind":
-				ir.Kind = strings.TrimSpace(kv[1])
-			case "name":
-				ir.Name = strings.TrimSpace(kv[1])
-			}
-		}
-		result = append(result, ir)
+// ignoredResourcesValue parses each flag value into one IgnoredResource as the flag
+// is set. The commas of a value separate its fields, so a value is never split into
+// several entries that would each match more resources.
+type ignoredResourcesValue struct {
+	target *[]IgnoredResource
+}
+
+func (v *ignoredResourcesValue) String() string {
+	if v.target == nil {
+		return ""
 	}
-	return result
+	entries := make([]string, 0, len(*v.target))
+	for _, ir := range *v.target {
+		entries = append(entries, ir.String())
+	}
+	return strings.Join(entries, "; ")
+}
+
+func (v *ignoredResourcesValue) Set(value string) error {
+	ir, err := parseIgnoredResource(value)
+	if err != nil {
+		return err
+	}
+	*v.target = append(*v.target, ir)
+	return nil
+}
+
+func (v *ignoredResourcesValue) Type() string { return "resourceSelector" }
+
+// String renders the entry in the flag format, with the set fields only.
+func (ir IgnoredResource) String() string {
+	fields := []struct{ key, value string }{
+		{"path", ir.Path}, {"group", ir.Group}, {"version", ir.Version}, {"kind", ir.Kind}, {"name", ir.Name},
+	}
+	parts := make([]string, 0, len(fields))
+	for _, f := range fields {
+		if f.value != "" {
+			parts = append(parts, f.key+"="+f.value)
+		}
+	}
+	return strings.Join(parts, ",")
+}
+
+// parseIgnoredResource parses one "path=<p>,group=<g>,version=<v>,kind=<k>,name=<n>"
+// value. An empty field matches any value, so a value must set at least one field,
+// and a malformed, unknown, empty or repeated field is an error: a typo must not
+// widen the entry until it matches every resource.
+func parseIgnoredResource(value string) (IgnoredResource, error) {
+	var ir IgnoredResource
+	seen := map[string]bool{}
+	for _, part := range strings.Split(value, ",") {
+		key, val, ok := strings.Cut(strings.TrimSpace(part), "=")
+		key, val = strings.TrimSpace(key), strings.TrimSpace(val)
+		if !ok || key == "" || val == "" {
+			return IgnoredResource{}, fmt.Errorf("invalid field %q in %q: want key=value", part, value)
+		}
+		if seen[key] {
+			return IgnoredResource{}, fmt.Errorf("field %q repeated in %q", key, value)
+		}
+		seen[key] = true
+		switch key {
+		case "path":
+			ir.Path = val
+		case "group":
+			ir.Group = val
+		case "version":
+			ir.Version = val
+		case "kind":
+			ir.Kind = val
+		case "name":
+			ir.Name = val
+		default:
+			return IgnoredResource{}, fmt.Errorf("unknown field %q in %q: want path, group, version, kind or name", key, value)
+		}
+	}
+	return ir, nil
 }
