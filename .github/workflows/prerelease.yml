@@ -40,9 +40,9 @@ on:
         description: "Optional components (ocm/components.yaml) to leave out, e.g. terminal-controller-manager; separated by commas without spaces"
         required: false
         type: string
-  # Uncomment for a nightly build of main.
-  # schedule:
-  #   - cron: '0 3 * * *'
+  # Build a pre-release every monday morning off of main.
+  schedule:
+    - cron: '0 3 * * 1'
 
 permissions:
   contents: read
@@ -102,3 +102,32 @@ jobs:
       version: ${{ needs.version.outputs.version }}
       ref: ${{ needs.version.outputs.sha }}
       skip-components: ${{ inputs.skip-components }}
+
+  report-failure:
+    needs:
+      - version
+      - publish
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      issues: write # to create the ticket
+    steps:
+      - name: Create issue for failed weekly prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT_SHA: ${{ github.sha }}
+          VERSION_RESULT: ${{ needs.version.result }}
+          PUBLISH_RESULT: ${{ needs.publish.result }}
+        run: |
+          gh issue create --repo "$GH_REPO" \
+            --title "Weekly prerelease failed (run $RUN_NUMBER)" \
+            --body "Weekly scheduled prerelease failed.
+
+          Run: $RUN_URL
+          Commit: $COMMIT_SHA
+          Version job: $VERSION_RESULT
+          Publish job: $PUBLISH_RESULT"
