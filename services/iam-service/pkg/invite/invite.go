@@ -24,6 +24,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/mail"
+	"strings"
 
 	pmkeycloakv1alpha1 "go.platform-mesh.io/apis/keycloak/v1alpha1"
 	"go.platform-mesh.io/golang-commons/errors"
@@ -75,6 +76,9 @@ func WorkspacePath(rctx graph.ResourceContext) string {
 
 // EnsureInvited checks if a user exists in the IDM system and creates an Invite if not.
 func (i *Inviter) EnsureInvited(ctx context.Context, userEmail string, rctx graph.ResourceContext) error {
+	if strings.TrimSpace(userEmail) == "" {
+		return fmt.Errorf("invite email is required")
+	}
 	log := logger.LoadLoggerFromContext(ctx).MustChildLoggerWithAttributes("email", sanitizeUserID(userEmail))
 
 	usr, err := i.idm.UserByMail(ctx, userEmail)
@@ -88,6 +92,9 @@ func (i *Inviter) EnsureInvited(ctx context.Context, userEmail string, rctx grap
 
 	log.Debug().Msg("User not found in IDM system, will create Invite")
 
+	if i.clients == nil {
+		return fmt.Errorf("invitations are unavailable without an identity provider")
+	}
 	path := WorkspacePath(rctx)
 	wsClient, err := i.clients.New(ctx, multicluster.ClusterName(path))
 	if err != nil {
@@ -107,6 +114,9 @@ func CreateIfNotExists(ctx context.Context, wsClient ctrlruntimeclient.Client, u
 		return errors.Wrap(err, "invalid email format for %s", sanitizeUserID(userEmail))
 	}
 
+	if strings.TrimSpace(userEmail) == "" {
+		return fmt.Errorf("invite email is required")
+	}
 	log := logger.LoadLoggerFromContext(ctx).MustChildLoggerWithAttributes("email", sanitizeUserID(userEmail))
 
 	// Check if an Invite already exists for this email using label selector

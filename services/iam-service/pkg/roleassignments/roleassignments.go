@@ -14,22 +14,23 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package grants implements role management on top of AuthorizationGrant
-// resources. A grant lives in the account workspace it governs and is
+// Package roleassignments implements role management on top of RoleAssignment
+// resources. An assignment lives in the account workspace it governs and is
 // projected into the configured authorization backend (Kubernetes RBAC or
 // OpenFGA) by the authorization controller, so iam-service no longer writes
 // to an authorization engine directly.
-package grants
+package roleassignments
 
 import (
 	"context"
 	"crypto/sha256"
 	"fmt"
 	"slices"
+	"strings"
 
 	"go.opentelemetry.io/otel"
 
-	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
 	"go.platform-mesh.io/golang-commons/errors"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/iam-service/pkg/graph"
@@ -43,28 +44,33 @@ import (
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 )
 
-// ManagedByLabel marks grants created by iam-service.
+// ManagedByLabel marks assignments created by iam-service.
 const ManagedByLabel = "authz.platform-mesh.io/managed-by"
 
-// ErrUnsupportedResource is returned for resources other than Accounts. Grants
+// ErrUnsupportedResource is returned for resources other than Accounts. Assignments
 // govern a whole account workspace; namespace-level roles are not modelled.
-var ErrUnsupportedResource = fmt.Errorf("the grants access backend manages roles on core.platform-mesh.io Accounts only")
+var ErrUnsupportedResource = fmt.Errorf("the role assignment backend manages roles on core.platform-mesh.io Accounts only")
 
-// Service manages roles as AuthorizationGrants.
+// Service manages roles as RoleAssignments.
 type Service struct {
 	clients        workspace.ClientFactory
 	rolesRetriever roles.RolesRetriever
 	inviter        *invite.Inviter
 }
 
-// New returns a grant-backed role service.
+// New returns an assignment-backed role service.
 func New(clients workspace.ClientFactory, idm invite.IDMUserChecker, rolesRetriever roles.RolesRetriever) *Service {
-	return &Service{clients: clients, rolesRetriever: rolesRetriever, inviter: invite.New(clients, idm)}
+	return NewWithInviteClients(clients, clients, idm, rolesRetriever)
 }
 
-// GrantName returns the deterministic name of the grant for a user and role,
+// NewWithInviteClients routes writes through the export serving each resource.
+func NewWithInviteClients(clients, inviteClients workspace.ClientFactory, idm invite.IDMUserChecker, rolesRetriever roles.RolesRetriever) *Service {
+	return &Service{clients: clients, rolesRetriever: rolesRetriever, inviter: invite.New(inviteClients, idm)}
+}
+
+// AssignmentName returns the deterministic name of the assignment for a user and role,
 // so that repeated assignments are idempotent.
-func GrantName(role, user string) string {
+func AssignmentName(role, user string) string {
 	return fmt.Sprintf("%s-%x", role, sha256.Sum256([]byte(user)))[:len(role)+1+16]
 }
 
@@ -96,20 +102,20 @@ func (s *Service) roleDefinitions(rctx graph.ResourceContext) (map[string]roles.
 	return byID, roles.GetAvailableRoleIDs(definitions), nil
 }
 
-// activeGrants lists grants in the account workspace that are not being revoked.
-func activeGrants(ctx context.Context, c ctrlruntimeclient.Client) ([]pmcorev1alpha1.AuthorizationGrant, error) {
-	var list pmcorev1alpha1.AuthorizationGrantList
+// activeAssignments lists assignments in the account workspace that are not being revoked.
+func activeAssignments(ctx context.Context, c ctrlruntimeclient.Client) ([]pmauthorizationv1alpha1.RoleAssignment, error) {
+	var list pmauthorizationv1alpha1.RoleAssignmentList
 	if err := c.List(ctx, &list); err != nil {
-		return nil, errors.Wrap(err, "failed to list AuthorizationGrants")
+		return nil, errors.Wrap(err, "failed to list RoleAssignments")
 	}
-	return slices.DeleteFunc(list.Items, func(g pmcorev1alpha1.AuthorizationGrant) bool {
+	return slices.DeleteFunc(list.Items, func(g pmauthorizationv1alpha1.RoleAssignment) bool {
 		return !g.DeletionTimestamp.IsZero() || g.Spec.Subject.Kind != "User"
 	}), nil
 }
 
 // GetRoles returns the roles that can be assigned on the resource.
 func (s *Service) GetRoles(ctx context.Context, rctx graph.ResourceContext) ([]*graph.Role, error) {
-	_, span := otel.GetTracerProvider().Tracer("").Start(ctx, "grants.GetRoles")
+	_, span := otel.GetTracerProvider().Tracer("").Start(ctx, "roleassignments.GetRoles")
 	defer span.End()
 	definitions, err := s.rolesRetriever.GetRoleDefinitions(rctx)
 	if err != nil { // coverage-ignore
@@ -122,10 +128,10 @@ func (s *Service) GetRoles(ctx context.Context, rctx graph.ResourceContext) ([]*
 	return result, nil
 }
 
-// ListUsers returns the users holding a grant in the account workspace,
+// ListUsers returns the users holding an assignment in the account workspace,
 // limited to roleFilters when given.
 func (s *Service) ListUsers(ctx context.Context, rctx graph.ResourceContext, roleFilters []string) ([]*graph.UserRoles, error) {
-	ctx, span := otel.GetTracerProvider().Tracer("").Start(ctx, "grants.ListUsers")
+	ctx, span := otel.GetTracerProvider().Tracer("").Start(ctx, "roleassignments.ListUsers")
 	defer span.End()
 	if err := supported(rctx); err != nil {
 		return nil, err
@@ -138,13 +144,13 @@ func (s *Service) ListUsers(ctx context.Context, rctx graph.ResourceContext, rol
 	if err != nil {
 		return nil, err
 	}
-	grants, err := activeGrants(ctx, c)
+	assignments, err := activeAssignments(ctx, c)
 	if err != nil {
 		return nil, err
 	}
 	rolesByUser := map[string][]string{}
 	var users []string
-	for _, g := range grants {
+	for _, g := range assignments {
 		role, user := g.Spec.RoleRef, g.Spec.Subject.Name
 		if !slices.Contains(available, role) || (len(roleFilters) > 0 && !slices.Contains(roleFilters, role)) {
 			continue
@@ -178,11 +184,11 @@ func (s *Service) CountUsersForRole(ctx context.Context, rctx graph.ResourceCont
 	return len(users), nil
 }
 
-// AssignRolesToUsers creates one grant per user and role. Invited users are
+// AssignRolesToUsers creates one assignment per user and role. Invited users are
 // first invited through the identity provider, then granted by email.
 func (s *Service) AssignRolesToUsers(ctx context.Context, rctx graph.ResourceContext, changes []*graph.UserRoleChange, invites []*graph.InviteInput) (*graph.RoleAssignmentResult, error) {
 	log := logger.LoadLoggerFromContext(ctx).MustChildLoggerWithAttributes("group", rctx.Group, "kind", rctx.Kind)
-	ctx, span := otel.GetTracerProvider().Tracer("").Start(ctx, "grants.AssignRolesToUsers")
+	ctx, span := otel.GetTracerProvider().Tracer("").Start(ctx, "roleassignments.AssignRolesToUsers")
 	defer span.End()
 	if err := supported(rctx); err != nil {
 		return nil, err
@@ -195,7 +201,7 @@ func (s *Service) AssignRolesToUsers(ctx context.Context, rctx graph.ResourceCon
 	if err != nil {
 		return nil, err
 	}
-	existing, err := activeGrants(ctx, c)
+	existing, err := activeAssignments(ctx, c)
 	if err != nil {
 		return nil, err
 	}
@@ -204,6 +210,10 @@ func (s *Service) AssignRolesToUsers(ctx context.Context, rctx graph.ResourceCon
 	var wanted []assignment
 	var errs []string
 	for _, inv := range invites {
+		if strings.TrimSpace(inv.Email) == "" {
+			errs = append(errs, "invite email is required")
+			continue
+		}
 		if err := s.inviter.EnsureInvited(ctx, inv.Email, rctx); err != nil {
 			errs = append(errs, fmt.Sprintf("failed to create invite for user '%s': %v", sanitizeUserID(inv.Email), err))
 			log.Warn().Err(err).Msg("Failed to create Invite for user, continuing with role assignment")
@@ -224,38 +234,41 @@ func (s *Service) AssignRolesToUsers(ctx context.Context, rctx graph.ResourceCon
 			errs = append(errs, fmt.Sprintf("role '%s' is not allowed for user '%s'. Only roles %v are permitted", a.role, sanitizeUserID(a.user), available))
 			continue
 		}
-		if slices.ContainsFunc(existing, func(g pmcorev1alpha1.AuthorizationGrant) bool {
+		if slices.ContainsFunc(existing, func(g pmauthorizationv1alpha1.RoleAssignment) bool {
 			return g.Spec.Subject.Name == a.user && g.Spec.RoleRef == a.role
 		}) {
 			log.Info().Str("role", a.role).Msg("Role already granted, skipping")
 			continue
 		}
-		grant := &pmcorev1alpha1.AuthorizationGrant{
-			ObjectMeta: metav1.ObjectMeta{Name: GrantName(a.role, a.user), Labels: map[string]string{ManagedByLabel: "iam-service"}},
-			Spec: pmcorev1alpha1.AuthorizationGrantSpec{
-				Subject: pmcorev1alpha1.GrantSubject{Kind: "User", Name: a.user},
+		assignment := &pmauthorizationv1alpha1.RoleAssignment{
+			ObjectMeta: metav1.ObjectMeta{Name: AssignmentName(a.role, a.user), Labels: map[string]string{ManagedByLabel: "iam-service"}},
+			Spec: pmauthorizationv1alpha1.RoleAssignmentSpec{
+				Subject: pmauthorizationv1alpha1.RoleAssignmentSubject{Kind: "User", Name: a.user},
 				RoleRef: a.role,
 			},
 		}
-		if err := c.Create(ctx, grant); err != nil {
+		if err := c.Create(ctx, assignment); err != nil {
 			if apierrors.IsAlreadyExists(err) {
-				continue
+				var current pmauthorizationv1alpha1.RoleAssignment
+				if getErr := c.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(assignment), &current); getErr == nil && current.DeletionTimestamp.IsZero() && current.Spec == assignment.Spec {
+					continue
+				}
 			}
 			errs = append(errs, fmt.Sprintf("failed to assign role '%s' to user '%s': %v", a.role, sanitizeUserID(a.user), err))
-			log.Error().Err(err).Str("role", a.role).Msg("Failed to create AuthorizationGrant")
+			log.Error().Err(err).Str("role", a.role).Msg("Failed to create RoleAssignment")
 			continue
 		}
-		existing = append(existing, *grant)
+		existing = append(existing, *assignment)
 		assigned++
 	}
 	return &graph.RoleAssignmentResult{Success: len(errs) == 0, Errors: errs, AssignedCount: assigned}, nil
 }
 
-// RemoveRole deletes every grant of the role to the user, including the
-// creator grant published by the account operator.
+// RemoveRole deletes every assignment of the role to the user, including the
+// creator assignment published by the account operator.
 func (s *Service) RemoveRole(ctx context.Context, rctx graph.ResourceContext, input graph.RemoveRoleInput) (*graph.RoleRemovalResult, error) {
 	log := logger.LoadLoggerFromContext(ctx).MustChildLoggerWithAttributes("group", rctx.Group, "kind", rctx.Kind)
-	ctx, span := otel.GetTracerProvider().Tracer("").Start(ctx, "grants.RemoveRole")
+	ctx, span := otel.GetTracerProvider().Tracer("").Start(ctx, "roleassignments.RemoveRole")
 	defer span.End()
 	if err := supported(rctx); err != nil {
 		return nil, err
@@ -273,19 +286,19 @@ func (s *Service) RemoveRole(ctx context.Context, rctx graph.ResourceContext, in
 	if err != nil {
 		return nil, err
 	}
-	grants, err := activeGrants(ctx, c)
+	assignments, err := activeAssignments(ctx, c)
 	if err != nil {
 		msg := err.Error()
 		return &graph.RoleRemovalResult{Success: false, Error: &msg}, nil
 	}
 	wasAssigned := false
-	for i := range grants {
-		g := &grants[i]
+	for i := range assignments {
+		g := &assignments[i]
 		if g.Spec.Subject.Name != input.UserID || g.Spec.RoleRef != input.Role {
 			continue
 		}
 		wasAssigned = true
-		if err := c.Delete(ctx, g); ctrlruntimeclient.IgnoreNotFound(err) != nil {
+		if err := c.Delete(ctx, g, ctrlruntimeclient.Preconditions{UID: &g.UID}); ctrlruntimeclient.IgnoreNotFound(err) != nil {
 			msg := fmt.Sprintf("failed to remove role '%s' from user '%s': %v", input.Role, sanitizeUserID(input.UserID), err)
 			return &graph.RoleRemovalResult{Success: false, Error: &msg, WasAssigned: true}, nil
 		}

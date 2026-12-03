@@ -124,3 +124,12 @@ func TestCreateIfNotExistsIsIdempotent(t *testing.T) {
 	require.Len(t, list.Items, 1)
 	require.Equal(t, invite.EmailToLabelValue("a@example.com"), list.Items[0].Labels[invite.EmailHashLabel])
 }
+
+func TestInviteWithoutClientFactory(t *testing.T) {
+	for _, email := range []string{"", "  ", "unknown@example.com"} {
+		t.Run(email, func(t *testing.T) {
+			err := invite.New(nil, idm{}).EnsureInvited(testContext(t), email, graph.ResourceContext{})
+			require.Error(t, err)
+		})
+	}
+}

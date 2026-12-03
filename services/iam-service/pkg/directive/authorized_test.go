@@ -48,10 +48,12 @@ import (
 const testAuthHeader = "Bearer test-token"
 
 type mockWSClient struct {
-	client ctrlruntimeclient.Client
+	client    ctrlruntimeclient.Client
+	requested multicluster.ClusterName
 }
 
-func (m *mockWSClient) New(_ context.Context, _ multicluster.ClusterName) (ctrlruntimeclient.Client, error) {
+func (m *mockWSClient) New(_ context.Context, name multicluster.ClusterName) (ctrlruntimeclient.Client, error) {
+	m.requested = name
 	return m.client, nil
 }
 
@@ -157,7 +159,9 @@ func TestAuthorized_HappyPath(t *testing.T) {
 	reviewer := &recordingReviewer{allowed: true}
 
 	// Create directive
-	directive := NewAuthorizedDirectiveWithReviewer(accountInfoRetriever, wsClient, reviewer.review, log)
+	directClient := &mockWSClient{}
+	directive := NewAuthorizedDirective(accountInfoRetriever, directClient, wsClient, nil, log)
+	directive.ssar = reviewer.review
 
 	// Setup context with WebToken + auth header
 	ctx = withAuth(ctx)
@@ -207,6 +211,8 @@ func TestAuthorized_HappyPath(t *testing.T) {
 	// caller's auth header and the permission carried as the verb.
 	assert.Equal(t, 1, reviewer.calls)
 	assert.Equal(t, "root:orgs:test", reviewer.gotWorkspace)
+	assert.Empty(t, directClient.requested)
+	assert.Equal(t, multicluster.ClusterName("generated-cluster-456"), wsClient.requested)
 	assert.Equal(t, testAuthHeader, reviewer.gotAuthHeader)
 	require.NotNil(t, reviewer.gotAttrs)
 	assert.Equal(t, "get_iam_roles", reviewer.gotAttrs.Verb)
@@ -814,7 +820,7 @@ func TestTestIfResourceExists(t *testing.T) {
 					Namespace: ptr.To("test-namespace"),
 				},
 			},
-			expectedError: "failed to get GVR for resource",
+			expectedError: "failed to resolve resource kind",
 		},
 	}
 

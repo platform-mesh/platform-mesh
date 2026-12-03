@@ -203,7 +203,7 @@ Paths below are relative to the monorepo root.
 | [Account reconciliation](../../../operators/account-operator/internal/controller/account_controller.go) and [creator intent](../../../operators/account-operator/pkg/subroutines/authorizationintent/authorization_intent.go) | The opt-in final step publishes the creator grant into the account workspace. Finalization runs in reverse order, so grants are revoked while the workspace exists. |
 | [Projector command](cmd/authz.go), [grant controller](internal/authz/controller.go) and [reconciler](internal/authz/reconcile.go) | The standalone process watches grants across workspaces, applies them and writes status. |
 | [RBAC rules](internal/authz/rbac.go), [OpenFGA model](internal/authz/fga.go) and [check webhook](internal/authz/webhook.go) | Two implementations of the same role catalog. Only the OpenFGA profile serves a check webhook. |
-| [iam-service grants backend](../../../services/iam-service/pkg/grants/grants.go) | `--access-backend=roleassignments` stores role assignments as grants; invitations are shared with the FGA backend. |
+| [iam-service role assignment backend](../../../services/iam-service/pkg/roleassignments/roleassignments.go) | `--access-backend=roleassignments` writes RoleAssignment resources; invitations are shared with the FGA backend. |
 | [Provider binding rules](internal/authz/policy.go) | Exact workspace paths determine eligibility to bind a provider export. |
 | [Tilt groups](../../tilt/groups.Tiltfile) and [PoC components](../../tilt/components/authz-poc/Tiltfile) | The baseline selects the upstream OpenFGA operator and webhook. The two experimental groups select the standalone projector. |
 | [Validation runner](internal/authz/validation.go) and [scenarios](cases-openfga.json) | Compare the API response with the access review and record the result for each scenario. |
@@ -271,7 +271,7 @@ existing installation.
 | iam-service's grants backend manages Account roles only.         | Namespace-level roles return an error on that backend.                                                                          |
 | Only exact APIExportPolicy paths are projected.                  | Wildcard policies from a broader implementation cannot be used unchanged.                                                       |
 | The PoC uses a dedicated FGA store/model or new native bindings. | Existing FGA tuples are not imported. Backend replacement for a live installation needs migration work.                         |
-| UI services and Keycloak are omitted from the intent profiles.   | The iam-service grants backend is unit-tested, not deployed in these profiles.                                                  |
+| UI services and Keycloak are omitted from the intent profiles.   | The iam-service role assignment backend is unit-tested, not deployed in these profiles.                                                  |
 
 What we have decoupled is the **account authorization write path**: the account
 lifecycle and, with the grants backend, iam-service publish intent instead of

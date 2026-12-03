@@ -28,11 +28,11 @@ import (
 	"go.platform-mesh.io/iam-service/pkg/config"
 	"go.platform-mesh.io/iam-service/pkg/fga"
 	"go.platform-mesh.io/iam-service/pkg/fga/mocks"
-	"go.platform-mesh.io/iam-service/pkg/grants"
 	"go.platform-mesh.io/iam-service/pkg/graph"
 	"go.platform-mesh.io/iam-service/pkg/keycloak"
 	"go.platform-mesh.io/iam-service/pkg/pager"
 	"go.platform-mesh.io/iam-service/pkg/resolver"
+	"go.platform-mesh.io/iam-service/pkg/roleassignments"
 	"go.platform-mesh.io/iam-service/pkg/roles"
 	"go.platform-mesh.io/iam-service/pkg/sorter"
 
@@ -332,7 +332,7 @@ func TestNewResolverServiceSelectsAccessBackend(t *testing.T) {
 		check   func(AccessBackend) bool
 	}{
 		{config.AccessBackendFGA, func(b AccessBackend) bool { _, ok := b.(*fga.Service); return ok }},
-		{config.AccessBackendRoleAssignments, func(b AccessBackend) bool { _, ok := b.(*grants.Service); return ok }},
+		{config.AccessBackendRoleAssignments, func(b AccessBackend) bool { _, ok := b.(*roleassignments.Service); return ok }},
 	} {
 		t.Run(test.backend, func(t *testing.T) {
 			cfg := config.NewServiceConfig()

@@ -24,13 +24,13 @@ import (
 	pmcontext "go.platform-mesh.io/golang-commons/context"
 	"go.platform-mesh.io/iam-service/pkg/config"
 	"go.platform-mesh.io/iam-service/pkg/fga"
-	"go.platform-mesh.io/iam-service/pkg/grants"
 	"go.platform-mesh.io/iam-service/pkg/graph"
 	"go.platform-mesh.io/iam-service/pkg/idm"
 	"go.platform-mesh.io/iam-service/pkg/pager"
 	"go.platform-mesh.io/iam-service/pkg/resolver/api"
 	serrors "go.platform-mesh.io/iam-service/pkg/resolver/errors"
 	"go.platform-mesh.io/iam-service/pkg/resolver/transformer"
+	"go.platform-mesh.io/iam-service/pkg/roleassignments"
 	"go.platform-mesh.io/iam-service/pkg/roles"
 	"go.platform-mesh.io/iam-service/pkg/sorter"
 	"go.platform-mesh.io/iam-service/pkg/workspace"
@@ -43,7 +43,7 @@ var _ api.ResolverService = (*Service)(nil)
 const ownerRoleID = "owner"
 
 // AccessBackend stores role assignments. The fga backend writes OpenFGA
-// tuples directly; the grants backend writes AuthorizationGrants, which the
+// tuples directly; the role assignment backend writes RoleAssignments, which the
 // authorization controller projects into RBAC or OpenFGA.
 type AccessBackend interface {
 	GetRoles(ctx context.Context, rctx graph.ResourceContext) ([]*graph.Role, error)
@@ -55,7 +55,7 @@ type AccessBackend interface {
 
 var (
 	_ AccessBackend = (*fga.Service)(nil)
-	_ AccessBackend = (*grants.Service)(nil)
+	_ AccessBackend = (*roleassignments.Service)(nil)
 )
 
 type Service struct {
@@ -168,10 +168,15 @@ func (s *Service) Roles(ctx context.Context, context graph.ResourceContext) ([]*
 }
 
 func NewResolverService(fgaClient openfgav1.OpenFGAServiceClient, userDirectory idm.UserDirectory, cfg *config.ServiceConfig, mgr mcmanager.Manager, rolesRetriever roles.RolesRetriever) *Service {
+	clients := workspace.NewClientFactory(mgr)
+	return NewResolverServiceWithClients(fgaClient, userDirectory, cfg, mgr, rolesRetriever, clients, clients)
+}
+
+func NewResolverServiceWithClients(fgaClient openfgav1.OpenFGAServiceClient, userDirectory idm.UserDirectory, cfg *config.ServiceConfig, mgr mcmanager.Manager, rolesRetriever roles.RolesRetriever, assignmentClients, inviteClients workspace.ClientFactory) *Service {
 	wsClientFactory := workspace.NewClientFactory(mgr)
 	var access AccessBackend
 	if cfg.AccessBackend == config.AccessBackendRoleAssignments {
-		access = grants.New(wsClientFactory, userDirectory, rolesRetriever)
+		access = roleassignments.NewWithInviteClients(assignmentClients, inviteClients, userDirectory, rolesRetriever)
 	} else {
 		access = fga.New(fgaClient, cfg, wsClientFactory, userDirectory, rolesRetriever)
 	}
