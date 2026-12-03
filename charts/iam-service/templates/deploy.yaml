@@ -11,6 +11,9 @@ metadata:
   labels:
     app: {{ include "common.entity.name" . }}
 spec:
+  {{- with include "common.replicas" . }}
+  {{- . | nindent 2 }}
+  {{- end }}
   selector:
     matchLabels:
       app: {{ include "common.entity.name" . }}
@@ -20,6 +23,9 @@ spec:
         app: {{ include "common.entity.name" . }}
     spec:
       serviceAccountName: {{ include "common.entity.name" . }}
+      {{- with include "common.podPlacement" . }}
+      {{- . | nindent 6 }}
+      {{- end }}
       {{- include "common.imagePullSecret" . | indent 6}}
       containers:
       - name: {{ include "common.entity.name" . }}

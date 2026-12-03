@@ -195,3 +195,76 @@ securityContext:
 {{- end -}}
 {{- printf "%s%s%s" (include "common.image.name" .) $sep $term -}}
 {{- end }}
+
+{{- /*
+common.replicas renders "replicas: <n>" when deployment.replicas is set,
+including 0, and nothing otherwise. Use it with "with" and nindent, so that
+an unset value does not change the rendered manifest.
+*/ -}}
+{{- define "common.replicas" -}}
+{{- $deployment := .Values.deployment | default dict -}}
+{{- if and (hasKey $deployment "replicas") (not (kindIs "invalid" $deployment.replicas)) -}}
+replicas: {{ $deployment.replicas }}
+{{- end -}}
+{{- end }}
+
+{{- /*
+common.podPlacement renders the pod affinity and topologySpreadConstraints
+from deployment.affinity and deployment.topologySpreadConstraints, and
+nothing when both are unset.
+*/ -}}
+{{- define "common.podPlacement" -}}
+{{- $deployment := .Values.deployment | default dict -}}
+{{- with $deployment.affinity }}
+affinity:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with $deployment.topologySpreadConstraints }}
+topologySpreadConstraints:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end }}
+
+{{- /*
+common.podDisruptionBudget renders a PodDisruptionBudget for the pods of the
+chart when deployment.podDisruptionBudget.enabled is true and
+deployment.replicas is 2 or more. An unset deployment.replicas counts as 1:
+a budget for a single pod would block every voluntary eviction, so none is
+rendered. Set minAvailable or maxUnavailable, not both. With neither,
+minAvailable is 1.
+*/ -}}
+{{- define "common.podDisruptionBudget" -}}
+{{- $deployment := .Values.deployment | default dict -}}
+{{- $pdb := $deployment.podDisruptionBudget | default dict -}}
+{{- $hasMin := and (hasKey $pdb "minAvailable") (not (kindIs "invalid" $pdb.minAvailable)) -}}
+{{- $hasMax := and (hasKey $pdb "maxUnavailable") (not (kindIs "invalid" $pdb.maxUnavailable)) -}}
+{{- $replicas := 1 -}}
+{{- if and (hasKey $deployment "replicas") (not (kindIs "invalid" $deployment.replicas)) -}}
+{{- $replicas = int $deployment.replicas -}}
+{{- end -}}
+{{- if $pdb.enabled }}
+{{- if and $hasMin $hasMax }}
+{{- fail "deployment.podDisruptionBudget: set minAvailable or maxUnavailable, not both" }}
+{{- end }}
+{{- if ge $replicas 2 }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "common.entity.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: {{ include "common.entity.name" . }}
+spec:
+  {{- if $hasMax }}
+  maxUnavailable: {{ $pdb.maxUnavailable }}
+  {{- else if $hasMin }}
+  minAvailable: {{ $pdb.minAvailable }}
+  {{- else }}
+  minAvailable: 1
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "common.labelMatcher" . | indent 6 }}
+{{- end }}
+{{- end }}
+{{- end }}

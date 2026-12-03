@@ -62,6 +62,17 @@ certificates:
     caSecretName: domain-certificate-ca
 
 deployment:
+  # -- Pod affinity of the Deployment pods.
+  affinity: {}
+  # -- Topology spread constraints of the Deployment pods, for example over zones.
+  topologySpreadConstraints: []
+  podDisruptionBudget:
+    # -- Render a PodDisruptionBudget for the pods. It is rendered only when deployment.replicas is 2 or more.
+    enabled: false
+    # -- Minimum number or percentage of available pods. Set this or maxUnavailable, not both. With neither, minAvailable is 1.
+    minAvailable: null
+    # -- Maximum number or percentage of unavailable pods. Set this or minAvailable, not both.
+    maxUnavailable: null
   replicas: 1
 
 log:

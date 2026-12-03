@@ -7,6 +7,9 @@ metadata:
     app: {{ include "common.entity.name" . }}
 spec:
   {{ include "common.deploymentBasics" . | indent 2 }}
+  {{- with include "common.replicas" . }}
+  {{- . | nindent 2 }}
+  {{- end }}
   template:
     metadata:
       labels:
@@ -14,6 +17,9 @@ spec:
     spec:
       {{- include "common.pod.securityContext" . | indent 6 }}
       terminationGracePeriodSeconds: {{ include "common.terminationGracePeriodSeconds" .}}
+      {{- with include "common.podPlacement" . }}
+      {{- . | nindent 6 }}
+      {{- end }}
       {{ include "common.hostAliases" $ | nindent 6 }}
       {{- if or (and .Values.caSecret .Values.webhookCaSecret) .Values.initContainers }}
       initContainers:
