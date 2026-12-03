@@ -1449,7 +1449,7 @@ func expectNoLegacyModelCluster(manager *mocks.MockManager) {
 	})).Return(nil, multicluster.ErrClusterNotFound).Maybe()
 }
 
-func TestGrantModelWithoutProviderPermissionsAPI(t *testing.T) {
+func TestRoleAssignmentModelWithoutProviderPermissionsAPI(t *testing.T) {
 	const group = "authorization.platform-mesh.io"
 	scheme := runtime.NewScheme()
 	require.NoError(t, pmcorev1alpha1.AddToScheme(scheme))
@@ -1475,7 +1475,7 @@ func TestGrantModelWithoutProviderPermissionsAPI(t *testing.T) {
 	require.NoError(t, err)
 	var model pmopenfgav1alpha1.AuthorizationModel
 	require.NoError(t, client.Get(t.Context(), types.NamespacedName{Name: "authorization-platform-mesh-io-roleassignments-org"}, &model))
-	_, err = language.TransformModuleFilesToModel([]language.ModuleFile{{Name: "core.fga", Contents: collectionPermissionsCoreModule}, {Name: "grants.fga", Contents: model.Spec.Model}}, "1.2")
+	_, err = language.TransformModuleFilesToModel([]language.ModuleFile{{Name: "core.fga", Contents: collectionPermissionsCoreModule}, {Name: "roleassignments.fga", Contents: model.Spec.Model}}, "1.2")
 	require.NoError(t, err)
 	require.Contains(t, model.Spec.Model, "define delete: owner")
 	require.Contains(t, model.Spec.Model, "define update: owner but not owner")

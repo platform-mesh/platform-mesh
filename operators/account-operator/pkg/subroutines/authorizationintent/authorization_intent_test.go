@@ -53,7 +53,7 @@ type fixture struct {
 // newFixture wires a parent workspace holding the Account's Workspace, reached
 // through the multicluster manager, and the account's own workspace, reached
 // through ClientFor.
-func newFixture(t *testing.T, phase kcpcorev1alpha1.LogicalClusterPhaseType, withWorkspace bool, grants ...ctrlruntimeclient.Object) fixture {
+func newFixture(t *testing.T, phase kcpcorev1alpha1.LogicalClusterPhaseType, withWorkspace bool, assignments ...ctrlruntimeclient.Object) fixture {
 	t.Helper()
 	s := runtime.NewScheme()
 	require.NoError(t, pmcorev1alpha1.AddToScheme(s))
@@ -67,7 +67,7 @@ func newFixture(t *testing.T, phase kcpcorev1alpha1.LogicalClusterPhaseType, wit
 		parentBuilder = parentBuilder.WithObjects(ws)
 	}
 	parent := parentBuilder.Build()
-	child := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&pmauthorizationv1alpha1.RoleAssignment{}).WithObjects(grants...).Build()
+	child := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&pmauthorizationv1alpha1.RoleAssignment{}).WithObjects(assignments...).Build()
 
 	parentCluster := mocks.NewCluster(t)
 	parentCluster.EXPECT().GetClient().Return(parent).Maybe()
@@ -92,7 +92,7 @@ func TestProcessGrantsCreatorOwnerInAccountWorkspace(t *testing.T) {
 	require.True(t, res.IsStopWithRequeue(), "Account must wait for the projection")
 
 	var g pmauthorizationv1alpha1.RoleAssignment
-	require.NoError(t, f.child.Get(f.ctx, ctrlruntimeclient.ObjectKey{Name: authorizationintent.CreatorGrantName}, &g))
+	require.NoError(t, f.child.Get(f.ctx, ctrlruntimeclient.ObjectKey{Name: authorizationintent.CreatorAssignmentName}, &g))
 	require.Equal(t, pmauthorizationv1alpha1.RoleAssignmentRoleOwner, g.Spec.RoleRef)
 	require.Equal(t, pmauthorizationv1alpha1.RoleAssignmentSubject{Kind: "User", Name: "creator@example.com"}, g.Spec.Subject)
 	require.Empty(t, f.account.Annotations[authorizationintent.CreatedAnnotation])
@@ -106,14 +106,14 @@ func TestProcessGrantsCreatorOwnerInAccountWorkspace(t *testing.T) {
 	require.Equal(t, "true", f.account.Annotations[authorizationintent.CreatedAnnotation])
 }
 
-func TestProcessDoesNotRestoreDeletedCreatorGrant(t *testing.T) {
+func TestProcessDoesNotRestoreDeletedCreatorAssignment(t *testing.T) {
 	f := newFixture(t, kcpcorev1alpha1.LogicalClusterPhaseReady, true)
 	f.account.Annotations = map[string]string{authorizationintent.CreatedAnnotation: "true"}
 	res, err := f.sub.Process(f.ctx, f.account)
 	require.NoError(t, err)
 	require.True(t, res.IsContinue())
 	var g pmauthorizationv1alpha1.RoleAssignment
-	require.True(t, apierrors.IsNotFound(f.child.Get(f.ctx, ctrlruntimeclient.ObjectKey{Name: authorizationintent.CreatorGrantName}, &g)), "creator access resurrected")
+	require.True(t, apierrors.IsNotFound(f.child.Get(f.ctx, ctrlruntimeclient.ObjectKey{Name: authorizationintent.CreatorAssignmentName}, &g)), "creator access resurrected")
 }
 
 func TestProcessWaitsForAccountWorkspace(t *testing.T) {
@@ -134,26 +134,26 @@ func TestProcessWaitsForAccountWorkspace(t *testing.T) {
 	}
 }
 
-func TestFinalizeRevokesEveryGrantInAccountWorkspace(t *testing.T) {
-	grant := func(name string) *pmauthorizationv1alpha1.RoleAssignment {
+func TestFinalizeRevokesEveryAssignmentInAccountWorkspace(t *testing.T) {
+	assignment := func(name string) *pmauthorizationv1alpha1.RoleAssignment {
 		return &pmauthorizationv1alpha1.RoleAssignment{ObjectMeta: metav1.ObjectMeta{Name: name, Finalizers: []string{pmauthorizationv1alpha1.RoleAssignmentFinalizer}}}
 	}
 	// Cleanup must not depend on the workspace still being ready.
-	f := newFixture(t, kcpcorev1alpha1.LogicalClusterPhaseUnavailable, true, grant("creator"), grant("member"))
+	f := newFixture(t, kcpcorev1alpha1.LogicalClusterPhaseUnavailable, true, assignment("creator"), assignment("member"))
 	res, err := f.sub.Finalize(f.ctx, f.account)
 	require.NoError(t, err)
 	require.True(t, res.IsStopWithRequeue())
-	var grants pmauthorizationv1alpha1.RoleAssignmentList
-	require.NoError(t, f.child.List(f.ctx, &grants))
-	require.Len(t, grants.Items, 2)
-	for i := range grants.Items {
-		require.False(t, grants.Items[i].DeletionTimestamp.IsZero())
+	var assignments pmauthorizationv1alpha1.RoleAssignmentList
+	require.NoError(t, f.child.List(f.ctx, &assignments))
+	require.Len(t, assignments.Items, 2)
+	for i := range assignments.Items {
+		require.False(t, assignments.Items[i].DeletionTimestamp.IsZero())
 	}
 
-	// The projector has removed the backend permissions and released the grants.
-	for i := range grants.Items {
-		grants.Items[i].Finalizers = nil
-		require.NoError(t, f.child.Update(f.ctx, &grants.Items[i]))
+	// The projector has removed the backend permissions and released the assignments.
+	for i := range assignments.Items {
+		assignments.Items[i].Finalizers = nil
+		require.NoError(t, f.child.Update(f.ctx, &assignments.Items[i]))
 	}
 	res, err = f.sub.Finalize(f.ctx, f.account)
 	require.NoError(t, err)

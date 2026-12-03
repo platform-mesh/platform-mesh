@@ -21,7 +21,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	pmcore "go.platform-mesh.io/apis/core/v1alpha1"
+	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
+	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
 
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
@@ -29,8 +31,10 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 
-	kcpcore "github.com/kcp-dev/sdk/apis/core/v1alpha1"
-	tenancy "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
+	kcpapisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
+	kcpapisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
+	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
+	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 )
 
 var rootCmd = &cobra.Command{Use: "authz-poc"}
@@ -45,8 +49,12 @@ func getKubeconfigFromPath(path string) (*rest.Config, error) {
 
 func main() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
-	utilruntime.Must(pmcore.AddToScheme(scheme))
-	utilruntime.Must(kcpcore.AddToScheme(scheme))
-	utilruntime.Must(tenancy.AddToScheme(scheme))
+	utilruntime.Must(pmcorev1alpha1.AddToScheme(scheme))
+	utilruntime.Must(pmauthorizationv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(pmprovidersv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(kcpapisv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(kcpapisv1alpha2.AddToScheme(scheme))
+	utilruntime.Must(kcpcorev1alpha1.AddToScheme(scheme))
+	utilruntime.Must(kcptenancyv1alpha1.AddToScheme(scheme))
 	cobra.CheckErr(rootCmd.Execute())
 }

@@ -37,7 +37,7 @@ func TestPolicyPartialProjectionHasCleanupOwnership(t *testing.T) {
 	_ = pmcorev1alpha1.AddToScheme(s)
 	_ = kcpcorev1alpha1.AddToScheme(s)
 	_ = rbacv1.AddToScheme(s)
-	policy := &pmcorev1alpha1.APIExportPolicy{ObjectMeta: metav1.ObjectMeta{Name: "provider", UID: "policy"}, Spec: pmcorev1alpha1.APIExportPolicySpec{APIExportRef: pmcorev1alpha1.APIExportRef{ClusterPath: "provider", Name: "export"}, AllowPathExpressions: []string{":root:orgs:ready", ":root:orgs:pending"}}}
+	policy := &pmcorev1alpha1.APIExportPolicy{ObjectMeta: metav1.ObjectMeta{Name: "provider", UID: "policy"}, Spec: pmcorev1alpha1.APIExportPolicySpec{APIExportRef: pmcorev1alpha1.APIExportRef{ClusterPath: "provider", Name: "export"}, AllowPathExpressions: []string{":root:orgs:ready", ":root:orgs:pending"}}} //nolint:staticcheck // RBAC binding experiment uses the compatibility API when OpenFGA is disabled.
 	source := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(policy).WithObjects(policy).Build()
 	provider := fake.NewClientBuilder().WithScheme(s).Build()
 	ready := fake.NewClientBuilder().WithScheme(s).WithObjects(&kcpcorev1alpha1.LogicalCluster{ObjectMeta: metav1.ObjectMeta{Name: "cluster", Annotations: map[string]string{"kcp.io/cluster": "consumer"}}}).Build()

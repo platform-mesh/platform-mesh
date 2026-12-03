@@ -39,10 +39,10 @@ import (
 )
 
 const (
-	// CreatorGrantName names the creator's grant in the account workspace.
-	CreatorGrantName = "creator"
-	// CreatedAnnotation records that the creator grant was published once, so a
-	// grant deleted later is not recreated.
+	// CreatorAssignmentName names the creator's assignment in the account workspace.
+	CreatorAssignmentName = "creator"
+	// CreatedAnnotation records that the creator assignment was published once, so an
+	// assignment deleted later is not recreated.
 	CreatedAnnotation = "authz.platform-mesh.io/bootstrap-created"
 )
 
@@ -52,11 +52,11 @@ type ClientFor func(cluster string) (ctrlruntimeclient.Client, error)
 
 // AuthorizationIntent grants the creator owner access inside the new account
 // workspace and waits for its projection before the Account becomes ready. The
-// Account lifecycle runs finalizers in reverse order, so grant cleanup completes
+// Account lifecycle runs finalizers in reverse order, so assignment cleanup completes
 // while the target workspace still exists.
 //
 // The Manager watches the core.platform-mesh.io export and is used to find the
-// Account's Workspace. Grants belong to authorization.platform-mesh.io, which
+// Account's Workspace. Role assignments belong to authorization.platform-mesh.io, which
 // that export's virtual workspace does not serve, so the account workspace is
 // reached through ClientFor.
 type AuthorizationIntent struct {
@@ -121,15 +121,15 @@ func (s *AuthorizationIntent) Process(ctx context.Context, obj ctrlruntimeclient
 	if c == nil {
 		return subroutines.StopWithRequeue(time.Second, "waiting for account workspace"), nil
 	}
-	var grant pmauthorizationv1alpha1.RoleAssignment
-	if err := c.Get(ctx, ctrlruntimeclient.ObjectKey{Name: CreatorGrantName}, &grant); apierrors.IsNotFound(err) {
+	var assignment pmauthorizationv1alpha1.RoleAssignment
+	if err := c.Get(ctx, ctrlruntimeclient.ObjectKey{Name: CreatorAssignmentName}, &assignment); apierrors.IsNotFound(err) {
 		if account.Annotations[CreatedAnnotation] == "true" {
-			// Deleting the creator grant revoked it; do not restore access.
+			// Deleting the creator assignment revoked it; do not restore access.
 			return subroutines.OK(), nil
 		}
-		grant = pmauthorizationv1alpha1.RoleAssignment{
+		assignment = pmauthorizationv1alpha1.RoleAssignment{
 			ObjectMeta: metav1.ObjectMeta{
-				Name:   CreatorGrantName,
+				Name:   CreatorAssignmentName,
 				Labels: map[string]string{"authz.platform-mesh.io/bootstrap": "true"},
 			},
 			Spec: pmauthorizationv1alpha1.RoleAssignmentSpec{
@@ -137,7 +137,7 @@ func (s *AuthorizationIntent) Process(ctx context.Context, obj ctrlruntimeclient
 				RoleRef: pmauthorizationv1alpha1.RoleAssignmentRoleOwner,
 			},
 		}
-		if err := c.Create(ctx, &grant); err != nil {
+		if err := c.Create(ctx, &assignment); err != nil {
 			return subroutines.OK(), err
 		}
 	} else if err != nil {
@@ -146,7 +146,7 @@ func (s *AuthorizationIntent) Process(ctx context.Context, obj ctrlruntimeclient
 	if account.Annotations[CreatedAnnotation] == "true" {
 		return subroutines.OK(), nil
 	}
-	if !meta.IsStatusConditionTrue(grant.Status.Conditions, "Reconciled") || grant.Status.ObservedGeneration != grant.Generation {
+	if !meta.IsStatusConditionTrue(assignment.Status.Conditions, "Reconciled") || assignment.Status.ObservedGeneration != assignment.Generation {
 		return subroutines.StopWithRequeue(time.Second, "waiting for authorization intent"), nil
 	}
 	// The Account lifecycle persists metadata changes after Process.
@@ -157,7 +157,7 @@ func (s *AuthorizationIntent) Process(ctx context.Context, obj ctrlruntimeclient
 	return subroutines.OK(), nil
 }
 
-// Finalize revokes every grant in the account workspace and waits until the
+// Finalize revokes every assignment in the account workspace and waits until the
 // projector has released them, before the workspace itself is deleted.
 func (s *AuthorizationIntent) Finalize(ctx context.Context, obj ctrlruntimeclient.Object) (subroutines.Result, error) {
 	account := obj.(*pmcorev1alpha1.Account)
@@ -166,22 +166,22 @@ func (s *AuthorizationIntent) Finalize(ctx context.Context, obj ctrlruntimeclien
 		return subroutines.OK(), err
 	}
 	if c == nil {
-		// No scheduled workspace, so no grant in it was ever projected.
+		// No scheduled workspace, so no assignment in it was ever projected.
 		return subroutines.OK(), nil
 	}
-	var grants pmauthorizationv1alpha1.RoleAssignmentList
-	if err := c.List(ctx, &grants); err != nil {
+	var assignments pmauthorizationv1alpha1.RoleAssignmentList
+	if err := c.List(ctx, &assignments); err != nil {
 		return subroutines.OK(), err
 	}
-	for i := range grants.Items {
-		grant := &grants.Items[i]
-		if grant.DeletionTimestamp.IsZero() {
-			if err := c.Delete(ctx, grant, ctrlruntimeclient.Preconditions{UID: &grant.UID}); ctrlruntimeclient.IgnoreNotFound(err) != nil {
+	for i := range assignments.Items {
+		assignment := &assignments.Items[i]
+		if assignment.DeletionTimestamp.IsZero() {
+			if err := c.Delete(ctx, assignment, ctrlruntimeclient.Preconditions{UID: &assignment.UID}); ctrlruntimeclient.IgnoreNotFound(err) != nil {
 				return subroutines.OK(), err
 			}
 		}
 	}
-	if len(grants.Items) > 0 {
+	if len(assignments.Items) > 0 {
 		return subroutines.StopWithRequeue(time.Second, "waiting for authorization cleanup"), nil
 	}
 	return subroutines.OK(), nil

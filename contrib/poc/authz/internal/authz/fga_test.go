@@ -18,7 +18,6 @@ package authz
 
 import (
 	"context"
-	"fmt"
 	"testing"
 	"time"
 
@@ -34,65 +33,6 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
-
-type uncertainWrites struct {
-	fga.OpenFGAServiceClient
-	tuples           map[string]*fga.TupleKey
-	loseNextResponse bool
-}
-
-func tupleID(user, relation, object string) string { return user + "|" + relation + "|" + object }
-func (m *uncertainWrites) Read(_ context.Context, req *fga.ReadRequest, _ ...grpc.CallOption) (*fga.ReadResponse, error) {
-	res := &fga.ReadResponse{}
-	k := req.TupleKey
-	if v, ok := m.tuples[tupleID(k.User, k.Relation, k.Object)]; ok {
-		res.Tuples = []*fga.Tuple{{Key: v}}
-	}
-	return res, nil
-}
-func (m *uncertainWrites) Write(_ context.Context, req *fga.WriteRequest, _ ...grpc.CallOption) (*fga.WriteResponse, error) {
-	for _, key := range req.GetWrites().GetTupleKeys() {
-		id := tupleID(key.User, key.Relation, key.Object)
-		if _, exists := m.tuples[id]; exists {
-			return nil, fmt.Errorf("duplicate write")
-		}
-		m.tuples[id] = key
-	}
-	for _, key := range req.GetDeletes().GetTupleKeys() {
-		delete(m.tuples, tupleID(key.User, key.Relation, key.Object))
-	}
-	if m.loseNextResponse {
-		m.loseNextResponse = false
-		return nil, fmt.Errorf("response lost after commit")
-	}
-	return &fga.WriteResponse{}, nil
-}
-func TestFGARetryAfterUnknownWriteOutcome(t *testing.T) {
-	m := &uncertainWrites{tuples: map[string]*fga.TupleKey{}, loseNextResponse: true}
-	b := FGA{Client: m}
-	g := &pmcorev1alpha1.AuthorizationGrant{ObjectMeta: metav1.ObjectMeta{UID: "grant"}, Spec: pmcorev1alpha1.AuthorizationGrantSpec{Subject: pmcorev1alpha1.GrantSubject{Kind: "User", Name: "alice"}, RoleRef: pmcorev1alpha1.AuthorizationGrantRoleMember}}
-	ctx := context.Background()
-	if err := b.Apply(ctx, g, "target"); err == nil {
-		t.Fatal("did not surface unknown write outcome")
-	}
-	if err := b.Apply(ctx, g, "target"); err != nil {
-		t.Fatal(err)
-	}
-	if len(m.tuples) != 2 {
-		t.Fatal("retry failed to converge")
-	}
-	g.DeletionTimestamp = &metav1.Time{Time: time.Now()}
-	m.loseNextResponse = true
-	if err := b.Apply(ctx, g, "target"); err == nil {
-		t.Fatal("did not surface unknown delete outcome")
-	}
-	if err := b.Apply(ctx, g, "target"); err != nil {
-		t.Fatal(err)
-	}
-	if len(m.tuples) != 0 {
-		t.Fatal("revocation left permissions behind")
-	}
-}
 
 func TestFGATuplesUseMainFormat(t *testing.T) {
 	a := Account{StoreID: "store", Origin: "org-cluster", Name: "team-a"}

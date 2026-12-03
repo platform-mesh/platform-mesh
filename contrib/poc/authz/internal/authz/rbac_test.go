@@ -133,7 +133,7 @@ func TestRBACRoleAssignmentOwnershipAndRevocation(t *testing.T) {
 	require.NoError(t, b.ApplyRoleAssignment(ctx, &a, Catalog{}))
 	var bindings rbacv1.ClusterRoleBindingList
 	require.NoError(t, c.List(ctx, &bindings))
-	require.Len(t, bindings.Items, 1, "surviving grant lost")
+	require.Len(t, bindings.Items, 1, "surviving assignment lost")
 	require.Equal(t, "alice", bindings.Items[0].Subjects[0].Name)
 	require.Equal(t, RoleName("member"), bindings.Items[0].RoleRef.Name)
 	z.DeletionTimestamp = &metav1.Time{Time: time.Now()}

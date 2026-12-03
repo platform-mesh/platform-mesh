@@ -24,8 +24,6 @@ import (
 	"slices"
 	"strings"
 
-	fga "github.com/openfga/api/proto/openfga/v1"
-
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -38,9 +36,11 @@ import (
 	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 )
 
-// Policy reconciles the exact-path portable subset of APIExportPolicy. A
-// provider's binding eligibility is independent of permissions on its resources.
-func (r *Reconciler) Policy(ctx context.Context, c ctrlruntimeclient.Client, p *pmcorev1alpha1.APIExportPolicy) error {
+// Policy reconciles the exact-path subset of APIExportPolicy into native
+// RBAC, for installations without OpenFGA. With OpenFGA, pm-openfga-operator
+// projects APIExportPolicies itself. A provider's binding eligibility is
+// independent of permissions on its resources.
+func (r *Reconciler) Policy(ctx context.Context, c ctrlruntimeclient.Client, p *pmcorev1alpha1.APIExportPolicy) error { //nolint:staticcheck // RBAC binding experiment uses the compatibility API when OpenFGA is disabled.
 	const referenceKey = "authz.platform-mesh.io/projected-export-ref"
 	reference, err := json.Marshal(p.Spec.APIExportRef)
 	if err != nil {
@@ -114,7 +114,7 @@ func (r *Reconciler) Policy(ctx context.Context, c ctrlruntimeclient.Client, p *
 	p.Finalizers = slices.DeleteFunc(p.Finalizers, func(s string) bool { return s == Finalizer })
 	return c.Patch(ctx, p, ctrlruntimeclient.MergeFrom(before))
 }
-func (r *Reconciler) binding(ctx context.Context, p *pmcorev1alpha1.APIExportPolicy, path string, active bool) error {
+func (r *Reconciler) binding(ctx context.Context, p *pmcorev1alpha1.APIExportPolicy, path string, active bool) error { //nolint:staticcheck // RBAC binding experiment uses the compatibility API when OpenFGA is disabled.
 	consumer, err := r.ClientFor(strings.TrimPrefix(path, ":"))
 	if err != nil {
 		return err
@@ -135,50 +135,26 @@ func (r *Reconciler) binding(ctx context.Context, p *pmcorev1alpha1.APIExportPol
 		return err
 	}
 	key := fmt.Sprintf("authz-poc-bind-%x", sha256.Sum256([]byte(string(p.UID)+"/"+id)))
-	if r.Backend == "rbac" {
-		role := &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: key}}
-		binding := &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: key}}
-		if !active {
-			for _, obj := range []ctrlruntimeclient.Object{binding, role} {
-				if err := provider.Delete(ctx, obj); err != nil && !apierrors.IsNotFound(err) {
-					return err
-				}
-			}
-			return nil
-		}
-		if _, err := controllerutil.CreateOrUpdate(ctx, provider, role, func() error {
-			role.Rules = []rbacv1.PolicyRule{{APIGroups: []string{"apis.kcp.io"}, Resources: []string{"apiexports"}, ResourceNames: []string{p.Spec.APIExportRef.Name}, Verbs: []string{"bind"}}}
-			return nil
-		}); err != nil {
-			return err
-		}
-		_, err := controllerutil.CreateOrUpdate(ctx, provider, binding, func() error {
-			binding.RoleRef = rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: key}
-			binding.Subjects = []rbacv1.Subject{{Kind: "Group", APIGroup: rbacv1.GroupName, Name: "system:cluster:" + id}}
-			return nil
-		})
-		return err
-	}
-	if r.FGA == nil {
-		return fmt.Errorf("missing FGA adapter")
-	}
-	if err := provider.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "cluster"}, &lc); err != nil {
-		return err
-	}
-	export := exportKey(lc.Annotations["kcp.io/cluster"], p.Spec.APIExportRef.Name)
-	assignment := &fga.TupleKey{Object: "binding:" + key, Relation: "consumer", User: workspaceKey(id)}
-	permission := &fga.TupleKey{Object: export, Relation: "bind", User: "binding:" + key + "#consumer"}
+	role := &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: key}}
+	binding := &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: key}}
 	if !active {
-		if err := r.FGA.syncTuple(ctx, permission, false); err != nil {
-			return err
+		for _, obj := range []ctrlruntimeclient.Object{binding, role} {
+			if err := provider.Delete(ctx, obj); err != nil && !apierrors.IsNotFound(err) {
+				return err
+			}
 		}
-		return r.FGA.syncTuple(ctx, assignment, false)
+		return nil
 	}
-	if err := r.FGA.syncTuple(ctx, assignment, true); err != nil {
+	if _, err := controllerutil.CreateOrUpdate(ctx, provider, role, func() error {
+		role.Rules = []rbacv1.PolicyRule{{APIGroups: []string{"apis.kcp.io"}, Resources: []string{"apiexports"}, ResourceNames: []string{p.Spec.APIExportRef.Name}, Verbs: []string{"bind"}}}
+		return nil
+	}); err != nil {
 		return err
 	}
-	return r.FGA.syncTuple(ctx, permission, true)
-}
-func exportKey(cluster, name string) string {
-	return fmt.Sprintf("export:%x", sha256.Sum256([]byte(cluster+"/"+name)))
+	_, err = controllerutil.CreateOrUpdate(ctx, provider, binding, func() error {
+		binding.RoleRef = rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: key}
+		binding.Subjects = []rbacv1.Subject{{Kind: "Group", APIGroup: rbacv1.GroupName, Name: "system:cluster:" + id}}
+		return nil
+	})
+	return err
 }

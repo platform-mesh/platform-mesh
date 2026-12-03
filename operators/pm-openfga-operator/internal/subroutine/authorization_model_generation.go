@@ -317,7 +317,7 @@ func (a *AuthorizationModelGenerationSubroutine) Process(ctx context.Context, ob
 	var providerClient ctrlruntimeclient.Client
 	var providerPermissions *pmprovidersv1alpha1.ProviderPermissions
 
-	// Self-bound exports use model defaults. The grant export has a built-in policy
+	// Self-bound exports use model defaults. The authorization export has a built-in policy
 	// and is available even when the provider permissions feature is disabled.
 	if apiExport.Name != pmauthorizationv1alpha1.GroupName && binding.Status.APIExportClusterName != logicalcluster.From(binding).String() {
 		providerCluster, err := a.mgr.GetCluster(ctx, config.MultiProviderName(config.ProvidersProviderName, binding.Status.APIExportClusterName))

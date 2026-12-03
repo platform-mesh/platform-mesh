@@ -90,7 +90,7 @@ type Config struct {
 	RekeyOrphanedTuplesEnabled bool
 	// CreatorTuplesDisabled is experimental (authZ PoC): the creator's owner
 	// tuples are left to a RoleAssignment projector, so that deleting the
-	// creator's grant revokes the access. Parent tuples are still written.
+	// creator's assignment revokes the access. Parent tuples are still written.
 	CreatorTuplesDisabled bool
 	Initializer           InitializerConfig
 }

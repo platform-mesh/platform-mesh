@@ -131,14 +131,14 @@ func (r *Reconciler) inheritedOwners(ctx context.Context, ws ctrlruntimeclient.C
 		if err != nil {
 			return nil, err
 		}
-		var grants pmauthorizationv1alpha1.RoleAssignmentList
-		if err := parentClient.List(ctx, &grants); err != nil {
+		var assignments pmauthorizationv1alpha1.RoleAssignmentList
+		if err := parentClient.List(ctx, &assignments); err != nil {
 			return nil, err
 		}
-		for i := range grants.Items {
-			g := &grants.Items[i]
-			if g.DeletionTimestamp.IsZero() && slices.Contains(g.Finalizers, pmauthorizationv1alpha1.RoleAssignmentFinalizer) && g.Spec.RoleRef == owner && validateRoleAssignment(g) == nil {
-				owners = append(owners, g.Spec.Subject.Name)
+		for i := range assignments.Items {
+			assignment := &assignments.Items[i]
+			if assignment.DeletionTimestamp.IsZero() && slices.Contains(assignment.Finalizers, pmauthorizationv1alpha1.RoleAssignmentFinalizer) && assignment.Spec.RoleRef == owner && validateRoleAssignment(assignment) == nil {
+				owners = append(owners, assignment.Spec.Subject.Name)
 			}
 		}
 		current = parentClient

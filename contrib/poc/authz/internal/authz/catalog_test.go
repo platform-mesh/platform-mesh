@@ -80,7 +80,7 @@ func TestBuildCatalogFollowsBindingsAndProviderPermissions(t *testing.T) {
 		binding("core.platform-mesh.io", "core.platform-mesh.io", "system-cluster", bound("core.platform-mesh.io", "accounts")),
 		binding("tenancy.kcp.io", "tenancy.kcp.io", "root-cluster", bound("tenancy.kcp.io", "workspaces")),
 		binding("httpbin", "orchestrate.platform-mesh.io", "provider-cluster", bound("orchestrate.platform-mesh.io", "httpbins")),
-		binding("grants", "authorization.platform-mesh.io", "system-cluster", bound("authorization.platform-mesh.io", "roleassignments")),
+		binding("assignments", "authorization.platform-mesh.io", "system-cluster", bound("authorization.platform-mesh.io", "roleassignments")),
 		binding("unbound", "pending.example.io", "elsewhere"),
 	).Build()
 	provider := fake.NewClientBuilder().WithScheme(s).WithObjects(

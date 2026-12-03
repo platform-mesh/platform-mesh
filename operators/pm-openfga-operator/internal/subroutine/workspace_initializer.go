@@ -180,9 +180,9 @@ func (w *workspaceInitializer) reconcile(ctx context.Context, obj ctrlruntimecli
 		return subroutines.StopWithRequeue(5*time.Second, "store id is empty"), nil
 	}
 
-	// Publish the store before creator grants can reconcile. AccountInfo is
+	// Publish the store before creator assignments can reconcile. AccountInfo is
 	// already available during initialization and Account readiness may depend
-	// on the grant projector consuming this ID.
+	// on the assignment projector consuming this ID.
 	if ai.Spec.FGA.Store.Id != store.Status.StoreID {
 		before := ai.DeepCopy()
 		ai.Spec.FGA.Store.Id = store.Status.StoreID
