@@ -31,9 +31,8 @@ spec:
         - name: projector
           args:
             - authz
-            - --projection-only
             - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
-            # Grants are watched in every workspace binding core.platform-mesh.io;
+            # Watch RoleAssignments through the authorization.platform-mesh.io export;
             # only APIExportPolicies are still polled.
             - --policy-workspace=root:orgs
           volumeMounts:

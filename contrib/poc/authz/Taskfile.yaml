@@ -14,20 +14,18 @@
 
 version: '3'
 vars:
+  KIND_CLUSTER_NAME: '{{.KIND_CLUSTER_NAME | default "platform-mesh-authz"}}'
+  CONTEXT: 'kind-{{.KIND_CLUSTER_NAME}}'
   PROFILE: '{{.PROFILE | default "authz-rbac"}}'
   CASES: '{{if eq .PROFILE "authz-openfga"}}openfga{{else if eq .PROFILE "authz-baseline"}}baseline{{else}}rbac{{end}}'
   EVIDENCE: '{{.EVIDENCE | default "contrib/poc/authz/results/latest"}}'
 tasks:
   up:
-    desc: Start an explicit headless authorization PoC profile on the dedicated Tilt kind context.
-    requires:
-      vars:
-        - name: PROFILE
-          enum: [authz-baseline, authz-rbac, authz-openfga]
+    desc: Start the grant projector on Tilt. Pass --without=openfga after -- for RBAC.
     env:
-      KIND_CLUSTER_NAME: platform-mesh-{{.PROFILE}}
+      KIND_CLUSTER_NAME: '{{.KIND_CLUSTER_NAME}}'
     cmds:
-      - task tilt:up -- {{.PROFILE}} --context=kind-platform-mesh-{{.PROFILE}}
+      - task tilt:up -- iam e2e authz-controller --with=dex --context={{.CONTEXT}} {{.CLI_ARGS}}
   fixtures:
     desc: Provision the administrator-owned PoC organizations, accounts and namespaces.
     env:

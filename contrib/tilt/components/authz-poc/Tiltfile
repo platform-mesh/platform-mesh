@@ -13,8 +13,7 @@
 # limitations under the License.
 
 load("../../lib/component.Tiltfile", "component")
-load("../../lib/helpers.py", "IMAGE_PREFIX", "TILT_DIR", "component_binary", "profile_chart", "select_objects", "writable_rootfs")
-load("../../lib/settings.Tiltfile", "NAMESPACE", "TEMPLATE_VARS")
+load("../../lib/helpers.py", "IMAGE_PREFIX", "TILT_DIR", "component_binary")
 load("../../../poc/authz/probes.py", "configure_authz_probes")
 
 _IMAGE = IMAGE_PREFIX + "authz-poc"
@@ -25,7 +24,9 @@ def _projector(c, ctx):
     deployment = read_yaml(os.path.join(TILT_DIR, "components/authz-poc/projector.yaml"))
     container = deployment["spec"]["template"]["spec"]["containers"][0]
     container["image"] = _IMAGE + ":dev"
-    if ctx.selected("authz-poc-webhook"):
+    # The backend follows main's toggle: without the openfga component Tilt sets
+    # feature-disable-openfga, and assignments are projected into native RBAC.
+    if ctx.selected("openfga"):
         container["args"].extend(["--backend=openfga", _FGA])
     else:
         container["args"].append("--backend=rbac")
@@ -33,26 +34,6 @@ def _projector(c, ctx):
     k8s_yaml(encode_yaml(deployment))
     k8s_resource(c.name, resource_deps=ctx.deps, labels=[c.label])
 
-def _webhook(c, ctx):
-    # Use the Service and serving certificate expected by kcp. Checks only
-    # need the PoC store. The projector owns the kcp administrator credential.
-    name = "pm-openfga-authz-webhook"
-    blob = profile_chart(name, NAMESPACE, TEMPLATE_VARS, {"kcp": {"kubeconfig": {"secret": ""}}})
-    objects = decode_yaml_stream(blob)
-    for obj in objects:
-        if obj.get("kind") == "Deployment":
-            pod = obj["spec"]["template"]["spec"]
-            pod["automountServiceAccountToken"] = False
-            container = pod["containers"][0]
-            container["image"] = _IMAGE + ":dev"
-            container["args"] = ["authz", "--backend=openfga", "--checks-only", _FGA, "--listen=:9443", "--tls-cert=/config/tls.crt", "--tls-key=/config/tls.key"]
-            configure_authz_probes(container)
-    rendered = writable_rootfs(encode_yaml_stream(objects), _IMAGE)
-    k8s_yaml(rendered)
-    k8s_resource(name, objects=select_objects(rendered, lambda o: True), resource_deps=ctx.deps, labels=[c.label])
-    return name
-
 COMPONENTS = [
     component(name="authz-controller", label="authz-poc", needs=["export-kcp-admin-kubeconfig"], runtime=_projector),
-    component(name="authz-poc-webhook", label="authz-poc", needs=["authz-controller", "openfga"], runtime=_webhook),
 ]
