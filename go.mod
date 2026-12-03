@@ -37,7 +37,6 @@ require (
 	github.com/mattn/go-runewidth v0.0.24
 	github.com/moby/moby/api v1.56.1
 	github.com/openfga/api/proto v0.0.0-20260928071936-c0650ce2169b
-	github.com/openfga/language/pkg/go v0.3.2
 	github.com/rogpeppe/go-internal v1.16.0
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
@@ -196,6 +195,7 @@ require (
 	github.com/onsi/gomega v1.44.0 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect
 	github.com/opencontainers/image-spec v1.1.1 // indirect
+	github.com/openfga/language/pkg/go v0.3.2 // indirect
 	github.com/pelletier/go-toml v1.9.5 // indirect
 	github.com/peterbourgon/diskv v2.0.1+incompatible // indirect
 	github.com/philhofer/fwd v1.2.0 // indirect

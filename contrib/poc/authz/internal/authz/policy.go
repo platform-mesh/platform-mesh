@@ -20,6 +20,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -35,6 +36,11 @@ import (
 
 	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 )
+
+// Keep the finalizer used by existing APIExportPolicy objects.
+const policyFinalizer = "core.platform-mesh.io/authorization-projection"
+
+var ErrUnsupportedCapability = errors.New("UnsupportedCapability")
 
 // Policy reconciles the exact-path subset of APIExportPolicy into native
 // RBAC, for installations without OpenFGA. With OpenFGA, pm-openfga-operator
@@ -88,9 +94,9 @@ func (r *Reconciler) Policy(ctx context.Context, c ctrlruntimeclient.Client, p *
 		}
 	}
 	if p.DeletionTimestamp.IsZero() {
-		if !slices.Contains(p.Finalizers, Finalizer) {
+		if !slices.Contains(p.Finalizers, policyFinalizer) {
 			before := p.DeepCopy()
-			p.Finalizers = append(p.Finalizers, Finalizer)
+			p.Finalizers = append(p.Finalizers, policyFinalizer)
 			return c.Patch(ctx, p, ctrlruntimeclient.MergeFrom(before))
 		}
 		for _, expr := range p.Spec.AllowPathExpressions {
@@ -111,7 +117,7 @@ func (r *Reconciler) Policy(ctx context.Context, c ctrlruntimeclient.Client, p *
 		return c.Status().Patch(ctx, p, ctrlruntimeclient.MergeFrom(before))
 	}
 	before := p.DeepCopy()
-	p.Finalizers = slices.DeleteFunc(p.Finalizers, func(s string) bool { return s == Finalizer })
+	p.Finalizers = slices.DeleteFunc(p.Finalizers, func(s string) bool { return s == policyFinalizer })
 	return c.Patch(ctx, p, ctrlruntimeclient.MergeFrom(before))
 }
 func (r *Reconciler) binding(ctx context.Context, p *pmcorev1alpha1.APIExportPolicy, path string, active bool) error { //nolint:staticcheck // RBAC binding experiment uses the compatibility API when OpenFGA is disabled.
