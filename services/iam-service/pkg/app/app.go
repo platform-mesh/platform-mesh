@@ -217,7 +217,9 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg Config, deps Deps) error 
 			accessProviders = append(accessProviders, inviteProvider)
 			inviteClients = workspace.ProviderClients{Provider: inviteProvider}
 		}
-
+		if deps.UserDirectory == nil && serviceCfg.IDM.Provider == idm.ProviderNone {
+			deps.UserDirectory = none.NewFromRoleAssignments(workspace.NewClientFactory(mgr), assignmentClients)
+		}
 	}
 	userDirectory, tenantRetriever, err := newIDM(ctx, serviceCfg, fgaClient, deps.UserDirectory, log)
 	if err != nil {
