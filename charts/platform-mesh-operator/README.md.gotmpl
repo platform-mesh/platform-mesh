@@ -9,6 +9,12 @@ helm upgrade platform-mesh-operator ./charts/platform-mesh-operator \
   --set services.terminal-controller-manager.enabled=true
 ```
 
+## Installation profiles
+
+`production` uses public DNS and the production topology. `kind` uses smaller
+backend resource requests and one cache/proxy replica for local development.
+Both include frontend components.
+
 ## Profile lifecycle
 
 With `ocm.enabled=true`, Helm creates `platform-mesh-profile` once during install,

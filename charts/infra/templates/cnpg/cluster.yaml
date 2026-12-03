@@ -33,13 +33,13 @@ spec:
         login: true
         createdb: false
         passwordSecret:
-          name: cnpg-keycloak-user
+          name: {{ default "cnpg-keycloak-user" .Values.cnpg.roles.keycloak.secretRef | quote }}
       - name: {{ .Values.cnpg.roles.openfga.username }}
         ensure: present
         login: true
         createdb: false
         passwordSecret:
-          name: cnpg-openfga-user
+          name: {{ default "cnpg-openfga-user" .Values.cnpg.roles.openfga.secretRef | quote }}
   postgresql:
     parameters:
       max_connections: {{ .Values.cnpg.cluster.postgresql.maxConnections | quote }}

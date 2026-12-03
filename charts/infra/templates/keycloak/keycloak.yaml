@@ -12,16 +12,20 @@ spec:
     {{- toYaml . | nindent 4 }}
   {{- end }}
   image: {{ include "common.image" (dict "Values" (dict "image" .Values.keycloak.operator.image) "Chart" .Chart) }}
+  {{- with .Values.keycloak.operator.resources }}
+  resources:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   db:
     vendor: postgres
     host: {{ .Values.keycloak.operator.db.host }}
     port: {{ .Values.keycloak.operator.db.port }}
     database: {{ .Values.keycloak.operator.db.database }}
     usernameSecret:
-      name: keycloak-db-credentials
+      name: {{ default "cnpg-keycloak-user" .Values.keycloak.operator.db.secretRef | quote }}
       key: username
     passwordSecret:
-      name: keycloak-db-credentials
+      name: {{ default "cnpg-keycloak-user" .Values.keycloak.operator.db.secretRef | quote }}
       key: password
   http:
     httpEnabled: {{ .Values.keycloak.operator.httpEnabled }}
@@ -42,7 +46,7 @@ spec:
       value: /keycloak
   bootstrapAdmin:
     user:
-      secret: keycloak-admin
+      secret: {{ default "keycloak-admin" .Values.keycloak.operator.admin.secretRef | quote }}
   {{- if .Values.keycloak.operator.caSecret }}
   truststores:
     domain-ca:
@@ -61,6 +65,4 @@ spec:
           - imagePullPolicy: IfNotPresent
             name: keycloak
             {{- include "common.operatorHealthAndReadiness" (dict "Values" .Values.keycloak.operator) | nindent 12 }}
-            resources:
-              {{- toYaml .Values.keycloak.operator.resources | nindent 14 }}
 {{- end }}
