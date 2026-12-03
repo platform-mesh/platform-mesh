@@ -77,7 +77,13 @@ func BuildCheckInput(
 
 	group, objectType := BuildObjectType(gvr, singular)
 
-	object := renderObject(objectType, clusterName, attrs.Name)
+	namespace := ""
+	if isNamespaced {
+		namespace = attrs.Namespace
+	}
+	resourceObject := renderObject(objectType, clusterName, namespace, attrs.Name)
+
+	object := resourceObject
 	relation := attrs.Verb
 
 	hasParent := util.ResolveOnParent(attrs.Verb)
@@ -105,14 +111,14 @@ func BuildCheckInput(
 		} else {
 			// parent the object to the namespace
 			contextualTuples = append(contextualTuples, &openfgav1.TupleKey{
-				Object:   renderObject(objectType, clusterName, attrs.Name),
+				Object:   resourceObject,
 				Relation: "parent",
 				User:     namespaceObject,
 			})
 		}
 	} else {
 		contextualTuples = append(contextualTuples, &openfgav1.TupleKey{
-			Object:   renderObject(objectType, clusterName, attrs.Name),
+			Object:   resourceObject,
 			Relation: "parent",
 			User:     accountObject,
 		})
@@ -133,7 +139,15 @@ func BuildCheckInput(
 // encoded because OpenFGA requires an object to contain exactly one colon, and
 // Kubernetes names validated as path segments (ClusterRoles, Roles, and their
 // bindings) may legitimately contain colons themselves.
-func renderObject(objectType, clusterName, name string) string {
+//
+// A namespaced resource has the key <type>:<cluster>/<namespace>/<name>, the
+// same key that iam-service writes for a role on the resource. Without the
+// namespace, two resources with the same name in different namespaces would
+// share one key. An empty namespace gives <type>:<cluster>/<name>.
+func renderObject(objectType, clusterName, namespace, name string) string {
+	if namespace != "" {
+		return fmt.Sprintf("%s:%s/%s/%s", objectType, clusterName, namespace, util.EncodeName(name))
+	}
 	return fmt.Sprintf("%s:%s/%s", objectType, clusterName, util.EncodeName(name))
 }
 

@@ -240,13 +240,13 @@ func TestHandler(t *testing.T) {
 						contains = slices.ContainsFunc(tuples, func(tk *openfgav1.TupleKey) bool {
 							return tk.User == "core_namespace:a/test-ns" &&
 								tk.Relation == "parent" &&
-								tk.Object == "test_platform-mesh_io_test:a/test-sample"
+								tk.Object == "test_platform-mesh_io_test:a/test-ns/test-sample"
 						})
 
 						assert.True(t, contains)
 
 						assert.Equal(t, "store-id", in.StoreId)
-						assert.Equal(t, "test_platform-mesh_io_test:a/test-sample", in.TupleKey.Object)
+						assert.Equal(t, "test_platform-mesh_io_test:a/test-ns/test-sample", in.TupleKey.Object)
 						assert.Equal(t, "get", in.TupleKey.Relation)
 
 						return &openfgav1.CheckResponse{

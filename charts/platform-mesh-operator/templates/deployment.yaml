@@ -77,6 +77,9 @@ spec:
         {{- end }}
       {{ include "common.hostAliases" $ | nindent 6 }}
       terminationGracePeriodSeconds: {{ include "common.terminationGracePeriodSeconds" .}}
+      {{- with include "common.podPlacement" . }}
+      {{- . | nindent 6 }}
+      {{- end }}
       {{- if or .Values.extraVolumes .Values.remoteRuntime.enabled .Values.remoteInfra.enabled .Values.ocm.enabled }}
       volumes:
       {{- include "common.extraVolumes" . | nindent 6 }}
