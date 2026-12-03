@@ -152,3 +152,41 @@ func TestRBACRejectsUnknownAssignmentRoleBeforeWriting(t *testing.T) {
 	_ = c.List(context.Background(), &list)
 	require.Empty(t, list.Items, "partial projection")
 }
+
+func TestParentAccountProjection(t *testing.T) {
+	for _, tc := range []struct {
+		role  string
+		verbs []string
+	}{
+		{member, []string{"get", "update", "patch"}},
+		{owner, []string{"get", "update", "patch", "delete"}},
+	} {
+		t.Run(tc.role, func(t *testing.T) {
+			ctx := t.Context()
+			scheme := runtime.NewScheme()
+			require.NoError(t, rbacv1.AddToScheme(scheme))
+			parent := fake.NewClientBuilder().WithScheme(scheme).Build()
+			backend := &RBAC{Client: parent}
+			alice := newRoleAssignment("alice-assignment", "alice", tc.role)
+			bob := newRoleAssignment("bob-assignment", "bob", tc.role)
+			for _, a := range []*pmauthorizationv1alpha1.RoleAssignment{alice, bob} {
+				require.NoError(t, backend.ApplyAccount(ctx, a, "payments"))
+			}
+			var roles rbacv1.ClusterRoleList
+			require.NoError(t, parent.List(ctx, &roles))
+			require.Len(t, roles.Items, 1)
+			require.ElementsMatch(t, []rbacv1.PolicyRule{
+				{NonResourceURLs: []string{"/"}, Verbs: []string{"access"}},
+				{APIGroups: []string{"core.platform-mesh.io"}, Resources: []string{"accounts"}, ResourceNames: []string{"payments"}, Verbs: tc.verbs},
+			}, roles.Items[0].Rules)
+			now := metav1.Now()
+			alice.DeletionTimestamp = &now
+			require.NoError(t, backend.ApplyAccount(ctx, alice, ""))
+			var bindings rbacv1.ClusterRoleBindingList
+			require.NoError(t, parent.List(ctx, &bindings))
+			require.Len(t, bindings.Items, 1)
+			require.Equal(t, roles.Items[0].Name, bindings.Items[0].RoleRef.Name)
+			require.Equal(t, []rbacv1.Subject{{Kind: "User", APIGroup: rbacv1.GroupName, Name: "bob"}}, bindings.Items[0].Subjects)
+		})
+	}
+}

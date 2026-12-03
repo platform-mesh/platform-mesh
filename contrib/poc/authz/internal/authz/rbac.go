@@ -158,3 +158,38 @@ func (b *RBAC) bind(ctx context.Context, binding *rbacv1.ClusterRoleBinding, rol
 	})
 	return err
 }
+
+// accountVerbs mirror the core module's relations on the account object
+// itself: get, update and patch need member, delete needs owner.
+var accountVerbs = map[string][]string{
+	member: {"get", "update", "patch"},
+	owner:  {"get", "update", "patch", "delete"},
+}
+
+// ApplyAccount binds an assignment to the named Account in its parent workspace.
+func (b *RBAC) ApplyAccount(ctx context.Context, g *pmauthorizationv1alpha1.RoleAssignment, account string) error {
+	if err := validateRoleAssignment(g); err != nil {
+		return err
+	}
+	binding := &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "authz-poc-" + string(g.UID)}}
+	if !g.DeletionTimestamp.IsZero() {
+		if err := b.Client.Delete(ctx, binding); err != nil && !apierrors.IsNotFound(err) {
+			return err
+		}
+		return nil
+	}
+	if account == "" {
+		return fmt.Errorf("account name is required for parent workspace projection")
+	}
+	role := &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: RoleName(g.Spec.RoleRef) + ":account:" + account}}
+	if _, err := controllerutil.CreateOrUpdate(ctx, b.Client, role, func() error {
+		role.Labels = map[string]string{ManagedByLabel: "authz-poc"}
+		role.Rules = []rbacv1.PolicyRule{
+			{NonResourceURLs: []string{"/"}, Verbs: []string{"access"}},
+			{APIGroups: []string{"core.platform-mesh.io"}, Resources: []string{"accounts"}, ResourceNames: []string{account}, Verbs: accountVerbs[g.Spec.RoleRef]}}
+		return nil
+	}); err != nil {
+		return err
+	}
+	return b.bind(ctx, binding, role.Name, g.Spec.Subject.Name)
+}
