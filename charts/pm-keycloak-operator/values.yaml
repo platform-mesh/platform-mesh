@@ -87,6 +87,13 @@ idp:
     port: ""
     # -- Email address used as the sender for IDP notifications
     fromAddress: ""
+    existingSecret:
+      # -- Name of a Secret with the SMTP user and password. The operator reads them as IDP_SMTP_USER and IDP_SMTP_PASSWORD.
+      name: ""
+      # -- Key of the SMTP user in the Secret
+      userKey: user
+      # -- Key of the SMTP password in the Secret
+      passwordKey: password
   # -- Additional redirect URLs to allow for OAuth clients (e.g. for local development callbacks)
   additionalRedirectUrls: []
   # -- (Development only) Allow self-registration of new users via IDP. Must be false in production.
