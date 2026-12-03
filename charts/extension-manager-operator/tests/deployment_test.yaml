@@ -120,3 +120,47 @@ tests:
         enabled: false
     asserts:
       - matchSnapshot: {}
+  - it: server puts volumeMounts on the container and volumes on the pod spec
+    template: deployment-server.yaml
+    set:
+      entityTypeValidation:
+        enabled: true
+      kcp:
+        kubeconfig:
+          secret: test-kubeconfig
+      extraVolumeMounts:
+        - name: test
+          mountPath: /test
+      extraVolumes:
+        - name: test
+          secret:
+            secretName: test
+    asserts:
+      - notExists:
+          path: spec.template.volumes
+      - notExists:
+          path: spec.template.spec.volumeMounts
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: test
+              mountPath: /test
+            - name: kcp-api-server
+              mountPath: /api-kubeconfig
+              readOnly: true
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: test
+              secret:
+                secretName: test
+            - name: kcp-api-server
+              secret:
+                secretName: test-kubeconfig
+  - it: server has no stray volume fields with default values
+    template: deployment-server.yaml
+    asserts:
+      - notExists:
+          path: spec.template.volumes
+      - notExists:
+          path: spec.template.spec.volumeMounts

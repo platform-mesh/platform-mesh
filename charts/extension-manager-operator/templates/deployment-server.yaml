@@ -71,21 +71,21 @@ spec:
             value: /api-kubeconfig/kubeconfig
         {{- end }}
         {{- end }}
-      volumeMounts:
-        {{- include "common.extraVolumeMounts" . | nindent 8 }}
-        {{- if .Values.entityTypeValidation.enabled }}
-        {{- with .Values.kcp.kubeconfig.secret }}
+        volumeMounts:
+          {{- include "common.extraVolumeMounts" . | nindent 10 }}
+          {{- if .Values.entityTypeValidation.enabled }}
+          {{- with .Values.kcp.kubeconfig.secret }}
           - name: kcp-api-server
             mountPath: /api-kubeconfig
             readOnly: true
-        {{- end }}
-        {{- end }}
-    volumes:
-      {{- include "common.extraVolumes" . | nindent 8 }}
-      {{- if .Values.entityTypeValidation.enabled }}
-      {{- with .Values.kcp.kubeconfig.secret }}
+          {{- end }}
+          {{- end }}
+      volumes:
+        {{- include "common.extraVolumes" . | nindent 8 }}
+        {{- if .Values.entityTypeValidation.enabled }}
+        {{- with .Values.kcp.kubeconfig.secret }}
         - name: kcp-api-server
           secret:
             secretName: {{ . }}
-      {{- end }}
-      {{- end }}
+        {{- end }}
+        {{- end }}
