@@ -300,6 +300,10 @@ func (s *subroutine) Process(ctx context.Context, obj ctrlruntimeclient.Object) 
 
 // sendInvitationEmail asks Keycloak to send the required actions email and records the result
 // in the InvitationEmailSent condition of the Invite.
+//
+// A failed email does not fail the subroutine. The user exists, so the Invite is ready, and
+// an organization initializer that waits for the Invite is not blocked by a mail server
+// problem. The subroutine requeues the Invite with backoff and sends the email again.
 func (s *subroutine) sendInvitationEmail(ctx context.Context, invite *pmkeycloakv1alpha1.Invite, realm, userID, clientID string) (subroutines.Result, error) {
 	log := logger.LoadLoggerFromContext(ctx)
 
@@ -319,14 +323,14 @@ func (s *subroutine) sendInvitationEmail(ctx context.Context, invite *pmkeycloak
 	if err != nil {
 		log.Err(err).Msg("Failed to send invite email")
 		setInvitationEmailCondition(invite, metav1.ConditionFalse, ReasonEmailFailed, "the request to Keycloak failed")
-		return subroutines.OK(), errors.New("failed to send invite email: the request to Keycloak failed")
+		return subroutines.OKWithRequeue(s.limiter.When(invite)), nil
 	}
 	defer res.Body.Close() //nolint:errcheck
 	if res.StatusCode != http.StatusNoContent {
 		msg := fmt.Sprintf("Keycloak returned %s", res.Status)
 		log.Error().Str("status", res.Status).Msg("Failed to send invite email")
 		setInvitationEmailCondition(invite, metav1.ConditionFalse, ReasonEmailFailed, msg)
-		return subroutines.OK(), fmt.Errorf("failed to send invite email: %s", msg)
+		return subroutines.OKWithRequeue(s.limiter.When(invite)), nil
 	}
 
 	setInvitationEmailCondition(invite, metav1.ConditionTrue, ReasonEmailSent, "Keycloak accepted the invitation email")

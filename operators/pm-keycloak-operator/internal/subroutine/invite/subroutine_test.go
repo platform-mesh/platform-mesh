@@ -692,7 +692,7 @@ func TestSubroutineProcess(t *testing.T) {
 			expectErr: true,
 		},
 		{
-			desc: "PUT execute-actions-email returns non-204",
+			desc: "PUT execute-actions-email returns non-204 requeues",
 			obj:  &pmkeycloakv1alpha1.Invite{Spec: pmkeycloakv1alpha1.InviteSpec{Email: "test@acme.corp"}},
 			setupK8sMocks: func(m *mocks.MockClient) {
 				m.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "account"}, mock.AnythingOfType("*v1alpha1.AccountInfo"), mock.Anything).
@@ -728,7 +728,7 @@ func TestSubroutineProcess(t *testing.T) {
 					w.WriteHeader(http.StatusOK) // should be 204
 				})
 			},
-			expectErr: true,
+			expectErr: false, // a failed email requeues the Invite, it does not fail it
 		},
 	}
 	for _, test := range testCases {
@@ -989,9 +989,9 @@ func emailCondition(obj *pmkeycloakv1alpha1.Invite) *metav1.Condition {
 	return meta.FindStatusCondition(obj.Status.Conditions, invite.InvitationEmailSentCondition)
 }
 
-// TestInviteEmailRetriedAfterFailure covers a failed invitation email: the Invite must not
-// complete, a later reconcile must send the email again, also when the status write was lost,
-// and a sent email is not repeated.
+// TestInviteEmailRetriedAfterFailure covers a failed invitation email: the Invite is ready,
+// because the user exists, but it is requeued, and a later reconcile sends the email again,
+// also when the status write was lost. A sent email is not repeated.
 func TestInviteEmailRetriedAfterFailure(t *testing.T) {
 	ctx, kc, s := newEmailTestSubroutine(t)
 	created := time.Now().Add(-time.Minute)
@@ -999,21 +999,24 @@ func TestInviteEmailRetriedAfterFailure(t *testing.T) {
 	// The user is created, but Keycloak rejects the email.
 	kc.emailStatus = http.StatusInternalServerError
 	obj := newInvite("retry@acme.corp", created)
-	_, err := s.Process(ctx, obj)
-	require.Error(t, err)
-	assert.Equal(t, "failed to send invite email: Keycloak returned 500 Internal Server Error", err.Error())
+	res, err := s.Process(ctx, obj)
+	require.NoError(t, err, "a mail problem must not block the Invite")
+	assert.True(t, res.IsContinue())
+	assert.Positive(t, res.Requeue(), "the email is retried")
 	require.Len(t, kc.users, 1)
 	assert.Equal(t, 1, kc.totalEmails())
 	require.NotNil(t, emailCondition(obj))
 	assert.Equal(t, metav1.ConditionFalse, emailCondition(obj).Status)
 	assert.Equal(t, invite.ReasonEmailFailed, emailCondition(obj).Reason)
+	assert.Equal(t, "Keycloak returned 500 Internal Server Error", emailCondition(obj).Message)
 
 	// The status write was lost: the next reconcile sees an Invite without the condition.
 	// The user was created for this Invite and did not finish the setup, so the email is sent again.
 	kc.emailStatus = http.StatusNoContent
 	obj = newInvite("retry@acme.corp", created)
-	_, err = s.Process(ctx, obj)
+	res, err = s.Process(ctx, obj)
 	require.NoError(t, err)
+	assert.Zero(t, res.Requeue())
 	assert.Len(t, kc.users, 1)
 	assert.Equal(t, 2, kc.totalEmails())
 	assert.Equal(t, metav1.ConditionTrue, emailCondition(obj).Status)
@@ -1087,8 +1090,9 @@ func TestInviteEmailRetriedAfterEmailChange(t *testing.T) {
 	kc.emailStatus = http.StatusInternalServerError
 	obj.Spec.Email = "bob@acme.corp"
 	obj.Generation = 2
-	_, err = s.Process(ctx, obj)
-	require.Error(t, err)
+	res, err := s.Process(ctx, obj)
+	require.NoError(t, err)
+	require.Positive(t, res.Requeue())
 	require.Len(t, kc.users, 2)
 	obj.Status = *persisted
 
