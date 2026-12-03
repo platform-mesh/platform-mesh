@@ -559,6 +559,7 @@ var DefaultImageResources = []ServiceDefaults{
 	},
 	{
 		ServiceName: pmcorev1alpha1.CNPGOperator,
+		External:    true,
 		ImageResources: []ImageResource{
 			{
 				Name: "cnpg-operator-image",
