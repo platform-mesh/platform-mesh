@@ -17,7 +17,12 @@ deprecated `core.platform-mesh.io` kinds of the same shape while the
   the `welcome` realm by platform-mesh-operator. The reconciler registers the
   clients with Keycloak and writes their secrets into `root:orgs`.
 - **Invite** - invites a person to an organization by email: a Keycloak user is
-  created in the organization's realm and the account-setup email is sent.
+  created in the organization's realm and the account-setup email is sent. The
+  `InvitationEmailSent` condition shows whether Keycloak accepted the email for the
+  current spec. Until it is `True`, the Invite is not Ready and the email is retried.
+  An existing user gets the email only if it was created at or after the Invite
+  (5 minutes allowed for clock differences) and did not finish the account setup.
+  A user created before the Invite gets no email.
 
 ## Commands
 

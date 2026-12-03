@@ -20,9 +20,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -35,7 +37,10 @@ import (
 	"go.platform-mesh.io/pm-keycloak-operator/internal/subroutine/invite"
 	"go.platform-mesh.io/pm-keycloak-operator/internal/subroutine/mocks"
 	"go.platform-mesh.io/pm-keycloak-operator/pkg/config"
+	"go.platform-mesh.io/subroutines"
 
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	mccontext "sigs.k8s.io/multicluster-runtime/pkg/context"
@@ -886,4 +891,212 @@ func TestHelperFunctions(t *testing.T) {
 	assert.NoError(t, err)
 
 	assert.Equal(t, "Invite", s.GetName())
+}
+
+// fakeKeycloak serves the Keycloak admin endpoints that the Invite subroutine uses.
+type fakeKeycloak struct {
+	users         []map[string]any
+	emailRequests map[string]int
+	emailStatus   int
+}
+
+func newFakeKeycloak(t *testing.T, mux *http.ServeMux) *fakeKeycloak {
+	kc := &fakeKeycloak{emailRequests: map[string]int{}, emailStatus: http.StatusNoContent}
+	mux.HandleFunc("GET /admin/realms/acme/users", func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "true", r.URL.Query().Get("exact"))
+		brief := r.URL.Query().Get("briefRepresentation") == "true"
+		found := []map[string]any{}
+		for _, u := range kc.users {
+			if u["email"] == r.URL.Query().Get("email") {
+				if brief { // Keycloak omits the required actions in the brief representation.
+					u = maps.Clone(u)
+					delete(u, "requiredActions")
+				}
+				found = append(found, u)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(found)
+	})
+	mux.HandleFunc("GET /admin/realms/acme/clients", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode([]map[string]any{{"id": "client-uuid", "clientId": "acme"}})
+	})
+	mux.HandleFunc("POST /admin/realms/acme/users", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		body["id"] = fmt.Sprintf("user-%d", len(kc.users))
+		body["createdTimestamp"] = time.Now().UnixMilli()
+		kc.users = append(kc.users, body)
+		w.WriteHeader(http.StatusCreated)
+	})
+	mux.HandleFunc("PUT /admin/realms/acme/users/{id}/execute-actions-email", func(w http.ResponseWriter, r *http.Request) {
+		kc.emailRequests[r.PathValue("id")]++
+		w.WriteHeader(kc.emailStatus)
+	})
+	return kc
+}
+
+func (kc *fakeKeycloak) totalEmails() int {
+	n := 0
+	for _, c := range kc.emailRequests {
+		n += c
+	}
+	return n
+}
+
+func newEmailTestSubroutine(t *testing.T) (context.Context, *fakeKeycloak, interface {
+	Process(context.Context, ctrlruntimeclient.Object) (subroutines.Result, error)
+}) {
+	mux := http.NewServeMux()
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	configureOIDCProvider(t, mux, srv.URL)
+	kc := newFakeKeycloak(t, mux)
+
+	k8s := mocks.NewMockClient(t)
+	k8s.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "account"}, mock.AnythingOfType("*v1alpha1.AccountInfo"), mock.Anything).
+		RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
+			*o.(*pmcorev1alpha1.AccountInfo) = pmcorev1alpha1.AccountInfo{
+				Spec: pmcorev1alpha1.AccountInfoSpec{
+					Organization: pmcorev1alpha1.AccountLocation{Name: "acme"},
+					OIDC: &pmcorev1alpha1.OIDCInfo{
+						Clients: map[string]pmcorev1alpha1.ClientInfo{"acme": {ClientID: "acme"}},
+					},
+				},
+			}
+			return nil
+		}).Maybe()
+	kcpClientGetter := mocks.NewMockKCPClientGetter(t)
+	kcpClientGetter.EXPECT().NewClientForLogicalCluster(mock.Anything, "core#cluster1").Return(k8s, nil).Maybe()
+
+	s, err := invite.New(context.WithValue(t.Context(), oauth2.HTTPClient, srv.Client()), &config.Config{
+		Keycloak:   config.KeycloakConfig{BaseURL: srv.URL, ClientID: "security-operator"},
+		BaseDomain: "portal.dev.local:8443",
+	}, kcpClientGetter)
+	require.NoError(t, err)
+	return mccontext.WithCluster(testlogger.New().WithContext(t.Context()), "keycloak#cluster1"), kc, s
+}
+
+func newInvite(email string, created time.Time) *pmkeycloakv1alpha1.Invite {
+	return &pmkeycloakv1alpha1.Invite{
+		ObjectMeta: metav1.ObjectMeta{Name: "invite", CreationTimestamp: metav1.NewTime(created)},
+		Spec:       pmkeycloakv1alpha1.InviteSpec{Email: email},
+	}
+}
+
+func emailCondition(obj *pmkeycloakv1alpha1.Invite) *metav1.Condition {
+	return meta.FindStatusCondition(obj.Status.Conditions, invite.InvitationEmailSentCondition)
+}
+
+// TestInviteEmailRetriedAfterFailure covers a failed invitation email: the Invite must not
+// complete, a later reconcile must send the email again, also when the status write was lost,
+// and a sent email is not repeated.
+func TestInviteEmailRetriedAfterFailure(t *testing.T) {
+	ctx, kc, s := newEmailTestSubroutine(t)
+	created := time.Now().Add(-time.Minute)
+
+	// The user is created, but Keycloak rejects the email.
+	kc.emailStatus = http.StatusInternalServerError
+	obj := newInvite("retry@acme.corp", created)
+	_, err := s.Process(ctx, obj)
+	require.Error(t, err)
+	assert.Equal(t, "failed to send invite email: Keycloak returned 500 Internal Server Error", err.Error())
+	require.Len(t, kc.users, 1)
+	assert.Equal(t, 1, kc.totalEmails())
+	require.NotNil(t, emailCondition(obj))
+	assert.Equal(t, metav1.ConditionFalse, emailCondition(obj).Status)
+	assert.Equal(t, invite.ReasonEmailFailed, emailCondition(obj).Reason)
+
+	// The status write was lost: the next reconcile sees an Invite without the condition.
+	// The user was created for this Invite and did not finish the setup, so the email is sent again.
+	kc.emailStatus = http.StatusNoContent
+	obj = newInvite("retry@acme.corp", created)
+	_, err = s.Process(ctx, obj)
+	require.NoError(t, err)
+	assert.Len(t, kc.users, 1)
+	assert.Equal(t, 2, kc.totalEmails())
+	assert.Equal(t, metav1.ConditionTrue, emailCondition(obj).Status)
+
+	// The email was accepted, so it is not sent again.
+	_, err = s.Process(ctx, obj)
+	require.NoError(t, err)
+	assert.Equal(t, 2, kc.totalEmails())
+}
+
+// TestInviteEmailNotSentToOtherUsers checks that a pending Invite does not send the account
+// setup email to a user that it did not create.
+func TestInviteEmailNotSentToOtherUsers(t *testing.T) {
+	inviteCreated := time.Now().Add(-time.Minute)
+	testCases := []struct {
+		desc  string
+		email string
+		user  map[string]any
+	}{
+		{
+			desc:  "user created before the Invite",
+			email: "old@acme.corp",
+			user: map[string]any{"id": "old", "email": "old@acme.corp", "requiredActions": []string{invite.RequiredActionUpdatePassword},
+				"createdTimestamp": inviteCreated.Add(-time.Hour).UnixMilli()},
+		},
+		{
+			desc:  "user finished the account setup",
+			email: "done@acme.corp",
+			user:  map[string]any{"id": "done", "email": "done@acme.corp", "createdTimestamp": time.Now().UnixMilli()},
+		},
+		{
+			desc:  "spec.email changed to an existing user after a failed email",
+			email: "other@acme.corp",
+			user: map[string]any{"id": "other", "email": "other@acme.corp", "requiredActions": []string{invite.RequiredActionUpdatePassword},
+				"createdTimestamp": inviteCreated.Add(-time.Hour).UnixMilli()},
+		},
+	}
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			ctx, kc, s := newEmailTestSubroutine(t)
+			kc.users = append(kc.users, test.user)
+
+			obj := newInvite(test.email, inviteCreated)
+			obj.Status.Conditions = []metav1.Condition{{
+				Type: invite.InvitationEmailSentCondition, Status: metav1.ConditionFalse, Reason: invite.ReasonEmailFailed,
+			}}
+			_, err := s.Process(ctx, obj)
+			require.NoError(t, err)
+			assert.Equal(t, 0, kc.totalEmails())
+			assert.Len(t, kc.users, 1)
+		})
+	}
+}
+
+// TestInviteEmailRetriedAfterEmailChange checks that a sent email for an earlier spec.email does
+// not stop the retry for the current address.
+func TestInviteEmailRetriedAfterEmailChange(t *testing.T) {
+	ctx, kc, s := newEmailTestSubroutine(t)
+
+	// Generation 1: the email to Alice is accepted.
+	obj := newInvite("alice@acme.corp", time.Now().Add(-time.Hour))
+	obj.Generation = 1
+	_, err := s.Process(ctx, obj)
+	require.NoError(t, err)
+	require.Equal(t, 1, kc.totalEmails())
+	require.True(t, meta.IsStatusConditionTrue(obj.Status.Conditions, invite.InvitationEmailSentCondition))
+	persisted := obj.Status.DeepCopy()
+
+	// Generation 2: spec.email changes to Bob. Bob is created, Keycloak rejects the email,
+	// and the status write is lost, so the status still has the True condition for Alice.
+	kc.emailStatus = http.StatusInternalServerError
+	obj.Spec.Email = "bob@acme.corp"
+	obj.Generation = 2
+	_, err = s.Process(ctx, obj)
+	require.Error(t, err)
+	require.Len(t, kc.users, 2)
+	obj.Status = *persisted
+
+	// The next reconcile must send the email to Bob.
+	kc.emailStatus = http.StatusNoContent
+	_, err = s.Process(ctx, obj)
+	require.NoError(t, err)
+	assert.Equal(t, 2, kc.emailRequests["user-1"])
+	assert.Equal(t, int64(2), emailCondition(obj).ObservedGeneration)
+	assert.True(t, meta.IsStatusConditionTrue(obj.Status.Conditions, invite.InvitationEmailSentCondition))
 }
