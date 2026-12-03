@@ -18,10 +18,14 @@ set -euo pipefail
 : "${KUBECONFIG:?PoC administrator kubeconfig required}"
 server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
 base=${server%%/clusters/*}
-# Only runner-created grants are removed. Creator and administrator grants have
-# independent lifetimes. Grants live in the account workspaces they govern.
+# Only runner-created assignments are removed. Creator and administrator assignments have
+# independent lifetimes. Assignments live in the account workspaces they govern.
 # Projection finalizers must finish before a new run.
 for workspace in root:orgs:org-a root:orgs:org-b root:orgs:org-a:account-a; do
-  kubectl --server="$base/clusters/$workspace" delete authorizationgrants \
+  kubectl --server="$base/clusters/$workspace" delete roleassignments \
     -l authz.platform-mesh.io/validation=true --wait=true --timeout=180s
 done
+
+# Reset the two named fixture inputs before testing their introduction.
+kubectl --server="$base/clusters/root:providers:httpbin-provider" delete providerpermissions.providers.platform-mesh.io authz-poc-widgets --ignore-not-found --wait --timeout=180s
+kubectl --server="$base/clusters/root:orgs:org-a" delete apibinding authz-poc-widgets --ignore-not-found --wait --timeout=180s

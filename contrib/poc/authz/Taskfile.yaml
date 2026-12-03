@@ -16,12 +16,10 @@ version: '3'
 vars:
   KIND_CLUSTER_NAME: '{{.KIND_CLUSTER_NAME | default "platform-mesh-authz"}}'
   CONTEXT: 'kind-{{.KIND_CLUSTER_NAME}}'
-  PROFILE: '{{.PROFILE | default "authz-rbac"}}'
-  CASES: '{{if eq .PROFILE "authz-openfga"}}openfga{{else if eq .PROFILE "authz-baseline"}}baseline{{else}}rbac{{end}}'
-  EVIDENCE: '{{.EVIDENCE | default "contrib/poc/authz/results/latest"}}'
+  EVIDENCE_ROOT: '{{.EVIDENCE_ROOT | default "contrib/poc/authz/results"}}'
 tasks:
   up:
-    desc: Start the grant projector on Tilt. Pass --without=openfga after -- for RBAC.
+    desc: Start the assignment projector on Tilt. Pass --without=openfga after -- for RBAC.
     env:
       KIND_CLUSTER_NAME: '{{.KIND_CLUSTER_NAME}}'
     cmds:
@@ -31,7 +29,8 @@ tasks:
     env:
       KUBECONFIG: '{{.ROOT_DIR}}/contrib/tilt/.secret/kcp-admin.kubeconfig'
     cmds:
-      - bash contrib/poc/authz/fixtures.sh {{.PROFILE}}
+      - bash contrib/poc/authz/evidence.sh "{{.CONTEXT}}" "{{.EVIDENCE_ROOT}}" {{.CLI_ARGS}}
+      - bash contrib/poc/authz/fixtures.sh {{.CLI_ARGS}}
   validate:
     env:
       KUBECONFIG: '{{.ROOT_DIR}}/contrib/tilt/.secret/kcp-admin.kubeconfig'
@@ -40,9 +39,7 @@ tasks:
       REVISION:
         sh: 'git describe --always --dirty'
     cmds:
-      - bash contrib/poc/authz/evidence.sh {{.PROFILE}} {{.EVIDENCE}}
-      - bash contrib/poc/authz/reset.sh
-      - go run ./contrib/poc/authz/cmd authz-validate --profile={{.PROFILE}} --revision={{.REVISION}} --kcp-kubeconfig=contrib/tilt/.secret/kcp-admin.kubeconfig --cases=contrib/poc/authz/cases-{{.CASES}}.json --output={{.EVIDENCE}}
+      - bash contrib/poc/authz/validate.sh "{{.CONTEXT}}" "{{.EVIDENCE_ROOT}}" "{{.REVISION}}" {{.CLI_ARGS}}
   demo:
     cmds:
       - task: fixtures
@@ -50,13 +47,24 @@ tasks:
   report:
     desc: Display the recorded result matrix; never infer success without a run.
     cmds:
-      - cat {{.EVIDENCE}}/results.md
+      - |
+        for backend in openfga rbac baseline; do
+          dir="{{.EVIDENCE_ROOT}}/$backend"
+          if test -f "$dir/run-status.txt"; then
+            echo "$backend $(cat "$dir/run-status.txt")"
+            test ! -f "$dir/results.md" || cat "$dir/results.md"
+          else
+            echo "$backend has no recorded run"
+          fi
+        done
   test:
     desc: Run focused PoC contract/projection checks.
     cmds:
       - go test ./contrib/poc/authz/...
-      - go -C apis test ./core/v1alpha1
+      - go -C apis test ./authorization/... ./core/v1alpha1
       - go -C operators/account-operator test ./pkg/subroutines/authorizationintent
+      - go -C services/iam-service test ./pkg/idm/none ./pkg/invite ./pkg/roleassignments ./pkg/resolver/pm
+      - go -C operators/pm-openfga-operator test ./internal/subroutine
       - python3 -B -m unittest discover -s contrib/poc/authz -p 'test_*.py'
 
   generate:
@@ -75,4 +83,4 @@ tasks:
     env:
       KUBECONFIG: '{{.ROOT_DIR}}/contrib/tilt/.secret/kcp-admin.kubeconfig'
     cmds:
-      - bash contrib/poc/authz/experiments.sh {{.PROFILE}} {{.EXPERIMENT}}
+      - bash contrib/poc/authz/experiments.sh {{.CONTEXT}} {{.EXPERIMENT}}

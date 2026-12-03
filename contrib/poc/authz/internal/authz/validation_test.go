@@ -26,7 +26,7 @@ import (
 
 func TestReportRetainsFailures(t *testing.T) {
 	directory := t.TempDir()
-	report := ValidationReport{Profile: "authz-rbac", Revision: "test-dirty", Results: []ValidationResult{{ID: "projection", Classification: "defect", Reason: "backend unavailable"}, {ID: "inheritance", Classification: "unsupported"}}}
+	report := ValidationReport{Profile: "rbac", Revision: "test-dirty", Results: []ValidationResult{{ID: "projection", Classification: "defect", Reason: "backend unavailable"}}}
 	if err := WriteReport(directory, report); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestReportRetainsFailures(t *testing.T) {
 }
 
 func TestShippedCaseFilesParse(t *testing.T) {
-	for _, name := range []string{"cases-baseline.json", "cases-rbac.json", "cases-openfga.json"} {
+	for _, name := range []string{"cases-baseline.json", "cases.json"} {
 		data, err := os.ReadFile(filepath.Join("..", "..", name))
 		if err != nil {
 			t.Fatal(err)
@@ -67,7 +67,7 @@ func TestParseCasesRejectsStaleFields(t *testing.T) {
 		`[{"id":"a","parent":"root:orgs","account":"org-a","user":"u","expectedAllowed":true}]`,
 		`[{"id":"a","workspace":"root:orgs:org-a","user":"u","state":"Revoked","expectedAllowed":true}]`,
 		`[{"id":"a","workspace":"root:orgs:org-a","user":"u","action":"disable","expectedAllowed":true}]`,
-		`[{"id":"a","workspace":"root:orgs:org-a","user":"u","grantName":"g","expectedAllowed":true}]`,
+		`[{"id":"a","workspace":"root:orgs:org-a","user":"u","assignmentName":"g","expectedAllowed":true}]`,
 		`[]`,
 	} {
 		if _, err := ParseCases([]byte(data)); err == nil {

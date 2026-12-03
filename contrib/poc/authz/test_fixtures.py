@@ -33,7 +33,7 @@ if sys.argv[1:3] == ['config', 'view']:
     print('https://example.invalid/clusters/root')
 if 'accounts/org-a' in sys.argv and '--ignore-not-found' in sys.argv:
     print(os.environ.get('EXISTING_CREATOR', ''))
-if os.environ.get('MISSING_EXPORT') and 'apiexport/orchestrate.platform-mesh.io' in sys.argv and 'wait' in sys.argv:
+if os.environ.get('MISSING_EXPORT') and 'apiexport/httpbin' in sys.argv and 'wait' in sys.argv:
     sys.exit(1)
 """)
             executable.chmod(0o755)
@@ -46,15 +46,15 @@ if os.environ.get('MISSING_EXPORT') and 'apiexport/orchestrate.platform-mesh.io'
             return result, commands
 
     def test_missing_provider_api_stops_before_account_provisioning(self):
-        result, commands = self.run_fixtures('authz-rbac', MISSING_EXPORT='true')
+        result, commands = self.run_fixtures('grants', MISSING_EXPORT='true')
         self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertTrue(any('apiexport/orchestrate.platform-mesh.io' in command for command in commands))
+        self.assertTrue(any('apiexport/httpbin' in command for command in commands))
         self.assertFalse(any(any(arg.startswith('accounts/') for arg in command) for command in commands))
 
     def test_baseline_uses_the_measured_creator_only_for_first_create(self):
         for existing in ['', 'creator', 'somebody-else']:
             with self.subTest(existing=existing):
-                result, commands = self.run_fixtures('authz-baseline', EXISTING_CREATOR=existing)
+                result, commands = self.run_fixtures('baseline', EXISTING_CREATOR=existing)
                 impersonated = [cmd for cmd in commands if '--as=creator' in cmd]
                 if existing == '':
                     self.assertEqual(len(impersonated), 1)

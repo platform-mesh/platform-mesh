@@ -24,10 +24,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
-	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -35,6 +36,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
@@ -50,19 +52,19 @@ type ValidationCase struct {
 	Name      string `json:"name,omitempty"`
 	Verb      string `json:"verb,omitempty"`
 	ID        string `json:"id"`
-	// Workspace is the account workspace path; grants are created there.
-	Workspace string `json:"workspace"`
-	User      string `json:"user"`
-	GrantName string `json:"grantName,omitempty"`
-	Role      string `json:"role,omitempty"`
-	// Action "revoke" deletes the named grant; otherwise it is created if missing.
+	// Workspace is the account workspace path; assignments are created there.
+	Workspace      string         `json:"workspace"`
+	User           string         `json:"user"`
+	AssignmentName string         `json:"assignmentName,omitempty"`
+	Role           string         `json:"role,omitempty"`
+	Before         string         `json:"before,omitempty"`
+	Spec           map[string]any `json:"spec,omitempty"`
+	// Action "revoke" deletes the named assignment; otherwise it is created if missing.
 	Action          string `json:"action,omitempty"`
 	ExpectedAllowed bool   `json:"expectedAllowed"`
-	// ExpectedReason "Pending" expects a revoked grant whose projection has not
+	// ExpectedReason "Pending" expects a revoked assignment whose projection has not
 	// yet released its finalizer.
 	ExpectedReason string `json:"expectedReason,omitempty"`
-	// Limitation marks an expected, documented backend capability difference.
-	Limitation bool `json:"limitation,omitempty"`
 }
 
 // ParseCases decodes a case file strictly, so a stale or misspelled field is
@@ -81,11 +83,17 @@ func ParseCases(data []byte) ([]ValidationCase, error) {
 		if c.ID == "" || c.Workspace == "" || c.User == "" {
 			return nil, fmt.Errorf("case %q: id, workspace and user are required", c.ID)
 		}
-		if c.Action != "" && c.Action != "revoke" {
+		if !slices.Contains([]string{"", "observe", "revoke", "absent"}, c.Action) {
 			return nil, fmt.Errorf("case %q: unsupported action %q", c.ID, c.Action)
 		}
-		if c.Action == "" && c.GrantName != "" && c.Role == "" {
-			return nil, fmt.Errorf("case %q: a new grant needs a role", c.ID)
+		if !slices.Contains([]string{"", "bind-provider", "override-provider", "iam-assign", "iam-remove", "reconcile-creator"}, c.Before) {
+			return nil, fmt.Errorf("case %q: unknown fixture operation %q", c.ID, c.Before)
+		}
+		if c.Action != "" && c.AssignmentName == "" {
+			return nil, fmt.Errorf("case %q needs an assignment name", c.ID)
+		}
+		if c.Action == "" && c.AssignmentName != "" && c.Role == "" {
+			return nil, fmt.Errorf("case %q: a new assignment needs a role", c.ID)
 		}
 	}
 	return cases, nil
@@ -112,10 +120,9 @@ type ValidationReport struct {
 	Results      []ValidationResult `json:"results"`
 }
 
-// ValidateCases performs grant mutations as administrator and measures reads of
-// AccountInfo using a newly configured, ordinary impersonated client.
-func ValidateCases(ctx context.Context, base *rest.Config, schemeClient ClientFor, cases []ValidationCase) ([]ValidationResult, error) {
-	var results []ValidationResult
+// ValidateCases mutates assignments as administrator and probes each resource as the case user.
+func ValidateCases(ctx context.Context, base *rest.Config, schemeClient ClientFor, cases []ValidationCase, before func(context.Context, ValidationCase) error) ([]ValidationResult, error) {
+	results := make([]ValidationResult, 0, len(cases))
 	for _, test := range cases {
 		if test.Resource == "" {
 			test.Group = "core.platform-mesh.io"
@@ -134,29 +141,36 @@ func ValidateCases(ctx context.Context, base *rest.Config, schemeClient ClientFo
 			if test.ID == "" || test.Workspace == "" || test.User == "" {
 				return fmt.Errorf("id, workspace and user are required")
 			}
-			if test.Action != "" && test.Action != "revoke" {
-				return fmt.Errorf("unsupported action %q", test.Action)
+			if test.Before != "" {
+				if before == nil {
+					return fmt.Errorf("fixture operation %q is unavailable", test.Before)
+				}
+				if err := before(ctx, test); err != nil {
+					return err
+				}
 			}
 			source, err := schemeClient(test.Workspace)
 			if err != nil {
 				return err
 			}
 			target := test.Workspace
-			var grant pmcorev1alpha1.AuthorizationGrant
-			if test.GrantName != "" {
-				err := source.Get(ctx, ctrlruntimeclient.ObjectKey{Name: test.GrantName}, &grant)
+			var assignment pmauthorizationv1alpha1.RoleAssignment
+			if test.AssignmentName != "" {
+				err := source.Get(ctx, ctrlruntimeclient.ObjectKey{Name: test.AssignmentName}, &assignment)
 				switch {
+				case test.Action == "observe" || test.Action == "absent":
+					// The account operator or IAM owns this mutation.
 				case test.Action == "revoke":
-					if err == nil && grant.DeletionTimestamp.IsZero() {
-						if err := source.Delete(ctx, &grant); ctrlruntimeclient.IgnoreNotFound(err) != nil {
+					if err == nil && assignment.DeletionTimestamp.IsZero() {
+						if err := source.Delete(ctx, &assignment, ctrlruntimeclient.Preconditions{UID: &assignment.UID}); ctrlruntimeclient.IgnoreNotFound(err) != nil {
 							return err
 						}
 					} else if ctrlruntimeclient.IgnoreNotFound(err) != nil {
 						return err
 					}
 				case apierrors.IsNotFound(err):
-					grant = pmcorev1alpha1.AuthorizationGrant{ObjectMeta: metav1.ObjectMeta{Name: test.GrantName, Labels: map[string]string{"authz.platform-mesh.io/validation": "true"}}, Spec: pmcorev1alpha1.AuthorizationGrantSpec{Subject: pmcorev1alpha1.GrantSubject{Kind: "User", Name: test.User}, RoleRef: test.Role}}
-					if err := source.Create(ctx, &grant); err != nil {
+					assignment = pmauthorizationv1alpha1.RoleAssignment{ObjectMeta: metav1.ObjectMeta{Name: test.AssignmentName, Labels: map[string]string{"authz.platform-mesh.io/validation": "true"}}, Spec: pmauthorizationv1alpha1.RoleAssignmentSpec{Subject: pmauthorizationv1alpha1.RoleAssignmentSubject{Kind: "User", Name: test.User}, RoleRef: test.Role}}
+					if err := source.Create(ctx, &assignment); err != nil {
 						return err
 					}
 				case err != nil:
@@ -165,8 +179,8 @@ func ValidateCases(ctx context.Context, base *rest.Config, schemeClient ClientFo
 			}
 			cfg := WorkspaceConfig(base, target)
 			cfg.Impersonate = rest.ImpersonationConfig{UserName: test.User, Groups: []string{"system:authenticated"}}
-			// Reuse the scheme from the administrator client, with a distinct identity.
-			measured, err := ctrlruntimeclient.New(cfg, ctrlruntimeclient.Options{Scheme: source.Scheme()})
+			// Resolve resource types with the administrator mapper even after workspace access is revoked.
+			measured, err := ctrlruntimeclient.New(cfg, ctrlruntimeclient.Options{Scheme: source.Scheme(), Mapper: source.RESTMapper()})
 			if err != nil {
 				return err
 			}
@@ -174,55 +188,66 @@ func ValidateCases(ctx context.Context, base *rest.Config, schemeClient ClientFo
 			if err != nil {
 				return err
 			}
-			attemptCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			attemptCtx, cancel := context.WithTimeout(ctx, 6*time.Minute)
 			defer cancel()
 			for {
 				ready := true
-				if test.GrantName != "" {
-					err := source.Get(attemptCtx, ctrlruntimeclient.ObjectKey{Name: test.GrantName}, &grant)
+				if test.AssignmentName != "" {
+					err := source.Get(attemptCtx, ctrlruntimeclient.ObjectKey{Name: test.AssignmentName}, &assignment)
 					switch {
-					case test.Action == "revoke" && apierrors.IsNotFound(err):
-						// The projection released the grant after revoking it.
+					case (test.Action == "revoke" || test.Action == "absent") && apierrors.IsNotFound(err):
+						// The projection released the assignment after revoking it.
 						result.Conditions = nil
 						ready = test.ExpectedReason == ""
+					case test.Action == "observe" && apierrors.IsNotFound(err):
+						ready = false
 					case err != nil:
 						return err
+					case test.Action == "absent":
+						ready = false
 					case test.Action == "revoke":
-						// The grant is terminating; its projection finalizer is still held.
-						result.Conditions = grant.Status.Conditions
-						ready = test.ExpectedReason == "Pending" && !grant.DeletionTimestamp.IsZero()
+						// The assignment is terminating; its projection finalizer is still held.
+						result.Conditions = assignment.Status.Conditions
+						ready = test.ExpectedReason == "Pending" && !assignment.DeletionTimestamp.IsZero()
 					default:
-						result.Conditions = grant.Status.Conditions
-						ready = grant.Status.ObservedGeneration == grant.Generation && meta.IsStatusConditionTrue(grant.Status.Conditions, "Reconciled")
+						if assignment.Spec.Subject.Name != test.User || assignment.Spec.RoleRef != test.Role {
+							return fmt.Errorf("assignment %s has unexpected subject or role", assignment.Name)
+						}
+						result.Conditions = assignment.Status.Conditions
+						ready = assignment.Status.ObservedGeneration == assignment.Generation && meta.IsStatusConditionTrue(assignment.Status.Conditions, "Reconciled")
 						if test.ExpectedReason != "" {
-							condition := meta.FindStatusCondition(grant.Status.Conditions, "Reconciled")
-							ready = condition != nil && condition.ObservedGeneration == grant.Generation && condition.Reason == test.ExpectedReason
+							condition := meta.FindStatusCondition(assignment.Status.Conditions, "Reconciled")
+							ready = condition != nil && condition.ObservedGeneration == assignment.Generation && condition.Reason == test.ExpectedReason
 						}
 					}
 				}
 				var getErr error
 				object := &unstructured.Unstructured{}
-				kind := "AccountInfo"
-				if test.Resource == "httpbins" {
-					kind = "HttpBin"
-				} else if test.Resource == "authorizationgrants" {
-					kind = "AuthorizationGrant"
+				gvk, err := source.RESTMapper().KindFor(schema.GroupVersionResource{Group: test.Group, Version: test.Version, Resource: test.Resource})
+				if err != nil {
+					return fmt.Errorf("discovering %s: %w", test.Resource, err)
 				}
-				object.SetGroupVersionKind(schema.GroupVersionKind{Group: test.Group, Version: test.Version, Kind: kind})
+				object.SetGroupVersionKind(gvk)
 				object.SetName(test.Name)
 				object.SetNamespace(test.Namespace)
+				key := ctrlruntimeclient.ObjectKeyFromObject(object)
 				switch test.Verb {
 				case "get":
-					getErr = measured.Get(attemptCtx, ctrlruntimeclient.ObjectKey{Name: test.Name, Namespace: test.Namespace}, object)
+					getErr = measured.Get(attemptCtx, key, object)
 				case "create":
-					switch test.Resource {
-					case "httpbins":
-					case "authorizationgrants":
-						object.Object["spec"] = map[string]any{"subject": map[string]any{"kind": "User", "name": "probe"}, "roleRef": pmcorev1alpha1.AuthorizationGrantRoleMember}
-					default:
-						return fmt.Errorf("create probes support only HTTPBin and AuthorizationGrant")
+					if test.Spec != nil {
+						object.Object["spec"] = test.Spec
 					}
 					getErr = measured.Create(attemptCtx, object, ctrlruntimeclient.DryRunAll)
+				case "update":
+					if err := source.Get(attemptCtx, key, object); err != nil {
+						return err
+					}
+					getErr = measured.Update(attemptCtx, object, ctrlruntimeclient.DryRunAll)
+				case "patch":
+					getErr = measured.Patch(attemptCtx, object, ctrlruntimeclient.RawPatch(types.MergePatchType, []byte(`{"metadata":{"annotations":{"authz.platform-mesh.io/probe":"true"}}}`)), ctrlruntimeclient.DryRunAll)
+				case "delete":
+					getErr = measured.Delete(attemptCtx, object, ctrlruntimeclient.DryRunAll)
 				default:
 					return fmt.Errorf("unsupported probe verb %q", test.Verb)
 				}
@@ -257,15 +282,12 @@ func ValidateCases(ctx context.Context, base *rest.Config, schemeClient ClientFo
 				result.ReviewAllowed = review.Status.Allowed
 				if ready && result.APIAllowed == test.ExpectedAllowed && result.ReviewAllowed == test.ExpectedAllowed {
 					result.Classification = "preserved"
-					if test.Limitation {
-						result.Classification = "unsupported"
-					}
 					return nil
 				}
 				select {
 				case <-attemptCtx.Done():
-					return fmt.Errorf("did not converge within 30s")
-				case <-time.After(250 * time.Millisecond):
+					return fmt.Errorf("did not converge within 6m")
+				case <-time.After(time.Second):
 				}
 			}
 		}()

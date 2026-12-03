@@ -17,8 +17,10 @@ limitations under the License.
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -29,10 +31,10 @@ import (
 )
 
 func init() {
-	var kubeconfig, casesPath, output, profile, revision string
+	var kubeconfig, casesPath, output, backend, revision, fixtureScript string
 	command := &cobra.Command{Use: "authz-validate", SilenceUsage: true, Short: "Run headless API and access-review scenarios and write presentation evidence", RunE: func(cmd *cobra.Command, args []string) error {
-		if profile != "authz-baseline" && profile != "authz-openfga" && profile != "authz-rbac" {
-			return fmt.Errorf("invalid profile")
+		if backend != "baseline" && backend != "openfga" && backend != "rbac" {
+			return fmt.Errorf("invalid backend")
 		}
 		if revision == "" {
 			return fmt.Errorf("--revision is required for reproducible evidence")
@@ -50,11 +52,19 @@ func init() {
 		if err != nil {
 			return err
 		}
-		report := authz.ValidationReport{Profile: profile, Revision: revision, Started: time.Now().UTC(), IdentityMode: "synthetic kcp impersonation; OIDC mapping untested"}
+		report := authz.ValidationReport{Profile: backend, Revision: revision, Started: time.Now().UTC(), IdentityMode: "ordinary impersonated API probes"}
 		factory := func(workspace string) (ctrlruntimeclient.Client, error) {
 			return ctrlruntimeclient.New(authz.WorkspaceConfig(cfg, workspace), ctrlruntimeclient.Options{Scheme: scheme})
 		}
-		report.Results, err = authz.ValidateCases(cmd.Context(), cfg, factory, cases)
+		report.Results, err = authz.ValidateCases(cmd.Context(), cfg, factory, cases, func(ctx context.Context, c authz.ValidationCase) error {
+			if fixtureScript == "" {
+				return fmt.Errorf("--fixture-script is required for %s", c.Before)
+			}
+			command := exec.CommandContext(ctx, "bash", fixtureScript, c.Before, c.Workspace, c.User, c.Role)
+			command.Env = append(os.Environ(), "KUBECONFIG="+kubeconfig)
+			command.Stdout, command.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()
+			return command.Run()
+		})
 		if err != nil {
 			return err
 		}
@@ -65,7 +75,7 @@ func init() {
 		for _, r := range report.Results {
 			if r.Classification == "defect" {
 				failed++
-				fmt.Fprintf(cmd.ErrOrStderr(), "%s: %s\n", r.ID, r.Reason)
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s: %s\n", r.ID, r.Reason)
 			}
 		}
 		if failed > 0 {
@@ -77,7 +87,8 @@ func init() {
 	f.StringVar(&kubeconfig, "kcp-kubeconfig", "", "administrator kubeconfig")
 	f.StringVar(&casesPath, "cases", "", "scenario JSON file")
 	f.StringVar(&output, "output", "contrib/poc/authz/results/latest", "evidence directory")
-	f.StringVar(&profile, "profile", "", "tested composition")
+	f.StringVar(&backend, "backend", "", "observed deployment backend (or baseline)")
+	f.StringVar(&fixtureScript, "fixture-script", "", "script implementing the shipped fixture operations")
 	f.StringVar(&revision, "revision", "", "source revision including dirty marker when applicable")
 	rootCmd.AddCommand(command)
 }

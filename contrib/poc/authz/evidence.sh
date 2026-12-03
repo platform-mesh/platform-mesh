@@ -15,33 +15,47 @@
 # limitations under the License.
 
 set -euo pipefail
-profile=${1:?profile required}
-out=${2:?output directory required}
-case "$profile" in authz-baseline|authz-openfga|authz-rbac) ;; *) exit 2;; esac
-context="kind-platform-mesh-$profile"
-mkdir -p "$out"
+context=${1:?kind context required}
+root=${2:?results directory required}
 k() { env -u KUBECONFIG kubectl --context "$context" -n platform-mesh-system "$@"; }
-if [ -n "${KUBECONFIG:-}" ]; then
-  expected=$(k get secret kubeconfig-kcp-admin -o jsonpath='{.data.kubeconfig}' | base64 -d | shasum -a 256 | cut -d ' ' -f 1)
-  actual=$(shasum -a 256 "$KUBECONFIG" | cut -d ' ' -f 1)
-  [ "$expected" = "$actual" ] || { echo 'PoC kubeconfig belongs to another deployment; refresh the export' >&2; exit 1; }
+
+expected=$(k get secret kubeconfig-kcp-admin -o jsonpath='{.data.kubeconfig}' | base64 -d | shasum -a 256)
+actual=$(shasum -a 256 < "${KUBECONFIG:?kcp administrator kubeconfig required}")
+[[ $expected == "$actual" ]] || { echo 'Workspace kubeconfig does not match the kind cluster' >&2; exit 1; }
+
+toggles=$(k get platformmesh platform-mesh -o jsonpath='{.spec.featureToggles[*].name}')
+backend=openfga
+if [[ " $toggles " == *" feature-disable-openfga "* ]]; then backend=rbac; fi
+args=$(k get deploy authz-controller --ignore-not-found -o jsonpath='{.spec.template.spec.containers[0].args[*]}')
+if [[ ${3:-} == baseline ]]; then
+  [[ -z $args && $backend == openfga ]]
+  backend=baseline
+else
+  [[ " $args " == *" --backend=$backend "* ]] || { echo "Projector disagrees with PlatformMesh toggles ($toggles)" >&2; exit 1; }
+  iam=$(k get deploy iam-service -o jsonpath='{.spec.template.spec.containers[0].args[*]}')
+  [[ " $iam " == *" --access-backend=roleassignments "* ]]
 fi
-k get deployments \
-  -o 'custom-columns=NAME:.metadata.name,REPLICAS:.spec.replicas,IMAGES:.spec.template.spec.containers[*].image' > "$out/components.txt"
-k get pods \
-  -o 'custom-columns=NAME:.metadata.name,IMAGE_IDS:.status.containerStatuses[*].imageID' > "$out/image-digests.txt"
-k get rootshard root \
-  -o 'jsonpath={.spec.authorization}{"\n"}{.spec.extraArgs}{"\n"}' > "$out/root-authorization.txt"
-k get shard triton \
-  -o 'jsonpath={.spec.authorization}{"\n"}{.spec.extraArgs}{"\n"}' > "$out/shard-authorization.txt"
+out="$root/$backend"
+mkdir -p "$out"
+echo "$toggles" > "$out/feature-toggles.txt"
+echo "$args" > "$out/projector-args.txt"
+k get deployments -o 'custom-columns=NAME:.metadata.name,IMAGES:.spec.template.spec.containers[*].image' > "$out/components.txt"
+k get pods -o 'custom-columns=NAME:.metadata.name,IMAGE_IDS:.status.containerStatuses[*].imageID' > "$out/image-digests.txt"
+for shard in rootshard/root shard/triton; do
+  target="$out/${shard##*/}-authorization.txt"
+  k get "$shard" -o 'jsonpath={.spec.authorization}{"\n"}{.spec.extraArgs}{"\n"}' > "$target"
+  if [[ $backend == rbac ]]; then
+    if grep -q configSecretName "$target"; then echo "$shard registers a webhook" >&2; exit 1; fi
+  else
+    grep -q configSecretName "$target"
+  fi
+done
+if [[ $backend == rbac ]]; then
+  if grep -Eq '^(openfga|pm-openfga-(authz-webhook|operator))([[:space:]]|-)' "$out/components.txt"; then
+    echo 'OpenFGA deployments present in RBAC mode' >&2; exit 1
+  fi
+else
+  k rollout status deployment/pm-openfga-authz-webhook --timeout=180s >&2
+fi
 git describe --always --dirty > "$out/revision.txt"
-if [ "$profile" = authz-rbac ]; then
-  if grep -Eq '^openfga[[:space:]]|^pm-openfga-(authz-webhook|operator)([[:space:]]|-)' "$out/components.txt"; then
-    echo 'RBAC profile still contains an OpenFGA/webhook deployment' >&2
-    exit 1
-  fi
-  if grep -q 'configSecretName' "$out/root-authorization.txt" "$out/shard-authorization.txt"; then
-    echo 'RBAC profile still registers an authorization webhook' >&2
-    exit 1
-  fi
-fi
+echo "$backend"

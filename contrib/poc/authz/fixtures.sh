@@ -19,20 +19,28 @@ set -euo pipefail
 server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
 base=${server%%/clusters/*}
 k() { local workspace=$1; shift; kubectl --server="$base/clusters/$workspace" "$@"; }
-profile=${1:-authz-rbac}
+baseline=${1:-roleassignments}
 account() {
   local parent=$1 name=$2 kind=$3
   # Admission records the requesting user as creator. The baseline exercises
   # upstream organization creation as the same ordinary user it later probes.
   local action=(apply)
-  if [[ $profile == authz-baseline && $parent == root:orgs && $name == org-a ]]; then
+  local creator=""
+  if [[ $baseline != baseline ]]; then creator=fixture-builder; fi
+  if [[ $parent == root:orgs ]]; then
+    if [[ $baseline == baseline && $name == org-a ]]; then creator=creator; fi
+    if [[ $baseline != baseline && $name == org-b ]]; then creator=fixture-creator; fi
+  fi
+  if [[ -n $creator ]]; then
     local existing
     existing=$(k "$parent" get accounts/"$name" --ignore-not-found -o jsonpath='{.spec.creator}')
-    case "$existing" in
-      creator) action=() ;;
-      "") action=(--as=creator --as-group=system:authenticated create) ;;
-      *) echo "Baseline account $name belongs to $existing; expected creator" >&2; return 1 ;;
-    esac
+    if [[ -z $existing ]]; then
+      action=(--as="$creator" --as-group=system:authenticated create)
+    elif [[ $existing == "$creator" ]]; then
+      action=()
+    else
+      echo "Fixture account $name belongs to $existing; expected $creator" >&2; return 1
+    fi
   fi
   if (( ${#action[@]} )); then
     k "$parent" "${action[@]}" -f - <<YAML
@@ -49,9 +57,26 @@ YAML
 }
 # A Bound APIBinding can refer to an empty export. Require the actual provider
 # resource before provisioning accounts or interpreting permission results.
-k root:providers:httpbin-provider wait apiexport/orchestrate.platform-mesh.io \
+k root:providers:httpbin-provider wait apiexport/httpbin \
   '--for=jsonpath={.spec.resources[?(@.name=="httpbins")].schema}' --timeout=180s
 
+if [[ $baseline != baseline ]]; then
+  # Allow a named ordinary fixture user to create the organization. The
+  # binding is in root:orgs and confers no rights inside the organization.
+  k root:orgs apply -f - <<'YAML'
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: authz-fixture-org-create
+rules:
+  - nonResourceURLs: ["/"]
+    verbs: [access]
+  - apiGroups: [core.platform-mesh.io]
+    resources: [accounts]
+    verbs: [create]
+YAML
+  k root:orgs create clusterrolebinding authz-fixture-org-create --clusterrole=authz-fixture-org-create --user=fixture-creator --user=fixture-builder --dry-run=client -o yaml | k root:orgs apply -f -
+fi
 account root:orgs org-a org
 account root:orgs org-b org
 account root:orgs:org-a account-a account
@@ -69,14 +94,14 @@ spec:
   reference:
     export:
       path: root:providers:httpbin-provider
-      name: orchestrate.platform-mesh.io
+      name: httpbin
 YAML
   k "$workspace" wait apibinding/authz-poc-httpbin '--for=jsonpath={.status.phase}=Bound' --timeout=180s
 done
 for workspace in root:orgs:org-a root:orgs:org-b root:orgs:org-a:account-a root:orgs:org-a:account-a:nested; do
   k "$workspace" create namespace poc --dry-run=client -o yaml | k "$workspace" apply -f -
   # Review creation must work even for a user whose resource access was revoked.
-  # This rule grants no permission on the resource being reviewed.
+  # This rule assignments no permission on the resource being reviewed.
   k "$workspace" apply -f - <<'YAML'
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -101,3 +126,13 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
 YAML
 done
+
+if [[ $baseline != baseline ]]; then
+  k root:orgs:org-a apply -f - <<'YAML'
+apiVersion: orchestrate.platform-mesh.io/v1alpha1
+kind: HttpBin
+metadata:
+  name: existing
+  namespace: poc
+YAML
+fi
