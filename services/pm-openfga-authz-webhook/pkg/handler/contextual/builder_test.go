@@ -115,7 +115,7 @@ func TestBuildCheckInput_ColonInResourceName(t *testing.T) {
 		in, err := contextual.BuildCheckInput(attrs, "alice", "cluster-a", testClusterInfo(roleMapper()))
 		require.NoError(t, err)
 
-		const wantObject = "rbac_authorization_k8s_io_role:cluster-a/system%3A%3Aleader-locking-kube-controller-manager"
+		const wantObject = "rbac_authorization_k8s_io_role:cluster-a/kube-system/system%3A%3Aleader-locking-kube-controller-manager"
 
 		assert.Equal(t, wantObject, in.Object)
 		assertSingleColon(t, in.Object)
@@ -148,4 +148,52 @@ func TestBuildCheckInput_ColonInResourceName(t *testing.T) {
 			"rbac_authorization_k8s_io_clusterrole:cluster-a/cluster-admin",
 			in.Object)
 	})
+}
+
+// TestBuildCheckInput_NamespacedObjectKey covers platform-mesh/platform-mesh#448.
+// iam-service writes a role on a namespaced resource to
+// <type>:<cluster>/<namespace>/<name>. The webhook must check the same key,
+// and two resources with the same name in different namespaces must not
+// share a key.
+func TestBuildCheckInput_NamespacedObjectKey(t *testing.T) {
+	check := func(namespace string) *contextual.CheckInput {
+		t.Helper()
+		in, err := contextual.BuildCheckInput(&authorizationv1.ResourceAttributes{
+			Group:     "rbac.authorization.k8s.io",
+			Version:   "v1",
+			Resource:  "roles",
+			Verb:      "get",
+			Name:      "sample",
+			Namespace: namespace,
+		}, "alice", "cluster-a", testClusterInfo(roleMapper()))
+		require.NoError(t, err)
+		return in
+	}
+
+	a, b := check("space-a"), check("space-b")
+
+	assert.Equal(t, "rbac_authorization_k8s_io_role:cluster-a/space-a/sample", a.Object)
+	assert.Equal(t, "rbac_authorization_k8s_io_role:cluster-a/space-b/sample", b.Object)
+	assert.NotEqual(t, a.Object, b.Object)
+
+	require.Len(t, a.ContextualTuples, 2)
+	assert.Equal(t, a.Object, a.ContextualTuples[1].Object)
+	assert.Equal(t, "core_namespace:cluster-a/space-a", a.ContextualTuples[1].User)
+	assertSingleColon(t, a.Object)
+}
+
+// A list or create on a namespaced resource checks the namespace, so the
+// object key of the resource does not apply.
+func TestBuildCheckInput_NamespacedCollectionChecksNamespace(t *testing.T) {
+	in, err := contextual.BuildCheckInput(&authorizationv1.ResourceAttributes{
+		Group:     "rbac.authorization.k8s.io",
+		Version:   "v1",
+		Resource:  "roles",
+		Verb:      "list",
+		Namespace: "space-a",
+	}, "alice", "cluster-a", testClusterInfo(roleMapper()))
+	require.NoError(t, err)
+
+	assert.Equal(t, "core_namespace:cluster-a/space-a", in.Object)
+	assert.Equal(t, "list_rbac_authorization_k8s_io_roles", in.Relation)
 }
