@@ -24,12 +24,14 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -107,4 +109,46 @@ func TestRoleCatalog(t *testing.T) {
 		require.NotContains(t, rule.Verbs, "escalate")
 		require.NotContains(t, rule.Verbs, "bind")
 	}
+}
+
+func coreCatalog() Catalog { return Catalog{Rules: coreRules()} }
+
+func TestRBACRoleAssignmentOwnershipAndRevocation(t *testing.T) {
+	s := runtime.NewScheme()
+	_ = rbacv1.AddToScheme(s)
+	c := fake.NewClientBuilder().WithScheme(s).Build()
+	b := RBAC{Client: c}
+	ctx := context.Background()
+	a := pmauthorizationv1alpha1.RoleAssignment{ObjectMeta: metav1.ObjectMeta{UID: types.UID("a")}, Spec: pmauthorizationv1alpha1.RoleAssignmentSpec{Subject: pmauthorizationv1alpha1.RoleAssignmentSubject{Kind: "User", Name: "alice"}, RoleRef: pmauthorizationv1alpha1.RoleAssignmentRoleMember}}
+	z := *a.DeepCopy()
+	z.UID = "b"
+	for _, g := range []*pmauthorizationv1alpha1.RoleAssignment{&a, &z} {
+		require.NoError(t, b.ApplyRoleAssignment(ctx, g, coreCatalog()))
+	}
+	var role rbacv1.ClusterRole
+	require.NoError(t, c.Get(ctx, ctrlruntimeclient.ObjectKey{Name: RoleName("member")}, &role))
+	require.Equal(t, coreRules()["member"], role.Rules)
+
+	a.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+	require.NoError(t, b.ApplyRoleAssignment(ctx, &a, Catalog{}))
+	var bindings rbacv1.ClusterRoleBindingList
+	require.NoError(t, c.List(ctx, &bindings))
+	require.Len(t, bindings.Items, 1, "surviving grant lost")
+	require.Equal(t, "alice", bindings.Items[0].Subjects[0].Name)
+	require.Equal(t, RoleName("member"), bindings.Items[0].RoleRef.Name)
+	z.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+	require.NoError(t, b.ApplyRoleAssignment(ctx, &z, Catalog{}))
+	require.NoError(t, c.List(ctx, &bindings))
+	require.Empty(t, bindings.Items, "revocation left access")
+}
+
+func TestRBACRejectsUnknownAssignmentRoleBeforeWriting(t *testing.T) {
+	s := runtime.NewScheme()
+	_ = rbacv1.AddToScheme(s)
+	c := fake.NewClientBuilder().WithScheme(s).Build()
+	g := pmauthorizationv1alpha1.RoleAssignment{ObjectMeta: metav1.ObjectMeta{UID: "x"}, Spec: pmauthorizationv1alpha1.RoleAssignmentSpec{Subject: pmauthorizationv1alpha1.RoleAssignmentSubject{Kind: "User", Name: "alice"}, RoleRef: "admin"}}
+	require.Error(t, (&RBAC{Client: c}).ApplyRoleAssignment(context.Background(), &g, coreCatalog()))
+	var list rbacv1.ClusterRoleBindingList
+	_ = c.List(context.Background(), &list)
+	require.Empty(t, list.Items, "partial projection")
 }
