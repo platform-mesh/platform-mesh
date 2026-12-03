@@ -170,7 +170,7 @@ func (s *Service) Roles(ctx context.Context, context graph.ResourceContext) ([]*
 func NewResolverService(fgaClient openfgav1.OpenFGAServiceClient, userDirectory idm.UserDirectory, cfg *config.ServiceConfig, mgr mcmanager.Manager, rolesRetriever roles.RolesRetriever) *Service {
 	wsClientFactory := workspace.NewClientFactory(mgr)
 	var access AccessBackend
-	if cfg.AccessBackend == config.AccessBackendGrants {
+	if cfg.AccessBackend == config.AccessBackendRoleAssignments {
 		access = grants.New(wsClientFactory, userDirectory, rolesRetriever)
 	} else {
 		access = fga.New(fgaClient, cfg, wsClientFactory, userDirectory, rolesRetriever)

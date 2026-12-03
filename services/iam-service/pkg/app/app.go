@@ -143,9 +143,9 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg Config, deps Deps) error 
 	}
 
 	switch cfg.Service.AccessBackend {
-	case "", config.AccessBackendFGA, config.AccessBackendGrants:
+	case "", config.AccessBackendFGA, config.AccessBackendRoleAssignments:
 	default:
-		return fmt.Errorf("access-backend must be fga or grants")
+		return fmt.Errorf("access-backend must be fga or roleassignments")
 	}
 
 	log := deps.Logger
@@ -176,7 +176,7 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg Config, deps Deps) error 
 	}
 
 	fgaClient := deps.OpenFGA
-	if fgaClient == nil && serviceCfg.AccessBackend != config.AccessBackendGrants {
+	if fgaClient == nil && serviceCfg.AccessBackend != config.AccessBackendRoleAssignments {
 		fgaConn, err := grpc.NewClient(serviceCfg.OpenFGA.GRPCAddr,
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
 			grpc.WithStatsHandler(otelgrpc.NewClientHandler()),

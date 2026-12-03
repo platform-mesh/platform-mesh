@@ -18,7 +18,7 @@ For a plain-language detailed explanation of the code and PoC, see [WALKTHROUGH.
   APIExport endpoint slice. In the FGA profile the projection controller and
   authorization webhook run as separate deployments, permitting projection
   interruption experiments.
-- A grant-backed iam-service access backend (`--access-backend=grants`), so role
+- A grant-backed iam-service access backend (`--access-backend=roleassignments`), so role
   assignments made through iam-service become grants instead of FGA tuples.
 - UID-based projection ownership, overlapping grants, retry after an unknown FGA
   write outcome, and cleanup finalizers.

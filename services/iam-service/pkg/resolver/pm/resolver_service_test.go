@@ -332,7 +332,7 @@ func TestNewResolverServiceSelectsAccessBackend(t *testing.T) {
 		check   func(AccessBackend) bool
 	}{
 		{config.AccessBackendFGA, func(b AccessBackend) bool { _, ok := b.(*fga.Service); return ok }},
-		{config.AccessBackendGrants, func(b AccessBackend) bool { _, ok := b.(*grants.Service); return ok }},
+		{config.AccessBackendRoleAssignments, func(b AccessBackend) bool { _, ok := b.(*grants.Service); return ok }},
 	} {
 		t.Run(test.backend, func(t *testing.T) {
 			cfg := config.NewServiceConfig()
