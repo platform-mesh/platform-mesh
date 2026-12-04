@@ -256,6 +256,12 @@ func applyAccount(ctx context.Context, kcp *rest.Config, path string, typ pmcore
 		Spec: pmcorev1alpha1.AccountSpec{Type: typ, DisplayName: name},
 	}
 	if err := as.Create(ctx, account); err != nil && !apierrors.IsAlreadyExists(err) {
+		// The creator's rights in a new workspace lag behind it being
+		// Ready: the authorization webhook resolves the workspace's
+		// store in the background and has no opinion until it has.
+		if apierrors.IsForbidden(err) {
+			return nil, fmt.Errorf("creating %s %s in %s as %s: %w: %w", typ, name, path, creator, wait.ErrNotReady, err)
+		}
 		return nil, fmt.Errorf("creating %s %s in %s as %s: %w", typ, name, path, creator, err)
 	}
 	account, err = getAccountIn(ctx, kcp, path, typ, name)
