@@ -221,9 +221,12 @@ func Run(parent context.Context, o *Options) error {
 	select {
 	case err := <-providerErr:
 		// Without the provider nothing updates the graph: stop serving from
-		// it. How the server shut down is of no interest.
+		// it. The provider's error is the one to report; how the server
+		// shut down is only worth a debug line.
 		cancel()
-		<-serveErr
+		if serveErr := <-serveErr; serveErr != nil && !errors.Is(serveErr, context.Canceled) {
+			klog.V(2).InfoS("server stopped after the provider", "err", serveErr)
+		}
 		if err != nil && !errors.Is(err, context.Canceled) {
 			return fmt.Errorf("access provider failed: %w", err)
 		}
