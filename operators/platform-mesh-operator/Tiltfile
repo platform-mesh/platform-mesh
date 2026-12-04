@@ -33,6 +33,10 @@ def _deploy(c, ctx):
                 {
                     "ocm": {"enabled": False},
                     "log": {"level": "debug"},
+                    # Self-registration in the welcome realm (the Register link of
+                    # the login page): there is nobody to invite the first user on
+                    # kind. The profiles keep the production default, invite-only.
+                    "idp": {"registrationAllowed": True},
                     "extraArgs": [
                         "--subroutines-feature-toggles-enabled=true",
                         "--kcp-front-proxy-port={}".format(PORT),

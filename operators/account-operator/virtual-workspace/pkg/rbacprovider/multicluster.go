@@ -49,10 +49,6 @@ import (
 )
 
 func (p *Provider) runMulticluster(ctx context.Context, cfg *rest.Config, g *graph.Graph) error {
-	if p.APIExportEndpointSlice == "" {
-		return fmt.Errorf("APIExportEndpointSlice is required for multi-shard mode")
-	}
-
 	logger := log.FromContext(ctx).WithName("rbacprovider")
 
 	sch := runtime.NewScheme()

@@ -29,12 +29,11 @@ RUN go mod download
 
 COPY operators/account-operator/virtual-workspace/ ./
 
-# The server, the bootstrap run as its init container (provider rbac), and a
-# client turning a review into a kubeconfig. GOARCH has no default so that the
-# binaries match the platform the image is built for.
+# The server and the bootstrap run as its init container (provider rbac).
+# GOARCH has no default so that the binaries match the platform the image is
+# built for.
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -ldflags '-w -s' -o /workspace/bin/access-vw ./cmd/access-vw \
-    && CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -ldflags '-w -s' -o /workspace/bin/access-vw-init ./cmd/init \
-    && CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -ldflags '-w -s' -o /workspace/bin/scar-to-kubeconfig ./cmd/scar-to-kubeconfig
+    && CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -ldflags '-w -s' -o /workspace/bin/access-vw-init ./cmd/init
 
 # Use distroless as minimal base image to package the marketplace binary
 # Refer to https://github.com/GoogleContainerTools/distroless for more details
@@ -42,7 +41,7 @@ FROM gcr.io/distroless/static:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864
 WORKDIR /
 # At the root of the image: kcp-operator starts them by path (command of the
 # VirtualWorkspace, see charts/access-vw).
-COPY --from=builder /workspace/bin/access-vw /workspace/bin/access-vw-init /workspace/bin/scar-to-kubeconfig /
+COPY --from=builder /workspace/bin/access-vw /workspace/bin/access-vw-init /
 USER 65532:65532
 
 ENTRYPOINT ["/access-vw"]

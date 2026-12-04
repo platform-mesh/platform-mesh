@@ -19,7 +19,7 @@ package openfgaprovider
 import (
 	"context"
 	"errors"
-	"reflect"
+	"slices"
 	"testing"
 
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
@@ -146,11 +146,11 @@ func TestClustersFor(t *testing.T) {
 			fga, directory := fixture()
 			r := New(fga, directory, Options{EndpointBase: "https://kcp.example/clusters"})
 
-			got, err := r.ClustersFor(context.Background(), accessprovider.Identity{Name: tc.user}, tc.cluster)
+			got, err := r.ClustersFor(t.Context(), accessprovider.Identity{Name: tc.user}, tc.cluster)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if !reflect.DeepEqual(names(got), tc.want) {
+			if !slices.Equal(names(got), tc.want) {
 				t.Errorf("clusters = %v, want %v", names(got), tc.want)
 			}
 			for _, c := range got {
@@ -168,7 +168,7 @@ func TestClustersFor_DescribesTheAccounts(t *testing.T) {
 	fga, directory := fixture()
 	r := New(fga, directory, Options{})
 
-	got, err := r.ClustersFor(context.Background(), accessprovider.Identity{Name: "owner@acme.io"}, "root:orgs:acme")
+	got, err := r.ClustersFor(t.Context(), accessprovider.Identity{Name: "owner@acme.io"}, "root:orgs:acme")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -195,7 +195,7 @@ func TestClustersFor_AsksOneStoreWithConfiguredRelation(t *testing.T) {
 	fga, directory := fixture()
 	r := New(fga, directory, Options{Relation: "update", ObjectType: DefaultObjectType})
 
-	if _, err := r.ClustersFor(context.Background(), accessprovider.Identity{Name: "system:serviceaccount:ns:sa", Groups: []string{"team"}}, "root:orgs:acme"); err != nil {
+	if _, err := r.ClustersFor(t.Context(), accessprovider.Identity{Name: "system:serviceaccount:ns:sa", Groups: []string{"team"}}, "root:orgs:acme"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -219,7 +219,7 @@ func TestClustersFor_OutsideAnOrganization(t *testing.T) {
 		fga, directory := fixture()
 		r := New(fga, directory, Options{})
 
-		got, err := r.ClustersFor(context.Background(), accessprovider.Identity{Name: "owner@acme.io"}, cluster)
+		got, err := r.ClustersFor(t.Context(), accessprovider.Identity{Name: "owner@acme.io"}, cluster)
 		if err != nil {
 			t.Errorf("%s: unexpected error: %v", cluster, err)
 		}
@@ -239,7 +239,7 @@ func TestClustersFor_NeedsAScope(t *testing.T) {
 		fga, directory := fixture()
 		r := New(fga, directory, Options{})
 
-		_, err := r.ClustersFor(context.Background(), accessprovider.Identity{Name: "owner@acme.io"}, cluster)
+		_, err := r.ClustersFor(t.Context(), accessprovider.Identity{Name: "owner@acme.io"}, cluster)
 		if !apierrors.IsBadRequest(err) {
 			t.Errorf("scope %q: expected BadRequest, got %v", cluster, err)
 		}
@@ -254,11 +254,11 @@ func TestClustersFor_SkipsAccountsWithoutWorkspace(t *testing.T) {
 	fga.objects["store-acme"]["user:owner@acme.io"] = append(fga.objects["store-acme"]["user:owner@acme.io"], "role:something", account+"malformed")
 	r := New(fga, directory, Options{})
 
-	got, err := r.ClustersFor(context.Background(), accessprovider.Identity{Name: "owner@acme.io"}, "root:orgs:acme")
+	got, err := r.ClustersFor(t.Context(), accessprovider.Identity{Name: "owner@acme.io"}, "root:orgs:acme")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if want := []string{"acme-id", "team-a-id"}; !reflect.DeepEqual(names(got), want) {
+	if want := []string{"acme-id", "team-a-id"}; !slices.Equal(names(got), want) {
 		t.Errorf("clusters = %v, want %v", names(got), want)
 	}
 }
@@ -273,7 +273,7 @@ func TestClustersFor_FailsRatherThanAnswerPartially(t *testing.T) {
 		fga.err = errors.New("unavailable")
 		r := New(fga, directory, Options{})
 
-		_, err := r.ClustersFor(context.Background(), accessprovider.Identity{Name: "owner@acme.io"}, "root:orgs:acme")
+		_, err := r.ClustersFor(t.Context(), accessprovider.Identity{Name: "owner@acme.io"}, "root:orgs:acme")
 		if !apierrors.IsServiceUnavailable(err) {
 			t.Errorf("expected ServiceUnavailable, got %v", err)
 		}
@@ -286,7 +286,7 @@ func TestClustersFor_FailsRatherThanAnswerPartially(t *testing.T) {
 		directory.err = errors.New("forbidden")
 		r := New(fga, directory, Options{})
 
-		_, err := r.ClustersFor(context.Background(), accessprovider.Identity{Name: "owner@acme.io"}, "root:orgs:acme")
+		_, err := r.ClustersFor(t.Context(), accessprovider.Identity{Name: "owner@acme.io"}, "root:orgs:acme")
 		if !apierrors.IsServiceUnavailable(err) {
 			t.Errorf("expected ServiceUnavailable, got %v", err)
 		}

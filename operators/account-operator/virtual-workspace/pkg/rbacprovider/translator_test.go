@@ -17,7 +17,7 @@ limitations under the License.
 package rbacprovider_test
 
 import (
-	"reflect"
+	"slices"
 	"sort"
 	"testing"
 
@@ -146,7 +146,7 @@ func TestApplyClusterRoleBinding(t *testing.T) {
 				}
 				return
 			}
-			if !reflect.DeepEqual(got, tt.want) {
+			if !slices.Equal(got, tt.want) {
 				t.Errorf("got %v, want %v", got, tt.want)
 			}
 		})
@@ -176,13 +176,13 @@ func TestApplyClusterRoleBinding_updatesSubjects(t *testing.T) {
 	tr.ApplyClusterRoleBinding(crb("b1", userSubject("alice"), userSubject("bob")), testCluster, testEndpoint("ws-test"))
 	tr.ApplyClusterRoleBinding(crb("b1", userSubject("alice"), userSubject("carol")), testCluster, testEndpoint("ws-test"))
 
-	if got := clusterNames(g.ClustersFor("alice", nil)); !reflect.DeepEqual(got, []string{string(testCluster)}) {
+	if got := clusterNames(g.ClustersFor("alice", nil)); !slices.Equal(got, []string{string(testCluster)}) {
 		t.Errorf("alice retained: got %v", got)
 	}
 	if got := g.ClustersFor("bob", nil); len(got) != 0 {
 		t.Errorf("bob should have lost access; got %v", got)
 	}
-	if got := clusterNames(g.ClustersFor("carol", nil)); !reflect.DeepEqual(got, []string{string(testCluster)}) {
+	if got := clusterNames(g.ClustersFor("carol", nil)); !slices.Equal(got, []string{string(testCluster)}) {
 		t.Errorf("carol gained: got %v", got)
 	}
 }
@@ -196,7 +196,7 @@ func TestApplyRoleBinding(t *testing.T) {
 	tr.ApplyRoleBinding(rb("ns-1", "alice-binding", userSubject("alice")), testCluster, testEndpoint("ws-test"))
 
 	got := clusterNames(g.ClustersFor("alice", nil))
-	if !reflect.DeepEqual(got, []string{string(testCluster)}) {
+	if !slices.Equal(got, []string{string(testCluster)}) {
 		t.Errorf("got %v, want [%s]", got, testCluster)
 	}
 }
@@ -284,7 +284,7 @@ func TestOverlappingBindings(t *testing.T) {
 			tt.setup(tr)
 
 			got := clusterNames(g.ClustersFor(tt.user, tt.groups))
-			if !reflect.DeepEqual(got, tt.wantAfter) {
+			if !slices.Equal(got, tt.wantAfter) {
 				t.Errorf("got %v, want %v", got, tt.wantAfter)
 			}
 		})
@@ -363,14 +363,14 @@ func TestForgetCluster(t *testing.T) {
 	tr.ForgetCluster(testCluster)
 
 	got := clusterNames(g.ClustersFor("alice", nil))
-	if !reflect.DeepEqual(got, []string{string(otherCluster)}) {
+	if !slices.Equal(got, []string{string(otherCluster)}) {
 		t.Errorf("after Forget(%s): got %v, want [%s]", testCluster, got, otherCluster)
 	}
 
 	// Re-applying should bring access back cleanly.
 	tr.ApplyClusterRoleBinding(crb("b1", userSubject("alice")), testCluster, testEndpoint("ws-test"))
 	got = clusterNames(g.ClustersFor("alice", nil))
-	if !reflect.DeepEqual(got, []string{string(otherCluster), string(testCluster)}) {
+	if !slices.Equal(got, []string{string(otherCluster), string(testCluster)}) {
 		t.Errorf("after re-apply: got %v, want both clusters", got)
 	}
 }
@@ -387,7 +387,7 @@ func TestRoleBinding_distinctFromCRB(t *testing.T) {
 	tr.RemoveClusterRoleBinding("shared-name", testCluster)
 
 	got := clusterNames(g.ClustersFor("alice", nil))
-	if !reflect.DeepEqual(got, []string{string(testCluster)}) {
+	if !slices.Equal(got, []string{string(testCluster)}) {
 		t.Errorf("after CRB remove: got %v, want [%s]", got, testCluster)
 	}
 

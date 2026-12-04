@@ -17,7 +17,6 @@ limitations under the License.
 package accessprovider
 
 import (
-	"context"
 	"reflect"
 	"testing"
 
@@ -92,7 +91,7 @@ func TestGraphAdapter_NarrowsToTheScopeOfTheIdentity(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			clusters, err := GraphAdapter{Graph: g}.ClustersFor(context.Background(), tc.id, "")
+			clusters, err := GraphAdapter{Graph: g}.ClustersFor(t.Context(), tc.id, "")
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}

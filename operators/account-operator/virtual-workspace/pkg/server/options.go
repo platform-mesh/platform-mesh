@@ -76,24 +76,19 @@ type Options struct {
 	// the endpoint.
 	DebugGroups []string
 
-	// APIExportEndpointSlice is the name of the APIExportEndpointSlice
-	// for the access VW's system APIExport. When set, the RBAC provider
-	// runs in multi-shard mode and only indexes workspaces bound to
-	// that APIExport.
+	// APIExportEndpointSlice is the name of the APIExportEndpointSlice of
+	// the access APIExport, in the workspace the kubeconfig points at. The
+	// RBAC provider follows it to the workspaces that bind the export, and
+	// indexes those. Required with ProviderRBAC.
 	APIExportEndpointSlice string
 
-	// WorkspacePath is the workspace the kubeconfig is retargeted to,
-	// e.g. "root:access:controllers". The APIExportEndpointSlice lookup
-	// happens in the workspace the kubeconfig points at; operator-minted
-	// admin kubeconfigs point at root, while the bootstrap assets live in
-	// the controllers workspace. Empty means use the kubeconfig as-is.
-	WorkspacePath string
-
 	// shardExternalURL and cacheKubeconfig are accepted and ignored. kcp's
-	// own virtual-workspace server takes them, so deployments templated for
-	// that server pass them through; accepting them keeps this server from
-	// exiting on an unknown flag. Endpoints here come from --endpoint-base,
-	// and all reads go through --kubeconfig rather than kcp's cache server.
+	// own virtual-workspace server takes them, and kcp-operator (through
+	// v0.10.3, whatever the VirtualWorkspaceSpec.Command doc says) passes
+	// them to every VirtualWorkspace, a custom command included; a server
+	// that rejects them crash-loops. Endpoints here come from
+	// --endpoint-base, and all reads go through --kubeconfig rather than
+	// kcp's cache server.
 	shardExternalURL string
 	cacheKubeconfig  string
 }
@@ -121,18 +116,11 @@ type OpenFGAOptions struct {
 	Kubeconfig string
 	// AccountsEndpointSlice and StoresEndpointSlice name the
 	// APIExportEndpointSlices of the exports of Accounts and of Stores, in the
-	// workspace the kubeconfig points at. With them the provider reads kcp
-	// through the virtual workspaces of the two exports, and its identity
-	// needs get on apiexports/content of them only. Without them it reads
-	// every workspace directly, which takes an identity allowed to: in kcp,
-	// an administrator.
+	// workspace the kubeconfig points at. The provider reads kcp through the
+	// virtual workspaces of the two exports, so its identity needs get on
+	// apiexports/content of them and nothing in the workspaces themselves.
 	AccountsEndpointSlice string
 	StoresEndpointSlice   string
-}
-
-// ThroughExports reports whether kcp is read through APIExports.
-func (o OpenFGAOptions) ThroughExports() bool {
-	return o.AccountsEndpointSlice != "" || o.StoresEndpointSlice != ""
 }
 
 // NewOptions returns options with defaults suitable for running behind
@@ -169,7 +157,7 @@ func (o *Options) AddFlags(fs *pflag.FlagSet) {
 			ProviderRBAC+","+ProviderOpenFGA+"), are merged: a workspace any of them lists is listed, "+
 			"and a review fails if one of them cannot answer. "+
 			"With "+ProviderOpenFGA+", a review has to be addressed to a workspace of an organization, "+
-			"/services/access/clusters/<workspace>/...; --apiexport-endpointslice and --workspace-path belong to "+ProviderRBAC+".")
+			"/services/access/clusters/<workspace>/...; --apiexport-endpointslice belongs to "+ProviderRBAC+".")
 	fs.StringVar(&o.OpenFGA.Addr, "openfga-addr", o.OpenFGA.Addr,
 		"gRPC address of OpenFGA, host:port. Required with the "+ProviderOpenFGA+" provider.")
 	fs.StringVar(&o.OpenFGA.Relation, "openfga-relation", o.OpenFGA.Relation,
@@ -184,9 +172,9 @@ func (o *Options) AddFlags(fs *pflag.FlagSet) {
 		"Kubeconfig the "+ProviderOpenFGA+" provider reads kcp with; --kubeconfig if empty.")
 	fs.StringVar(&o.OpenFGA.AccountsEndpointSlice, "openfga-accounts-endpointslice", o.OpenFGA.AccountsEndpointSlice,
 		"Name of the APIExportEndpointSlice of the export of Accounts (core.platform-mesh.io), in the workspace "+
-			"the kubeconfig of the provider points at. Set together with --openfga-stores-endpointslice, the "+ProviderOpenFGA+
-			" provider reads kcp through the virtual workspaces of the two exports and needs get on apiexports/content "+
-			"of them only. Without them it reads every workspace directly and needs an identity allowed to.")
+			"the kubeconfig of the provider points at. The "+ProviderOpenFGA+" provider reads kcp through the virtual "+
+			"workspaces of this export and the one of --openfga-stores-endpointslice, and needs get on apiexports/content "+
+			"of them only. Required with the "+ProviderOpenFGA+" provider.")
 	fs.StringVar(&o.OpenFGA.StoresEndpointSlice, "openfga-stores-endpointslice", o.OpenFGA.StoresEndpointSlice,
 		"Name of the APIExportEndpointSlice of the export of Stores (openfga.platform-mesh.io); "+
 			"see --openfga-accounts-endpointslice.")
@@ -198,18 +186,14 @@ func (o *Options) AddFlags(fs *pflag.FlagSet) {
 		"Groups whose members may read "+debugGraphPath+", the access graph of the "+ProviderRBAC+
 			" provider with every subject and the clusters it is bound in. Empty disables the endpoint.")
 	fs.StringVar(&o.APIExportEndpointSlice, "apiexport-endpointslice", "",
-		"Name of the APIExportEndpointSlice for the access VW's system APIExport. "+
-			"When set, the RBAC provider runs in multi-shard mode via multicluster-runtime; "+
-			"only workspaces with an APIBinding to that APIExport are indexed.")
-	fs.StringVar(&o.WorkspacePath, "workspace-path", "",
-		"Workspace path the kubeconfig is retargeted to, e.g. root:access:controllers. "+
-			"Must be the workspace containing the APIExportEndpointSlice. "+
-			"Empty means the kubeconfig's own cluster URL is used unchanged.")
+		"Name of the APIExportEndpointSlice of the access APIExport, in the workspace the kubeconfig points at. "+
+			"The "+ProviderRBAC+" provider indexes the workspaces with an APIBinding to that APIExport. "+
+			"Required with the "+ProviderRBAC+" provider.")
 	fs.StringVar(&o.shardExternalURL, "shard-external-url", "",
-		"Accepted for compatibility with kcp's own virtual-workspace server and ignored. "+
+		"Accepted for compatibility with kcp's own virtual-workspace server, which kcp-operator configures for, and ignored. "+
 			"Cluster endpoints are derived from --endpoint-base.")
 	fs.StringVar(&o.cacheKubeconfig, "cache-kubeconfig", "",
-		"Accepted for compatibility with kcp's own virtual-workspace server and ignored. "+
+		"Accepted for compatibility with kcp's own virtual-workspace server, which kcp-operator configures for, and ignored. "+
 			"All reads go through --kubeconfig.")
 	if fs.Lookup("kubeconfig") == nil {
 		fs.StringVar(&o.Kubeconfig, "kubeconfig", "", "Path to the kubeconfig for the target kcp (required).")
@@ -250,12 +234,6 @@ func (o *Options) Validate() error {
 		errs = append(errs, fmt.Errorf("--endpoint-base %q is not an absolute URL", o.EndpointBase))
 	}
 
-	if o.WorkspacePath != "" {
-		if p := logicalcluster.NewPath(o.WorkspacePath); !p.IsValid() {
-			errs = append(errs, fmt.Errorf("--workspace-path %q is not a valid workspace path", o.WorkspacePath))
-		}
-	}
-
 	providers := o.Providers()
 	if len(providers) == 0 {
 		errs = append(errs, fmt.Errorf("--provider must name at least one of %s, %s", ProviderRBAC, ProviderOpenFGA))
@@ -270,6 +248,9 @@ func (o *Options) Validate() error {
 
 		switch provider {
 		case ProviderRBAC:
+			if o.APIExportEndpointSlice == "" {
+				errs = append(errs, fmt.Errorf("--apiexport-endpointslice is required with the %s provider", ProviderRBAC))
+			}
 		case ProviderOpenFGA:
 			if o.OpenFGA.Addr == "" {
 				errs = append(errs, fmt.Errorf("--openfga-addr is required with the %s provider", ProviderOpenFGA))
@@ -280,8 +261,8 @@ func (o *Options) Validate() error {
 			if o.OpenFGA.ObjectType == "" {
 				errs = append(errs, errors.New("--openfga-object-type must not be empty"))
 			}
-			if (o.OpenFGA.AccountsEndpointSlice == "") != (o.OpenFGA.StoresEndpointSlice == "") {
-				errs = append(errs, errors.New("--openfga-accounts-endpointslice and --openfga-stores-endpointslice have to be set together"))
+			if o.OpenFGA.AccountsEndpointSlice == "" || o.OpenFGA.StoresEndpointSlice == "" {
+				errs = append(errs, fmt.Errorf("--openfga-accounts-endpointslice and --openfga-stores-endpointslice are required with the %s provider", ProviderOpenFGA))
 			}
 			if p := logicalcluster.NewPath(o.OpenFGA.OrgsWorkspace); !p.IsValid() {
 				errs = append(errs, fmt.Errorf("--openfga-orgs-workspace %q is not a valid workspace path", o.OpenFGA.OrgsWorkspace))
@@ -297,7 +278,7 @@ func (o *Options) Validate() error {
 // Providers returns the providers named by --provider, in the order given.
 func (o *Options) Providers() []string {
 	var providers []string
-	for _, provider := range strings.Split(o.Provider, ",") {
+	for provider := range strings.SplitSeq(o.Provider, ",") {
 		if provider = strings.TrimSpace(provider); provider != "" {
 			providers = append(providers, provider)
 		}

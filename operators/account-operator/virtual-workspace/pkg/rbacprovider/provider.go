@@ -18,34 +18,30 @@ package rbacprovider
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"strings"
 	"sync"
 
 	"go.platform-mesh.io/account-operator/virtual-workspace/pkg/accessprovider"
 	"go.platform-mesh.io/account-operator/virtual-workspace/pkg/graph"
 
-	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 )
 
 var _ accessprovider.GraphPopulator = (*Provider)(nil)
 
-// Provider is the kcp-native RBAC AccessProvider. It watches
-// ClusterRoleBindings and RoleBindings and projects them onto the access
-// graph, treating any binding as "view" — rule-level evaluation against
-// (Cluster)Roles is not implemented.
-//
-// Start picks a mode from the fields set: multi-shard when RestConfig and
-// APIExportEndpointSlice are both set, single-shard with RestConfig alone, and
-// a no-op stub when RestConfig is nil.
+// Provider is the kcp-native RBAC AccessProvider. It follows an
+// APIExportEndpointSlice to the workspaces that bind the access APIExport,
+// watches their ClusterRoleBindings and RoleBindings through the virtual
+// workspace of the export and projects them onto the access graph, treating
+// any binding as "view" — rule-level evaluation against (Cluster)Roles is not
+// implemented.
 type Provider struct {
 	// EndpointBaseURL is the front-proxy URL prefix; a cluster's endpoint is
 	// this plus the cluster name.
 	EndpointBaseURL string
 
-	// RestConfig must reach the kcp root shard in multi-shard mode, so the
-	// apiexport virtual workspace is addressable.
+	// RestConfig reaches the workspace holding the APIExportEndpointSlice.
 	RestConfig *rest.Config
 
 	// APIExportEndpointSlice names the slice the provider follows to discover
@@ -56,9 +52,14 @@ type Provider struct {
 	engaged    clusterSet
 }
 
-// New returns a configured Provider in stub mode.
-func New(endpointBaseURL string) *Provider {
-	return &Provider{EndpointBaseURL: endpointBaseURL}
+// New returns a Provider following the APIExportEndpointSlice named in the
+// workspace restConfig points at.
+func New(restConfig *rest.Config, apiExportEndpointSlice, endpointBaseURL string) *Provider {
+	return &Provider{
+		RestConfig:             restConfig,
+		APIExportEndpointSlice: apiExportEndpointSlice,
+		EndpointBaseURL:        endpointBaseURL,
+	}
 }
 
 // EngagedClusters returns how many logical clusters the provider is watching.
@@ -94,27 +95,15 @@ func (s *clusterSet) len() int {
 	return len(s.clusters)
 }
 
-// Start implements accessprovider.GraphPopulator. It dispatches to
-// one of three execution modes (multi-shard, single-shard, stub).
+// Start implements accessprovider.GraphPopulator: it feeds g until ctx is
+// done.
 func (p *Provider) Start(ctx context.Context, g *graph.Graph) error {
+	if p.RestConfig == nil || p.APIExportEndpointSlice == "" {
+		return errors.New("rbacprovider needs a client configuration and an APIExportEndpointSlice")
+	}
 	p.translator = NewTranslator(g)
 
-	switch {
-	case p.RestConfig != nil && p.APIExportEndpointSlice != "":
-		return p.runMulticluster(ctx, p.RestConfig, g)
-
-	case p.RestConfig != nil:
-		client, err := kubernetes.NewForConfig(p.RestConfig)
-		if err != nil {
-			return fmt.Errorf("build kubernetes client: %w", err)
-		}
-		return p.runInformers(ctx, client, g)
-
-	default:
-		g.SetReady()
-		<-ctx.Done()
-		return nil
-	}
+	return p.runMulticluster(ctx, p.RestConfig, g)
 }
 
 func (p *Provider) endpointFor(c graph.LogicalCluster) string {

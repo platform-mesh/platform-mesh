@@ -16,7 +16,10 @@ limitations under the License.
 
 package graph
 
-import "sort"
+import (
+	"slices"
+	"strings"
+)
 
 // ClustersFor returns the clusters that the given user, with the
 // given group memberships, has access to, paired with each cluster's
@@ -44,6 +47,6 @@ func (g *Graph) ClustersFor(user string, groups []string) []AccessEndpointSlice 
 			Endpoint:    g.endpoints[c],
 		})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ClusterName < out[j].ClusterName })
+	slices.SortFunc(out, func(a, b AccessEndpointSlice) int { return strings.Compare(a.ClusterName, b.ClusterName) })
 	return out
 }

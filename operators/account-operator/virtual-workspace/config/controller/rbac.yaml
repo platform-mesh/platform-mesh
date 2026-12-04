@@ -1,5 +1,6 @@
 # Rights the access virtual workspace needs in the workspace hosting its
-# APIExport.
+# APIExport. The init container binds it to the identity the server runs as
+# (--server-user).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -24,16 +25,3 @@ rules:
   - apiGroups: ["rbac.authorization.k8s.io"]
     resources: ["clusterrolebindings", "rolebindings", "clusterroles", "roles"]
     verbs: ["get", "list", "watch"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: access-vw-controller
-subjects:
-  - kind: ServiceAccount
-    name: access-vw-controller
-    namespace: default
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: access-vw-controller

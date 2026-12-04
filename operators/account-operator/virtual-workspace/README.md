@@ -82,21 +82,17 @@ thing it watches is the APIBindings of the exports, to know those workspaces.
 In Platform Mesh, platform-mesh-operator mints that kubeconfig
 (`access-vw-kubeconfig`, a read-only scoped provider connection).
 
-Without the two flags the workspaces are read directly, `/clusters/<workspace>`.
-The identity then needs `get` on `stores` and `accounts` in the organizations
-workspace and on `logicalclusters`, `workspaces` and `accounts` in every
-workspace of an organization, which in kcp only an administrator has
-everywhere. It is there for running against a kcp without the exports.
-
 The connection to OpenFGA (`--openfga-addr`) is not encrypted.
 
 ### `rbac`
 
 The answer comes from an in-memory graph built from the `ClusterRoleBindings`
-and `RoleBindings` of every workspace that binds the `access.platform-mesh.io`
-APIExport ([config/examples](config/examples)). `cmd/init` installs that
-export; the chart runs it as an init container. The workspace a review is
-addressed to does not narrow the answer.
+and `RoleBindings` of every workspace that binds the
+`aggregate.access.platform-mesh.io` APIExport ([config/examples](config/examples)).
+`cmd/init` installs that export and follows its endpoint slice
+(`--apiexport-endpointslice`) to the workspaces that bind it; the chart runs
+it as an init container. The workspace a review is addressed to does not
+narrow the answer.
 
 The identity does, by the rules kcp authorizes with: a service account is
 listed only the logical cluster it lives in
@@ -124,7 +120,6 @@ only the global authenticators apply.
 |------|-------------|
 | `cmd/access-vw` | The server. |
 | `cmd/init` | Bootstrap of the `rbac` provider: workspace, APIExport, RBAC. |
-| `cmd/scar-to-kubeconfig` | Client: turns a review into a kubeconfig with one context per workspace. |
 | `sdk/apis/access/v1alpha1` | The `SelfClusterAccessReview` types. |
 | `pkg/server` | Flags and wiring: serving, authentication, provider selection. |
 | `pkg/virtual/scar` | The virtual workspace and the review storage. |
@@ -144,11 +139,6 @@ task lint
 In the Tilt environment (`task tilt:up`) the component is `access-vw`: every
 change here is compiled and rolled out. It runs the `openfga` provider when
 OpenFGA is part of the run; `--access-vw-provider=rbac` selects the other one.
-[`hack/access-vw.sh`](../../../hack/access-vw.sh) issues reviews against it:
-
-```sh
-hack/access-vw.sh --cluster root:orgs:<organization> --as <user e-mail>
-```
 
 The module builds against kcp's fork of Kubernetes (the `replace` block in
 `go.mod`), like every virtual workspace of this repository; the pin has to

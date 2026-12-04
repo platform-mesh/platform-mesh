@@ -16,21 +16,21 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: system:kcp:apiexport:access.platform-mesh.io:bind
+  name: system:kcp:apiexport:aggregate.access.platform-mesh.io:bind
 rules:
   - apiGroups: ["apis.kcp.io"]
     resources: ["apiexports"]
-    resourceNames: ["access.platform-mesh.io"]
+    resourceNames: ["aggregate.access.platform-mesh.io"]
     verbs: ["bind"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: system:kcp:authenticated:apiexport:access.platform-mesh.io:bind
+  name: system:kcp:authenticated:apiexport:aggregate.access.platform-mesh.io:bind
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: system:kcp:apiexport:access.platform-mesh.io:bind
+  name: system:kcp:apiexport:aggregate.access.platform-mesh.io:bind
 subjects:
   - apiGroup: rbac.authorization.k8s.io
     kind: Group

@@ -71,7 +71,7 @@ controllersWorkspace: controllers
 
 server:
   # -- Name of the APIExportEndpointSlice for the access VW's APIExport (provider rbac).
-  apiExportEndpointSlice: access.platform-mesh.io
+  apiExportEndpointSlice: aggregate.access.platform-mesh.io
   # -- Base URL for per-cluster endpoints returned in SCAR responses; defaults
   # to https://<external.hostname>:<external.port>/clusters/.
   endpointBase: ""

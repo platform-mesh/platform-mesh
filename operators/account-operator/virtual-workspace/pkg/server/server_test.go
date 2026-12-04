@@ -17,58 +17,17 @@ limitations under the License.
 package server
 
 import (
-	"context"
 	"testing"
 
 	"k8s.io/apiserver/pkg/authentication/user"
 	"k8s.io/apiserver/pkg/authorization/authorizer"
 )
 
-func TestRetargetHost(t *testing.T) {
-	tests := []struct {
-		name string
-		host string
-		path string
-		want string
-	}{
-		{
-			name: "replaces existing cluster path",
-			host: "https://kcp.example:6443/clusters/root",
-			path: "root:access:controllers",
-			want: "https://kcp.example:6443/clusters/root:access:controllers",
-		},
-		{
-			name: "replaces nested cluster path",
-			host: "https://kcp.example:6443/clusters/root:orgs:foo",
-			path: "root:access",
-			want: "https://kcp.example:6443/clusters/root:access",
-		},
-		{
-			name: "appends when no cluster path present",
-			host: "https://kcp.example:6443",
-			path: "root:access:controllers",
-			want: "https://kcp.example:6443/clusters/root:access:controllers",
-		},
-		{
-			name: "handles trailing slash",
-			host: "https://kcp.example:6443/",
-			path: "root:access",
-			want: "https://kcp.example:6443/clusters/root:access",
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := retargetHost(tc.host, tc.path); got != tc.want {
-				t.Errorf("retargetHost(%q, %q) = %q, want %q", tc.host, tc.path, got, tc.want)
-			}
-		})
-	}
-}
-
 // validOptions are the defaults with what has no default.
 func validOptions() *Options {
 	o := NewOptions()
 	o.EndpointBase = "https://kcp.example.com/clusters/"
+	o.APIExportEndpointSlice = "aggregate.access.platform-mesh.io"
 	return o
 }
 
@@ -99,25 +58,13 @@ func TestGroupAuthorizer(t *testing.T) {
 		{name: "any authenticated user", path: debugGraphPath, groups: []string{"system:authenticated"}, want: authorizer.DecisionNoOpinion},
 		{name: "admin, other path", path: "/debug/other", groups: []string{"system:kcp:admin"}, want: authorizer.DecisionNoOpinion},
 	} {
-		got, _, err := a.Authorize(context.Background(), authorizer.AttributesRecord{
+		got, _, err := a.Authorize(t.Context(), authorizer.AttributesRecord{
 			User: &user.DefaultInfo{Name: "alice", Groups: tc.groups},
 			Path: tc.path,
 		})
 		if err != nil || got != tc.want {
 			t.Errorf("%s: decision = %v, error %v; want %v", tc.name, got, err, tc.want)
 		}
-	}
-}
-
-func TestValidateWorkspacePath(t *testing.T) {
-	o := validOptions()
-	o.WorkspacePath = "not a valid path!"
-	if err := o.Validate(); err == nil {
-		t.Error("expected error for invalid workspace path")
-	}
-	o.WorkspacePath = "root:access:controllers"
-	if err := o.Validate(); err != nil {
-		t.Errorf("unexpected error for valid workspace path: %v", err)
 	}
 }
 
@@ -135,23 +82,29 @@ func TestValidateProvider(t *testing.T) {
 		t.Error("expected error for an unknown provider")
 	}
 
+	o.APIExportEndpointSlice = ""
+	if err := o.Validate(); err == nil {
+		t.Error("expected error for the RBAC provider without --apiexport-endpointslice")
+	}
+	o.APIExportEndpointSlice = "aggregate.access.platform-mesh.io"
+
 	o.Provider = ProviderOpenFGA
 	if err := o.Validate(); err == nil {
 		t.Error("expected error for the OpenFGA provider without --openfga-addr")
 	}
 	o.OpenFGA.Addr = "openfga:8081"
-	if err := o.Validate(); err != nil {
-		t.Errorf("unexpected error for a configured OpenFGA provider: %v", err)
+	if err := o.Validate(); err == nil {
+		t.Error("expected error for the OpenFGA provider without the endpoint slices")
 	}
 
-	// kcp is read through both exports or through none.
+	// kcp is read through both exports.
 	o.OpenFGA.AccountsEndpointSlice = "core.platform-mesh.io"
 	if err := o.Validate(); err == nil {
 		t.Error("expected error for one endpoint slice without the other")
 	}
 	o.OpenFGA.StoresEndpointSlice = "openfga.platform-mesh.io"
 	if err := o.Validate(); err != nil {
-		t.Errorf("unexpected error for both endpoint slices: %v", err)
+		t.Errorf("unexpected error for a configured OpenFGA provider: %v", err)
 	}
 
 	// Several providers are merged; each has to be valid and named once.

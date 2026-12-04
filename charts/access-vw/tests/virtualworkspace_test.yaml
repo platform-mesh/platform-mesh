@@ -128,7 +128,7 @@ tests:
           content: --openfga-orgs-workspace=root:tenants
       - notContains:
           path: spec.extraArgs
-          content: --apiexport-endpointslice=access.platform-mesh.io
+          content: --apiexport-endpointslice=aggregate.access.platform-mesh.io
       - notExists:
           path: spec.initContainers
 
@@ -210,7 +210,7 @@ tests:
           content: --provider=rbac,openfga
       - contains:
           path: spec.extraArgs
-          content: --apiexport-endpointslice=access.platform-mesh.io
+          content: --apiexport-endpointslice=aggregate.access.platform-mesh.io
       - contains:
           path: spec.extraArgs
           content: --openfga-addr=openfga.platform-mesh-system.svc.cluster.local:8081

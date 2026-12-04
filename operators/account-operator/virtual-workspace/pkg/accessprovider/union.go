@@ -18,7 +18,8 @@ package accessprovider
 
 import (
 	"context"
-	"sort"
+	"slices"
+	"strings"
 
 	"go.platform-mesh.io/account-operator/virtual-workspace/pkg/graph"
 )
@@ -71,7 +72,7 @@ func (u Union) ClustersFor(ctx context.Context, id Identity, cluster string) ([]
 		}
 	}
 
-	sort.Slice(out, func(i, j int) bool { return out[i].ClusterName < out[j].ClusterName })
+	slices.SortFunc(out, func(a, b graph.AccessEndpointSlice) int { return strings.Compare(a.ClusterName, b.ClusterName) })
 
 	return out, nil
 }

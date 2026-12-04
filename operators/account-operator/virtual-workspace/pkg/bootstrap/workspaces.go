@@ -61,8 +61,7 @@ func JoinWorkspacePath(prefix, leaf string) (string, error) {
 }
 
 // DefaultWorkspaceType is the WorkspaceType used for workspaces this
-// bootstrap creates. "universal" is the plain, unopinionated type; a
-// deployment wanting something else passes --workspace-type.
+// bootstrap creates: "universal", the plain, unopinionated type.
 const DefaultWorkspaceType = "universal"
 
 var workspaceGVR = schema.GroupVersionResource{

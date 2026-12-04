@@ -29,7 +29,7 @@ limitations under the License.
 package graph
 
 import (
-	"sort"
+	"slices"
 	"sync"
 	"sync/atomic"
 )
@@ -200,7 +200,7 @@ func (g *Graph) Snapshot() Snapshot {
 		for c := range clusters {
 			names = append(names, string(c))
 		}
-		sort.Strings(names)
+		slices.Sort(names)
 		subjects[key] = names
 	}
 

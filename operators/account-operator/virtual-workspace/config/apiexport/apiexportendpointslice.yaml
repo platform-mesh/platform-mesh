@@ -7,7 +7,7 @@
 apiVersion: apis.kcp.io/v1alpha1
 kind: APIExportEndpointSlice
 metadata:
-  name: access.platform-mesh.io
+  name: aggregate.access.platform-mesh.io
 spec:
   export:
-    name: access.platform-mesh.io
+    name: aggregate.access.platform-mesh.io

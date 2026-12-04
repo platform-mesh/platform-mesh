@@ -14,22 +14,20 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package controller holds the identity the access virtual workspace runs
-// as: a ServiceAccount in the workspace that hosts the APIExport, its token,
-// and the RBAC it needs. Keeping the identity in that workspace means the
-// server never needs an admin kubeconfig.
+// Package controller holds the rights the access virtual workspace needs in
+// the workspace that hosts the APIExport: a ClusterRole, which the bootstrap
+// binds to the identity the server runs as. Keeping them in that workspace
+// means the server never needs an admin kubeconfig.
 package controller
 
 import "embed"
 
-// FS holds the ServiceAccount, its token secret and RBAC.
+// FS holds the ClusterRole.
 //
 //go:embed *.yaml
 var FS embed.FS
 
-// Order is the sequence the assets must be applied in: the ServiceAccount
-// before the RBAC that binds it.
+// Order is the sequence the assets are applied in.
 var Order = []string{
-	"serviceaccount.yaml",
 	"rbac.yaml",
 }

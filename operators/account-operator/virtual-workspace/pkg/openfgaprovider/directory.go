@@ -56,18 +56,11 @@ const defaultCacheTTL = time.Minute
 // against the workspace in question, remembered for a short time; nothing of
 // what it looks up is watched, so it costs nothing while no reviews are asked.
 //
-// It reads in one of two ways:
-//
-//   - through the virtual workspaces of the APIExports that carry the
-//     resources (NewExportDirectory). Its identity then needs nothing but
-//     get on apiexports/content of the two exports, in the workspace that
-//     holds them; what it can read is what the exports and their permission
-//     claims expose, in the workspaces that bind them. This is what Platform
-//     Mesh runs.
-//   - directly, /clusters/<workspace> (NewKCPDirectory). Its identity then
-//     needs get on logicalclusters, workspaces and accounts in every workspace
-//     of an organization, and on stores and accounts in the organizations
-//     workspace, which in kcp only an administrator has everywhere.
+// It reads through the virtual workspaces of the APIExports that carry the
+// resources (NewExportDirectory). Its identity needs nothing but get on
+// apiexports/content of the two exports, in the workspace that holds them;
+// what it can read is what the exports and their permission claims expose, in
+// the workspaces that bind them.
 type KCPDirectory struct {
 	// accounts serves LogicalClusters, Workspaces and Accounts; stores serves
 	// Stores.
@@ -95,24 +88,6 @@ type clusterSource interface {
 	clientFor(ctx context.Context, cluster string) (config *rest.Config, httpClient *http.Client, found bool, err error)
 	// ready reports whether the source can find the workspace yet.
 	ready(ctx context.Context, cluster string) bool
-}
-
-// directSource reads a workspace at <base>/clusters/<workspace>.
-type directSource struct {
-	config     *rest.Config
-	httpClient *http.Client
-	baseURL    string
-}
-
-func (s *directSource) clientFor(_ context.Context, cluster string) (*rest.Config, *http.Client, bool, error) {
-	config := rest.CopyConfig(s.config)
-	config.Host = s.baseURL + "/clusters/" + cluster
-
-	return config, s.httpClient, true, nil
-}
-
-func (s *directSource) ready(context.Context, string) bool {
-	return true
 }
 
 // ClusterGetter returns a workspace by logical cluster name or path. The
@@ -144,27 +119,6 @@ func (s *exportSource) clientFor(ctx context.Context, cluster string) (*rest.Con
 func (s *exportSource) ready(ctx context.Context, cluster string) bool {
 	_, _, found, err := s.clientFor(ctx, cluster)
 	return found && err == nil
-}
-
-// NewKCPDirectory returns a directory reading the workspaces directly, with
-// the given kcp client configuration; any /clusters/ path in its host is
-// dropped. orgsWorkspace is the path of the workspace holding the
-// organizations and their Stores.
-func NewKCPDirectory(config *rest.Config, orgsWorkspace string) (*KCPDirectory, error) {
-	config = rest.CopyConfig(config)
-	httpClient, err := rest.HTTPClientFor(config)
-	if err != nil {
-		return nil, fmt.Errorf("build http client: %w", err)
-	}
-
-	base := config.Host
-	if i := strings.Index(base, "/clusters/"); i >= 0 {
-		base = base[:i]
-	}
-
-	source := &directSource{config: config, httpClient: httpClient, baseURL: strings.TrimSuffix(base, "/")}
-
-	return newDirectory(source, source, orgsWorkspace), nil
 }
 
 // NewExportDirectory returns a directory reading through the virtual

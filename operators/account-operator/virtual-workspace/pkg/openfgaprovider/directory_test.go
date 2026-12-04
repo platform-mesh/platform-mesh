@@ -89,20 +89,18 @@ func newTestDirectory(t *testing.T) (*KCPDirectory, *fakeKCP) {
 	server := httptest.NewServer(kcp)
 	t.Cleanup(server.Close)
 
-	// The cluster of the configured host is not where lookups go.
-	directory, err := NewKCPDirectory(&rest.Config{Host: server.URL + "/clusters/root:access:controllers"}, "")
-	if err != nil {
-		t.Fatalf("NewKCPDirectory: %v", err)
-	}
+	// One export serving both the accounts and the stores, by logical cluster
+	// name or path.
+	export := fakeExport{vwURL: server.URL, clusters: map[string]string{"acme-id": "acme-id", "root:orgs": "root:orgs"}}
 
-	return directory, kcp
+	return NewExportDirectory(export, export, ""), kcp
 }
 
 func TestKCPDirectory(t *testing.T) {
 	t.Parallel()
 
 	directory, kcp := newTestDirectory(t)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if path, found, err := directory.WorkspacePath(ctx, "acme-id"); err != nil || !found || path.String() != "root:orgs:acme" {
 		t.Errorf("WorkspacePath = %q, %v, %v", path, found, err)
@@ -150,7 +148,7 @@ func TestKCPDirectory_RemembersWhatItFound(t *testing.T) {
 	directory, kcp := newTestDirectory(t)
 	now := time.Now()
 	directory.now = func() time.Time { return now }
-	ctx := context.Background()
+	ctx := t.Context()
 
 	const found = "/clusters/root:orgs/apis/openfga.platform-mesh.io/v1alpha1/stores/acme"
 	const missing = "/clusters/root:orgs/apis/openfga.platform-mesh.io/v1alpha1/stores/later"
@@ -232,7 +230,7 @@ func TestExportDirectory(t *testing.T) {
 		"root:orgs": "orgs-id", "orgs-id": "orgs-id",
 	}}
 	directory := NewExportDirectory(accounts, stores, "")
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if !directory.Ready() {
 		t.Error("the directory must be ready once both exports serve the organizations workspace")
@@ -278,16 +276,19 @@ func TestKCPDirectory_AsksOnlyForWorkspaces(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	directory, err := NewKCPDirectory(&rest.Config{Host: server.URL}, "")
-	if err != nil {
-		t.Fatal(err)
+	// An export that would serve every one of them, were it asked.
+	odd := []string{"", "..", "*", "acme-id/../root", "acme-id?x=1", "acme-id#frag", "Acme"}
+	export := fakeExport{vwURL: server.URL, clusters: map[string]string{}}
+	for _, cluster := range odd {
+		export.clusters[cluster] = cluster
 	}
+	directory := NewExportDirectory(export, export, "")
 
-	for _, cluster := range []string{"", "..", "*", "acme-id/../root", "acme-id?x=1", "acme-id#frag", "Acme"} {
-		if _, found, err := directory.WorkspacePath(context.Background(), cluster); found || err != nil {
+	for _, cluster := range odd {
+		if _, found, err := directory.WorkspacePath(t.Context(), cluster); found || err != nil {
 			t.Errorf("WorkspacePath(%q) = found %v, error %v; want not found", cluster, found, err)
 		}
-		if _, found, err := directory.WorkspaceCluster(context.Background(), cluster, "team-a"); found || err != nil {
+		if _, found, err := directory.WorkspaceCluster(t.Context(), cluster, "team-a"); found || err != nil {
 			t.Errorf("WorkspaceCluster(%q) = found %v, error %v; want not found", cluster, found, err)
 		}
 	}
@@ -306,12 +307,10 @@ func TestKCPDirectory_ReportsErrors(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	directory, err := NewKCPDirectory(&rest.Config{Host: server.URL}, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	export := fakeExport{vwURL: server.URL, clusters: map[string]string{"root:orgs": "root:orgs"}}
+	directory := NewExportDirectory(export, export, "")
 
-	if _, _, err := directory.StoreID(context.Background(), "acme"); err == nil {
+	if _, _, err := directory.StoreID(t.Context(), "acme"); err == nil {
 		t.Error("a forbidden read must be an error, not a missing store")
 	}
 }

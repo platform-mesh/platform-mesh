@@ -38,7 +38,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 
@@ -265,9 +265,7 @@ func (r *Resolver) clustersOf(ctx context.Context, objects []string) ([]accountC
 			continue
 		}
 
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			limit <- struct{}{}
 			defer func() { <-limit }()
 
@@ -287,7 +285,7 @@ func (r *Resolver) clustersOf(ctx context.Context, objects []string) ([]accountC
 				return
 			}
 			results[i].accountCluster = accountCluster{cluster: cluster, account: account}
-		}()
+		})
 	}
 	wg.Wait()
 
@@ -306,7 +304,7 @@ func (r *Resolver) clustersOf(ctx context.Context, objects []string) ([]accountC
 		seen[res.cluster] = struct{}{}
 		clusters = append(clusters, res.accountCluster)
 	}
-	sort.Slice(clusters, func(i, j int) bool { return clusters[i].cluster < clusters[j].cluster })
+	slices.SortFunc(clusters, func(a, b accountCluster) int { return strings.Compare(a.cluster, b.cluster) })
 
 	return clusters, nil
 }

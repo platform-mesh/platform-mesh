@@ -21,7 +21,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 ```
 
 With `provider: rbac` the answer comes from the RBAC bindings of the
-workspaces that bind the `access.platform-mesh.io` APIExport; an init
+workspaces that bind the `aggregate.access.platform-mesh.io` APIExport; an init
 container installs that export on every pod start (idempotent).
 
 `provider: rbac,openfga` runs both and merges their answers; the chart then

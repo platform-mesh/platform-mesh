@@ -53,7 +53,7 @@ func TestUnion_MergesAndDedupes(t *testing.T) {
 	}}
 
 	id := Identity{Name: "alice", Groups: []string{"devs"}, Extra: map[string][]string{"tenant": {"acme"}}}
-	got, err := Union{rbac, fga}.ClustersFor(context.Background(), id, "root:orgs:acme")
+	got, err := Union{rbac, fga}.ClustersFor(t.Context(), id, "root:orgs:acme")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestUnion_FailsClosed(t *testing.T) {
 	boom := errors.New("boom")
 	ok := &fakeProvider{clusters: []graph.AccessEndpointSlice{{ClusterName: "a"}}}
 
-	got, err := Union{ok, &fakeProvider{err: boom}}.ClustersFor(context.Background(), Identity{Name: "alice"}, "")
+	got, err := Union{ok, &fakeProvider{err: boom}}.ClustersFor(t.Context(), Identity{Name: "alice"}, "")
 	if !errors.Is(err, boom) || got != nil {
 		t.Errorf("got %v, %v; want no clusters and the provider's error", got, err)
 	}

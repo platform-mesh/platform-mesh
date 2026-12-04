@@ -1,7 +1,7 @@
 apiVersion: apis.kcp.io/v1alpha2
 kind: APIExport
 metadata:
-  name: access.platform-mesh.io
+  name: aggregate.access.platform-mesh.io
 spec:
   resources:
     - name: selfclusteraccessreviews

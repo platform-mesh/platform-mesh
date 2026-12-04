@@ -40,7 +40,7 @@ func TestCreate_GraphNotReady(t *testing.T) {
 	g := graph.New() // not ready
 	r := NewREST(accessprovider.GraphAdapter{Graph: g})
 
-	ctx := genericapirequest.WithUser(context.Background(), &user.DefaultInfo{Name: "alice"})
+	ctx := genericapirequest.WithUser(t.Context(), &user.DefaultInfo{Name: "alice"})
 	_, err := r.Create(ctx, &accessv1alpha1.SelfClusterAccessReview{}, nil, nil)
 	if !apierrors.IsServiceUnavailable(err) {
 		t.Fatalf("expected ServiceUnavailable, got %v", err)
@@ -54,7 +54,7 @@ func TestCreate_NoUser(t *testing.T) {
 	g.SetReady()
 	r := NewREST(accessprovider.GraphAdapter{Graph: g})
 
-	_, err := r.Create(context.Background(), &accessv1alpha1.SelfClusterAccessReview{}, nil, nil)
+	_, err := r.Create(t.Context(), &accessv1alpha1.SelfClusterAccessReview{}, nil, nil)
 	if !apierrors.IsUnauthorized(err) {
 		t.Fatalf("expected Unauthorized, got %v", err)
 	}
@@ -70,7 +70,7 @@ func TestCreate_ReturnsCallerClusters(t *testing.T) {
 	g.SetReady()
 	r := NewREST(accessprovider.GraphAdapter{Graph: g})
 
-	ctx := genericapirequest.WithUser(context.Background(), &user.DefaultInfo{
+	ctx := genericapirequest.WithUser(t.Context(), &user.DefaultInfo{
 		Name:   "alice",
 		Groups: []string{"team-a"},
 	})
@@ -116,7 +116,7 @@ func TestCreate_PassesScopeAndIdentityToProvider(t *testing.T) {
 	provider := &scopedProvider{}
 	r := NewREST(provider)
 
-	ctx := genericapirequest.WithUser(context.Background(), &user.DefaultInfo{
+	ctx := genericapirequest.WithUser(t.Context(), &user.DefaultInfo{
 		Name:   "alice",
 		Groups: []string{"devs"},
 		Extra:  map[string][]string{"tenant": {"acme"}},
@@ -139,7 +139,7 @@ func TestCreate_ReturnsProviderError(t *testing.T) {
 
 	r := NewREST(&scopedProvider{err: apierrors.NewBadRequest("no scope")})
 
-	ctx := genericapirequest.WithUser(context.Background(), &user.DefaultInfo{Name: "alice"})
+	ctx := genericapirequest.WithUser(t.Context(), &user.DefaultInfo{Name: "alice"})
 	_, err := r.Create(ctx, &accessv1alpha1.SelfClusterAccessReview{}, nil, nil)
 	if !apierrors.IsBadRequest(err) {
 		t.Fatalf("expected the provider's BadRequest, got %v", err)
@@ -175,7 +175,7 @@ func TestResolveRootPath(t *testing.T) {
 		{path: "/services/other/clusters/root", wantOK: false},
 	}
 	for _, tc := range tests {
-		ok, prefix, ctx := resolveRootPath(tc.path, context.Background())
+		ok, prefix, ctx := resolveRootPath(tc.path, t.Context())
 		if ok != tc.wantOK || prefix != tc.wantPrefix {
 			t.Errorf("resolveRootPath(%q) = %v, %q; want %v, %q", tc.path, ok, prefix, tc.wantOK, tc.wantPrefix)
 		}
@@ -243,7 +243,7 @@ func TestList_ReturnsTheCallersReview(t *testing.T) {
 	provider := &changingProvider{}
 	provider.set(nil, "ws1", "ws2")
 	r := NewREST(provider)
-	ctx := genericapirequest.WithUser(context.Background(), &user.DefaultInfo{Name: "alice"})
+	ctx := genericapirequest.WithUser(t.Context(), &user.DefaultInfo{Name: "alice"})
 
 	obj, err := r.List(ctx, &metainternalversion.ListOptions{})
 	if err != nil {
@@ -268,7 +268,7 @@ func TestList_ReturnsTheCallersReview(t *testing.T) {
 		t.Errorf("version %q did not change with the answer", got)
 	}
 
-	if _, err := r.List(context.Background(), &metainternalversion.ListOptions{}); !apierrors.IsUnauthorized(err) {
+	if _, err := r.List(t.Context(), &metainternalversion.ListOptions{}); !apierrors.IsUnauthorized(err) {
 		t.Errorf("expected Unauthorized without a user, got %v", err)
 	}
 }
@@ -280,7 +280,7 @@ func TestWatch(t *testing.T) {
 	provider.set(nil, "ws1")
 	r := NewREST(provider)
 	r.interval = 10 * time.Millisecond
-	ctx, cancel := context.WithCancel(genericapirequest.WithUser(context.Background(), &user.DefaultInfo{Name: "alice"}))
+	ctx, cancel := context.WithCancel(genericapirequest.WithUser(t.Context(), &user.DefaultInfo{Name: "alice"}))
 	defer cancel()
 
 	// Without a version the watch starts with the review.

@@ -26,14 +26,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"strings"
 	"time"
 
 	configapiexport "go.platform-mesh.io/account-operator/virtual-workspace/config/apiexport"
 	configcontroller "go.platform-mesh.io/account-operator/virtual-workspace/config/controller"
 
-	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -46,44 +44,25 @@ import (
 	"k8s.io/client-go/discovery"
 	memory "k8s.io/client-go/discovery/cached/memory"
 	"k8s.io/client-go/dynamic"
-	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/restmapper"
-	"k8s.io/client-go/tools/clientcmd"
-	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/yaml"
 )
 
 // APIExportName is the APIExport, and the APIExportEndpointSlice, this
-// component installs and serves.
-const APIExportName = "access.platform-mesh.io"
+// component installs and serves. It is not the API group it serves
+// (access.platform-mesh.io): the export aggregates the access of the
+// workspaces that bind it.
+const APIExportName = "aggregate.access.platform-mesh.io"
 
 const (
-	// ControllerNamespace is the namespace inside the APIExport's
-	// workspace holding the server's identity and generated kubeconfig.
-	ControllerNamespace = "default"
-
-	// ControllerServiceAccount is the identity the server runs as. It lives
-	// in the same workspace as the APIExport so the server never needs an
-	// admin kubeconfig.
-	ControllerServiceAccount = "access-vw-controller"
-
-	// ControllerTokenSecret is the ServiceAccount token secret kcp
-	// populates.
-	ControllerTokenSecret = "access-vw-controller-token"
-
-	// ControllerKubeconfigSecret holds the kubeconfig built from that
-	// token, for the server to mount.
-	ControllerKubeconfigSecret = "access-vw-kubeconfig"
-
 	// ControllerClusterRole is the role carrying everything the server needs
 	// in this workspace, including the verb=access rule that gates the rest.
 	ControllerClusterRole = "access-vw-controller"
 
-	// ServerIdentityBinding binds ControllerClusterRole to identities named by
-	// Options.ServerUsers/ServerGroups. Separate from the committed binding
-	// because those names are deployment-specific.
+	// ServerIdentityBinding binds ControllerClusterRole to the identities
+	// named by Options.ServerUsers; those names are deployment-specific.
 	ServerIdentityBinding = "access-vw-controller-server"
 )
 
@@ -117,10 +96,6 @@ type Result struct {
 	// reference. Reported because the workspace is configurable, so no
 	// committed example can carry it.
 	ExportsClusterRef string
-
-	// KubeconfigSecret is the Secret, in the APIExport's workspace, holding
-	// the kubeconfig the server should run with.
-	KubeconfigSecret string
 }
 
 // Options configures Bootstrap.
@@ -129,21 +104,11 @@ type Options struct {
 	// into, used only for reporting.
 	WorkspacePath string
 
-	// HostOverride replaces the scheme://host[:port] of the generated
-	// kubeconfig, keeping the workspace path. Needed when init runs with
-	// an externally reachable URL but the server will connect from inside
-	// the cluster (or the reverse).
-	HostOverride string
-
-	// ServerUsers and ServerGroups are extra identities to grant the
-	// controller role to, for deployments that run the server as something
-	// other than the ServiceAccount minted here -- kcp-operator mounts a
-	// client certificate, so its server arrives as a User.
-	//
-	// Empty means only the ServiceAccount is granted, which is correct when
-	// the server uses the generated kubeconfig.
-	ServerUsers  []string
-	ServerGroups []string
+	// ServerUsers are the identities the server runs as, granted the
+	// controller role in this workspace. kcp-operator mounts a client
+	// certificate, so the server arrives as the User of its common name. At
+	// least one is required: nothing else may run the server.
+	ServerUsers []string
 
 	// Timeout bounds the apply-and-verify loop.
 	Timeout time.Duration
@@ -152,6 +117,9 @@ type Options struct {
 // Bootstrap applies the embedded manifests to the workspace cfg points at,
 // then waits for the APIExport and its endpoint slice to become usable.
 func Bootstrap(ctx context.Context, cfg *rest.Config, opts Options) (*Result, error) {
+	if len(opts.ServerUsers) == 0 {
+		return nil, errors.New("at least one server user is required: nothing else may run the server")
+	}
 	if opts.Timeout == 0 {
 		opts.Timeout = 3 * time.Minute
 	}
@@ -180,17 +148,14 @@ func Bootstrap(ctx context.Context, cfg *rest.Config, opts Options) (*Result, er
 		return nil, fmt.Errorf("apply assets: %w", err)
 	}
 
-	logger.Info("applying controller identity", "serviceAccount", ControllerServiceAccount)
+	logger.Info("applying controller role", "clusterRole", ControllerClusterRole)
 	if err := applyFS(ctx, dynamicClient, mapper, cache, configcontroller.FS, configcontroller.Order); err != nil {
-		return nil, fmt.Errorf("apply controller identity: %w", err)
+		return nil, fmt.Errorf("apply controller role: %w", err)
 	}
 
-	if len(opts.ServerUsers) > 0 || len(opts.ServerGroups) > 0 {
-		logger.Info("granting the controller role to the configured server identity",
-			"users", opts.ServerUsers, "groups", opts.ServerGroups)
-		if err := applyServerIdentityBinding(ctx, dynamicClient, mapper, cache, opts.ServerUsers, opts.ServerGroups); err != nil {
-			return nil, fmt.Errorf("grant server identity: %w", err)
-		}
+	logger.Info("granting the controller role to the server identity", "users", opts.ServerUsers)
+	if err := applyServerIdentityBinding(ctx, dynamicClient, mapper, cache, opts.ServerUsers); err != nil {
+		return nil, fmt.Errorf("grant server identity: %w", err)
 	}
 
 	urls := waitForEndpointSlice(ctx, dynamicClient)
@@ -200,109 +165,12 @@ func Bootstrap(ctx context.Context, cfg *rest.Config, opts Options) (*Result, er
 		return nil, err
 	}
 
-	kubeClient, err := kubernetes.NewForConfig(cfg)
-	if err != nil {
-		return nil, fmt.Errorf("build kubernetes client: %w", err)
-	}
-	if err := createControllerKubeconfig(ctx, kubeClient, cfg, opts.HostOverride); err != nil {
-		return nil, err
-	}
-
 	return &Result{
 		WorkspacePath:          opts.WorkspacePath,
 		APIExportEndpointSlice: APIExportName,
 		VirtualWorkspaceURLs:   urls,
 		ExportsClusterRef:      exportsRef,
-		KubeconfigSecret:       ControllerKubeconfigSecret,
 	}, nil
-}
-
-// createControllerKubeconfig waits for kcp to populate the ServiceAccount's
-// token secret, then writes a kubeconfig for that identity into
-// ControllerKubeconfigSecret in the same workspace. Idempotent: an existing
-// secret is updated in place.
-func createControllerKubeconfig(ctx context.Context, client kubernetes.Interface, cfg *rest.Config, hostOverride string) error {
-	logger := klog.FromContext(ctx)
-
-	var token []byte
-	var caCert []byte
-	err := wait.PollUntilContextCancel(ctx, time.Second, true, func(ctx context.Context) (bool, error) {
-		secret, err := client.CoreV1().Secrets(ControllerNamespace).Get(ctx, ControllerTokenSecret, metav1.GetOptions{})
-		if err != nil {
-			if apierrors.IsNotFound(err) {
-				return false, nil
-			}
-			return false, err
-		}
-		if len(secret.Data["token"]) == 0 {
-			logger.V(2).Info("waiting for ServiceAccount token to be populated", "secret", ControllerTokenSecret)
-			return false, nil
-		}
-		token = secret.Data["token"]
-		caCert = secret.Data["ca.crt"]
-		return true, nil
-	})
-	if err != nil {
-		return fmt.Errorf("waiting for ServiceAccount token %q: %w", ControllerTokenSecret, err)
-	}
-
-	server := cfg.Host
-	if hostOverride != "" {
-		if u, parseErr := url.Parse(cfg.Host); parseErr == nil && u.Path != "" {
-			server = strings.TrimSuffix(hostOverride, "/") + u.Path
-		} else {
-			server = hostOverride
-		}
-		logger.Info("applying host override to generated kubeconfig", "server", server)
-	}
-
-	kubeconfig := clientcmdapi.Config{
-		Kind:       "Config",
-		APIVersion: "v1",
-		Clusters: map[string]*clientcmdapi.Cluster{
-			"workspace": {Server: server, CertificateAuthorityData: caCert},
-		},
-		AuthInfos: map[string]*clientcmdapi.AuthInfo{
-			"controller": {Token: string(token)},
-		},
-		Contexts: map[string]*clientcmdapi.Context{
-			"workspace": {Cluster: "workspace", AuthInfo: "controller"},
-		},
-		CurrentContext: "workspace",
-	}
-
-	raw, err := clientcmd.Write(kubeconfig)
-	if err != nil {
-		return fmt.Errorf("marshal kubeconfig: %w", err)
-	}
-
-	secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      ControllerKubeconfigSecret,
-			Namespace: ControllerNamespace,
-		},
-		Type: corev1.SecretTypeOpaque,
-		Data: map[string][]byte{"kubeconfig": raw},
-	}
-
-	if _, err := client.CoreV1().Secrets(ControllerNamespace).Create(ctx, secret, metav1.CreateOptions{}); err != nil {
-		if !apierrors.IsAlreadyExists(err) {
-			return fmt.Errorf("create kubeconfig secret: %w", err)
-		}
-		existing, getErr := client.CoreV1().Secrets(ControllerNamespace).Get(ctx, secret.Name, metav1.GetOptions{})
-		if getErr != nil {
-			return fmt.Errorf("get existing kubeconfig secret: %w", getErr)
-		}
-		secret.ResourceVersion = existing.ResourceVersion
-		if _, err := client.CoreV1().Secrets(ControllerNamespace).Update(ctx, secret, metav1.UpdateOptions{}); err != nil {
-			return fmt.Errorf("update kubeconfig secret: %w", err)
-		}
-		logger.Info("updated controller kubeconfig secret", "secret", secret.Name)
-		return nil
-	}
-
-	logger.Info("created controller kubeconfig secret", "secret", secret.Name)
-	return nil
 }
 
 func preflight(client discovery.DiscoveryInterface, host string) error {
@@ -361,16 +229,15 @@ func applyFS(ctx context.Context, client dynamic.Interface, mapper meta.RESTMapp
 	return err
 }
 
-// applyServerIdentityBinding binds ControllerClusterRole to identities the
-// deployment names, alongside the committed ServiceAccount binding. The
-// retry shape matches applyFS: the RBAC types are ordinary built-ins, but the
-// workspace may still be settling when this runs.
+// applyServerIdentityBinding binds ControllerClusterRole to the users the
+// deployment names. The retry shape matches applyFS: the RBAC types are
+// ordinary built-ins, but the workspace may still be settling when this runs.
 func applyServerIdentityBinding(
 	ctx context.Context,
 	client dynamic.Interface,
 	mapper meta.RESTMapper,
 	cache discovery.CachedDiscoveryInterface,
-	users, groups []string,
+	users []string,
 ) error {
 	binding := map[string]any{
 		"apiVersion": "rbac.authorization.k8s.io/v1",
@@ -381,7 +248,7 @@ func applyServerIdentityBinding(
 			"kind":     "ClusterRole",
 			"name":     ControllerClusterRole,
 		},
-		"subjects": serverSubjects(users, groups),
+		"subjects": serverSubjects(users),
 	}
 
 	raw, err := yaml.Marshal(binding)
@@ -406,27 +273,20 @@ func applyServerIdentityBinding(
 
 // serverSubjects renders the subject list, deduplicated so that repeating a
 // flag does not produce a binding the API server rejects.
-func serverSubjects(users, groups []string) []any {
+func serverSubjects(users []string) []any {
 	var subjects []any
 	seen := map[string]bool{}
 
-	add := func(kind, name string) {
-		if name == "" || seen[kind+"/"+name] {
-			return
+	for _, name := range users {
+		if name == "" || seen[name] {
+			continue
 		}
-		seen[kind+"/"+name] = true
+		seen[name] = true
 		subjects = append(subjects, map[string]any{
 			"apiGroup": "rbac.authorization.k8s.io",
-			"kind":     kind,
+			"kind":     "User",
 			"name":     name,
 		})
-	}
-
-	for _, u := range users {
-		add("User", u)
-	}
-	for _, g := range groups {
-		add("Group", g)
 	}
 	return subjects
 }
@@ -609,30 +469,4 @@ func waitForEndpointSlice(ctx context.Context, client dynamic.Interface) []strin
 	}
 
 	return urls
-}
-
-// VerifyAPIBinding reports whether the given workspace has an APIBinding to
-// this APIExport with all of its permission claims accepted.
-func VerifyAPIBinding(ctx context.Context, cfg *rest.Config, bindingName string) error {
-	client, err := dynamic.NewForConfig(cfg)
-	if err != nil {
-		return fmt.Errorf("build dynamic client: %w", err)
-	}
-
-	binding, err := client.Resource(schema.GroupVersionResource{
-		Group: "apis.kcp.io", Version: "v1alpha2", Resource: "apibindings",
-	}).Get(ctx, bindingName, metav1.GetOptions{})
-	if err != nil {
-		return fmt.Errorf("get APIBinding %q: %w", bindingName, err)
-	}
-
-	declared, _, _ := unstructured.NestedSlice(binding.Object, "spec", "permissionClaims")
-	applied, _, _ := unstructured.NestedSlice(binding.Object, "status", "appliedPermissionClaims")
-
-	if len(applied) < len(declared) {
-		return fmt.Errorf("APIBinding %q has %d permission claims declared but only %d applied; "+
-			"the virtual workspace cannot see RBAC objects until they are accepted",
-			bindingName, len(declared), len(applied))
-	}
-	return nil
 }

@@ -26,7 +26,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 ```
 
 With `provider: rbac` the answer comes from the RBAC bindings of the
-workspaces that bind the `access.platform-mesh.io` APIExport; an init
+workspaces that bind the `aggregate.access.platform-mesh.io` APIExport; an init
 container installs that export on every pod start (idempotent).
 
 `provider: rbac,openfga` runs both and merges their answers; the chart then
@@ -116,7 +116,7 @@ resolve from inside the pod; where it does not, set `hostAliases`.
 | resources.limits.memory | string | `"512Mi"` | Memory limit |
 | resources.requests.cpu | string | `"100m"` | CPU request |
 | resources.requests.memory | string | `"128Mi"` | Memory request |
-| server.apiExportEndpointSlice | string | `"access.platform-mesh.io"` | Name of the APIExportEndpointSlice for the access VW's APIExport (provider rbac). |
+| server.apiExportEndpointSlice | string | `"aggregate.access.platform-mesh.io"` | Name of the APIExportEndpointSlice for the access VW's APIExport (provider rbac). |
 | server.endpointBase | string | `""` | Base URL for per-cluster endpoints returned in SCAR responses; defaults to https://<external.hostname>:<external.port>/clusters/. |
 | workspacePrefix | string | `"root:access"` | Bootstrap (init container, provider rbac): workspace prefix for the access APIExport tree. |
 

@@ -28,7 +28,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"strings"
 
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 	"google.golang.org/grpc"
@@ -63,13 +62,6 @@ import (
 )
 
 const debugGraphPath = "/debug/graph"
-
-func retargetHost(host, workspacePath string) string {
-	if i := strings.Index(host, "/clusters/"); i >= 0 {
-		host = host[:i]
-	}
-	return strings.TrimSuffix(host, "/") + "/clusters/" + workspacePath
-}
 
 // Run starts the provider and serves the Access virtual workspace until
 // ctx is cancelled.
@@ -117,26 +109,16 @@ func Run(parent context.Context, o *Options) error {
 				"accountsEndpointSlice", o.OpenFGA.AccountsEndpointSlice, "storesEndpointSlice", o.OpenFGA.StoresEndpointSlice)
 
 		case ProviderRBAC:
-			// A copy: the OpenFGA provider reads kcp with the configuration as loaded.
-			rbacConfig := rest.CopyConfig(restConfig)
-			if o.WorkspacePath != "" {
-				rbacConfig.Host = retargetHost(rbacConfig.Host, o.WorkspacePath)
-			}
 			g := graph.New()
 
-			populator := rbacprovider.New(o.EndpointBase)
-			populator.RestConfig = rbacConfig
-			populator.APIExportEndpointSlice = o.APIExportEndpointSlice
+			// A copy: the OpenFGA provider reads kcp with the configuration as loaded.
+			populator := rbacprovider.New(rest.CopyConfig(restConfig), o.APIExportEndpointSlice, o.EndpointBase)
 
 			go func() {
 				providerErr <- populator.Start(ctx, g)
 			}()
 
-			mode := "single-shard"
-			if o.APIExportEndpointSlice != "" {
-				mode = "multi-shard (apiexport=" + o.APIExportEndpointSlice + ")"
-			}
-			klog.InfoS("rbacprovider running", "mode", mode, "kubeconfig", o.Kubeconfig, "host", rbacConfig.Host)
+			klog.InfoS("rbacprovider running", "apiExportEndpointSlice", o.APIExportEndpointSlice, "kubeconfig", o.Kubeconfig, "host", restConfig.Host)
 
 			providers = append(providers, accessprovider.GraphAdapter{Graph: g})
 			debug = func() any {
@@ -241,7 +223,7 @@ func Run(parent context.Context, o *Options) error {
 		// Without the provider nothing updates the graph: stop serving from
 		// it. How the server shut down is of no interest.
 		cancel()
-		<-serveErr //nolint:errcheck
+		<-serveErr
 		if err != nil && !errors.Is(err, context.Canceled) {
 			return fmt.Errorf("access provider failed: %w", err)
 		}
@@ -260,9 +242,9 @@ func Run(parent context.Context, o *Options) error {
 // The connection is not encrypted: OpenFGA is expected next to this server,
 // inside the cluster network.
 //
-// With the endpoint slices of the two exports the resolver reads kcp through
-// their virtual workspaces. The providers finding the workspaces of the
-// exports run until ctx is done and report to stopped if they end before.
+// The resolver reads kcp through the virtual workspaces of the exports of
+// Accounts and of Stores. The providers finding the workspaces of the exports
+// run until ctx is done and report to stopped if they end before.
 func newOpenFGAResolver(ctx context.Context, restConfig *rest.Config, o *Options, stopped chan<- error) (accessprovider.AccessProvider, error) {
 	conn, err := grpc.NewClient(o.OpenFGA.Addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
@@ -276,26 +258,15 @@ func newOpenFGAResolver(ctx context.Context, restConfig *rest.Config, o *Options
 		}
 	}
 
-	var directory openfgaprovider.Directory
-	if o.OpenFGA.ThroughExports() {
-		accounts, err := startExportProvider(ctx, restConfig, o.OpenFGA.AccountsEndpointSlice, stopped)
-		if err != nil {
-			return nil, err
-		}
-		stores, err := startExportProvider(ctx, restConfig, o.OpenFGA.StoresEndpointSlice, stopped)
-		if err != nil {
-			return nil, err
-		}
-		directory = openfgaprovider.NewExportDirectory(accounts, stores, o.OpenFGA.OrgsWorkspace)
-	} else {
-		klog.InfoS("openfgaprovider reads every workspace directly, which takes an administrator of kcp; " +
-			"set --openfga-accounts-endpointslice and --openfga-stores-endpointslice to read through the APIExports instead")
-
-		directory, err = openfgaprovider.NewKCPDirectory(restConfig, o.OpenFGA.OrgsWorkspace)
-		if err != nil {
-			return nil, fmt.Errorf("build kcp directory: %w", err)
-		}
+	accounts, err := startExportProvider(ctx, restConfig, o.OpenFGA.AccountsEndpointSlice, stopped)
+	if err != nil {
+		return nil, err
 	}
+	stores, err := startExportProvider(ctx, restConfig, o.OpenFGA.StoresEndpointSlice, stopped)
+	if err != nil {
+		return nil, err
+	}
+	directory := openfgaprovider.NewExportDirectory(accounts, stores, o.OpenFGA.OrgsWorkspace)
 
 	return openfgaprovider.New(openfgav1.NewOpenFGAServiceClient(conn), directory, openfgaprovider.Options{
 		Relation:      o.OpenFGA.Relation,
