@@ -35,8 +35,11 @@ def _deploy(c, ctx):
                     "log": {"level": "debug"},
                     # Self-registration in the welcome realm (the Register link of
                     # the login page): there is nobody to invite the first user on
-                    # kind. The profiles keep the production default, invite-only.
-                    "idp": {"registrationAllowed": True},
+                    # kind. The profiles keep the production default, invite-only,
+                    # and so does `tilt ci`: the portal e2e tests create their user
+                    # through the Keycloak admin API and log in, which is what the
+                    # e2e job (task tilt:ci) relies on.
+                    "idp": {"registrationAllowed": config.tilt_subcommand != "ci"},
                     "extraArgs": [
                         "--subroutines-feature-toggles-enabled=true",
                         "--kcp-front-proxy-port={}".format(PORT),
