@@ -312,7 +312,15 @@ func EnsureOrganization(t testing.TB, kcp *rest.Config, name, creator string) *p
 func EnsureAccount(t testing.TB, kcp *rest.Config, org, name, creator string) *pmcorev1alpha1.Account {
 	t.Helper()
 	return eventually(t, AccountTimeout, "account "+name+" in "+OrganizationPath(org), func() (*pmcorev1alpha1.Account, error) {
-		return ApplyAccount(t.Context(), kcp, org, name, creator)
+		account, err := ApplyAccount(t.Context(), kcp, org, name, creator)
+		// When an org is created, and then right after you create an account, the FGA authz webhook
+		// might not have caught up yet, so the request ends up being Forbidden. But because wait.For
+		// only retries on ErrNotReady, For returns immediately.
+		// A little hack: wrap the error as ErrNotReady, so wait.For is able to retry.
+		if apierrors.IsForbidden(err) {
+			return nil, fmt.Errorf("%w: %w", ErrNotReady, err)
+		}
+		return account, err
 	})
 }
 
