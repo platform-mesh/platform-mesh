@@ -14,7 +14,7 @@ RootShard and FrontProxy must exist, and the front-proxy needs an
 workspace service.
 
 The server scopes each MCP session to the workspaces the caller can access,
-resolved through the access virtual workspace (`kcp-access-vw` chart) at
+resolved through the access virtual workspace (`access-virtual-workspace` chart) at
 `--access-url`, and performs all resource operations via impersonation, so
 kcp authorizes every request as the caller. The
 `mcp-virtual-workspace-impersonator` ClusterRole from the upstream
@@ -35,13 +35,13 @@ front-proxy does not allow — route them to the service directly.
 ## Installing on top of Platform Mesh
 
 The chart is not part of the Platform Mesh default profile; it is an optional
-add-on for a running installation, alongside `kcp-access-vw`:
+add-on for a running installation, alongside `access-virtual-workspace`:
 
 ```sh
 helm install kcp-mcp-vw oci://ghcr.io/platform-mesh/helm-charts/kcp-mcp-vw \
   -n platform-mesh-system \
-  --set external.hostname=kcp.api.portal.localhost \
-  --set external.port=8443 \
+  --set exposure.baseDomain=portal.localhost \
+  --set exposure.port=8443 \
   --set oidc.issuerURL=https://portal.localhost:8443/keycloak/realms/<realm> \
   --set oidc.clientID=<client> \
   --set oidc.caSecretName=<secret with the issuer CA>

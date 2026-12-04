@@ -74,6 +74,15 @@ components:
     path: operators/backup-operator
     image: backup-operator
     chart: charts/backup-operator
+  # The access virtual workspace (SelfClusterAccessReview: the accounts a
+  # caller can access). A module of its own inside the operator's directory:
+  # it answers for the tenancy model the operator owns, but builds against the
+  # kcp fork of Kubernetes and the operator does not.
+  access-virtual-workspace:
+    path: operators/account-operator/virtual-workspace
+    image: access-virtual-workspace
+    chart: charts/access-virtual-workspace
+    e2e: false # no e2e suite yet
   extension-manager-operator:
     path: operators/extension-manager-operator
     image: extension-manager-operator

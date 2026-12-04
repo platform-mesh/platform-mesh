@@ -106,6 +106,7 @@ type Config struct {
 	DomainCALookup                   bool
 	HttpClientTimeoutSeconds         int
 	SetDefaultPassword               bool
+	DefaultPasswordPermanent         bool
 	IDP                              IDPConfig
 	Keycloak                         KeycloakConfig
 	Initializer                      InitializerConfig
@@ -165,6 +166,7 @@ func (c *Config) AddFlags(fs *pflag.FlagSet) {
 	fs.BoolVar(&c.DomainCALookup, "domain-ca-lookup", c.DomainCALookup, "Enable lookup of domain CA from Kubernetes secret")
 	fs.IntVar(&c.HttpClientTimeoutSeconds, "http-client-timeout-seconds", c.HttpClientTimeoutSeconds, "Set HTTP client timeout in seconds")
 	fs.BoolVar(&c.SetDefaultPassword, "set-default-password", c.SetDefaultPassword, "Enable setting default password for identity provider users")
+	fs.BoolVar(&c.DefaultPasswordPermanent, "default-password-permanent", c.DefaultPasswordPermanent, "Keep the default password: invited users are not asked to change it at first login, which activates them right away (development only, with --set-default-password)")
 	fs.StringSliceVar(&c.IDP.RealmDenyList, "idp-realm-deny-list", c.IDP.RealmDenyList, "Comma-separated list of Keycloak realms to ignore")
 	fs.StringVar(&c.IDP.SMTPServer, "idp-smtp-server", c.IDP.SMTPServer, "Set Keycloak SMTP server host")
 	fs.IntVar(&c.IDP.SMTPPort, "idp-smtp-port", c.IDP.SMTPPort, "Set Keycloak SMTP server port")

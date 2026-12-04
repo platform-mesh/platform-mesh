@@ -4,6 +4,11 @@ chart:
 release:
   name: kcp-mcp-vw
   namespace: platform-mesh-system
+# What the platform-mesh operator supplies.
+set:
+  exposure:
+    baseDomain: example.com
+    port: 8443
 tests:
   - it: matches snapshot (defaults)
     asserts:
@@ -19,16 +24,26 @@ tests:
           path: spec.image.tag
           value: "0.1.1"
 
-  - it: derives access URL from external address
+  - it: derives the external address and the access URL from the exposure
     template: templates/virtualworkspace.yaml
-    set:
-      external:
-        hostname: kcp.portal.localhost
-        port: 8443
     asserts:
+      - equal:
+          path: spec.external.hostname
+          value: kcp.api.example.com
+      - equal:
+          path: spec.external.port
+          value: 8443
       - contains:
           path: spec.extraArgs
-          content: --access-url=https://kcp.portal.localhost:8443/services/access
+          content: --access-url=https://kcp.api.example.com:8443/services/access
+
+  - it: needs the base domain
+    set:
+      exposure:
+        baseDomain: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: exposure.baseDomain is required
 
   - it: omits oidc and oauth flags by default
     template: templates/virtualworkspace.yaml

@@ -40,10 +40,10 @@ matches snapshot (defaults):
         - /mcp-virtual-workspace
         - serve
       external:
-        hostname: kcp.example.com
-        port: 6443
+        hostname: kcp.api.example.com
+        port: 8443
       extraArgs:
-        - --access-url=https://kcp.example.com:6443/services/access
+        - --access-url=https://kcp.api.example.com:8443/services/access
         - --access-ca-file=/etc/kcp/tls/ca/root/tls.crt
         - --access-cache-ttl=30s
       image:

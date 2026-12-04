@@ -148,6 +148,81 @@ func TestSubroutineProcess(t *testing.T) {
 			},
 		},
 		{
+			desc: "user created with a permanent default password, active right away",
+			obj: &pmkeycloakv1alpha1.Invite{
+				Spec: pmkeycloakv1alpha1.InviteSpec{
+					Email: "password@acme.corp",
+				},
+			},
+			config: &config.Config{
+				SetDefaultPassword:       true,
+				DefaultPasswordPermanent: true,
+			},
+			setupK8sMocks: func(m *mocks.MockClient) {
+				m.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "account"}, mock.AnythingOfType("*v1alpha1.AccountInfo"), mock.Anything).
+					RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
+						accountInfo := &pmcorev1alpha1.AccountInfo{
+							Spec: pmcorev1alpha1.AccountInfoSpec{
+								Organization: pmcorev1alpha1.AccountLocation{
+									Name: "acme",
+								},
+								OIDC: &pmcorev1alpha1.OIDCInfo{
+									IssuerURL: "https://keycloak/realms/acme",
+									Clients: map[string]pmcorev1alpha1.ClientInfo{
+										"acme": {ClientID: "acme"},
+									},
+								},
+							},
+						}
+						*o.(*pmcorev1alpha1.AccountInfo) = *accountInfo
+						return nil
+					}).Once()
+			},
+			setupKeycloakMocks: func(mux *http.ServeMux) {
+				users := []map[string]any{}
+				mux.HandleFunc("GET /admin/realms/acme/users", func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusOK)
+					err := json.NewEncoder(w).Encode(&users)
+					assert.NoError(t, err)
+				})
+				mux.HandleFunc("POST /admin/realms/acme/users", func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+
+					var body map[string]any
+					err := json.NewDecoder(r.Body).Decode(&body)
+					assert.NoError(t, err)
+
+					credentials, ok := body["credentials"].([]any)
+					assert.True(t, ok)
+					assert.Len(t, credentials, 1)
+					cred := credentials[0].(map[string]any)
+					assert.Equal(t, "password", cred["type"])
+					assert.Equal(t, "password", cred["value"])
+					assert.Equal(t, false, cred["temporary"])
+					_, hasRequiredActions := body["requiredActions"]
+					assert.False(t, hasRequiredActions, "no required action: the user is active right away")
+
+					w.WriteHeader(http.StatusCreated)
+					body["id"] = "1234"
+					users = append(users, body)
+				})
+				mux.HandleFunc("GET /admin/realms/acme/clients", func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusOK)
+					clients := []map[string]any{
+						{"id": "client-uuid", "clientId": "acme"},
+					}
+					err := json.NewEncoder(w).Encode(&clients)
+					assert.NoError(t, err)
+				})
+				mux.HandleFunc("PUT /admin/realms/acme/users/{id}/execute-actions-email", func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusNoContent)
+				})
+			},
+		},
+		{
 			desc: "user created and invitation email sent",
 			obj: &pmkeycloakv1alpha1.Invite{
 				Spec: pmkeycloakv1alpha1.InviteSpec{
@@ -756,6 +831,7 @@ func TestSubroutineProcess(t *testing.T) {
 			}
 			if test.config != nil {
 				cfg.SetDefaultPassword = test.config.SetDefaultPassword
+				cfg.DefaultPasswordPermanent = test.config.DefaultPasswordPermanent
 			}
 
 			s, err := invite.New(ctx, cfg, kcpClientGetter)
