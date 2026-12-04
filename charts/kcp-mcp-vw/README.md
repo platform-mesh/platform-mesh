@@ -1,3 +1,8 @@
+# kcp-mcp-vw
+
+kcp MCP Virtual Workspace — an MCP (Model Context Protocol) server exposing permission-scoped kcp workspaces, served behind kcp's front-proxy. Scopes each session via the Access VW (SCAR) and acts on resources via impersonation, so kcp authorizes each request as the caller. Renders kcp-operator VirtualWorkspace and Kubeconfig resources (kcp-operator v0.9.0 or newer required).
+
+![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)
 ## Requirements
 
 | Repository | Name | Description | Sources |
@@ -61,3 +66,47 @@ Additionally:
 The [mcp-integration](https://github.com/platform-mesh/mcp-integration)
 repository carries a scripted end-to-end setup for the local-setup kind
 cluster, including Keycloak client registration and RBAC seeding.
+## Values
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| access.cacheTTL | string | `"30s"` | How long a caller's workspace list is cached per session. |
+| exposure.baseDomain | string | `""` | Public hostname without protocol or port. Required. |
+| exposure.port | int | `443` | Public port. |
+| hostAliases | list | `[]` | Extra /etc/hosts entries for the pod, e.g. when the front-proxy hostname only resolves via cluster-external DNS. |
+| image.registry | string | `"ghcr.io"` | The image registry |
+| image.repository | string | `"kcp-dev/contrib-virtual-workspaces/mcp-vw"` | The image repository path (without registry) |
+| image.tag | string | `""` | The image tag (defaults to appVersion) |
+| kcp.frontProxy | string | `"frontproxy"` | FrontProxy the Kubeconfig CR targets. |
+| kcp.rootShard | string | `"root"` | RootShard the VirtualWorkspace connects to. |
+| oauth.authorizationServers | list | `[]` | Authorization server issuer URLs; non-empty enables discovery. |
+| oauth.resource | string | `""` | Canonical resource identifier; empty derives it from each request's Host header. |
+| oauth.scopes | list | `[]` | Scopes advertised in the protected-resource metadata. |
+| oidc.caSecretName | string | `""` | Secret in the release namespace holding the issuer CA under key ca.crt; empty means the issuer certificate must chain to a system root. |
+| oidc.clientID | string | `""` | Expected audience (client ID) of accepted tokens. |
+| oidc.issuerURL | string | `""` | OIDC issuer URL; empty disables native bearer-token validation. |
+| oidc.usernameClaim | string | `"email"` | Token claim used as the username. |
+| oidc.usernamePrefix | string | `"oidc:"` | Prefix applied to usernames from tokens. |
+| replicas | int | `1` | Number of server replicas |
+| resources.limits.memory | string | `"512Mi"` | Memory limit |
+| resources.requests.cpu | string | `"100m"` | CPU request |
+| resources.requests.memory | string | `"128Mi"` | Memory request |
+| toolsets | list | `[]` | Toolsets the server exposes (--toolsets). Empty means the server default (core, read-only). Valid: core, apis, admin, write. |
+
+## Overriding Values
+
+The values in the `defaults:` section can be reused from other charts by using the lookup function "common.getKeyValue". It implements lookup on three levels:
+
+1. Looks for `keyOverride` in the chart's values.yaml
+2. Looks for `global.key` in the chart's or parent chart's values.yaml
+3. Uses the `key` in the chart's values.yaml
+4. Uses the `common.defaults.key` value from the table below.
+
+1 has precedence over 2 over 3 over 4 respectively. This approach allows for individual charts to have minimal configuration, while still being able to override parameters locally.
+
+Example
+```
+1) .Values.deployment.resources.limits.memoryOverride = 4096MB
+2) .Values.global.deployment.resources.limits.memory = 2048MB
+3) .Values.deployment.resources.limits.memory = 1024MB
+4) .Values.common.defaults.deployment.resources.limits.memory = default 512MB
+```
