@@ -213,7 +213,13 @@ func RunController(_ *cobra.Command, _ []string) { // coverage-ignore
 		os.Exit(1)
 	}
 
-	go startProvidersOperator(ctx, runtimeClient, mgr)
+	// Flag for the provider-operator migration, disable before deploying. When off, the
+	// providers APIExport is never engaged and no Provider reconciler is registered.
+	if operatorCfg.Controllers.Provider.Enabled {
+		go startProvidersOperator(ctx, runtimeClient, mgr)
+	} else {
+		setupLog.Info("Provider controller is disabled")
+	}
 
 	setupLog.Info("starting manager")
 	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {

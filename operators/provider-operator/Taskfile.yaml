@@ -20,9 +20,6 @@ includes:
     taskfile: ../../tools/Taskfile.yaml
     dir: .
 
-vars:
-  RBAC_DIRECTORY: config/rbac
-
 tasks:
   build:
     desc: Build the module
@@ -34,25 +31,9 @@ tasks:
     cmds:
       - go fmt ./...
 
-  manifests:
-    desc: Generate RBAC manifests
-    cmds:
-      - task: tools:generate-rbac
-        vars:
-          PATHS: ./...
-          OUTPUT: '{{.RBAC_DIRECTORY}}'
-
   generate:
-    desc: Generate code (RBAC manifests, mocks)
-    cmds:
-      - task: manifests
-      - task: mockery
-
-  mockery:
-    desc: Generate mocks using mockery
-    deps: [tools:mockery]
-    cmds:
-      - "{{.MOCKERY}}"
+    desc: Nothing to generate; the operator only talks to kcp, where its access comes from its kubeconfig
+    cmds: []
 
   lint:
     desc: Run linter

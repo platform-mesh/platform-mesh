@@ -27,7 +27,7 @@ WORKDIR /workspace
 # Local modules used by go.mod replace directives.
 COPY apis/ apis/
 COPY golang-commons/ golang-commons/
-COPY subroutines/ subroutines/
+COPY services/remote-providers-agent-server/ services/remote-providers-agent-server/
 COPY operators/provider-operator/ operators/provider-operator/
 
 WORKDIR /workspace/operators/provider-operator

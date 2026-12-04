@@ -63,8 +63,6 @@ components:
   # golang-commons must not.
   virtual-workspaces:
     path: golang-commons/virtual-workspaces
-    library: true
-
   # --- operators -------------------------------------------------------------
   account-operator:
     path: operators/account-operator
@@ -113,6 +111,10 @@ components:
     path: operators/pm-openfga-operator
     image: pm-openfga-operator
     chart: charts/pm-openfga-operator
+  remote-providers-agent-operator:
+    path: operators/remote-providers-agent-operator
+    image: remote-providers-agent-operator
+    chart: charts/remote-providers-agent-operator
   terminal-controller-manager:
     path: operators/terminal-controller-manager
     image: terminal-controller-manager
@@ -136,5 +138,9 @@ components:
     path: services/marketplace
     image: marketplace
     chart: charts/marketplace
+  remote-providers-agent-server:
+    path: services/remote-providers-agent-server
+    image: remote-providers-agent-server
+    chart: charts/remote-providers-agent-server
 
   # --- tests -----------------------------------------------------------------

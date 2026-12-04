@@ -15,7 +15,7 @@
 apiVersion: apis.kcp.io/v1alpha1
 kind: APIResourceSchema
 metadata:
-  name: v261106-dd002fb0.providers.providers.platform-mesh.io
+  name: v261203-bcb48705.providers.providers.platform-mesh.io
 spec:
   group: providers.platform-mesh.io
   names:
@@ -26,18 +26,21 @@ spec:
   scope: Cluster
   versions:
   - additionalPrinterColumns:
-    - description: Bootstrap phase
-      jsonPath: .status.phase
-      name: Phase
-      type: string
-    - description: Name of the generated kubeconfig Secret
-      jsonPath: .status.kubeconfigSecretRef.name
-      name: KubeconfigSecret
-      type: string
-    - description: Shows if resource is ready
+    - description: Whether the provider workspace and its kubeconfig are ready
       jsonPath: .status.conditions[?(@.type=='Ready')].status
       name: Ready
       type: string
+    - description: Why the Provider is (not) ready
+      jsonPath: .status.conditions[?(@.type=='Ready')].reason
+      name: Reason
+      type: string
+    - description: Name of the generated kubeconfig Secret
+      jsonPath: .status.providerKubeconfigSecretRef.name
+      name: KubeconfigSecret
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
     name: v1alpha1
     schema:
       description: |-
@@ -164,8 +167,11 @@ spec:
               format: int64
               type: integer
             phase:
-              description: phase summarises the bootstrap state of the Provider (e.g.
-                "Pending", "Ready").
+              description: |-
+                phase is not set by provider-operator; read the Ready condition instead.
+
+                Deprecated: replaced by conditions. Removed together with platform-mesh-operator's
+                Provider controller.
               type: string
             providerKubeconfigSecretRef:
               description: |-
