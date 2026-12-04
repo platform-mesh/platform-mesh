@@ -132,7 +132,7 @@ tasks:
             # Seed the output dir with the committed manifests so apigen can keep
             # the name of every APIResourceSchema whose spec did not change.
             for dest in "${apigen_dest[@]}"; do
-                [[ -f "${dest}" ]] && cp "${dest}" {{.CRD_DIRECTORY}}/apigen/out/
+                [[ -f "${dest}" ]] && cp "${dest}" {{.CRD_DIRECTORY}}/apigen/out/ || true
             done
 
             BOILERPLATE={{.HACK}}/boilerplate/boilerplate.yaml.txt
