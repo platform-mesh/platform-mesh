@@ -22,10 +22,10 @@ package connection
 import (
 	"fmt"
 
-	"go.platform-mesh.io/provider-operator/internal/config"
 	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
 	pmconfig "go.platform-mesh.io/golang-commons/config"
 	"go.platform-mesh.io/golang-commons/controller/lifecycle/ratelimiter"
+	"go.platform-mesh.io/provider-operator/internal/config"
 
 	"k8s.io/client-go/util/workqueue"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
@@ -77,10 +77,7 @@ func (c *Controller) SetupWithManager(mgr mcmanager.Manager, commonCfg *pmconfig
 		// Connections live in kcp Provider Workspaces, reached through the
 		// providers.platform-mesh.io APIExport provider; never the local
 		// runtime cluster.
-		For(&pmprovidersv1alpha1.Connection{},
-			mcbuilder.WithEngageWithLocalCluster(false),
-			mcbuilder.WithEngageWithProviderClusters(true),
-		).
+		For(&pmprovidersv1alpha1.Connection{}).
 		WithOptions(opts).
 		Complete(c.reconciler)
 }
