@@ -307,13 +307,13 @@ data:
         # The access virtual workspace: which workspaces of an organization a
         # user can access (SelfClusterAccessReview), answered from OpenFGA.
         # The chart renders kcp-operator objects; the operator runs the pod.
-        access-vw:
+        access-virtual-workspace:
           suspend: true
           imageResources:
           - annotations:
               repo: oci
               artifact: image
-              for: access-vw
+              for: access-virtual-workspace
               unsuspend: "true"
           syncWave: 4
           enabled: true

@@ -1,5 +1,5 @@
 components:
-  - name: github.com/platform-mesh/helm-charts/access-vw
+  - name: github.com/platform-mesh/helm-charts/access-virtual-workspace
     version: ${PM_VERSION}
     provider:
       name: The Platform Mesh Team
@@ -10,7 +10,7 @@ components:
         version: ${PM_VERSION}
         access:
           type: OCIImage/v1
-          imageReference: ${CHART_REPO}/access-vw:${PM_VERSION}
+          imageReference: ${CHART_REPO}/access-virtual-workspace:${PM_VERSION}
     sources:
       - name: chart
         type: git
@@ -19,7 +19,7 @@ components:
           type: Git/v1
           repository: ${REPO_URL}
           commit: ${COMMIT}
-  - name: github.com/platform-mesh/access-vw
+  - name: github.com/platform-mesh/access-virtual-workspace
     version: ${PM_VERSION}
     provider:
       name: The Platform Mesh Team
@@ -33,9 +33,9 @@ components:
           commit: ${COMMIT}
     componentReferences:
       - name: chart
-        componentName: github.com/platform-mesh/helm-charts/access-vw
+        componentName: github.com/platform-mesh/helm-charts/access-virtual-workspace
         version: ${PM_VERSION}
       # Built from operators/account-operator/virtual-workspace.
       - name: image
-        componentName: github.com/platform-mesh/images/access-virtual-workspaces
+        componentName: github.com/platform-mesh/images/access-virtual-workspace
         version: ${PM_VERSION}

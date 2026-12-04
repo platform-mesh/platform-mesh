@@ -1,5 +1,5 @@
 apiVersion: v2
-name: access-vw
+name: access-virtual-workspace
 description: >-
   kcp Access Virtual Workspace — serves SelfClusterAccessReview (which workspaces can the caller access) behind kcp's front-proxy at /services/access, answered from OpenFGA or from kcp RBAC. Renders kcp-operator VirtualWorkspace and Kubeconfig resources (kcp-operator v0.9.0 or newer required).
 type: application

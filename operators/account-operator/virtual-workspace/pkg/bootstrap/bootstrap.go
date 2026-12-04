@@ -1,5 +1,5 @@
 /*
-Copyright 2026 The kcp Authors.
+Copyright The Platform Mesh Authors.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -59,11 +59,11 @@ const APIExportName = "aggregate.access.platform-mesh.io"
 const (
 	// ControllerClusterRole is the role carrying everything the server needs
 	// in this workspace, including the verb=access rule that gates the rest.
-	ControllerClusterRole = "access-vw-controller"
+	ControllerClusterRole = "access-virtual-workspace-controller"
 
 	// ServerIdentityBinding binds ControllerClusterRole to the identities
 	// named by Options.ServerUsers; those names are deployment-specific.
-	ServerIdentityBinding = "access-vw-controller-server"
+	ServerIdentityBinding = "access-virtual-workspace-controller-server"
 )
 
 var apiExportEndpointSliceGVR = schema.GroupVersionResource{

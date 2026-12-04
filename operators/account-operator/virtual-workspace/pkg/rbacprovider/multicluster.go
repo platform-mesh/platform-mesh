@@ -1,5 +1,5 @@
 /*
-Copyright 2026 The kcp Authors.
+Copyright The Platform Mesh Authors.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -68,7 +68,7 @@ func (p *Provider) runMulticluster(ctx context.Context, cfg *rest.Config, g *gra
 
 	mgr, err := mcmanager.New(cfg, provider, manager.Options{
 		Scheme:  sch,
-		Metrics: metricsserver.Options{BindAddress: "0"}, // disable; access-vw has its own HTTP server
+		Metrics: metricsserver.Options{BindAddress: "0"}, // disable; access-virtual-workspace has its own HTTP server
 	})
 	if err != nil {
 		return fmt.Errorf("construct multicluster manager: %w", err)
@@ -141,7 +141,7 @@ func registerRBACControllers(
 	endpointFor func(graph.LogicalCluster) string,
 ) error {
 	if err := mcbuilder.ControllerManagedBy(mgr).
-		Named("access-vw-clusterrolebinding").
+		Named("access-virtual-workspace-clusterrolebinding").
 		For(&rbacv1.ClusterRoleBinding{}).
 		Complete(mcreconcile.Func(func(ctx context.Context, req mcreconcile.Request) (ctrl.Result, error) {
 			return reconcileCRB(ctx, mgr, t, endpointFor, req)
@@ -150,7 +150,7 @@ func registerRBACControllers(
 	}
 
 	if err := mcbuilder.ControllerManagedBy(mgr).
-		Named("access-vw-rolebinding").
+		Named("access-virtual-workspace-rolebinding").
 		For(&rbacv1.RoleBinding{}).
 		Complete(mcreconcile.Func(func(ctx context.Context, req mcreconcile.Request) (ctrl.Result, error) {
 			return reconcileRB(ctx, mgr, t, endpointFor, req)

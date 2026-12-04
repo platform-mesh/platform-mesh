@@ -64,7 +64,7 @@ vars:
     # operators
     - account-operator
     - backup-operator
-    - access-virtual-workspaces
+    - access-virtual-workspace
     - extension-manager-operator
     - extension-manager-virtual-workspace
     - kro-composition-operator
@@ -157,10 +157,10 @@ tasks:
           task tilt:up -- --with=dex           Dex with static users as identity provider of kcp, disables Keycloak
           task tilt:up -- --with=provider-operator
                                                provider-operator reconciles the ManagedProviders
-          task tilt:up -- --access-vw-provider=rbac|openfga|rbac,openfga
-                                               what access-vw answers from (default: OpenFGA when it runs)
-          task tilt:up -- --access-vw-src=<dir>
-                                               build access-vw from another checkout than
+          task tilt:up -- --access-virtual-workspace-provider=rbac|openfga|rbac,openfga
+                                               what access-virtual-workspace answers from (default: OpenFGA when it runs)
+          task tilt:up -- --access-virtual-workspace-src=<dir>
+                                               build access-virtual-workspace from another checkout than
                                                operators/account-operator/virtual-workspace
           task tilt:e2e                        run the e2e suites (Go, then portal) against Tilt
           task tilt:trust                      trust the environment's CA on this machine, for the browser and
@@ -183,15 +183,15 @@ tasks:
           core    kcp + platform-mesh-operator, PlatformMesh, account-operator
           authz   core + OpenFGA, pm-openfga-operator, pm-openfga-authz-webhook
           iam     authz + Keycloak, pm-keycloak-operator, iam-service, iam-ui
-          api     core + kubernetes-graphql-gateway, marketplace, extension-manager-virtual-workspace, access-vw
+          api     core + kubernetes-graphql-gateway, marketplace, extension-manager-virtual-workspace, access-virtual-workspace
           ui      api + iam + portal, marketplace-ui, extension-manager-operator
-          vw      kcp MCP virtual workspace on top of the access one (charts kcp-mcp-vw, access-vw)
+          vw      kcp MCP virtual workspace on top of the access one (charts kcp-mcp-vw, access-virtual-workspace)
           e2e     HTTPBin provider fixture and a second kcp shard
           full    ui + e2e (default of tilt:ci; what task tilt:e2e expects)
 
         task tilt:up without a group runs ui and vw; task tilt:ci runs full.
 
-        Tiltfile options (after `--`): --frontend-cors, --without, --with, --context, --cluster-id, --httpbin-namespace, --access-vw-src, --access-vw-provider
+        Tiltfile options (after `--`): --frontend-cors, --without, --with, --context, --cluster-id, --httpbin-namespace, --access-virtual-workspace-src, --access-virtual-workspace-provider
         EOF
       - contrib/tilt/hack/print-urls.sh
       - |

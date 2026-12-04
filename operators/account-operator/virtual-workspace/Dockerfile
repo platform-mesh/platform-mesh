@@ -32,16 +32,16 @@ COPY operators/account-operator/virtual-workspace/ ./
 # The server and the bootstrap run as its init container (provider rbac).
 # GOARCH has no default so that the binaries match the platform the image is
 # built for.
-RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -ldflags '-w -s' -o /workspace/bin/access-vw ./cmd/access-vw \
-    && CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -ldflags '-w -s' -o /workspace/bin/access-vw-init ./cmd/init
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -ldflags '-w -s' -o /workspace/bin/access-virtual-workspace ./cmd/access-virtual-workspace \
+    && CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -ldflags '-w -s' -o /workspace/bin/access-virtual-workspace-init ./cmd/init
 
 # Use distroless as minimal base image to package the marketplace binary
 # Refer to https://github.com/GoogleContainerTools/distroless for more details
 FROM gcr.io/distroless/static:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329
 WORKDIR /
 # At the root of the image: kcp-operator starts them by path (command of the
-# VirtualWorkspace, see charts/access-vw).
-COPY --from=builder /workspace/bin/access-vw /workspace/bin/access-vw-init /
+# VirtualWorkspace, see charts/access-virtual-workspace).
+COPY --from=builder /workspace/bin/access-virtual-workspace /workspace/bin/access-virtual-workspace-init /
 USER 65532:65532
 
-ENTRYPOINT ["/access-vw"]
+ENTRYPOINT ["/access-virtual-workspace"]

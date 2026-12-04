@@ -57,7 +57,7 @@ INFRA_OWNED = {
 
 # Component -> (front-proxy paths, kcp-operator VirtualWorkspace) of the
 # optional virtual workspaces served behind the front proxy (chart kcp-mcp-vw).
-# The access virtual workspace (chart access-vw) is routed by the infra
+# The access virtual workspace (chart access-virtual-workspace) is routed by the infra
 # chart itself.
 _VIRTUAL_WORKSPACES = {
     "kcp-mcp-vw": (["/services/mcp"], "mcp-vw"),

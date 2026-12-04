@@ -46,7 +46,7 @@ curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
 
 The gateway validates the token against kcp for that workspace and forwards
 it. The kubeconfig Secret the `ClusterAccess` refers to
-(`access-vw-clusteraccess-kubeconfig`, created by platform-mesh-operator) is
+(`access-virtual-workspace-clusteraccess-kubeconfig`, created by platform-mesh-operator) is
 used for discovery only.
 
 ## kcp prerequisites
@@ -64,7 +64,7 @@ authenticators of the workspace a review is addressed to, which is what
 accepts tokens of an organization's own identity provider.
 
 With `provider: openfga` the server reads kcp with the kubeconfig of the
-Secret `openfga.kubeconfigSecret` (`access-vw-kubeconfig`, created by
+Secret `openfga.kubeconfigSecret` (`access-virtual-workspace-kubeconfig`, created by
 platform-mesh-operator): a ServiceAccount of the workspace holding the
 APIExports `core.platform-mesh.io` and `openfga.platform-mesh.io`, allowed to
 read through the two exports and nothing else. LogicalClusters, Workspaces,
@@ -72,7 +72,7 @@ Accounts and Stores are read through the virtual workspaces of the exports
 (`openfga.accountsEndpointSlice`, `openfga.storesEndpointSlice`), in the
 workspaces that bind them. The server is no administrator of kcp.
 
-With `provider: rbac` it runs as the `access-vw-server` Kubeconfig, which
+With `provider: rbac` it runs as the `access-virtual-workspace-server` Kubeconfig, which
 holds what the init container grants it in the controllers workspace. Only
 the init container bootstraps as an administrator.
 

@@ -1,4 +1,4 @@
-# access-virtual-workspaces
+# access-virtual-workspace
 
 A [kcp](https://github.com/kcp-dev/kcp) virtual workspace that answers one
 question: which workspaces can the caller access? The caller creates a
@@ -14,12 +14,11 @@ model that operator owns: with OpenFGA the workspaces in an answer are the
 accounts of an organization. It is a module, image and chart of its own.
 
 It is served behind the kcp front-proxy at `/services/access` and deployed by
-the [access-vw](../../../charts/access-vw) chart, which is part of the Platform
+the [access-virtual-workspace](../../../charts/access-virtual-workspace) chart, which is part of the Platform
 Mesh profiles.
 
 The code was imported from
-[kcp-dev/contrib-access-virtual-workspace](https://github.com/kcp-dev/contrib-access-virtual-workspace)
-and keeps its copyright headers.
+[kcp-dev/contrib-access-virtual-workspace](https://github.com/kcp-dev/contrib-access-virtual-workspace).
 
 ## Providers
 
@@ -80,7 +79,7 @@ them, and nothing in the workspaces of the organizations. What the server can
 read is what the exports expose, in the workspaces that bind them; the only
 thing it watches is the APIBindings of the exports, to know those workspaces.
 In Platform Mesh, platform-mesh-operator mints that kubeconfig
-(`access-vw-kubeconfig`, a read-only scoped provider connection).
+(`access-virtual-workspace-kubeconfig`, a read-only scoped provider connection).
 
 The connection to OpenFGA (`--openfga-addr`) is not encrypted.
 
@@ -118,7 +117,7 @@ only the global authenticators apply.
 
 | Path | Description |
 |------|-------------|
-| `cmd/access-vw` | The server. |
+| `cmd/access-virtual-workspace` | The server. |
 | `cmd/init` | Bootstrap of the `rbac` provider: workspace, APIExport, RBAC. |
 | `sdk/apis/access/v1alpha1` | The `SelfClusterAccessReview` types. |
 | `pkg/server` | Flags and wiring: serving, authentication, provider selection. |
@@ -136,9 +135,9 @@ task test
 task lint
 ```
 
-In the Tilt environment (`task tilt:up`) the component is `access-vw`: every
+In the Tilt environment (`task tilt:up`) the component is `access-virtual-workspace`: every
 change here is compiled and rolled out. It runs the `openfga` provider when
-OpenFGA is part of the run; `--access-vw-provider=rbac` selects the other one.
+OpenFGA is part of the run; `--access-virtual-workspace-provider=rbac` selects the other one.
 
 The module builds against kcp's fork of Kubernetes (the `replace` block in
 `go.mod`), like every virtual workspace of this repository; the pin has to

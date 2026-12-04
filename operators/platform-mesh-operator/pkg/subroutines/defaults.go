@@ -73,8 +73,8 @@ var FeatureToggleConflicts = map[string][][]string{
 const OpenfgaAuthzWebhookKubeconfigSecret = "pm-openfga-authz-webhook-kubeconfig"
 
 // AccessVWKubeconfigSecret is the scoped, read-only kubeconfig of the access
-// virtual workspace; the access-vw chart mounts it (openfga.kubeconfigSecret).
-const AccessVWKubeconfigSecret = "access-vw-kubeconfig"
+// virtual workspace; the access-virtual-workspace chart mounts it (openfga.kubeconfigSecret).
+const AccessVWKubeconfigSecret = "access-virtual-workspace-kubeconfig"
 
 var DefaultProviderConnections = []pmcorev1alpha1.ProviderConnection{
 	{
@@ -120,9 +120,9 @@ var DefaultProviderConnections = []pmcorev1alpha1.ProviderConnection{
 	},
 	{
 		// The access virtual workspace as the GraphQL gateway reaches it: the
-		// ClusterAccess "access" of the access-vw chart.
+		// ClusterAccess "access" of the access-virtual-workspace chart.
 		RawPath:   ptr.To("/services/access"),
-		Secret:    "access-vw-clusteraccess-kubeconfig",
+		Secret:    "access-virtual-workspace-clusteraccess-kubeconfig",
 		AdminAuth: ptr.To(true),
 	},
 	{

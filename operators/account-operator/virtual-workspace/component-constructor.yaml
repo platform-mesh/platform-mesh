@@ -13,7 +13,7 @@
 # limitations under the License.
 
 components:
-  - name: github.com/platform-mesh/images/access-virtual-workspaces
+  - name: github.com/platform-mesh/images/access-virtual-workspace
     version: ${PM_VERSION}
     provider:
       name: The Platform Mesh Team
@@ -32,16 +32,16 @@ components:
         version: v${PM_VERSION}
         access:
           type: OCIImage/v1
-          imageReference: ${IMAGE_REPO}/access-virtual-workspaces:v${PM_VERSION}
+          imageReference: ${IMAGE_REPO}/access-virtual-workspace:v${PM_VERSION}
       - name: sbom-cyclonedx
         type: sbom
         input:
           type: File/v1
-          path: access-virtual-workspaces/sbom-cyclonedx.json
+          path: access-virtual-workspace/sbom-cyclonedx.json
           mediaType: application/vnd.cyclonedx+json
       - name: sbom-spdx
         type: sbom
         input:
           type: File/v1
-          path: access-virtual-workspaces/sbom-spdx.json
+          path: access-virtual-workspace/sbom-spdx.json
           mediaType: application/spdx+json

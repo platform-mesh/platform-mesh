@@ -14,7 +14,7 @@ kind: ClusterAccess
 metadata:
   name: {{ .Values.clusterAccess.name }}
   labels:
-    {{- include "access-vw.labels" . | nindent 4 }}
+    {{- include "access-virtual-workspace.labels" . | nindent 4 }}
 spec:
   {{- with .Values.clusterAccess.path }}
   path: {{ . }}

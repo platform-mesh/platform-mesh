@@ -14,14 +14,14 @@
 
 load("../../lib/component.Tiltfile", "component", "wait", "workload_kind")
 load("../../lib/helpers.py", "BUILD_GOARCH", "TILT_DIR", "chart", "select_objects", "write_values")
-load("../../lib/settings.Tiltfile", "ACCESS_VW_PROVIDER", "ACCESS_VW_SRC", "BASE_DOMAIN", "NAMESPACE", "PORT")
+load("../../lib/settings.Tiltfile", "ACCESS_VIRTUAL_WORKSPACE_PROVIDER", "ACCESS_VIRTUAL_WORKSPACE_SRC", "BASE_DOMAIN", "NAMESPACE", "PORT")
 
 # The access virtual workspace (operators/account-operator/virtual-workspace): serves
 # SelfClusterAccessReview, which workspaces a caller can access, at
 # /services/access of the front proxy (routed by the infra chart).
 #
 # It answers from OpenFGA when OpenFGA is part of the run, and from the RBAC
-# bindings of kcp otherwise; --access-vw-provider=rbac|openfga decides
+# bindings of kcp otherwise; --access-virtual-workspace-provider=rbac|openfga decides
 # explicitly. operators/account-operator/virtual-workspace/README.md
 #
 # The chart only renders a VirtualWorkspace and its Kubeconfigs; kcp-operator
@@ -30,7 +30,7 @@ load("../../lib/settings.Tiltfile", "ACCESS_VW_PROVIDER", "ACCESS_VW_SRC", "BASE
 #
 # kcp-operator owns the pod, so this is not a go_service(): every change of
 # the sources is compiled on the host and rolled out as a new image, see
-# from_source(). --access-vw-src=<checkout> builds another checkout instead,
+# from_source(). --access-virtual-workspace-src=<checkout> builds another checkout instead,
 # e.g. of kcp-dev/contrib-access-virtual-workspace.
 
 VALUES = {
@@ -41,7 +41,7 @@ VALUES = {
 }
 
 # The OpenFGA provider: --openfga-addr, --openfga-relation,
-# --openfga-object-type and --openfga-orgs-workspace of access-vw.
+# --openfga-object-type and --openfga-orgs-workspace of access-virtual-workspace.
 OPENFGA = {
     # gRPC port of the openfga chart.
     "addr": "openfga.{}.svc.cluster.local:8081".format(NAMESPACE),
@@ -53,10 +53,10 @@ OPENFGA = {
 
 
 def _provider(ctx):
-    if "openfga" in ACCESS_VW_PROVIDER.split(",") and not ctx.selected("openfga"):
-        fail("--access-vw-provider={}: OpenFGA is not part of this run".format(ACCESS_VW_PROVIDER))
-    if ACCESS_VW_PROVIDER:
-        return ACCESS_VW_PROVIDER
+    if "openfga" in ACCESS_VIRTUAL_WORKSPACE_PROVIDER.split(",") and not ctx.selected("openfga"):
+        fail("--access-virtual-workspace-provider={}: OpenFGA is not part of this run".format(ACCESS_VIRTUAL_WORKSPACE_PROVIDER))
+    if ACCESS_VIRTUAL_WORKSPACE_PROVIDER:
+        return ACCESS_VIRTUAL_WORKSPACE_PROVIDER
     return "openfga" if ctx.selected("openfga") else "rbac"
 
 
@@ -70,14 +70,14 @@ def _values(ctx):
 
 # The server and its init container run from one image, by their path in it
 # (command of the VirtualWorkspace).
-BINARIES = {"access-vw": "./cmd/access-vw", "access-vw-init": "./cmd/init"}
+BINARIES = {"access-virtual-workspace": "./cmd/access-virtual-workspace", "access-virtual-workspace-init": "./cmd/init"}
 
 # Pinned like runtime.Dockerfile; a shell in the image helps while debugging.
 DOCKERFILE = """
 FROM alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
 COPY {} /
 USER 65532:65532
-ENTRYPOINT ["/access-vw"]
+ENTRYPOINT ["/access-virtual-workspace"]
 """.format(" ".join(sorted(BINARIES.keys())))
 
 
@@ -136,10 +136,10 @@ def from_source(src):
 
 
 COMPONENT = component(
-    name="access-vw",
+    name="access-virtual-workspace",
     label="api",
     # The chart ships a ClusterAccess, and platform-mesh-operator its kubeconfig.
     needs=["kcp-gateway", "platform-mesh-operator", "kubernetes-graphql-gateway-crds"],
-    runtime=from_source(ACCESS_VW_SRC),
-    ready=[wait("virtualworkspace/access-vw", "condition=Available", timeout="10m")],
+    runtime=from_source(ACCESS_VIRTUAL_WORKSPACE_SRC),
+    ready=[wait("virtualworkspace/access", "condition=Available", timeout="10m")],
 )

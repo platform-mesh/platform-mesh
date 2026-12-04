@@ -1,5 +1,5 @@
 /*
-Copyright 2026 The kcp Authors.
+Copyright The Platform Mesh Authors.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -148,9 +148,9 @@ func Run(parent context.Context, o *Options) error {
 
 	namer := openapinamer.NewDefinitionNamer(scheme)
 	recommended.OpenAPIConfig = genericapiserver.DefaultOpenAPIConfig(generatedopenapi.GetOpenAPIDefinitions, namer)
-	recommended.OpenAPIConfig.Info.Title = "access-vw"
+	recommended.OpenAPIConfig.Info.Title = "access-virtual-workspace"
 	recommended.OpenAPIV3Config = genericapiserver.DefaultOpenAPIV3Config(generatedopenapi.GetOpenAPIDefinitions, namer)
-	recommended.OpenAPIV3Config.Info.Title = "access-vw"
+	recommended.OpenAPIV3Config.Info.Title = "access-virtual-workspace"
 
 	rootCfg, err := rootapiserver.NewConfig(recommended)
 	if err != nil {
@@ -209,7 +209,7 @@ func Run(parent context.Context, o *Options) error {
 
 	prepared := rootServer.GenericAPIServer.PrepareRun()
 
-	klog.InfoS("access-vw serving",
+	klog.InfoS("access-virtual-workspace serving",
 		"scar", scar.RootPath+"/apis/"+accessv1alpha1.SchemeGroupVersion.Group+"/"+accessv1alpha1.SchemeGroupVersion.Version+"/selfclusteraccessreviews",
 	)
 

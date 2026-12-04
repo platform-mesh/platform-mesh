@@ -2,7 +2,7 @@ image:
   # -- The image registry
   registry: ghcr.io
   # -- The image repository path (without registry)
-  repository: platform-mesh/platform-mesh/access-virtual-workspaces
+  repository: platform-mesh/platform-mesh/access-virtual-workspace
   # -- The image tag (defaults to appVersion)
   tag: ""
 
@@ -51,7 +51,7 @@ openfga:
   # namespace; platform-mesh-operator creates it. It is scoped: a
   # ServiceAccount of the workspace holding the two exports below, allowed to
   # read through them and nothing else.
-  kubeconfigSecret: access-vw-kubeconfig
+  kubeconfigSecret: access-virtual-workspace-kubeconfig
   # -- APIExportEndpointSlice of the export of Accounts, in the workspace the
   # kubeconfig points at. LogicalClusters, Workspaces and Accounts are read
   # through the virtual workspace of that export.
@@ -102,7 +102,7 @@ clusterAccess:
     kubeconfigSecretRef:
       # -- Secret with a kubeconfig for /services/access of the kcp front
       # proxy; platform-mesh-operator creates it.
-      name: access-vw-clusteraccess-kubeconfig
+      name: access-virtual-workspace-clusteraccess-kubeconfig
       # -- Namespace of the Secret; defaults to the release namespace.
       namespace: ""
       key: kubeconfig

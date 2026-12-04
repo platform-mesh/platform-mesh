@@ -1,5 +1,5 @@
 # VirtualWorkspace CR — kcp-operator renders the Deployment and Service
-# (named access-vw-virtual-workspace, port 6443), mounts the serving
+# (named <CR name>-virtual-workspace: access-virtual-workspace, port 6443), mounts the serving
 # certificate, client and requestheader CAs, and generates the standard
 # apiserver arguments. Only server-specific flags appear in extraArgs.
 {{- $provider := .Values.provider }}
@@ -9,10 +9,10 @@
 apiVersion: operator.kcp.io/v1alpha1
 kind: VirtualWorkspace
 metadata:
-  name: access-vw
+  name: access
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "access-vw.labels" . | nindent 4 }}
+    {{- include "access-virtual-workspace.labels" . | nindent 4 }}
 spec:
   # Singleton connected to the root shard so it can watch Shard objects.
   target:
@@ -30,7 +30,7 @@ spec:
     tag: {{ include "common.image.tag" . | quote }}
 
   command:
-    - /access-vw
+    - /access-virtual-workspace
 
   # The graph is held in memory and rebuilt from watches; a single replica
   # avoids each replica answering from its own copy.
@@ -39,7 +39,7 @@ spec:
   {{- if $rbac }}
   # The identity the RBAC provider runs as, minted by the server Kubeconfig CR.
   kubeconfigSecretRef:
-    name: access-vw-server-kubeconfig
+    name: access-virtual-workspace-server-kubeconfig
   {{- if $openfga }}
 
   # The OpenFGA provider reads kcp with a kubeconfig of its own. The whole
@@ -51,7 +51,7 @@ spec:
         secretName: {{ .Values.openfga.kubeconfigSecret }}
   extraVolumeMounts:
     - name: openfga-kubeconfig
-      mountPath: /etc/access-vw/openfga-kubeconfig
+      mountPath: /etc/access-virtual-workspace/openfga-kubeconfig
       readOnly: true
   {{- end }}
   {{- else }}
@@ -69,9 +69,9 @@ spec:
   initContainers:
     - name: init
       kubeconfigSecretRef:
-        name: access-vw-bootstrap-kubeconfig
+        name: access-virtual-workspace-bootstrap-kubeconfig
       command:
-        - /access-vw-init
+        - /access-virtual-workspace-init
       args:
         - --kubeconfig=/etc/kcp/init-kubeconfig/kubeconfig
         - --workspace-prefix={{ .Values.workspacePrefix }}
@@ -79,7 +79,7 @@ spec:
         # The server runs as this certificate identity, not the bootstrap
         # ServiceAccount, so init must grant it the controller role and the
         # workspace access verb.
-        - --server-user=access-vw
+        - --server-user=access-virtual-workspace
 
   {{- end }}
 
@@ -103,7 +103,7 @@ spec:
     - --openfga-accounts-endpointslice={{ required "openfga.accountsEndpointSlice is required" .Values.openfga.accountsEndpointSlice }}
     - --openfga-stores-endpointslice={{ required "openfga.storesEndpointSlice is required" .Values.openfga.storesEndpointSlice }}
     {{- if $rbac }}
-    - --openfga-kubeconfig=/etc/access-vw/openfga-kubeconfig/kubeconfig
+    - --openfga-kubeconfig=/etc/access-virtual-workspace/openfga-kubeconfig/kubeconfig
     {{- end }}
     {{- end }}
     # Prefix for per-cluster endpoints returned in SCAR responses: the

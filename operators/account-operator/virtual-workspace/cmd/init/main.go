@@ -1,5 +1,5 @@
 /*
-Copyright 2026 The kcp Authors.
+Copyright The Platform Mesh Authors.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Command access-vw-init installs what the rbac provider of the access
+// Command access-virtual-workspace-init installs what the rbac provider of the access
 // virtual workspace needs in kcp: the workspace
 // <workspace-prefix>:<controllers-workspace>, the APIExport with its schema
 // and endpoint slice, and the role of the server, bound to --server-user.
@@ -59,7 +59,7 @@ func main() {
 	pflag.StringSliceVar(&serverUsers, "server-user", nil,
 		"User the server runs as, granted the controller role; repeatable, at least one. "+
 			"kcp-operator mounts a client certificate, so this is its common name, e.g. "+
-			"--server-user=access-vw.")
+			"--server-user=access-virtual-workspace.")
 	pflag.DurationVar(&timeout, "timeout", 3*time.Minute,
 		"Overall time budget for installing and verifying.")
 	pflag.Parse()

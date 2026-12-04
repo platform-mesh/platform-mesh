@@ -26,7 +26,7 @@ load("../../lib/settings.Tiltfile", "BASE_DOMAIN", "PORT")
 COMPONENT = component(
     name="kcp-mcp-vw",
     label="api",
-    needs=["kcp-gateway", "access-vw"],
+    needs=["kcp-gateway", "access-virtual-workspace"],
     runtime=chart_objects(
         values={
             # What platform-mesh-operator supplies to every chart; the front

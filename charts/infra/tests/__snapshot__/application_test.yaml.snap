@@ -197,12 +197,12 @@ Gateway API enabled:
           path: /services/marketplace
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
           proxy_client_key: /etc/kcp-front-proxy/requestheader-client/tls.key
-        - backend: https://access-vw-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
+        - backend: https://access-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
           backend_server_ca: /etc/kcp/tls/ca/tls.crt
           path: /services/access/clusters/{cluster}
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
           proxy_client_key: /etc/kcp-front-proxy/requestheader-client/tls.key
-        - backend: https://access-vw-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
+        - backend: https://access-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
           backend_server_ca: /etc/kcp/tls/ca/tls.crt
           path: /services/access
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
@@ -881,12 +881,12 @@ Istio disabled:
           path: /services/marketplace
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
           proxy_client_key: /etc/kcp-front-proxy/requestheader-client/tls.key
-        - backend: https://access-vw-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
+        - backend: https://access-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
           backend_server_ca: /etc/kcp/tls/ca/tls.crt
           path: /services/access/clusters/{cluster}
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
           proxy_client_key: /etc/kcp-front-proxy/requestheader-client/tls.key
-        - backend: https://access-vw-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
+        - backend: https://access-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
           backend_server_ca: /etc/kcp/tls/ca/tls.crt
           path: /services/access
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
@@ -1565,12 +1565,12 @@ Istio enabled:
           path: /services/marketplace
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
           proxy_client_key: /etc/kcp-front-proxy/requestheader-client/tls.key
-        - backend: https://access-vw-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
+        - backend: https://access-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
           backend_server_ca: /etc/kcp/tls/ca/tls.crt
           path: /services/access/clusters/{cluster}
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
           proxy_client_key: /etc/kcp-front-proxy/requestheader-client/tls.key
-        - backend: https://access-vw-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
+        - backend: https://access-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
           backend_server_ca: /etc/kcp/tls/ca/tls.crt
           path: /services/access
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
@@ -2214,12 +2214,12 @@ configure frontproxy resources:
           path: /services/marketplace
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
           proxy_client_key: /etc/kcp-front-proxy/requestheader-client/tls.key
-        - backend: https://access-vw-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
+        - backend: https://access-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
           backend_server_ca: /etc/kcp/tls/ca/tls.crt
           path: /services/access/clusters/{cluster}
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
           proxy_client_key: /etc/kcp-front-proxy/requestheader-client/tls.key
-        - backend: https://access-vw-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
+        - backend: https://access-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
           backend_server_ca: /etc/kcp/tls/ca/tls.crt
           path: /services/access
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
@@ -2597,12 +2597,12 @@ match snapshots:
           path: /services/marketplace
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
           proxy_client_key: /etc/kcp-front-proxy/requestheader-client/tls.key
-        - backend: https://access-vw-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
+        - backend: https://access-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
           backend_server_ca: /etc/kcp/tls/ca/tls.crt
           path: /services/access/clusters/{cluster}
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
           proxy_client_key: /etc/kcp-front-proxy/requestheader-client/tls.key
-        - backend: https://access-vw-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
+        - backend: https://access-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
           backend_server_ca: /etc/kcp/tls/ca/tls.crt
           path: /services/access
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
@@ -3281,12 +3281,12 @@ match snapshots w. hostAliases enabled:
           path: /services/marketplace
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
           proxy_client_key: /etc/kcp-front-proxy/requestheader-client/tls.key
-        - backend: https://access-vw-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
+        - backend: https://access-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
           backend_server_ca: /etc/kcp/tls/ca/tls.crt
           path: /services/access/clusters/{cluster}
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
           proxy_client_key: /etc/kcp-front-proxy/requestheader-client/tls.key
-        - backend: https://access-vw-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
+        - backend: https://access-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
           backend_server_ca: /etc/kcp/tls/ca/tls.crt
           path: /services/access
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
@@ -3973,12 +3973,12 @@ match snapshots w. kcp version:
           path: /services/marketplace
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
           proxy_client_key: /etc/kcp-front-proxy/requestheader-client/tls.key
-        - backend: https://access-vw-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
+        - backend: https://access-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
           backend_server_ca: /etc/kcp/tls/ca/tls.crt
           path: /services/access/clusters/{cluster}
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
           proxy_client_key: /etc/kcp-front-proxy/requestheader-client/tls.key
-        - backend: https://access-vw-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
+        - backend: https://access-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
           backend_server_ca: /etc/kcp/tls/ca/tls.crt
           path: /services/access
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
@@ -4657,12 +4657,12 @@ match snapshots with mailpit enabled:
           path: /services/marketplace
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
           proxy_client_key: /etc/kcp-front-proxy/requestheader-client/tls.key
-        - backend: https://access-vw-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
+        - backend: https://access-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
           backend_server_ca: /etc/kcp/tls/ca/tls.crt
           path: /services/access/clusters/{cluster}
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt
           proxy_client_key: /etc/kcp-front-proxy/requestheader-client/tls.key
-        - backend: https://access-vw-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
+        - backend: https://access-virtual-workspace.platform-mesh-system.svc.cluster.local:6443
           backend_server_ca: /etc/kcp/tls/ca/tls.crt
           path: /services/access
           proxy_client_cert: /etc/kcp-front-proxy/requestheader-client/tls.crt

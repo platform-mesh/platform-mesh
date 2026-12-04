@@ -1,5 +1,5 @@
 /*
-Copyright 2026 The kcp Authors.
+Copyright The Platform Mesh Authors.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -48,7 +48,7 @@ func main() {
 	ctx := genericapiserver.SetupSignalContext()
 
 	if err := server.Run(ctx, opts); err != nil {
-		klog.ErrorS(err, "access-vw failed")
+		klog.ErrorS(err, "access-virtual-workspace failed")
 		os.Exit(1)
 	}
 }

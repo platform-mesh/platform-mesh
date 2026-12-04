@@ -1,5 +1,5 @@
 /*
-Copyright 2026 The kcp Authors.
+Copyright The Platform Mesh Authors.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -140,7 +140,7 @@ func NewOptions() *Options {
 	}
 
 	o.SecureServing.BindPort = 9443
-	o.SecureServing.ServerCert.PairName = "access-vw"
+	o.SecureServing.ServerCert.PairName = "access-virtual-workspace"
 
 	return o
 }

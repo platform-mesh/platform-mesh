@@ -4,17 +4,17 @@ matches snapshot (defaults, provider openfga):
     kind: ClusterAccess
     metadata:
       labels:
-        app: access-vw
-        app.kubernetes.io/instance: access-vw
+        app: access-virtual-workspace
+        app.kubernetes.io/instance: access-virtual-workspace
         app.kubernetes.io/managed-by: Helm
-        app.kubernetes.io/name: access-vw
-        helm.sh/chart: access-vw-0.0.0
+        app.kubernetes.io/name: access-virtual-workspace
+        helm.sh/chart: access-virtual-workspace-0.0.0
       name: access
     spec:
       auth:
         kubeconfigSecretRef:
           key: kubeconfig
-          name: access-vw-clusteraccess-kubeconfig
+          name: access-virtual-workspace-clusteraccess-kubeconfig
           namespace: platform-mesh-system
       introspectionPath: /clusters/*
       requestPathTemplate: /clusters/{clusterTarget}
@@ -23,16 +23,16 @@ matches snapshot (defaults, provider openfga):
     kind: VirtualWorkspace
     metadata:
       labels:
-        app: access-vw
-        app.kubernetes.io/instance: access-vw
+        app: access-virtual-workspace
+        app.kubernetes.io/instance: access-virtual-workspace
         app.kubernetes.io/managed-by: Helm
-        app.kubernetes.io/name: access-vw
-        helm.sh/chart: access-vw-0.0.0
-      name: access-vw
+        app.kubernetes.io/name: access-virtual-workspace
+        helm.sh/chart: access-virtual-workspace-0.0.0
+      name: access
       namespace: platform-mesh-system
     spec:
       command:
-        - /access-vw
+        - /access-virtual-workspace
       external:
         hostname: kcp.api.example.com
         port: 8443
@@ -46,10 +46,10 @@ matches snapshot (defaults, provider openfga):
         - --openfga-stores-endpointslice=openfga.platform-mesh.io
         - --endpoint-base=https://kcp.api.example.com:8443/clusters/
       image:
-        repository: ghcr.io/platform-mesh/platform-mesh/access-virtual-workspaces
+        repository: ghcr.io/platform-mesh/platform-mesh/access-virtual-workspace
         tag: 0.1.1
       kubeconfigSecretRef:
-        name: access-vw-kubeconfig
+        name: access-virtual-workspace-kubeconfig
       replicas: 1
       resources:
         limits:
@@ -66,17 +66,17 @@ matches snapshot (provider rbac):
     kind: ClusterAccess
     metadata:
       labels:
-        app: access-vw
-        app.kubernetes.io/instance: access-vw
+        app: access-virtual-workspace
+        app.kubernetes.io/instance: access-virtual-workspace
         app.kubernetes.io/managed-by: Helm
-        app.kubernetes.io/name: access-vw
-        helm.sh/chart: access-vw-0.0.0
+        app.kubernetes.io/name: access-virtual-workspace
+        helm.sh/chart: access-virtual-workspace-0.0.0
       name: access
     spec:
       auth:
         kubeconfigSecretRef:
           key: kubeconfig
-          name: access-vw-clusteraccess-kubeconfig
+          name: access-virtual-workspace-clusteraccess-kubeconfig
           namespace: platform-mesh-system
       introspectionPath: /clusters/*
       requestPathTemplate: /clusters/{clusterTarget}
@@ -85,18 +85,18 @@ matches snapshot (provider rbac):
     kind: Kubeconfig
     metadata:
       labels:
-        app: access-vw
-        app.kubernetes.io/instance: access-vw
+        app: access-virtual-workspace
+        app.kubernetes.io/instance: access-virtual-workspace
         app.kubernetes.io/managed-by: Helm
-        app.kubernetes.io/name: access-vw
-        helm.sh/chart: access-vw-0.0.0
-      name: access-vw-bootstrap
+        app.kubernetes.io/name: access-virtual-workspace
+        helm.sh/chart: access-virtual-workspace-0.0.0
+      name: access-virtual-workspace-bootstrap
       namespace: platform-mesh-system
     spec:
       groups:
         - system:kcp:admin
       secretRef:
-        name: access-vw-bootstrap-kubeconfig
+        name: access-virtual-workspace-bootstrap-kubeconfig
       target:
         frontProxyRef:
           name: frontproxy
@@ -107,37 +107,37 @@ matches snapshot (provider rbac):
     kind: Kubeconfig
     metadata:
       labels:
-        app: access-vw
-        app.kubernetes.io/instance: access-vw
+        app: access-virtual-workspace
+        app.kubernetes.io/instance: access-virtual-workspace
         app.kubernetes.io/managed-by: Helm
-        app.kubernetes.io/name: access-vw
-        helm.sh/chart: access-vw-0.0.0
-      name: access-vw-server
+        app.kubernetes.io/name: access-virtual-workspace
+        helm.sh/chart: access-virtual-workspace-0.0.0
+      name: access-virtual-workspace-server
       namespace: platform-mesh-system
     spec:
       secretRef:
-        name: access-vw-server-kubeconfig
+        name: access-virtual-workspace-server-kubeconfig
       target:
         frontProxyRef:
           name: frontproxy
       targetWorkspace: root:access:controllers
-      username: access-vw
+      username: access-virtual-workspace
       validity: 8766h
   4: |
     apiVersion: operator.kcp.io/v1alpha1
     kind: VirtualWorkspace
     metadata:
       labels:
-        app: access-vw
-        app.kubernetes.io/instance: access-vw
+        app: access-virtual-workspace
+        app.kubernetes.io/instance: access-virtual-workspace
         app.kubernetes.io/managed-by: Helm
-        app.kubernetes.io/name: access-vw
-        helm.sh/chart: access-vw-0.0.0
-      name: access-vw
+        app.kubernetes.io/name: access-virtual-workspace
+        helm.sh/chart: access-virtual-workspace-0.0.0
+      name: access
       namespace: platform-mesh-system
     spec:
       command:
-        - /access-vw
+        - /access-virtual-workspace
       external:
         hostname: kcp.api.example.com
         port: 8443
@@ -146,21 +146,21 @@ matches snapshot (provider rbac):
         - --apiexport-endpointslice=aggregate.access.platform-mesh.io
         - --endpoint-base=https://kcp.api.example.com:8443/clusters/
       image:
-        repository: ghcr.io/platform-mesh/platform-mesh/access-virtual-workspaces
+        repository: ghcr.io/platform-mesh/platform-mesh/access-virtual-workspace
         tag: 0.1.1
       initContainers:
         - args:
             - --kubeconfig=/etc/kcp/init-kubeconfig/kubeconfig
             - --workspace-prefix=root:access
             - --controllers-workspace=controllers
-            - --server-user=access-vw
+            - --server-user=access-virtual-workspace
           command:
-            - /access-vw-init
+            - /access-virtual-workspace-init
           kubeconfigSecretRef:
-            name: access-vw-bootstrap-kubeconfig
+            name: access-virtual-workspace-bootstrap-kubeconfig
           name: init
       kubeconfigSecretRef:
-        name: access-vw-server-kubeconfig
+        name: access-virtual-workspace-server-kubeconfig
       replicas: 1
       resources:
         limits:
