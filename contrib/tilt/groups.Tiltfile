@@ -30,7 +30,7 @@ GROUPS = {
     # GraphQL gateway and virtual workspaces.
     "api": ["core", "kubernetes-graphql-gateway", "marketplace", "extension-manager-virtual-workspace"],
     # Federation with external actors (e.g. providers, consumers).
-    "extern": ["core"],
+    "extern": ["core", "provider-operator"],
     # The portal and what it talks to.
     "ui": ["api", "iam", "extern", "extension-manager-operator", "portal", "marketplace-ui"],
     # Optional kcp virtual workspaces behind the front proxy: permission-aware

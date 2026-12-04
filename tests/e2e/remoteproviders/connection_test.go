@@ -71,8 +71,6 @@ const (
 // handshake, and remote-providers-agent-server records the delivered
 // kubeconfig as an Active TenantConnection.
 func TestHandshakeHappyPath(t *testing.T) {
-	t.Skip("provider-operator, which runs the Connection controller, has no chart and is not deployed yet")
-
 	ctx := t.Context()
 	id := rand.String(8)
 	org := "e2e-connection-" + id
