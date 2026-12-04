@@ -70,6 +70,11 @@ spec:
     - delete
   resources:
   - group: providers.platform-mesh.io
+    name: connections
+    schema: v261205-b865928d.connections.providers.platform-mesh.io
+    storage:
+      crd: {}
+  - group: providers.platform-mesh.io
     name: providerpermissions
     schema: v261106-a01ebf3e.providerpermissions.providers.platform-mesh.io
     storage:

@@ -28,10 +28,10 @@ spec:
   scope: Namespaced
   versions:
   - additionalPrinterColumns:
-    - jsonPath: .status.conditions[?(@.type=='Connected')].status
-      name: Connected
+    - jsonPath: .status.conditions[?(@.type=='KubeconfigDelivered')].status
+      name: Delivered
       type: string
-    - jsonPath: .status.conditions[?(@.type=='Connected')].reason
+    - jsonPath: .status.conditions[?(@.type=='KubeconfigDelivered')].reason
       name: Reason
       priority: 1
       type: string
@@ -49,8 +49,8 @@ spec:
           Connection is the PM-side view of a connection to a remote Provider's
           cluster. It is created in the Provider Workspace by the provider
           reconciler on a successful ProviderConnectionRequest and consumed by
-          provider-operator, which runs the /connect handshake and marks the
-          Connection Connected.
+          provider-operator, which runs the /connect handshake once and marks
+          the Connection KubeconfigDelivered.
 
           Connection is torn down with the Provider Workspace on Provider
           deletion.
@@ -135,8 +135,9 @@ spec:
                   conditions represent the current state of the Connection.
 
                   Known condition types are:
-                    - "Accepted": spec validated and local state resolved.
-                    - "Connected": state of the /connect connection to the remote side.
+                    - "Valid": spec validated and the registration token resolved.
+                    - "KubeconfigDelivered": the /connect handshake delivered the
+                      kubeconfig to the remote side.
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.
