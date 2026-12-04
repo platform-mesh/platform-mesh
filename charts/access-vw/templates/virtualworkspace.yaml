@@ -2,9 +2,10 @@
 # (named access-vw-virtual-workspace, port 6443), mounts the serving
 # certificate, client and requestheader CAs, and generates the standard
 # apiserver arguments. Only server-specific flags appear in extraArgs.
-{{- $provider := include "access-vw.provider" . }}
+{{- $provider := .Values.provider }}
 {{- $rbac := has "rbac" (splitList "," $provider) }}
 {{- $openfga := has "openfga" (splitList "," $provider) }}
+{{- $frontProxy := printf "kcp.api.%s:%v" (required "exposure.baseDomain is required" .Values.exposure.baseDomain) .Values.exposure.port }}
 apiVersion: operator.kcp.io/v1alpha1
 kind: VirtualWorkspace
 metadata:
@@ -21,8 +22,8 @@ spec:
   # Where clients reach this virtual workspace: the front-proxy's external
   # hostname and port (routed via its additionalPathMappings).
   external:
-    hostname: {{ include "access-vw.externalHostname" . }}
-    port: {{ include "access-vw.externalPort" . }}
+    hostname: kcp.api.{{ .Values.exposure.baseDomain }}
+    port: {{ .Values.exposure.port }}
 
   image:
     repository: {{ include "common.image.name" . }}
@@ -47,7 +48,7 @@ spec:
   extraVolumes:
     - name: openfga-kubeconfig
       secret:
-        secretName: {{ include "access-vw.openfgaKubeconfigSecret" . }}
+        secretName: {{ .Values.openfga.kubeconfigSecret }}
   extraVolumeMounts:
     - name: openfga-kubeconfig
       mountPath: /etc/access-vw/openfga-kubeconfig
@@ -57,7 +58,7 @@ spec:
   # What the OpenFGA provider reads kcp with, minted by platform-mesh-operator:
   # scoped to reading through the two APIExports.
   kubeconfigSecretRef:
-    name: {{ include "access-vw.openfgaKubeconfigSecret" . }}
+    name: {{ .Values.openfga.kubeconfigSecret }}
   {{- end }}
 
   {{- if $rbac }}
@@ -93,7 +94,7 @@ spec:
     {{- if $openfga }}
     # OpenFGA: one ListObjects against the store of the organization a
     # review is addressed to. It needs no bootstrap.
-    - --openfga-addr={{ include "access-vw.openfgaAddr" . }}
+    - --openfga-addr={{ .Values.openfga.addr }}
     - --openfga-relation={{ .Values.openfga.relation }}
     - --openfga-object-type={{ .Values.openfga.objectType }}
     - --openfga-orgs-workspace={{ .Values.openfga.orgsWorkspace }}
@@ -107,7 +108,7 @@ spec:
     {{- end }}
     # Prefix for per-cluster endpoints returned in SCAR responses: the
     # external front-proxy URL clients use, not an in-cluster address.
-    - --endpoint-base={{ include "access-vw.endpointBase" . }}
+    - --endpoint-base=https://{{ $frontProxy }}/clusters/
 
   resources:
     {{- toYaml .Values.resources | nindent 4 }}

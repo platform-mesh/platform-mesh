@@ -93,10 +93,8 @@ resolve from inside the pod; where it does not, set `hostAliases`.
 | clusterAccess.name | string | `"access"` | Name of the ClusterAccess. The gateway serves it at /api/clusters/<provider>-<name>/graphql, single-access in a Platform Mesh installation. |
 | clusterAccess.path | string | `""` | Name in the gateway URL, if it should differ from the name. |
 | controllersWorkspace | string | `"controllers"` | Workspace under workspacePrefix holding the APIExport (provider rbac). |
-| exposure.baseDomain | string | `""` | Public hostname without protocol or port; the kcp front-proxy is at kcp.api.<baseDomain>. |
+| exposure.baseDomain | string | `""` | Public hostname without protocol or port. Required. |
 | exposure.port | int | `443` | Public port. |
-| external.hostname | string | `""` | External hostname of the kcp front-proxy; defaults to kcp.api.<exposure.baseDomain> |
-| external.port | string | `nil` | External port of the kcp front-proxy; defaults to exposure.port |
 | hostAliases.enabled | bool | `false` | Add the entries to the pod |
 | hostAliases.entries | list | `[]` | Entries, each with `ip` and `hostnames` |
 | image.registry | string | `"ghcr.io"` | The image registry |
@@ -105,19 +103,18 @@ resolve from inside the pod; where it does not, set `hostAliases`.
 | kcp.frontProxy | string | `"frontproxy"` | FrontProxy the Kubeconfig CRs target. Bootstrapping walks workspace paths, which only resolve through the front-proxy. |
 | kcp.rootShard | string | `"root"` | RootShard the VirtualWorkspace connects to. |
 | openfga.accountsEndpointSlice | string | `"core.platform-mesh.io"` | APIExportEndpointSlice of the export of Accounts, in the workspace the kubeconfig points at. LogicalClusters, Workspaces and Accounts are read through the virtual workspace of that export. |
-| openfga.addr | string | `""` | gRPC address of OpenFGA, host:port; defaults to the `openfga` Service of the release namespace, port 8081. |
+| openfga.addr | string | `"openfga.platform-mesh-system.svc.cluster.local:8081"` | gRPC address of OpenFGA, host:port. |
 | openfga.kubeconfigSecret | string | `"access-vw-kubeconfig"` | Secret with the kubeconfig the provider reads kcp with, in the release namespace; platform-mesh-operator creates it. It is scoped: a ServiceAccount of the workspace holding the two exports below, allowed to read through them and nothing else. |
 | openfga.objectType | string | `"core_platform-mesh_io_account"` | OpenFGA type of an account. |
 | openfga.orgsWorkspace | string | `"root:orgs"` | Workspace holding the organizations, each with an OpenFGA store named by the Store object of the organization's name in it. |
 | openfga.relation | string | `"get"` | Relation a user needs on an account for its workspace to be listed. |
 | openfga.storesEndpointSlice | string | `"openfga.platform-mesh.io"` | APIExportEndpointSlice of the export of Stores, read the same way. |
-| provider | string | `"openfga"` | Where the answer of a review comes from. `openfga` asks OpenFGA per review and does not look at RBAC; a review has to be addressed to a workspace of an organization, /services/access/clusters/<workspace>/... `rbac` indexes the RBAC bindings of the workspaces that bind the access APIExport. `rbac,openfga` merges both: a workspace either of them lists is listed. |
+| provider | string | `"openfga"` | Where the answer of a review comes from. `openfga` asks OpenFGA per review and does not look at RBAC; a review has to be addressed to a workspace of an organization, /services/access/clusters/<workspace>/... `rbac` indexes the RBAC bindings of the workspaces that bind the access APIExport. `rbac,openfga` merges both: a workspace either of them lists is listed. Passed to the server as is (--provider), which rejects anything else. |
 | replicas | int | `1` | The graph is held in memory; keep a single replica. |
 | resources.limits.memory | string | `"512Mi"` | Memory limit |
 | resources.requests.cpu | string | `"100m"` | CPU request |
 | resources.requests.memory | string | `"128Mi"` | Memory request |
 | server.apiExportEndpointSlice | string | `"aggregate.access.platform-mesh.io"` | Name of the APIExportEndpointSlice for the access VW's APIExport (provider rbac). |
-| server.endpointBase | string | `""` | Base URL for per-cluster endpoints returned in SCAR responses; defaults to https://<external.hostname>:<external.port>/clusters/. |
 | workspacePrefix | string | `"root:access"` | Bootstrap (init container, provider rbac): workspace prefix for the access APIExport tree. |
 
 ## Overriding Values

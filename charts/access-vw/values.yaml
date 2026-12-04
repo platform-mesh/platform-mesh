@@ -17,20 +17,15 @@ kcp:
   # paths, which only resolve through the front-proxy.
   frontProxy: frontproxy
 
-# Supplied by the platform-mesh operator from PlatformMesh.spec.exposure.
+# Supplied by the platform-mesh operator from PlatformMesh.spec.exposure. The
+# kcp front-proxy is at kcp.api.<baseDomain>:<port> (the infra chart fixes the
+# prefix); the VirtualWorkspace advertises that address and the endpoints a
+# review returns start with it.
 exposure:
-  # -- Public hostname without protocol or port; the kcp front-proxy is at kcp.api.<baseDomain>.
+  # -- Public hostname without protocol or port. Required.
   baseDomain: ""
   # -- Public port.
   port: 443
-
-# The front-proxy address clients use; the operator puts it in the
-# VirtualWorkspace status URL, and the chart derives endpoint-base from it.
-external:
-  # -- External hostname of the kcp front-proxy; defaults to kcp.api.<exposure.baseDomain>
-  hostname: ""
-  # -- External port of the kcp front-proxy; defaults to exposure.port
-  port: null
 
 # -- Where the answer of a review comes from. `openfga` asks OpenFGA per
 # review and does not look at RBAC; a review has to be addressed to a
@@ -38,13 +33,13 @@ external:
 # `rbac` indexes the RBAC bindings of the workspaces that bind the access
 # APIExport.
 # `rbac,openfga` merges both: a workspace either of them lists is listed.
+# Passed to the server as is (--provider), which rejects anything else.
 provider: openfga
 
 # The OpenFGA provider (provider: openfga).
 openfga:
-  # -- gRPC address of OpenFGA, host:port; defaults to the `openfga` Service
-  # of the release namespace, port 8081.
-  addr: ""
+  # -- gRPC address of OpenFGA, host:port.
+  addr: openfga.platform-mesh-system.svc.cluster.local:8081
   # -- Relation a user needs on an account for its workspace to be listed.
   relation: get
   # -- OpenFGA type of an account.
@@ -72,9 +67,6 @@ controllersWorkspace: controllers
 server:
   # -- Name of the APIExportEndpointSlice for the access VW's APIExport (provider rbac).
   apiExportEndpointSlice: aggregate.access.platform-mesh.io
-  # -- Base URL for per-cluster endpoints returned in SCAR responses; defaults
-  # to https://<external.hostname>:<external.port>/clusters/.
-  endpointBase: ""
 
 resources:
   requests:

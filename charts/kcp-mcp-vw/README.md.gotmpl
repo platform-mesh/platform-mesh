@@ -40,8 +40,8 @@ add-on for a running installation, alongside `access-vw`:
 ```sh
 helm install kcp-mcp-vw oci://ghcr.io/platform-mesh/helm-charts/kcp-mcp-vw \
   -n platform-mesh-system \
-  --set external.hostname=kcp.api.portal.localhost \
-  --set external.port=8443 \
+  --set exposure.baseDomain=portal.localhost \
+  --set exposure.port=8443 \
   --set oidc.issuerURL=https://portal.localhost:8443/keycloak/realms/<realm> \
   --set oidc.clientID=<client> \
   --set oidc.caSecretName=<secret with the issuer CA>

@@ -6,6 +6,7 @@
 #
 # Depends on the access-vw chart: each request fetches the caller's
 # workspace list from /services/access.
+{{- $frontProxy := printf "kcp.api.%s:%v" (required "exposure.baseDomain is required" .Values.exposure.baseDomain) .Values.exposure.port }}
 apiVersion: operator.kcp.io/v1alpha1
 kind: VirtualWorkspace
 metadata:
@@ -22,8 +23,8 @@ spec:
   # Where clients reach this virtual workspace: the front-proxy's external
   # hostname and port (routed via its additionalPathMappings).
   external:
-    hostname: {{ .Values.external.hostname }}
-    port: {{ .Values.external.port }}
+    hostname: kcp.api.{{ .Values.exposure.baseDomain }}
+    port: {{ .Values.exposure.port }}
 
   image:
     repository: {{ include "common.image.name" . }}
@@ -44,7 +45,7 @@ spec:
     # The access virtual workspace, through the front-proxy. The server
     # authenticates with its client certificate; the front-proxy turns it
     # into X-Remote-* headers for access-vw.
-    - --access-url={{ include "kcp-mcp-vw.accessURL" . }}
+    - --access-url=https://{{ $frontProxy }}/services/access
     # The front-proxy's serving certificate chains up to the root CA the
     # operator mounts into every virtual workspace pod.
     - --access-ca-file=/etc/kcp/tls/ca/root/tls.crt

@@ -14,8 +14,7 @@
 
 load("../../lib/component.Tiltfile", "component", "wait", "workload_kind")
 load("../../lib/helpers.py", "BUILD_GOARCH", "TILT_DIR", "chart", "select_objects", "write_values")
-load("../../lib/infra.Tiltfile", "KCP_API_HOSTNAME")
-load("../../lib/settings.Tiltfile", "ACCESS_VW_PROVIDER", "ACCESS_VW_SRC", "NAMESPACE", "PORT")
+load("../../lib/settings.Tiltfile", "ACCESS_VW_PROVIDER", "ACCESS_VW_SRC", "BASE_DOMAIN", "NAMESPACE", "PORT")
 
 # The access virtual workspace (operators/account-operator/virtual-workspace): serves
 # SelfClusterAccessReview, which workspaces a caller can access, at
@@ -35,7 +34,9 @@ load("../../lib/settings.Tiltfile", "ACCESS_VW_PROVIDER", "ACCESS_VW_SRC", "NAME
 # e.g. of kcp-dev/contrib-access-virtual-workspace.
 
 VALUES = {
-    "external": {"hostname": KCP_API_HOSTNAME, "port": PORT},
+    # What platform-mesh-operator supplies to every chart; the front proxy is
+    # at kcp.api.<baseDomain>:<port>.
+    "exposure": {"baseDomain": BASE_DOMAIN, "port": PORT},
     "resources": {"requests": {"cpu": "1m", "memory": "1Mi"}},
 }
 
