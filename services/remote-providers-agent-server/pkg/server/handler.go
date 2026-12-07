@@ -62,9 +62,11 @@ const maxRequestBodyBytes = 64 << 10
 // Handler serves POST /v1/connect on the remote provider's cluster. The
 // caller (PM's provider-operator) presents a Bearer JWT signed with the
 // HMAC key of some Tenant on this cluster, plus a body containing the
-// kubeconfig to deliver. On a verified handshake the Handler creates a
-// TenantConnection CR and writes the kubeconfig into a Secret owned by
-// that TenantConnection, then responds 200 with an empty body.
+// kubeconfig to deliver. On a verified handshake the Handler creates or
+// updates the TenantConnection for the body's connectionID and writes the
+// kubeconfig into a Secret owned by that TenantConnection, then responds
+// 200 with an empty body. Retries and re-handshakes for the same
+// connectionID land on the same TenantConnection.
 //
 // This type is a plain http.Handler. TLS termination, listen address,
 // timeouts, and connection caps live in cmd.
@@ -101,19 +103,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-type verifiedCredential struct {
-	tenant *remotev1alpha1.Tenant
-	jti    string
-}
-
 type validatedHandshake struct {
 	tenant  *remotev1alpha1.Tenant
 	payload *agentclientv1.HandshakeRequest
-	jti     string
 }
 
 func (h *Handler) doHandshake(ctx context.Context, jwt string, body []byte) (*validatedHandshake, error) {
-	cred, err := h.verifyCredential(ctx, jwt, body)
+	tenant, err := h.verifyCredential(ctx, jwt, body)
 	if err != nil {
 		return nil, err
 	}
@@ -121,10 +117,10 @@ func (h *Handler) doHandshake(ctx context.Context, jwt string, body []byte) (*va
 	if err != nil {
 		return nil, err
 	}
-	return &validatedHandshake{tenant: cred.tenant, payload: payload, jti: cred.jti}, nil
+	return &validatedHandshake{tenant: tenant, payload: payload}, nil
 }
 
-func (h *Handler) verifyCredential(ctx context.Context, jwt string, body []byte) (*verifiedCredential, error) {
+func (h *Handler) verifyCredential(ctx context.Context, jwt string, body []byte) (*remotev1alpha1.Tenant, error) {
 	// Read sub from the token to resolve which Secret this handshake is for.
 	// We don't trust it yet, so all the code below, up until Verify(), treats it as such.
 	pre, err := agentclient.ParseUnverified(jwt)
@@ -155,14 +151,17 @@ func (h *Handler) verifyCredential(ctx context.Context, jwt string, body []byte)
 		return nil, httpErr(http.StatusForbidden, publicInvalidCredential, err)
 	}
 
-	return &verifiedCredential{tenant: tenant, jti: claims.ID}, nil
+	return tenant, nil
 }
 
+// doCommit is not atomic, but it is idempotent per connectionID: every
+// write targets names derived from it, so a failed commit is completed
+// by the caller's next retry instead of leaving a partial object behind.
 func (h *Handler) doCommit(ctx context.Context, handshake *validatedHandshake) error {
-	tenantConnName := buildTenantConnectionName(handshake.tenant.Name, handshake.jti)
+	tenantConnName := buildTenantConnectionName(handshake.tenant.Name, handshake.payload.ConnectionID)
 	kubeconfigSecretName := tenantConnName + "-kubeconfig"
 
-	tenantConn, err := h.createTenantConnection(ctx, handshake.tenant, tenantConnName, kubeconfigSecretName)
+	tenantConn, err := h.ensureTenantConnection(ctx, handshake.tenant, tenantConnName, kubeconfigSecretName)
 	if err != nil {
 		return httpErr(http.StatusInternalServerError, publicInternalError, err)
 	}
@@ -176,10 +175,10 @@ func (h *Handler) doCommit(ctx context.Context, handshake *validatedHandshake) e
 }
 
 // buildTenantConnectionName derives a deterministic TenantConnection CR
-// name from a tenant name and a jti. Collisions on different jtis are
-// bounded by a 40-bit SHA-256 prefix (~2^-40).
-func buildTenantConnectionName(tenantName, jti string) string {
-	sum := sha256.Sum256([]byte(jti))
+// name from a tenant name and a connectionID. Collisions on different
+// connectionIDs are bounded by a 40-bit SHA-256 prefix (~2^-40).
+func buildTenantConnectionName(tenantName, connectionID string) string {
+	sum := sha256.Sum256([]byte(connectionID))
 	return tenantName + "-" + hex.EncodeToString(sum[:5])
 }
 
@@ -196,8 +195,8 @@ func decodePayload(body []byte) (*agentclientv1.HandshakeRequest, error) {
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return nil, httpErr(http.StatusForbidden, publicInvalidCredential, fmt.Errorf("parse body: %w", err))
 	}
-	if payload.KcpURL == "" || payload.SAToken == "" {
-		return nil, httpErr(http.StatusForbidden, publicInvalidCredential, fmt.Errorf("body missing kcpURL or saToken"))
+	if payload.ConnectionID == "" || payload.KcpURL == "" || payload.SAToken == "" {
+		return nil, httpErr(http.StatusForbidden, publicInvalidCredential, fmt.Errorf("body missing connectionID, kcpURL or saToken"))
 	}
 	u, err := url.Parse(payload.KcpURL)
 	if err != nil {
@@ -260,7 +259,10 @@ func extractHMACSecret(secret *corev1.Secret) ([]byte, error) {
 	return parsedToken.Secret, nil
 }
 
-func (h *Handler) createTenantConnection(ctx context.Context, tenant *remotev1alpha1.Tenant, tenantConnName, kubeconfigSecretName string) (*remotev1alpha1.TenantConnection, error) {
+// ensureTenantConnection creates the TenantConnection, or returns the
+// existing one (with its resourceVersion, so the status update that
+// follows is accepted) when a previous handshake already created it.
+func (h *Handler) ensureTenantConnection(ctx context.Context, tenant *remotev1alpha1.Tenant, tenantConnName, kubeconfigSecretName string) (*remotev1alpha1.TenantConnection, error) {
 	tenantConn := &remotev1alpha1.TenantConnection{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      tenantConnName,
@@ -275,10 +277,23 @@ func (h *Handler) createTenantConnection(ctx context.Context, tenant *remotev1al
 	if err := controllerutil.SetOwnerReference(tenant, tenantConn, h.Scheme); err != nil {
 		return nil, fmt.Errorf("set owner reference on TenantConnection %q: %w", tenantConnName, err)
 	}
-	if err := h.Client.Create(ctx, tenantConn); err != nil && !apierrors.IsAlreadyExists(err) {
+	err := h.Client.Create(ctx, tenantConn)
+	if err == nil {
+		return tenantConn, nil
+	}
+	if !apierrors.IsAlreadyExists(err) {
 		return nil, fmt.Errorf("create TenantConnection %q: %w", tenantConnName, err)
 	}
-	return tenantConn, nil
+
+	existing := &remotev1alpha1.TenantConnection{}
+	if err := h.Client.Get(ctx, client.ObjectKeyFromObject(tenantConn), existing); err != nil {
+		return nil, fmt.Errorf("get existing TenantConnection %q: %w", tenantConnName, err)
+	}
+	// Guard against a name collision with another Tenant's TenantConnection.
+	if existing.Spec.TenantRef.Name != tenant.Name {
+		return nil, fmt.Errorf("TenantConnection %q belongs to Tenant %q, not %q", tenantConnName, existing.Spec.TenantRef.Name, tenant.Name)
+	}
+	return existing, nil
 }
 
 func (h *Handler) writeKubeconfigSecret(ctx context.Context, tenantConn *remotev1alpha1.TenantConnection, name, namespace string, payload *agentclientv1.HandshakeRequest) error {

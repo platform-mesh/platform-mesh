@@ -19,6 +19,11 @@ package v1
 // HandshakeRequest is the JSON body the PM-side provider-operator POSTs to
 // the remote providers agent server's /connect endpoint.
 type HandshakeRequest struct {
+	// ConnectionID identifies the PM-side Connection this handshake is
+	// for. It is stable across retries and re-handshakes of the same
+	// Connection (PM sends the Connection's UID), so the agent keeps one
+	// TenantConnection per Connection and updates it in place.
+	ConnectionID string `json:"connectionID"`
 	// KcpURL is the PM kcp endpoint the remote provider's cluster should
 	// dial back with the delivered kubeconfig's bearer token.
 	KcpURL string `json:"kcpURL"`

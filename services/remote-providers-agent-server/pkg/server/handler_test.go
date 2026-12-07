@@ -122,6 +122,7 @@ func TestHandler_200_CreatesTenantConnectionAndKubeconfig(t *testing.T) {
 	defer srv.Close()
 
 	payload := agentclientv1.HandshakeRequest{
+		ConnectionID: "conn-uid",
 		KcpURL:      "https://kcp.pm.example/clusters/root",
 		KcpCABundle: "ca-pem",
 		SAToken:     "sa-token-value",
@@ -211,7 +212,7 @@ func TestHandler_VerifyFailure_WrongSecret_403(t *testing.T) {
 
 func TestHandshake(t *testing.T) {
 	validPayload := func() []byte {
-		b, _ := json.Marshal(agentclientv1.HandshakeRequest{KcpURL: "https://kcp/clusters/root", KcpCABundle: "ca", SAToken: "t"})
+		b, _ := json.Marshal(agentclientv1.HandshakeRequest{ConnectionID: "conn-uid", KcpURL: "https://kcp/clusters/root", KcpCABundle: "ca", SAToken: "t"})
 		return b
 	}
 
@@ -234,8 +235,8 @@ func TestHandshake(t *testing.T) {
 		if vh.payload.KcpURL != "https://kcp/clusters/root" {
 			t.Errorf("payload.KcpURL = %q, want https://kcp/clusters/root", vh.payload.KcpURL)
 		}
-		if vh.jti == "" {
-			t.Errorf("jti is empty")
+		if vh.payload.ConnectionID != "conn-uid" {
+			t.Errorf("payload.ConnectionID = %q, want conn-uid", vh.payload.ConnectionID)
 		}
 	})
 
@@ -270,6 +271,93 @@ func TestHandshake(t *testing.T) {
 			t.Errorf("code = %d, want 403", he.code)
 		}
 	})
+
+	t.Run("missing connectionID returns 403", func(t *testing.T) {
+		ti := newTenant(t)
+		h := newHandler(t, ti)
+		body, _ := json.Marshal(agentclientv1.HandshakeRequest{KcpURL: "https://kcp/clusters/root", KcpCABundle: "ca", SAToken: "t"})
+		jwt, _ := agentclient.SignCallCredential(ti.hmacSecret, ti.tokenID, body, 0)
+
+		_, err := h.doHandshake(context.Background(), jwt, body)
+		var he *httpError
+		if !errors.As(err, &he) {
+			t.Fatalf("err = %v, want *httpError", err)
+		}
+		if he.code != http.StatusForbidden {
+			t.Errorf("code = %d, want 403", he.code)
+		}
+	})
+}
+
+// TestCommit_IdempotentPerConnectionID covers retries and re-handshakes:
+// commits with the same connectionID reuse one TenantConnection (and
+// reactivate it if Revoked), while a different connectionID under the
+// same Tenant gets its own.
+func TestCommit_IdempotentPerConnectionID(t *testing.T) {
+	ctx := context.Background()
+	ti := newTenant(t)
+	h := newHandler(t, ti)
+	commit := func(connectionID, saToken string) {
+		t.Helper()
+		vh := &validatedHandshake{
+			tenant:  ti.tenant,
+			payload: &agentclientv1.HandshakeRequest{ConnectionID: connectionID, KcpURL: "https://kcp/clusters/root", KcpCABundle: "ca", SAToken: saToken},
+		}
+		if err := h.doCommit(ctx, vh); err != nil {
+			t.Fatalf("commit %s: %v", connectionID, err)
+		}
+	}
+	listTenantConns := func() []remotev1alpha1.TenantConnection {
+		t.Helper()
+		var list remotev1alpha1.TenantConnectionList
+		if err := h.Client.List(ctx, &list); err != nil {
+			t.Fatalf("list TenantConnection: %v", err)
+		}
+		return list.Items
+	}
+
+	commit("conn-a", "token-1")
+	first := listTenantConns()
+	if len(first) != 1 {
+		t.Fatalf("after first commit: %d TenantConnections, want 1", len(first))
+	}
+
+	// Simulate the renewal controller giving up on this TenantConnection.
+	revoked := first[0].DeepCopy()
+	revoked.Status.Phase = remotev1alpha1.TenantConnectionPhaseRevoked
+	if err := h.Client.Status().Update(ctx, revoked); err != nil {
+		t.Fatalf("mark Revoked: %v", err)
+	}
+
+	// Re-handshake for the same Connection with a fresh SA token.
+	commit("conn-a", "token-2")
+	again := listTenantConns()
+	if len(again) != 1 {
+		t.Fatalf("after re-handshake: %d TenantConnections, want 1", len(again))
+	}
+	if again[0].Name != first[0].Name {
+		t.Errorf("TenantConnection name = %q, want %q", again[0].Name, first[0].Name)
+	}
+	if again[0].Status.Phase != remotev1alpha1.TenantConnectionPhaseActive {
+		t.Errorf("phase = %q, want Active", again[0].Status.Phase)
+	}
+	kcSecret := &corev1.Secret{}
+	if err := h.Client.Get(ctx, types.NamespacedName{Name: again[0].Spec.KubeconfigSecretRef.Name, Namespace: "default"}, kcSecret); err != nil {
+		t.Fatalf("get kubeconfig Secret: %v", err)
+	}
+	cfg, err := clientcmd.Load(kcSecret.Data[kubeconfigSecretKey])
+	if err != nil {
+		t.Fatalf("parse kubeconfig: %v", err)
+	}
+	if cfg.AuthInfos["pm-sa"].Token != "token-2" {
+		t.Errorf("kubeconfig token = %q, want token-2", cfg.AuthInfos["pm-sa"].Token)
+	}
+
+	// A second Connection under the same Tenant gets its own TenantConnection.
+	commit("conn-b", "token-b")
+	if n := len(listTenantConns()); n != 2 {
+		t.Errorf("after second Connection: %d TenantConnections, want 2", n)
+	}
 }
 
 func TestCommit(t *testing.T) {
@@ -277,8 +365,7 @@ func TestCommit(t *testing.T) {
 	h := newHandler(t, ti)
 	vh := &validatedHandshake{
 		tenant:  ti.tenant,
-		payload: &agentclientv1.HandshakeRequest{KcpURL: "https://kcp/clusters/root", KcpCABundle: "ca", SAToken: "t"},
-		jti:     "test-jti",
+		payload: &agentclientv1.HandshakeRequest{ConnectionID: "conn-uid", KcpURL: "https://kcp/clusters/root", KcpCABundle: "ca", SAToken: "t"},
 	}
 
 	if err := h.doCommit(context.Background(), vh); err != nil {
@@ -303,7 +390,7 @@ func TestHandler_Replay_403(t *testing.T) {
 	srv := httptest.NewServer(h)
 	defer srv.Close()
 
-	payload := agentclientv1.HandshakeRequest{KcpURL: "https://kcp/clusters/root", KcpCABundle: "ca", SAToken: "t"}
+	payload := agentclientv1.HandshakeRequest{ConnectionID: "conn-uid", KcpURL: "https://kcp/clusters/root", KcpCABundle: "ca", SAToken: "t"}
 	body, _ := json.Marshal(payload)
 	jwt, _ := agentclient.SignCallCredential(ti.hmacSecret, ti.tokenID, body, 0)
 

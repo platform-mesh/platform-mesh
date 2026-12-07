@@ -63,7 +63,7 @@ func newFixture(t *testing.T, serverURL string) testFixture {
 	return testFixture{
 		token: tok,
 		conn: &pmprovidersv1alpha1.Connection{
-			ObjectMeta: metav1.ObjectMeta{Name: "p-connection", Namespace: "default"},
+			ObjectMeta: metav1.ObjectMeta{Name: "p-connection", Namespace: "default", UID: "p-connection-uid"},
 			Spec: pmprovidersv1alpha1.ConnectionSpec{
 				ServiceAccountRef: corev1.LocalObjectReference{Name: "p-provider"},
 				URL:               serverURL,

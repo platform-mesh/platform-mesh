@@ -69,6 +69,7 @@ func (h *handshakeReconciler) reconcile(
 		return ctrl.Result{}, fmt.Errorf("build kcp workspace URL: %w", err)
 	}
 	body := agentclientv1.HandshakeRequest{
+		ConnectionID: string(conn.UID),
 		KcpURL:      kcpURL,
 		KcpCABundle: string(caBundle),
 		SAToken:     saToken,

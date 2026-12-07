@@ -131,10 +131,7 @@ func RunController(_ *cobra.Command, _ []string) { // coverage-ignore
 		}
 	}
 
-	// Providers and Connections are served by separate APIExports, so the manager
-	// runs on a multi-provider with one apiexport provider per
-	// APIExportEndpointSlice. Each controller engages only the clusters of its own
-	// provider, recognised by the provider-name prefix of the cluster name.
+	// provider-operator serves multiple APIExports.
 	multiProvider := mcmulti.New(mcmulti.Options{Separator: config.ProviderSeparator})
 
 	apiExportProviders := map[string]string{
@@ -218,4 +215,3 @@ func RunController(_ *cobra.Command, _ []string) { // coverage-ignore
 		log.Fatal().Err(err).Msg("problem running manager")
 	}
 }
-

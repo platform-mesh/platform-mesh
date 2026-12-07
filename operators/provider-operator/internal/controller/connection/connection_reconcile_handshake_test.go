@@ -71,6 +71,9 @@ func TestHandshake_200_MarksKubeconfigDelivered(t *testing.T) {
 	if len(gotAuth) < len("Bearer ") || gotAuth[:7] != "Bearer " {
 		t.Errorf("Authorization header = %q, want Bearer <jwt>", gotAuth)
 	}
+	if gotBody.ConnectionID != string(fx.conn.UID) || gotBody.ConnectionID == "" {
+		t.Errorf("connectionID = %q, want Connection UID %q", gotBody.ConnectionID, fx.conn.UID)
+	}
 	if gotBody.KcpURL != "https://kcp.pm.example/clusters/test-cluster" {
 		t.Errorf("kcpURL = %q, want https://kcp.pm.example/clusters/test-cluster", gotBody.KcpURL)
 	}
