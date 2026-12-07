@@ -278,7 +278,7 @@ func (a *AuthorizationModelGenerationSubroutine) Process(ctx context.Context, ob
 
 	internalAPIBindings := []string{
 		"core.platform-mesh.io", "system.platform-mesh.io", "providers.platform-mesh.io",
-		"ui.platform-mesh.io", "fga.platform-mesh.io", "provider-fga.platform-mesh.io",
+		"connections.providers.platform-mesh.io", "ui.platform-mesh.io", "fga.platform-mesh.io", "provider-fga.platform-mesh.io",
 		"keycloak.platform-mesh.io", "openfga.platform-mesh.io", "provider-openfga.platform-mesh.io",
 	}
 
