@@ -88,17 +88,13 @@ func LogicalClusterName(name multicluster.ClusterName) string {
 // ConnectionConfig configures the Connection controller, which drives
 // the /connect handshake against remote providers agent servers.
 //
-// KCPKubeconfig is the operator's own kcp credential, scoped to the
-// connections.providers.platform-mesh.io APIExport. KCPExternalURL and
-// KCPCABundlePath are not the operator's credential; they are
+// The controller reaches kcp through KCPConfig.Kubeconfig. KCPExternalURL
+// and KCPCABundlePath are not the operator's credential; they are
 // propagated into the /connect handshake body so the remote provider's
 // cluster can reach and trust PM's kcp.
 type ConnectionConfig struct {
 	// Enabled turns the Connection controller on.
 	Enabled bool
-
-	// KCPKubeconfig is the on-disk path to the operator's kcp kubeconfig.
-	KCPKubeconfig string
 
 	// APIExportEndpointSliceName is the connections.providers.platform-mesh.io
 	// APIExportEndpointSlice in the workspace KCP.Kubeconfig points at.
@@ -135,7 +131,6 @@ func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.DurationVar(&c.Providers.KubeconfigTokenExpiration, "provider-kubeconfig-token-expiration", c.Providers.KubeconfigTokenExpiration, "Lifetime of the token in provider kubeconfigs; it is renewed after two thirds of it")
 
 	fs.BoolVar(&c.Connection.Enabled, "controllers-connection-enabled", c.Connection.Enabled, "Enable the Connection controller")
-	fs.StringVar(&c.Connection.KCPKubeconfig, "connection-kcp-kubeconfig", c.Connection.KCPKubeconfig, "Path to the Connection controller's kcp kubeconfig, scoped to the connections.providers.platform-mesh.io APIExport")
 	fs.StringVar(&c.Connection.APIExportEndpointSliceName, "connection-apiexport-endpoint-slice-name", c.Connection.APIExportEndpointSliceName, "Name of the connections.providers.platform-mesh.io APIExportEndpointSlice")
 	fs.StringVar(&c.Connection.KCPExternalURL, "connection-kcp-external-url", c.Connection.KCPExternalURL, "Publicly-reachable kcp URL propagated into the /connect handshake body")
 	fs.StringVar(&c.Connection.KCPCABundlePath, "connection-kcp-ca-bundle-path", c.Connection.KCPCABundlePath, "Path to a PEM-encoded kcp CA bundle propagated into the /connect handshake body")
