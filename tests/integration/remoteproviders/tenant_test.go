@@ -84,7 +84,7 @@ func TestRemoteProviders(t *testing.T) {
 
 	t.Run("TenantMintsSecret", func(t *testing.T) { testTenantMintsSecret(t, e) })
 	t.Run("TenantRotatesOnSecretDeletion", func(t *testing.T) { testTenantRotatesOnSecretDeletion(t, e) })
-	t.Run("TenantConnectionRevokesExpiredToken", func(t *testing.T) { testTenantConnectionRevokesExpiredToken(t, e) })
+	t.Run("TenantConnectionRevokesAndRecovers", func(t *testing.T) { testTenantConnectionRevokesAndRecovers(t, e) })
 	t.Run("TenantConnectionRenewsExpiringToken", func(t *testing.T) { testTenantConnectionRenewsExpiringToken(t, e) })
 	t.Run("HandlerDeliversKubeconfig", func(t *testing.T) { testHandlerDeliversKubeconfig(t, e) })
 }

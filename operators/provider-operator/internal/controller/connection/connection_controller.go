@@ -15,8 +15,9 @@ limitations under the License.
 */
 
 // Package connection hosts the Connection controller — setup wiring
-// plus the Reconciler that drives the /connect handshake against
-// remote providers agent servers.
+// plus the Reconciler that delivers a Connection's kubeconfig to remote
+// providers agent servers, re-delivers it periodically, and removes it
+// when the Connection is deleted.
 package connection
 
 import (
@@ -87,6 +88,12 @@ func (c *Controller) SetupWithManager(mgr mcmanager.Manager, commonCfg *pmconfig
 			mcbuilder.WithClusterFilter(func(name multicluster.ClusterName, _ cluster.Cluster) bool {
 				return config.IsProviderCluster(name, config.ConnectionsProviderName)
 			}),
+			// Only spec changes and deletion (both bump generation)
+			// trigger a delivery. Status updates must not: every
+			// reconcile delivers, and a failure message that changes per
+			// attempt would otherwise skip the retry delay. Periodic
+			// re-delivery comes from RequeueAfter.
+			mcbuilder.WithPredicates(predicate.GenerationChangedPredicate{}),
 		).
 		WithOptions(opts).
 		Complete(c.reconciler)

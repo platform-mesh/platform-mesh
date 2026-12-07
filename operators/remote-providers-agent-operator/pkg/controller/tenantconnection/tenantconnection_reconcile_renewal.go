@@ -24,8 +24,8 @@ import (
 	"strings"
 	"time"
 
-	"go.platform-mesh.io/golang-commons/logger"
 	remotev1alpha1 "go.platform-mesh.io/apis/providers/remote/v1alpha1"
+	"go.platform-mesh.io/golang-commons/logger"
 
 	authv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -37,45 +37,53 @@ import (
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
 func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("controller", "TenantConnection").
 		ChildLogger("name", req.Name).ChildLogger("namespace", req.Namespace)
 
+	secret, err := r.findKubeconfigSecret(ctx, req.NamespacedName)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+
 	tenantConn := &remotev1alpha1.TenantConnection{}
 	if err := r.Client.Get(ctx, req.NamespacedName, tenantConn); err != nil {
-		return ctrl.Result{}, ctrlruntimeclient.IgnoreNotFound(err)
+		if !apierrors.IsNotFound(err) {
+			return ctrl.Result{}, fmt.Errorf("get TenantConnection: %w", err)
+		}
+		tenantConn = nil
+	}
+
+	if secret == nil {
+		// PM deleted the Connection, or someone deleted the Secret: the
+		// TenantConnection has nothing left to maintain.
+		if tenantConn != nil && tenantConn.DeletionTimestamp == nil {
+			log.Info().Msg("kubeconfig Secret is gone, deleting TenantConnection")
+			if err := r.Client.Delete(ctx, tenantConn, ctrlruntimeclient.Preconditions{UID: &tenantConn.UID}); ctrlruntimeclient.IgnoreNotFound(err) != nil {
+				return ctrl.Result{}, fmt.Errorf("delete TenantConnection: %w", err)
+			}
+		}
+		return ctrl.Result{}, nil
+	}
+	if secret.DeletionTimestamp != nil {
+		return ctrl.Result{}, nil
+	}
+	if tenantConn == nil {
+		if tenantConn, err = r.createTenantConnection(ctx, req.NamespacedName, secret); err != nil {
+			return ctrl.Result{}, err
+		}
+		log.Info().Str("secret", secret.Name).Msg("created TenantConnection for kubeconfig Secret")
 	}
 	if tenantConn.DeletionTimestamp != nil {
 		return ctrl.Result{}, nil
 	}
-	if tenantConn.Status.Phase == remotev1alpha1.TenantConnectionPhaseRevoked {
-		// Terminal state: the token is no longer renewable. Deletion
-		// of the TenantConnection CR is a user action and a follow-up
-		// for the remote providers agent.
-		return ctrl.Result{}, nil
-	}
-	if tenantConn.Spec.KubeconfigSecretRef == nil {
-		return ctrl.Result{}, fmt.Errorf("TenantConnection %q has no kubeconfigSecretRef", tenantConn.Name)
-	}
-
-	secret := &corev1.Secret{}
-	secretKey := types.NamespacedName{Name: tenantConn.Spec.KubeconfigSecretRef.Name, Namespace: tenantConn.Namespace}
-	if err := r.Client.Get(ctx, secretKey, secret); err != nil {
-		if apierrors.IsNotFound(err) {
-			// The handshake creates the Secret right after the
-			// TenantConnection; requeue briefly if we observe the
-			// TenantConnection first.
-			log.Info().Str("secret", secretKey.Name).Msg("kubeconfig Secret not present yet, requeuing")
-			return ctrl.Result{RequeueAfter: 2 * time.Second}, nil
-		}
-		return ctrl.Result{}, fmt.Errorf("get kubeconfig Secret %q: %w", secretKey.Name, err)
-	}
 
 	kubeconfig, err := loadKubeconfig(secret)
 	if err != nil {
-		return ctrl.Result{}, fmt.Errorf("load kubeconfig from Secret %q: %w", secretKey.Name, err)
+		return ctrl.Result{}, fmt.Errorf("load kubeconfig from Secret %q: %w", secret.Name, err)
 	}
 	currentToken, err := currentTokenFromKubeconfig(kubeconfig)
 	if err != nil {
@@ -87,14 +95,34 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 
 	// If the token's exp is in the past, it is no longer renewable
-	// against kcp. Mark the TenantConnection Revoked and stop reconciling.
+	// against kcp. Mark the TenantConnection Revoked and wait: a fresh
+	// delivery from PM rewrites the Secret, which brings us back here.
+	//
+	// TODO: garbage-collect TenantConnections that stay Revoked. PM
+	// re-delivers live Connections every 30 minutes, so one that is
+	// Revoked much longer than that will not come back (Connection
+	// deleted and its best-effort DELETE lost, SA deleted, token rejected,
+	// PM gone). Record since when it is Revoked (e.g. a Ready=False
+	// condition's lastTransitionTime) and delete the kubeconfig Secret
+	// after a configurable TTL; the TenantConnection follows. A later
+	// delivery recreates both.
 	if !exp.IsZero() && !time.Now().Before(exp) {
-		log.Info().Time("exp", exp).Msg("SA token expired, marking TenantConnection Revoked")
-		tenantConn.Status.Phase = remotev1alpha1.TenantConnectionPhaseRevoked
-		if err := r.Client.Status().Update(ctx, tenantConn); err != nil {
-			return ctrl.Result{}, fmt.Errorf("mark TenantConnection Revoked: %w", err)
+		if tenantConn.Status.Phase != remotev1alpha1.TenantConnectionPhaseRevoked {
+			log.Info().Time("exp", exp).Msg("SA token expired, marking TenantConnection Revoked")
+			tenantConn.Status.Phase = remotev1alpha1.TenantConnectionPhaseRevoked
+			if err := r.Client.Status().Update(ctx, tenantConn); err != nil {
+				return ctrl.Result{}, fmt.Errorf("mark TenantConnection Revoked: %w", err)
+			}
 		}
 		return ctrl.Result{}, nil
+	}
+
+	if tenantConn.Status.Phase != remotev1alpha1.TenantConnectionPhaseActive {
+		log.Info().Str("previousPhase", tenantConn.Status.Phase).Msg("SA token valid, marking TenantConnection Active")
+		tenantConn.Status.Phase = remotev1alpha1.TenantConnectionPhaseActive
+		if err := r.Client.Status().Update(ctx, tenantConn); err != nil {
+			return ctrl.Result{}, fmt.Errorf("mark TenantConnection Active: %w", err)
+		}
 	}
 
 	// If the token has a real exp and plenty of life remains, come back later.
@@ -120,7 +148,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 
 	if err := r.writeKubeconfigWithToken(ctx, secret, kubeconfig, newToken); err != nil {
-		return ctrl.Result{}, fmt.Errorf("write renewed kubeconfig Secret %q: %w", secretKey.Name, err)
+		return ctrl.Result{}, fmt.Errorf("write renewed kubeconfig Secret %q: %w", secret.Name, err)
 	}
 
 	now := metav1.Now()
@@ -132,6 +160,58 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	threshold := time.Duration(float64(r.ttl()) * r.renewalThresholdFraction())
 	log.Info().Str("sa", saNamespace+"/"+saName).Time("newExp", newExp).Msg("SA token renewed")
 	return ctrl.Result{RequeueAfter: time.Until(newExp) - threshold}, nil
+}
+
+// findKubeconfigSecret returns the kubeconfig Secret labelled for the
+// TenantConnection key, or nil if there is none.
+func (r *Reconciler) findKubeconfigSecret(ctx context.Context, key types.NamespacedName) (*corev1.Secret, error) {
+	var list corev1.SecretList
+	if err := r.Client.List(ctx, &list, ctrlruntimeclient.InNamespace(key.Namespace), ctrlruntimeclient.MatchingLabels{
+		remotev1alpha1.KubeconfigLabelKey:       "true",
+		remotev1alpha1.TenantConnectionLabelKey: key.Name,
+	}); err != nil {
+		return nil, fmt.Errorf("list kubeconfig Secrets: %w", err)
+	}
+	switch len(list.Items) {
+	case 0:
+		return nil, nil
+	case 1:
+		return &list.Items[0], nil
+	default:
+		return nil, reconcile.TerminalError(fmt.Errorf("%d kubeconfig Secrets labelled for TenantConnection %q, expected one", len(list.Items), key.Name))
+	}
+}
+
+// createTenantConnection creates the TenantConnection for a kubeconfig
+// Secret written by the remote providers agent server. Like the Secret,
+// it is owned by the Tenant, so offboarding removes both.
+func (r *Reconciler) createTenantConnection(ctx context.Context, key types.NamespacedName, secret *corev1.Secret) (*remotev1alpha1.TenantConnection, error) {
+	tenantName := secret.Labels[remotev1alpha1.TenantLabelKey]
+	owner := metav1.GetControllerOf(secret)
+	if tenantName == "" || owner == nil || owner.Kind != "Tenant" || owner.Name != tenantName {
+		return nil, reconcile.TerminalError(fmt.Errorf("kubeconfig Secret %q is not owned by the Tenant named in its %s label", secret.Name, remotev1alpha1.TenantLabelKey))
+	}
+	tenantConn := &remotev1alpha1.TenantConnection{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      key.Name,
+			Namespace: key.Namespace,
+			Labels:    map[string]string{remotev1alpha1.TenantLabelKey: tenantName},
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: owner.APIVersion,
+				Kind:       owner.Kind,
+				Name:       owner.Name,
+				UID:        owner.UID,
+			}},
+		},
+		Spec: remotev1alpha1.TenantConnectionSpec{
+			TenantRef:           corev1.LocalObjectReference{Name: tenantName},
+			KubeconfigSecretRef: &corev1.LocalObjectReference{Name: secret.Name},
+		},
+	}
+	if err := r.Client.Create(ctx, tenantConn); err != nil {
+		return nil, fmt.Errorf("create TenantConnection: %w", err)
+	}
+	return tenantConn, nil
 }
 
 // mintSAToken calls kcp's TokenRequest subresource for the given SA,

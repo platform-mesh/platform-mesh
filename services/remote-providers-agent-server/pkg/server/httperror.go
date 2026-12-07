@@ -17,59 +17,80 @@ limitations under the License.
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 
 	"go.platform-mesh.io/golang-commons/logger"
+	agentclientv1 "go.platform-mesh.io/remote-providers-agent-server/client/v1"
 )
 
-// Public response body strings. These are the only error messages the
-// handler sends to callers; detail is logged, not returned.
-const (
-	publicInvalidCredential = "InvalidCredential"
-	publicForbidden         = "Forbidden"
-	publicInternalError     = "InternalError"
-)
+// publicMessages are the only error texts sent to callers, fixed per
+// reason. Details go to the logs and the Tenant's Events.
+var publicMessages = map[string]string{
+	agentclientv1.ReasonUnknownToken: "This provider does not recognize the registration token. " +
+		"It may have been rotated, the tenant offboarded, or it was issued by another provider. " +
+		"Ask the provider for a current token.",
+	agentclientv1.ReasonInvalidCredential: "The call credential could not be verified. " +
+		"Check that the registration token was copied completely and correctly.",
+	agentclientv1.ReasonCredentialExpired: "The call credential is outside the accepted time window. " +
+		"Check clock synchronization between Platform Mesh and the provider.",
+	agentclientv1.ReasonInvalidRequest: "The request is malformed.",
+	agentclientv1.ReasonInternalError: "The provider failed to process the request. " +
+		"Contact the provider and include the request ID.",
+}
 
-// httpError carries both the HTTP status code and a split between what
-// is safe to send to the (possibly unauthenticated) caller and what
-// should stay in the server logs. writeError consumes both.
+// httpError carries the HTTP status code, the public reason (one of
+// agentclientv1.Reason*), and the internal detail, which is only logged
+// and recorded on the Tenant's Events.
 type httpError struct {
 	code   int
-	public string
+	reason string
 	err    error
 }
 
 func (e *httpError) Error() string {
 	if e.err != nil {
-		return e.err.Error()
+		return e.reason + ": " + e.err.Error()
 	}
-	return e.public
+	return e.reason
 }
 
 func (e *httpError) Unwrap() error { return e.err }
 
-// httpErr builds an httpError whose public body is `public` and whose
-// internal detail is `err` (may be nil for pure-sentinel cases).
-func httpErr(code int, public string, err error) *httpError {
-	return &httpError{code: code, public: public, err: err}
+// httpErr builds an httpError. err is the internal detail and may be nil.
+func httpErr(code int, reason string, err error) *httpError {
+	return &httpError{code: code, reason: reason, err: err}
 }
 
-func writeError(w http.ResponseWriter, log *logger.Logger, err error) {
-	var httpErr *httpError
-	if errors.As(err, &httpErr) {
-		if httpErr.err != nil {
-			log.Debug().
-				Int("code", httpErr.code).
-				Str("public", httpErr.public).
-				Err(httpErr.err).
-				Msg("handler rejected request")
-		}
-		http.Error(w, httpErr.public, httpErr.code)
-		return
+// asHTTPError returns err as an httpError, treating anything
+// uncategorized as an internal error.
+func asHTTPError(err error) *httpError {
+	var he *httpError
+	if errors.As(err, &he) {
+		return he
 	}
-	log.Error().Err(err).Msg("handler returned uncategorised error")
-	http.Error(w, publicInternalError, http.StatusInternalServerError)
+	return httpErr(http.StatusInternalServerError, agentclientv1.ReasonInternalError, err)
+}
+
+// writeError logs err and writes the ErrorResponse. Rejections are
+// logged at warn level so providers see them without debug logging.
+func writeError(w http.ResponseWriter, log *logger.Logger, requestID string, err error) {
+	he := asHTTPError(err)
+	ev := log.Warn()
+	if he.code >= http.StatusInternalServerError {
+		ev = log.Error()
+	}
+	ev.Int("code", he.code).Str("reason", he.reason).Err(he.err).Msg("request rejected")
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(he.code)
+	_ = json.NewEncoder(w).Encode(agentclientv1.ErrorResponse{
+		Reason:    he.reason,
+		Message:   publicMessages[he.reason],
+		RequestID: requestID,
+	})
 }
 
 // logFromRequest returns the request-scoped logger populated by the

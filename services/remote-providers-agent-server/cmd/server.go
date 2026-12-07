@@ -15,10 +15,11 @@ limitations under the License.
 */
 
 // Package cmd is the entry point of remote-providers-agent-server: the
-// remote provider's /connect HTTP endpoints (the unauthenticated
-// /versions probe and one /vN/connect handler per supported handshake
-// version, currently /v1/connect). The Tenant reconciler lives in a
-// separate workload (remote-providers-agent-operator).
+// remote provider's connection HTTP endpoints (the unauthenticated
+// /versions probe and PUT/DELETE /vN/connections/{connectionID} per
+// supported handshake version, currently v1). The Tenant and
+// TenantConnection reconcilers live in a separate workload
+// (remote-providers-agent-operator).
 package cmd
 
 import (
@@ -72,7 +73,7 @@ func Execute() {
 		enableHTTP2 bool
 	)
 
-	pflag.StringVar(&pathPrefix, "path-prefix", "", "URL path prefix to mount /versions and /vN/connect under. Leave empty for root. Use when fronting the server with an ingress that preserves a prefix (e.g. \"/platform-mesh\").")
+	pflag.StringVar(&pathPrefix, "path-prefix", "", "URL path prefix to mount /versions and /vN/connections under. Leave empty for root. Use when fronting the server with an ingress that preserves a prefix (e.g. \"/platform-mesh\").")
 	pflag.StringVar(&tlsCertFile, "tls-cert-file", "", "Path to PEM-encoded TLS cert for /connect. Leave empty to serve plain HTTP (expects TLS termination upstream).")
 	pflag.StringVar(&tlsKeyFile, "tls-key-file", "", "Path to PEM-encoded TLS key for /connect. Must be set together with --tls-cert-file.")
 	pflag.StringVar(&listen, "listen", ":8443", "Listen address for the /connect server.")
@@ -124,22 +125,26 @@ func Execute() {
 		Client:      mgr.GetClient(),
 		Scheme:      mgr.GetScheme(),
 		ReplayCache: agentclient.NewReplayCache(replayCacheSize),
+		Recorder:    mgr.GetEventRecorder("remote-providers-agent-server"),
 	}
 
 	// Normalize --path-prefix: trim trailing slash so callers can
-	// concatenate "/versions" and "/v1/connect" directly. Empty = root.
+	// concatenate "/versions" and "/v1/connections/" directly. Empty = root.
 	pathPrefix = strings.TrimRight(pathPrefix, "/")
 
-	// Mux routes: unauthenticated /versions probe + one /vN/connect
-	// handler per supported handshake version. When adding v2, mount
-	// the v2 handler here and extend agentclient.SupportedVersions.
+	// Mux routes: unauthenticated /versions probe + PUT/DELETE on
+	// /vN/connections/{connectionID} per supported handshake version.
+	// When adding v2, mount the v2 handler here and extend
+	// agentclient.SupportedVersions.
 	mux := http.NewServeMux()
 	mux.Handle(pathPrefix+agentclient.VersionsPath, agentserver.VersionsHandler())
-	mux.Handle(pathPrefix+agentclient.ConnectPath(agentclient.V1), v1Handler)
+	v1ConnectionPattern := pathPrefix + agentclient.ConnectionsPath(agentclient.V1) + "{" + agentserver.ConnectionIDPathValue + "}"
+	mux.Handle(http.MethodPut+" "+v1ConnectionPattern, v1Handler)
+	mux.Handle(http.MethodDelete+" "+v1ConnectionPattern, v1Handler)
 
 	// Shared middleware chain: OTel tracing, Sentry panic recovery,
 	// request-scoped logger, request-id. auth=false because we do our
-	// own Bearer-JWT auth in the /connect handler.
+	// own Bearer-JWT auth in the connection handler.
 	var handler http.Handler = mux
 	for _, mw := range pmmws.CreateMiddleware(log, false) {
 		handler = mw(handler)

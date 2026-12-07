@@ -67,7 +67,7 @@ const (
 
 // TestHandshakeHappyPath exercises the RFC 016 flow end-to-end: a
 // Connection in a fresh account workspace points at a Tenant running on
-// PM's own runtime cluster, provider-operator completes the /connect
+// PM's own runtime cluster, provider-operator completes the
 // handshake, and remote-providers-agent-server records the delivered
 // kubeconfig as an Active TenantConnection.
 func TestHandshakeHappyPath(t *testing.T) {
@@ -243,6 +243,25 @@ func TestHandshakeHappyPath(t *testing.T) {
 		Name: delivered.Spec.KubeconfigSecretRef.Name, Namespace: remoteNamespace,
 	}, kcSecret))
 	require.NotEmpty(t, kcSecret.Data["kubeconfig"], "delivered kubeconfig Secret is empty")
+
+	// 9. Deleting the Connection removes the delivered kubeconfig on the
+	// remote side: provider-operator's finalizer sends DELETE, the server
+	// deletes the Secret, and the operator deletes the TenantConnection.
+	require.NoError(t, acctCl.Delete(ctx, conn))
+	wait.Eventually(t, func() (bool, string) {
+		err := kube.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(&delivered), &remotev1alpha1.TenantConnection{})
+		if apierrors.IsNotFound(err) {
+			return true, ""
+		}
+		return false, fmt.Sprintf("TenantConnection still present (err=%v)", err)
+	}, readinessTimeout, pollInterval, "TenantConnection should be removed after the Connection is deleted")
+	wait.Eventually(t, func() (bool, string) {
+		err := acctCl.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(conn), &pmprovidersv1alpha1.Connection{})
+		if apierrors.IsNotFound(err) {
+			return true, ""
+		}
+		return false, fmt.Sprintf("Connection still present (err=%v)", err)
+	}, readinessTimeout, pollInterval, "Connection finalizer should be released")
 }
 
 // remoteProvidersClient builds a controller-runtime client over the

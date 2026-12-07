@@ -49,7 +49,7 @@ func newTestScheme(t *testing.T) *runtime.Scheme {
 // Connection + mirror Secret from scratch.
 type testFixture struct {
 	token  agentclient.Token
-	conn  *pmprovidersv1alpha1.Connection
+	conn   *pmprovidersv1alpha1.Connection
 	secret *corev1.Secret
 }
 

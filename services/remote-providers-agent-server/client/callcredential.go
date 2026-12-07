@@ -38,25 +38,33 @@ const DefaultCallCredentialSkew = 30 * time.Second
 // RFC 016
 // (InvalidCredential / BodyMismatch).
 var (
-	ErrBadAlgorithm   = errors.New("connect: call credential uses non-HS256 algorithm")
-	ErrInvalidCred    = errors.New("connect: invalid call credential")
-	ErrCredExpired    = errors.New("connect: call credential expired")
-	ErrBodyMismatch   = errors.New("connect: call credential body hash mismatch")
-	ErrMissingTokenID = errors.New("connect: call credential has no sub claim")
+	ErrBadAlgorithm    = errors.New("connect: call credential uses non-HS256 algorithm")
+	ErrInvalidCred     = errors.New("connect: invalid call credential")
+	ErrCredExpired     = errors.New("connect: call credential expired")
+	ErrBodyMismatch    = errors.New("connect: call credential body hash mismatch")
+	ErrRequestMismatch = errors.New("connect: call credential method or path mismatch")
+	ErrMissingTokenID  = errors.New("connect: call credential has no sub claim")
 )
 
-// CallClaims is the JWT claim set used for per-/connect call
-// credentials. sub carries the Tenant's tokenID; body_sha256 binds the
-// credential to the request body.
+// CallClaims is the JWT claim set used for per-call credentials. sub
+// carries the Tenant's tokenID; method, path and body_sha256 bind the
+// credential to one request, so a credential signed for a PUT of one
+// connection cannot be used to DELETE it or to act on another one.
 type CallClaims struct {
 	jwt.RegisteredClaims
+	// Method is the HTTP method of the request.
+	Method string `json:"method"`
+	// Path is the protocol path of the request, without any deployment
+	// prefix the server is mounted under, e.g. ConnectionPath(V1, id).
+	Path       string `json:"path"`
 	BodySHA256 string `json:"body_sha256"`
 }
 
 // SignCallCredential mints a short-lived JWT HS256 call credential per
-// RFC 016. tokenID is written to sub, the body hash to body_sha256, and
-// a fresh 128-bit jti is generated per call.
-func SignCallCredential(secret []byte, tokenID string, body []byte, ttl time.Duration) (string, error) {
+// RFC 016. tokenID is written to sub, method and path to their claims,
+// the body hash to body_sha256, and a fresh 128-bit jti is generated
+// per call.
+func SignCallCredential(secret []byte, tokenID, method, path string, body []byte, ttl time.Duration) (string, error) {
 	if tokenID == "" {
 		return "", ErrMissingTokenID
 	}
@@ -77,6 +85,8 @@ func SignCallCredential(secret []byte, tokenID string, body []byte, ttl time.Dur
 			ExpiresAt: jwt.NewNumericDate(now.Add(ttl)),
 			ID:        jti,
 		},
+		Method:     method,
+		Path:       path,
 		BodySHA256: bodyHash(body),
 	}
 
@@ -105,13 +115,14 @@ func ParseUnverified(token string) (CallClaims, error) {
 }
 
 // Verify validates a call credential against the given HMAC secret and
-// request body. It enforces HS256, checks signature and exp/iat with
-// the configured clock-skew tolerance, and recomputes the body hash.
+// request (method, protocol path, body). It enforces HS256, checks
+// signature and exp/iat with the configured clock-skew tolerance,
+// compares method and path, and recomputes the body hash.
 // On success returns the parsed claims (containing jti and sub) so the
 // caller can run the (tokenID, jti) replay check.
 //
 // Pass skew <= 0 to use DefaultCallCredentialSkew.
-func Verify(secret []byte, token string, body []byte, skew time.Duration) (CallClaims, error) {
+func Verify(secret []byte, token, method, path string, body []byte, skew time.Duration) (CallClaims, error) {
 	if skew <= 0 {
 		skew = DefaultCallCredentialSkew
 	}
@@ -137,6 +148,9 @@ func Verify(secret []byte, token string, body []byte, skew time.Duration) (CallC
 	}
 	if claims.Subject == "" {
 		return CallClaims{}, ErrMissingTokenID
+	}
+	if claims.Method != method || claims.Path != path {
+		return CallClaims{}, ErrRequestMismatch
 	}
 	if claims.BodySHA256 != bodyHash(body) {
 		return CallClaims{}, ErrBodyMismatch

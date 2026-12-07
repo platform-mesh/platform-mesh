@@ -17,13 +17,14 @@ limitations under the License.
 package connection
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
+	"time"
 
 	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
 	"go.platform-mesh.io/golang-commons/logger"
@@ -34,21 +35,23 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 )
 
-// handshakeReconciler builds the HandshakeRequest body, signs the JWT
-// call credential, and POSTs /connect at the negotiated version.
+// handshakeReconciler builds the HandshakeRequest body and PUTs it to
+// the remote providers agent server at the negotiated version, keyed by
+// the Connection's UID.
 //
-// invalidateVer is called on dial failure so a stale cached version
-// (e.g. one the provider dropped after a server upgrade) is re-probed
-// on the next retry.
+// invalidateVer is called when the server cannot be reached, or
+// something else answered, so a stale cached version (e.g. one the
+// provider dropped after a server upgrade) is re-probed on the next
+// retry.
 type handshakeReconciler struct {
 	kcpExternalURL string
 	readCABundle   func() ([]byte, error)
 	invalidateVer  func(baseURL string)
 }
 
-// reconcile maps the POST response to the KubeconfigDelivered condition:
-// 200 → True/HandshakeSucceeded, any other status or a dial error →
-// False/ServerUnreachable.
+// reconcile maps the PUT outcome to the KubeconfigDelivered condition.
+// On success it requeues after resyncInterval: the next PUT repairs a
+// remote copy that has lapsed or gone missing in the meantime.
 func (h *handshakeReconciler) reconcile(
 	ctx context.Context,
 	httpClient *http.Client,
@@ -69,55 +72,71 @@ func (h *handshakeReconciler) reconcile(
 		return ctrl.Result{}, fmt.Errorf("build kcp workspace URL: %w", err)
 	}
 	body := agentclientv1.HandshakeRequest{
-		ConnectionID: string(conn.UID),
 		KcpURL:      kcpURL,
 		KcpCABundle: string(caBundle),
 		SAToken:     saToken,
 	}
-	bodyBytes, err := json.Marshal(body)
-	if err != nil {
-		return ctrl.Result{}, fmt.Errorf("marshal /connect body: %w", err)
-	}
 
-	jwt, err := agentclient.SignCallCredential(parsedRegistrationToken.Secret, parsedRegistrationToken.TokenID, bodyBytes, 0)
-	if err != nil {
-		return ctrl.Result{}, fmt.Errorf("sign JWT call credential: %w", err)
+	requestID := newRequestID()
+	switch version {
+	case agentclient.V1:
+		err = agentclientv1.PutConnection(ctx, httpClient, conn.Spec.URL, string(conn.UID), parsedRegistrationToken, body, requestID)
+	default:
+		return ctrl.Result{}, fmt.Errorf("negotiated handshake version %q has no client", version)
 	}
-
-	connectURL, err := url.JoinPath(conn.Spec.URL, agentclient.ConnectPath(version))
-	if err != nil {
-		return ctrl.Result{}, fmt.Errorf("build /connect URL: %w", err)
-	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, connectURL, bytes.NewReader(bodyBytes))
-	if err != nil {
-		return ctrl.Result{}, fmt.Errorf("build /connect request: %w", err)
-	}
-	httpReq.Header.Set("Authorization", "Bearer "+jwt)
-	httpReq.Header.Set("Content-Type", "application/json")
-
-	resp, err := httpClient.Do(httpReq)
-	if err != nil {
-		log.Info().Err(err).Str("url", connectURL).Msg("/connect dial failed")
-		h.invalidateVer(conn.Spec.URL)
-		setKubeconfigDelivered(conn, metav1.ConditionFalse,
-			pmprovidersv1alpha1.ConnectionServerUnreachableReason,
-			fmt.Sprintf("dial %s: %v", connectURL, err))
-		return ctrl.Result{RequeueAfter: retryUnreachable}, nil
-	}
-	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-
-	switch resp.StatusCode {
-	case http.StatusOK:
+	if err == nil {
+		// Keep the message stable: a status change per resync would
+		// only churn the object.
 		setKubeconfigDelivered(conn, metav1.ConditionTrue,
 			pmprovidersv1alpha1.ConnectionHandshakeSucceededReason,
-			"handshake completed")
-		log.Info().Str("url", connectURL).Msg("handshake succeeded")
-		return ctrl.Result{}, nil
-	default:
-		setKubeconfigDelivered(conn, metav1.ConditionFalse,
-			pmprovidersv1alpha1.ConnectionServerUnreachableReason,
-			fmt.Sprintf("unexpected %d from /connect: %s", resp.StatusCode, trim(string(respBody))))
-		return ctrl.Result{RequeueAfter: retryOther}, nil
+			"kubeconfig delivered")
+		log.Info().Str("url", conn.Spec.URL).Str("requestID", requestID).Msg("kubeconfig delivered")
+		return ctrl.Result{RequeueAfter: resyncInterval}, nil
 	}
+
+	reason, msg, retry := h.describeFailure(conn.Spec.URL, requestID, err)
+	log.Info().Err(err).Str("url", conn.Spec.URL).Str("requestID", requestID).Str("reason", reason).Msg("kubeconfig delivery failed")
+	setKubeconfigDelivered(conn, metav1.ConditionFalse, reason, msg)
+	return ctrl.Result{RequeueAfter: retry}, nil
+}
+
+// describeFailure maps a failed PUT or DELETE to a KubeconfigDelivered
+// reason, a message the user can act on or quote to the provider, and a
+// retry delay.
+func (h *handshakeReconciler) describeFailure(baseURL, requestID string, err error) (reason, msg string, retry time.Duration) {
+	var agentErr *agentclientv1.Error
+	var unexpected *agentclientv1.UnexpectedResponseError
+	switch {
+	case errors.As(err, &agentErr):
+		reason, retry = pmprovidersv1alpha1.ConnectionHandshakeRejectedReason, retryOther
+		if isTokenRejected(agentErr) {
+			reason, retry = pmprovidersv1alpha1.ConnectionRegistrationTokenRejectedReason, retryRejected
+		}
+		return reason, fmt.Sprintf("%s rejected the request: %s: %s (request-id %s)",
+			baseURL, agentErr.Reason, agentErr.Message, requestID), retry
+	case errors.As(err, &unexpected):
+		h.invalidateVer(baseURL)
+		return pmprovidersv1alpha1.ConnectionServerUnreachableReason,
+			fmt.Sprintf("%s returned HTTP %d without a remote providers agent response; "+
+				"the agent server may be down or not exposed at this URL (request-id %s)",
+				baseURL, unexpected.StatusCode, requestID), retryUnreachable
+	default:
+		h.invalidateVer(baseURL)
+		return pmprovidersv1alpha1.ConnectionServerUnreachableReason,
+			fmt.Sprintf("could not reach %s: %v (request-id %s)", baseURL, err, requestID), retryUnreachable
+	}
+}
+
+// isTokenRejected reports whether the server refused the registration
+// token itself; retrying with the same token cannot succeed.
+func isTokenRejected(err *agentclientv1.Error) bool {
+	return err.Reason == agentclientv1.ReasonUnknownToken || err.Reason == agentclientv1.ReasonInvalidCredential
+}
+
+// newRequestID returns a random ID for RequestIDHeader. PM generates it
+// so it is known even when no response arrives.
+func newRequestID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
 }

@@ -26,10 +26,11 @@ const (
 	// ConnectionConditionValid indicates whether local state is valid.
 	ConnectionConditionValid = "Valid"
 
-	// ConnectionConditionKubeconfigDelivered indicates whether the
-	// /connect handshake handed the ServiceAccount's kubeconfig over to
-	// the remote side. It reflects a one-shot delivery, not an ongoing
-	// connection: PM does not observe the remote side afterwards.
+	// ConnectionConditionKubeconfigDelivered indicates whether the last
+	// delivery of the ServiceAccount's kubeconfig to the remote side
+	// succeeded. provider-operator re-delivers periodically, so this
+	// reflects the last attempt, which also repairs a remote copy whose
+	// token has lapsed.
 	ConnectionConditionKubeconfigDelivered = "KubeconfigDelivered"
 )
 
@@ -37,7 +38,7 @@ const (
 const (
 	// ConnectionValidReason is set when the spec validated and the
 	// registration-token Secret resolved; the operator will attempt the
-	// /connect dial.
+	// delivery.
 	ConnectionValidReason = "Valid"
 
 	// ConnectionRegistrationTokenSecretMissingReason is set when the
@@ -53,13 +54,28 @@ const (
 // Reasons for the KubeconfigDelivered condition.
 const (
 	// ConnectionHandshakeSucceededReason is set on the
-	// KubeconfigDelivered condition after a successful /connect 200.
+	// KubeconfigDelivered condition after a successful delivery.
 	ConnectionHandshakeSucceededReason = "HandshakeSucceeded"
 
 	// ConnectionServerUnreachableReason is set when provider-operator
-	// cannot dial the remote providers agent server (TLS, DNS, network)
-	// or /connect returned an unexpected status.
+	// cannot dial the remote providers agent server (TLS, DNS, network),
+	// or something other than the remote providers agent server
+	// answered (e.g. an ingress error page).
 	ConnectionServerUnreachableReason = "ServerUnreachable"
+
+	// ConnectionRegistrationTokenRejectedReason is set when the remote
+	// providers agent server does not accept the registration token: it
+	// does not know it (rotated, Tenant offboarded, issued by another
+	// provider) or the credential derived from it does not verify. Get a
+	// current token from the provider.
+	ConnectionRegistrationTokenRejectedReason = "RegistrationTokenRejected"
+
+	// ConnectionHandshakeRejectedReason is set when the remote providers
+	// agent server rejected the delivery for another reason (clock skew,
+	// malformed request, an error on the provider's side). The message
+	// carries the server's reason and the request ID to quote to the
+	// provider.
+	ConnectionHandshakeRejectedReason = "HandshakeRejected"
 
 	// ConnectionSATokenPendingReason indicates the k8s SA-token
 	// controller has not yet populated the SA-token Secret.

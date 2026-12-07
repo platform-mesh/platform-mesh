@@ -39,44 +39,72 @@ import (
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// testTenantConnectionRevokesExpiredToken: when the kubeconfig's SA token
-// has an exp in the past, the TenantConnection reconciler marks the
-// TenantConnection Revoked
-// without attempting a TokenRequest. This exercises the renewal
-// reconciler's terminal branch without needing a real SA in kcp.
-func testTenantConnectionRevokesExpiredToken(t *testing.T, e *env) {
+// testTenantConnectionRevokesAndRecovers: the TenantConnection controller
+// creates the TenantConnection from a kubeconfig Secret written the way
+// remote-providers-agent-server writes it. With an expired SA token it
+// goes Revoked without attempting a TokenRequest; once PM delivers a
+// valid token into the same Secret, it goes Active again. No real SA in
+// kcp is needed: the fresh token is far from expiry, so no renewal runs.
+func testTenantConnectionRevokesAndRecovers(t *testing.T, e *env) {
 	ctx := t.Context()
-	name := "test-tenantconn-revoked"
+	const name = "test-tenantconn-revoked"
 
-	kubeconfigSecretName := name + "-kubeconfig"
 	expiredToken := saJWT(t, "default", "sa-does-not-exist", time.Now().Add(-1*time.Hour))
-	kubeconfig := kubeconfigYAML(t, expiredToken)
+	secretName := createKubeconfigSecret(t, e, "test-revoked-tenant", name, kubeconfigYAML(t, expiredToken))
 
+	waitForPhase(t, e, name, remotev1alpha1.TenantConnectionPhaseRevoked)
+
+	// A fresh delivery from PM rewrites the Secret.
+	sec := &corev1.Secret{}
+	require.NoError(t, e.cl.Get(ctx, types.NamespacedName{Name: secretName, Namespace: testNamespace}, sec))
+	sec.Data["kubeconfig"] = kubeconfigYAML(t, saJWT(t, "default", "sa-does-not-exist", time.Now().Add(1*time.Hour)))
+	require.NoError(t, e.cl.Update(ctx, sec))
+
+	waitForPhase(t, e, name, remotev1alpha1.TenantConnectionPhaseActive)
+}
+
+// createKubeconfigSecret creates a Tenant and a kubeconfig Secret for the
+// TenantConnection tenantConnName, labelled and owned like
+// remote-providers-agent-server writes it. Returns the Secret's name.
+func createKubeconfigSecret(t *testing.T, e *env, tenantName, tenantConnName string, kubeconfig []byte) string {
+	t.Helper()
+	ctx := t.Context()
+	tenant := &remotev1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: tenantName, Namespace: testNamespace}}
+	require.NoError(t, e.cl.Create(ctx, tenant))
+
+	ctrlTrue := true
 	sec := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: kubeconfigSecretName, Namespace: testNamespace},
-		Data:       map[string][]byte{"kubeconfig": kubeconfig},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      tenantConnName + "-kubeconfig",
+			Namespace: testNamespace,
+			Labels: map[string]string{
+				remotev1alpha1.KubeconfigLabelKey:       "true",
+				remotev1alpha1.TenantLabelKey:           tenantName,
+				remotev1alpha1.TenantConnectionLabelKey: tenantConnName,
+			},
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: remotev1alpha1.SchemeGroupVersion.String(),
+				Kind:       "Tenant",
+				Name:       tenantName,
+				UID:        tenant.UID,
+				Controller: &ctrlTrue,
+			}},
+		},
+		Data: map[string][]byte{"kubeconfig": kubeconfig},
 	}
 	require.NoError(t, e.cl.Create(ctx, sec))
+	return sec.Name
+}
 
-	// TenantConnection objects reference the Tenant by name; the
-	// reconciler does not read it, but the CRD schema still requires the
-	// field.
-	tenantConn := &remotev1alpha1.TenantConnection{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: testNamespace},
-		Spec: remotev1alpha1.TenantConnectionSpec{
-			TenantRef:           corev1.LocalObjectReference{Name: "unused-tenant"},
-			KubeconfigSecretRef: &corev1.LocalObjectReference{Name: kubeconfigSecretName},
-		},
-	}
-	require.NoError(t, e.cl.Create(ctx, tenantConn))
-
+func waitForPhase(t *testing.T, e *env, name, phase string) {
+	t.Helper()
 	wait.Until(t, func() bool {
 		cur := &remotev1alpha1.TenantConnection{}
-		if err := e.cl.Get(ctx, ctrlruntimeclient.ObjectKey{Name: name, Namespace: testNamespace}, cur); err != nil {
+		if err := e.cl.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: name, Namespace: testNamespace}, cur); err != nil {
 			return false
 		}
-		return cur.Status.Phase == remotev1alpha1.TenantConnectionPhaseRevoked
-	}, defaultTestTimeout, defaultTickInterval, "TenantConnection with expired SA token should go Revoked")
+		return cur.Status.Phase == phase
+	}, defaultTestTimeout, defaultTickInterval, "TenantConnection %s should be %s", name, phase)
 }
 
 // saJWT returns an unsigned JWT whose "sub" is the ServiceAccount
@@ -106,7 +134,6 @@ func testTenantConnectionRenewsExpiringToken(t *testing.T, e *env) {
 	ctx := t.Context()
 	const saName = "renewer"
 	const tenantConnName = "test-tenantconn-renew"
-	kubeconfigSecretName := tenantConnName + "-kubeconfig"
 
 	// SA + Role + RoleBinding granting self-TokenRequest.
 	require.NoError(t, e.cl.Create(ctx, &corev1.ServiceAccount{
@@ -139,21 +166,10 @@ func testTenantConnectionRenewsExpiringToken(t *testing.T, e *env) {
 	firstToken := tr.Status.Token
 	require.NotEmpty(t, firstToken)
 
-	// Kubeconfig points at the kcp workspace with that token.
+	// Kubeconfig points at the kcp workspace with that token. The
+	// reconciler creates the TenantConnection from the Secret and renews.
 	kubeconfig := kubeconfigForKcp(t, e.adminCfg, firstToken)
-	require.NoError(t, e.cl.Create(ctx, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: kubeconfigSecretName, Namespace: testNamespace},
-		Data:       map[string][]byte{"kubeconfig": kubeconfig},
-	}))
-
-	// TenantConnection referencing the kubeconfig Secret kicks the reconciler.
-	require.NoError(t, e.cl.Create(ctx, &remotev1alpha1.TenantConnection{
-		ObjectMeta: metav1.ObjectMeta{Name: tenantConnName, Namespace: testNamespace},
-		Spec: remotev1alpha1.TenantConnectionSpec{
-			TenantRef:           corev1.LocalObjectReference{Name: "unused-tenant"},
-			KubeconfigSecretRef: &corev1.LocalObjectReference{Name: kubeconfigSecretName},
-		},
-	}))
+	kubeconfigSecretName := createKubeconfigSecret(t, e, "test-renew-tenant", tenantConnName, kubeconfig)
 
 	// The Secret's kubeconfig token should flip to a fresh one.
 	wait.Until(t, func() bool {
@@ -204,8 +220,8 @@ func kubeconfigForKcp(t *testing.T, cfg *rest.Config, token string) []byte {
 // the current-context's token to decide whether to renew.
 func kubeconfigYAML(t *testing.T, token string) []byte {
 	t.Helper()
-	// Dummy server is fine: the reconciler's Revoked branch returns
-	// before calling TokenRequest.
+	// Dummy server is fine: the reconciler calls TokenRequest only for
+	// tokens close to expiry, and expired ones are marked Revoked first.
 	raw := []byte(`apiVersion: v1
 kind: Config
 clusters:

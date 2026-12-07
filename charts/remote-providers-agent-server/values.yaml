@@ -14,10 +14,10 @@ image:
   # -- Image digest (when set, overrides tag: registry/repository@digest).
   digest: ""
 
-# -- Optional URL path prefix under which /versions and /vN/connect are
+# -- Optional URL path prefix under which /versions and /vN/connections are
 # mounted. Leave empty for root. Use when fronting the server with an
 # ingress that preserves a prefix on the request path (e.g.
-# "/platform-mesh" to serve at https://host/platform-mesh/{versions,v1/connect}).
+# "/platform-mesh" to serve at https://host/platform-mesh/{versions,v1/connections/...}).
 pathPrefix: ""
 
 # -- Port the /connect listener binds to inside the Pod. Exposed

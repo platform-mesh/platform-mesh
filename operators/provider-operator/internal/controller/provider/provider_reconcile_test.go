@@ -127,9 +127,9 @@ func newFixture(t *testing.T) *fixture {
 		testWorkspacePath: f.workspace,
 	}
 	opts := Options{
-		ProvidersWorkspace:  DefaultProvidersWorkspace,
-		FrontProxyURL: testServerURL,
-		TokenExpiration:     testTokenLifetime,
+		ProvidersWorkspace: DefaultProvidersWorkspace,
+		FrontProxyURL:      testServerURL,
+		TokenExpiration:    testTokenLifetime,
 	}
 	f.controller = &Controller{opts: opts, reconcilers: newReconcilers(kcpClient, opts, f.minter.mint, now)}
 	return f
@@ -138,9 +138,9 @@ func newFixture(t *testing.T) *fixture {
 func newProvider() *pmprovidersv1alpha1.Provider {
 	return &pmprovidersv1alpha1.Provider{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:        testProvider,
-			Generation:  3,
-			Finalizers:  []string{finalizer},
+			Name:       testProvider,
+			Generation: 3,
+			Finalizers: []string{finalizer},
 		},
 	}
 }

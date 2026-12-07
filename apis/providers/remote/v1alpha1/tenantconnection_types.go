@@ -28,17 +28,33 @@ const (
 	TenantConnectionPhaseActive = "Active"
 
 	// TenantConnectionPhaseRevoked means the current SA token has expired
-	// and cannot be renewed (PM-side revocation, workspace deletion, etc.).
-	// Reconcilers stop acting on Revoked TenantConnections — the
-	// kubeconfig Secret is not updated and no further renewal is
-	// attempted. Revoked is a terminal state in v1alpha1.
+	// and cannot be renewed (PM-side revocation, workspace deletion, the
+	// agent being down past the token's expiry, etc.). No renewal is
+	// attempted. The TenantConnection becomes Active again when PM
+	// delivers a fresh kubeconfig for the same Connection.
 	TenantConnectionPhaseRevoked = "Revoked"
+)
+
+// Labels the remote providers agent sets on the objects it writes.
+const (
+	// KubeconfigLabelKey marks every kubeconfig Secret the remote
+	// providers agent writes. Clients can filter by it. Its value is
+	// "true".
+	KubeconfigLabelKey = "remote.providers.platform-mesh.io/kubeconfig"
+
+	// TenantLabelKey is set on kubeconfig Secrets and TenantConnections.
+	// Its value is the name of the owning Tenant.
+	TenantLabelKey = "remote.providers.platform-mesh.io/tenant"
+
+	// TenantConnectionLabelKey is set on kubeconfig Secrets. Its value is
+	// the name of the TenantConnection the Secret belongs to.
+	TenantConnectionLabelKey = "remote.providers.platform-mesh.io/tenant-connection"
 )
 
 // TenantConnectionSpec defines the desired state of a TenantConnection.
 type TenantConnectionSpec struct {
 	// tenantRef references the Tenant, in the same namespace, that
-	// admitted the /connect handshake that produced this TenantConnection.
+	// admitted the handshake that produced this TenantConnection.
 	// +required
 	TenantRef corev1.LocalObjectReference `json:"tenantRef"`
 
@@ -83,10 +99,17 @@ type TenantConnectionStatus struct {
 // +kubebuilder:printcolumn:JSONPath=".status.phase",name="Phase",type=string
 // +kubebuilder:printcolumn:JSONPath=".metadata.creationTimestamp",name="Age",type=date
 
-// TenantConnection is the ongoing binding to one PM instance workspace,
-// created by the remote providers agent on a successful /connect
-// handshake against a Tenant. It references the delivered kubeconfig
-// Secret, which the remote providers agent then owns and maintains.
+// TenantConnection is the ongoing binding to one PM-side Connection.
+// A successful handshake against a Tenant writes the kubeconfig Secret;
+// the remote providers agent then creates the TenantConnection from it,
+// keeps the Secret's SA token renewed, and deletes the TenantConnection
+// when PM removes the Connection.
+//
+// Deleting a TenantConnection or its kubeconfig Secret only resets it:
+// the TenantConnection is recreated from the Secret, and the Secret by
+// PM's next delivery. To cut a customer off, delete its Tenant, which removes
+// the registration token PM authenticates with, and with it all of the
+// Tenant's TenantConnections and kubeconfig Secrets.
 type TenantConnection struct {
 	metav1.TypeMeta `json:",inline"`
 

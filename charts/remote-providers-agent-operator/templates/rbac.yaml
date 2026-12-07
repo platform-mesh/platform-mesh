@@ -10,9 +10,11 @@ rules:
   - apiGroups: ["remote.providers.platform-mesh.io"]
     resources: ["tenants/status"]
     verbs: ["get", "update", "patch"]
+  # TenantConnections are created from, and deleted after, the kubeconfig
+  # Secrets remote-providers-agent-server writes.
   - apiGroups: ["remote.providers.platform-mesh.io"]
     resources: ["tenantconnections"]
-    verbs: ["get", "list", "watch", "update", "patch"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: ["remote.providers.platform-mesh.io"]
     resources: ["tenantconnections/status"]
     verbs: ["get", "update", "patch"]

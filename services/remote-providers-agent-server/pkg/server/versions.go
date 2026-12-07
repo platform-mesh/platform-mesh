@@ -26,7 +26,7 @@ import (
 // VersionsHandler serves the unauthenticated /versions probe. PM's
 // provider-operator GETs this to discover which handshake versions this
 // server accepts and pick the highest mutually-supported one before
-// posting to /vN/connect.
+// calling /vN/connections.
 func VersionsHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {

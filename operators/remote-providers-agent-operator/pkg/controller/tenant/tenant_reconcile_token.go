@@ -23,9 +23,9 @@ import (
 	"fmt"
 	"strings"
 
+	remotev1alpha1 "go.platform-mesh.io/apis/providers/remote/v1alpha1"
 	"go.platform-mesh.io/golang-commons/logger"
 	agentclient "go.platform-mesh.io/remote-providers-agent-server/client"
-	remotev1alpha1 "go.platform-mesh.io/apis/providers/remote/v1alpha1"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"

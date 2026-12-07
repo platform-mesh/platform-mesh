@@ -14,8 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package server implements the remote providers agent's /connect HTTP
-// handlers.
+// Package server implements the remote providers agent's connection
+// HTTP handlers.
 package server
 
 import (
@@ -23,13 +23,16 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	remotev1alpha1 "go.platform-mesh.io/apis/providers/remote/v1alpha1"
+	pmmws "go.platform-mesh.io/golang-commons/middleware"
 	agentclient "go.platform-mesh.io/remote-providers-agent-server/client"
 	agentclientv1 "go.platform-mesh.io/remote-providers-agent-server/client/v1"
 
@@ -40,33 +43,43 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
+	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
 const kubeconfigSecretKey = "kubeconfig"
 
-// KubeconfigLabelKey is the label key applied on every kubeconfig Secret we write.
-// Clients can filter by this. Value is set to just "true" - not used.
-const KubeconfigLabelKey = "remote.providers.platform-mesh.io/kubeconfig"
-
-// TenantLabelKey is the label key we write on every TenantConnection.
-// Its value is the name of this TenantConnection's parent Tenant.
-const TenantLabelKey = "remote.providers.platform-mesh.io/tenant"
+// ConnectionIDPathValue is the name of the path wildcard the mux binds
+// the connection ID to, e.g. "PUT /v1/connections/{connectionID}".
+const ConnectionIDPathValue = "connectionID"
 
 // maxRequestBodyBytes caps the handshake request body.
 //
 // The actual payload carries only the URL, a PEM CA bundle, and a k8s SA token.
 const maxRequestBodyBytes = 64 << 10
 
-// Handler serves POST /v1/connect on the remote provider's cluster. The
-// caller (PM's provider-operator) presents a Bearer JWT signed with the
-// HMAC key of some Tenant on this cluster, plus a body containing the
-// kubeconfig to deliver. On a verified handshake the Handler creates or
-// updates the TenantConnection for the body's connectionID and writes the
-// kubeconfig into a Secret owned by that TenantConnection, then responds
-// 200 with an empty body. Retries and re-handshakes for the same
-// connectionID land on the same TenantConnection.
+// maxConnectionIDLength bounds the connection ID taken from the path. PM
+// sends a Connection UID (36 characters).
+const maxConnectionIDLength = 253
+
+var errUnknownTenant = errors.New("no Tenant for tokenID")
+
+// Handler serves PUT and DELETE on /v1/connections/{connectionID} on the
+// remote provider's cluster. The caller (PM's provider-operator)
+// presents a Bearer JWT signed with the HMAC key of some Tenant on this
+// cluster and bound to the request's method, path and body.
+//
+// PUT writes the delivered kubeconfig into the Secret for that
+// connection ID; DELETE removes the Secret. Both are idempotent and are
+// a single write, so a failed request leaves nothing behind that a retry
+// would not fix. The remote providers agent operator creates, maintains
+// and deletes the TenantConnection based on that Secret.
+//
+// Errors are answered with an agentclientv1.ErrorResponse. Everything
+// the caller must not learn goes to the logs and, once the request is
+// attributed to a Tenant, to that Tenant's Events, so a provider can
+// debug a failing onboarding with `kubectl describe tenant`.
 //
 // This type is a plain http.Handler. TLS termination, listen address,
 // timeouts, and connection caps live in cmd.
@@ -74,102 +87,229 @@ type Handler struct {
 	Client      client.Client
 	Scheme      *runtime.Scheme
 	ReplayCache *agentclient.ReplayCache
+	// Recorder records Events on the Tenant a request is attributed to.
+	// Optional.
+	Recorder events.EventRecorder
 }
 
+// Event reasons recorded on the Tenant.
+const (
+	eventReasonDelivered        = "Delivered"
+	eventReasonDeleted          = "Deleted"
+	eventReasonDeliveryRejected = "DeliveryRejected"
+	eventReasonDeliveryFailed   = "DeliveryFailed"
+)
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
+	requestID := pmmws.GetRequestId(r.Context())
+	if requestID != "" {
+		w.Header().Set(agentclientv1.RequestIDHeader, requestID)
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBodyBytes))
+	connectionID := r.PathValue(ConnectionIDPathValue)
+	log := logFromRequest(r).ChildLogger("connectionID", connectionID)
+
+	tenant, err := h.serve(w, r, connectionID)
+	if tenant != nil {
+		log = log.ChildLogger("tenant", tenant.Name)
+		h.recordEvent(tenant, r.Method, connectionID, requestID, err)
+	}
 	if err != nil {
-		http.Error(w, "read body", http.StatusBadRequest)
+		writeError(w, log, requestID, err)
 		return
 	}
-	jwt, err := parseBearer(r.Header.Get("Authorization"))
-	if err != nil {
-		writeError(w, logFromRequest(r), err)
-		return
-	}
-	handshake, err := h.doHandshake(r.Context(), jwt, body)
-	if err != nil {
-		writeError(w, logFromRequest(r), err)
-		return
-	}
-	if err := h.doCommit(r.Context(), handshake); err != nil {
-		writeError(w, logFromRequest(r), err)
-		return
-	}
+	log.Info().Str("method", r.Method).Msg("request served")
 	w.WriteHeader(http.StatusOK)
 }
 
-type validatedHandshake struct {
-	tenant  *remotev1alpha1.Tenant
-	payload *agentclientv1.HandshakeRequest
-}
-
-func (h *Handler) doHandshake(ctx context.Context, jwt string, body []byte) (*validatedHandshake, error) {
-	tenant, err := h.verifyCredential(ctx, jwt, body)
+// serve authenticates and handles the request. It returns the Tenant the
+// request is attributed to (once the token resolves to one, even if the
+// request then fails), so the caller can record an Event on it.
+func (h *Handler) serve(w http.ResponseWriter, r *http.Request, connectionID string) (*remotev1alpha1.Tenant, error) {
+	if connectionID == "" || len(connectionID) > maxConnectionIDLength {
+		return nil, httpErr(http.StatusBadRequest, agentclientv1.ReasonInvalidRequest, fmt.Errorf("invalid connection ID"))
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBodyBytes))
+	if err != nil {
+		return nil, httpErr(http.StatusBadRequest, agentclientv1.ReasonInvalidRequest, fmt.Errorf("read body: %w", err))
+	}
+	jwt, err := parseBearer(r.Header.Get("Authorization"))
 	if err != nil {
 		return nil, err
 	}
-	payload, err := decodePayload(body)
+
+	// Call credentials are bound to the protocol path, without whatever
+	// prefix the server is mounted under.
+	path := agentclient.ConnectionPath(agentclient.V1, connectionID)
+	tenant, err := h.authenticate(r.Context(), jwt, r.Method, path, body)
 	if err != nil {
-		return nil, err
+		return tenant, err
 	}
-	return &validatedHandshake{tenant: tenant, payload: payload}, nil
+
+	switch r.Method {
+	case http.MethodPut:
+		err = h.putConnection(r.Context(), tenant, connectionID, body)
+	case http.MethodDelete:
+		err = h.deleteConnection(r.Context(), tenant, connectionID)
+	default:
+		err = httpErr(http.StatusMethodNotAllowed, agentclientv1.ReasonInvalidRequest, fmt.Errorf("method %s not allowed", r.Method))
+	}
+	return tenant, err
 }
 
-func (h *Handler) verifyCredential(ctx context.Context, jwt string, body []byte) (*remotev1alpha1.Tenant, error) {
-	// Read sub from the token to resolve which Secret this handshake is for.
+// authenticate resolves the call credential's tokenID to a Tenant and
+// verifies the credential against it. The Tenant is returned as soon as
+// it is resolved, also when verification then fails.
+func (h *Handler) authenticate(ctx context.Context, jwt, method, path string, body []byte) (*remotev1alpha1.Tenant, error) {
+	// Read sub from the token to resolve which Secret this request is for.
 	// We don't trust it yet, so all the code below, up until Verify(), treats it as such.
 	pre, err := agentclient.ParseUnverified(jwt)
 	if err != nil {
-		return nil, httpErr(http.StatusForbidden, publicInvalidCredential, fmt.Errorf("parse credential: %w", err))
+		return nil, httpErr(http.StatusForbidden, agentclientv1.ReasonInvalidCredential, fmt.Errorf("parse credential: %w", err))
 	}
 
 	secret, err := h.findSecretByTokenID(ctx, pre.Subject)
-	if err != nil {
-		return nil, httpErr(http.StatusForbidden, publicInvalidCredential, err)
+	if errors.Is(err, errUnknownTenant) {
+		return nil, httpErr(http.StatusForbidden, agentclientv1.ReasonUnknownToken, fmt.Errorf("tokenID %q: %w", pre.Subject, err))
 	}
-
-	hmacSecret, err := extractHMACSecret(secret)
 	if err != nil {
-		return nil, httpErr(http.StatusForbidden, publicInvalidCredential, err)
-	}
-
-	claims, err := agentclient.Verify(hmacSecret, jwt, body, 0)
-	if err != nil {
-		return nil, httpErr(http.StatusForbidden, publicInvalidCredential, fmt.Errorf("verify: %w", err))
-	}
-	if h.ReplayCache != nil && !h.ReplayCache.AdmitIfNew(claims.Subject, claims.ID, claims.ExpiresAt.Time) {
-		return nil, httpErr(http.StatusForbidden, publicInvalidCredential, fmt.Errorf("replay for sub=%s jti=%s", claims.Subject, claims.ID))
+		return nil, httpErr(http.StatusInternalServerError, agentclientv1.ReasonInternalError, fmt.Errorf("tokenID %q: %w", pre.Subject, err))
 	}
 
 	tenant, err := h.getTenantBySecret(ctx, secret)
 	if err != nil {
-		return nil, httpErr(http.StatusForbidden, publicInvalidCredential, err)
+		return nil, err
 	}
 
+	hmacSecret, err := extractHMACSecret(secret)
+	if err != nil {
+		return tenant, httpErr(http.StatusInternalServerError, agentclientv1.ReasonInternalError, err)
+	}
+
+	claims, err := agentclient.Verify(hmacSecret, jwt, method, path, body, 0)
+	if errors.Is(err, agentclient.ErrCredExpired) {
+		return tenant, httpErr(http.StatusForbidden, agentclientv1.ReasonCredentialExpired, describeValidity(pre))
+	}
+	if err != nil {
+		return tenant, httpErr(http.StatusForbidden, agentclientv1.ReasonInvalidCredential, fmt.Errorf("verify: %w", err))
+	}
+	if h.ReplayCache != nil && !h.ReplayCache.AdmitIfNew(claims.Subject, claims.ID, claims.ExpiresAt.Time) {
+		return tenant, httpErr(http.StatusForbidden, agentclientv1.ReasonInvalidCredential, fmt.Errorf("replayed credential jti=%s", claims.ID))
+	}
 	return tenant, nil
 }
 
-// doCommit is not atomic, but it is idempotent per connectionID: every
-// write targets names derived from it, so a failed commit is completed
-// by the caller's next retry instead of leaving a partial object behind.
-func (h *Handler) doCommit(ctx context.Context, handshake *validatedHandshake) error {
-	tenantConnName := buildTenantConnectionName(handshake.tenant.Name, handshake.payload.ConnectionID)
-	kubeconfigSecretName := tenantConnName + "-kubeconfig"
+// describeValidity explains an expired call credential in terms of this
+// server's clock, so a provider can spot clock skew.
+func describeValidity(claims agentclient.CallClaims) error {
+	now := time.Now()
+	var parts []string
+	if claims.IssuedAt != nil {
+		parts = append(parts, "issued "+relative(claims.IssuedAt.Sub(now)))
+	}
+	if claims.ExpiresAt != nil {
+		parts = append(parts, "expiring "+relative(claims.ExpiresAt.Sub(now)))
+	}
+	return fmt.Errorf("call credential %s, relative to this server's clock (allowed skew %s)",
+		strings.Join(parts, ", "), agentclient.DefaultCallCredentialSkew)
+}
 
-	tenantConn, err := h.ensureTenantConnection(ctx, handshake.tenant, tenantConnName, kubeconfigSecretName)
+func relative(d time.Duration) string {
+	d = d.Round(time.Second)
+	if d < 0 {
+		return (-d).String() + " ago"
+	}
+	return d.String() + " in the future"
+}
+
+// recordEvent records the outcome of a request on its Tenant.
+func (h *Handler) recordEvent(tenant *remotev1alpha1.Tenant, method, connectionID, requestID string, err error) {
+	if h.Recorder == nil {
+		return
+	}
+	action := "Deliver"
+	reason := eventReasonDelivered
+	if method == http.MethodDelete {
+		action = "Delete"
+		reason = eventReasonDeleted
+	}
+	if err == nil {
+		h.Recorder.Eventf(tenant, nil, corev1.EventTypeNormal, reason, action,
+			"Connection %q: %s succeeded; request-id %s", connectionID, strings.ToLower(action), requestID)
+		return
+	}
+	he := asHTTPError(err)
+	reason = eventReasonDeliveryRejected
+	if he.code >= http.StatusInternalServerError {
+		reason = eventReasonDeliveryFailed
+	}
+	h.Recorder.Eventf(tenant, nil, corev1.EventTypeWarning, reason, action,
+		"Connection %q: %s; request-id %s", connectionID, he.Error(), requestID)
+}
+
+// putConnection writes the delivered kubeconfig into the connection's
+// Secret, creating it if needed.
+func (h *Handler) putConnection(ctx context.Context, tenant *remotev1alpha1.Tenant, connectionID string, body []byte) error {
+	payload, err := decodePayload(body)
 	if err != nil {
-		return httpErr(http.StatusInternalServerError, publicInternalError, err)
+		return err
 	}
-	if err := h.writeKubeconfigSecret(ctx, tenantConn, kubeconfigSecretName, handshake.tenant.Namespace, handshake.payload); err != nil {
-		return httpErr(http.StatusInternalServerError, publicInternalError, err)
+	kubeconfigBytes, err := buildKubeconfig(payload)
+	if err != nil {
+		return httpErr(http.StatusInternalServerError, agentclientv1.ReasonInternalError, fmt.Errorf("build kubeconfig: %w", err))
 	}
-	if err := h.markTenantConnectionActive(ctx, tenantConn); err != nil {
-		return httpErr(http.StatusInternalServerError, publicInternalError, err)
+
+	tenantConnName := buildTenantConnectionName(tenant.Name, connectionID)
+	kcSecret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name:      kubeconfigSecretName(tenantConnName),
+		Namespace: tenant.Namespace,
+	}}
+	if _, err := controllerutil.CreateOrUpdate(ctx, h.Client, kcSecret, func() error {
+		if !kcSecret.CreationTimestamp.IsZero() && kcSecret.Labels[remotev1alpha1.TenantLabelKey] != tenant.Name {
+			return fmt.Errorf("Secret %q belongs to Tenant %q, not %q", kcSecret.Name, kcSecret.Labels[remotev1alpha1.TenantLabelKey], tenant.Name)
+		}
+		// Owned by the Tenant, so deleting the Tenant (offboarding)
+		// removes it.
+		if err := controllerutil.SetControllerReference(tenant, kcSecret, h.Scheme); err != nil {
+			return err
+		}
+		if kcSecret.Labels == nil {
+			kcSecret.Labels = map[string]string{}
+		}
+		kcSecret.Labels[remotev1alpha1.KubeconfigLabelKey] = "true"
+		kcSecret.Labels[remotev1alpha1.TenantLabelKey] = tenant.Name
+		kcSecret.Labels[remotev1alpha1.TenantConnectionLabelKey] = tenantConnName
+		if kcSecret.Data == nil {
+			kcSecret.Data = map[string][]byte{}
+		}
+		kcSecret.Data[kubeconfigSecretKey] = kubeconfigBytes
+		return nil
+	}); err != nil {
+		return httpErr(http.StatusInternalServerError, agentclientv1.ReasonInternalError, fmt.Errorf("upsert kubeconfig Secret %q: %w", kcSecret.Name, err))
+	}
+	return nil
+}
+
+// deleteConnection removes the connection's Secret. A missing Secret is
+// success, so retries and DELETEs for never-delivered connections are
+// fine.
+func (h *Handler) deleteConnection(ctx context.Context, tenant *remotev1alpha1.Tenant, connectionID string) error {
+	kcSecret := &corev1.Secret{}
+	key := types.NamespacedName{
+		Name:      kubeconfigSecretName(buildTenantConnectionName(tenant.Name, connectionID)),
+		Namespace: tenant.Namespace,
+	}
+	if err := h.Client.Get(ctx, key, kcSecret); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		return httpErr(http.StatusInternalServerError, agentclientv1.ReasonInternalError, fmt.Errorf("get kubeconfig Secret %q: %w", key.Name, err))
+	}
+	if kcSecret.Labels[remotev1alpha1.TenantLabelKey] != tenant.Name {
+		return httpErr(http.StatusInternalServerError, agentclientv1.ReasonInternalError,
+			fmt.Errorf("Secret %q belongs to Tenant %q, not %q", key.Name, kcSecret.Labels[remotev1alpha1.TenantLabelKey], tenant.Name))
+	}
+	if err := h.Client.Delete(ctx, kcSecret, client.Preconditions{UID: &kcSecret.UID}); client.IgnoreNotFound(err) != nil {
+		return httpErr(http.StatusInternalServerError, agentclientv1.ReasonInternalError, fmt.Errorf("delete kubeconfig Secret %q: %w", key.Name, err))
 	}
 	return nil
 }
@@ -182,10 +322,14 @@ func buildTenantConnectionName(tenantName, connectionID string) string {
 	return tenantName + "-" + hex.EncodeToString(sum[:5])
 }
 
+func kubeconfigSecretName(tenantConnName string) string {
+	return tenantConnName + "-kubeconfig"
+}
+
 func parseBearer(auth string) (string, error) {
 	const prefix = "Bearer "
 	if len(auth) <= len(prefix) || auth[:len(prefix)] != prefix {
-		return "", httpErr(http.StatusForbidden, publicForbidden, fmt.Errorf("missing Bearer credential"))
+		return "", httpErr(http.StatusForbidden, agentclientv1.ReasonInvalidCredential, fmt.Errorf("missing Bearer credential"))
 	}
 	return auth[len(prefix):], nil
 }
@@ -193,23 +337,23 @@ func parseBearer(auth string) (string, error) {
 func decodePayload(body []byte) (*agentclientv1.HandshakeRequest, error) {
 	var payload agentclientv1.HandshakeRequest
 	if err := json.Unmarshal(body, &payload); err != nil {
-		return nil, httpErr(http.StatusForbidden, publicInvalidCredential, fmt.Errorf("parse body: %w", err))
+		return nil, httpErr(http.StatusBadRequest, agentclientv1.ReasonInvalidRequest, fmt.Errorf("parse body: %w", err))
 	}
-	if payload.ConnectionID == "" || payload.KcpURL == "" || payload.SAToken == "" {
-		return nil, httpErr(http.StatusForbidden, publicInvalidCredential, fmt.Errorf("body missing connectionID, kcpURL or saToken"))
+	if payload.KcpURL == "" || payload.SAToken == "" {
+		return nil, httpErr(http.StatusBadRequest, agentclientv1.ReasonInvalidRequest, fmt.Errorf("body missing kcpURL or saToken"))
 	}
 	u, err := url.Parse(payload.KcpURL)
 	if err != nil {
-		return nil, httpErr(http.StatusForbidden, publicInvalidCredential, fmt.Errorf("parse kcpURL: %w", err))
+		return nil, httpErr(http.StatusBadRequest, agentclientv1.ReasonInvalidRequest, fmt.Errorf("parse kcpURL: %w", err))
 	}
 	if u.Scheme != "https" {
-		return nil, httpErr(http.StatusForbidden, publicInvalidCredential, fmt.Errorf("kcpURL scheme must be https, got %q", u.Scheme))
+		return nil, httpErr(http.StatusBadRequest, agentclientv1.ReasonInvalidRequest, fmt.Errorf("kcpURL scheme must be https, got %q", u.Scheme))
 	}
 	if u.Host == "" {
-		return nil, httpErr(http.StatusForbidden, publicInvalidCredential, fmt.Errorf("kcpURL missing host"))
+		return nil, httpErr(http.StatusBadRequest, agentclientv1.ReasonInvalidRequest, fmt.Errorf("kcpURL missing host"))
 	}
 	if !strings.HasPrefix(u.Path, "/clusters/") {
-		return nil, httpErr(http.StatusForbidden, publicInvalidCredential, fmt.Errorf("kcpURL missing cluster name"))
+		return nil, httpErr(http.StatusBadRequest, agentclientv1.ReasonInvalidRequest, fmt.Errorf("kcpURL missing cluster name"))
 	}
 	return &payload, nil
 }
@@ -225,7 +369,7 @@ func (h *Handler) findSecretByTokenID(ctx context.Context, tokenID string) (*cor
 	}
 	switch len(list.Items) {
 	case 0:
-		return nil, fmt.Errorf("UnknownTenant")
+		return nil, errUnknownTenant
 	case 1:
 		return &list.Items[0], nil
 	default:
@@ -233,14 +377,24 @@ func (h *Handler) findSecretByTokenID(ctx context.Context, tokenID string) (*cor
 	}
 }
 
+// getTenantBySecret returns the Tenant owning the registration token
+// Secret. A Tenant that is gone or being deleted is offboarded, so the
+// token counts as unknown.
 func (h *Handler) getTenantBySecret(ctx context.Context, secret *corev1.Secret) (*remotev1alpha1.Tenant, error) {
 	ownerRef := metav1.GetControllerOf(secret)
 	if ownerRef == nil || ownerRef.Kind != "Tenant" {
-		return nil, fmt.Errorf("Secret %q has no Tenant controller owner", secret.Name)
+		return nil, httpErr(http.StatusInternalServerError, agentclientv1.ReasonInternalError,
+			fmt.Errorf("Secret %q has no Tenant controller owner", secret.Name))
 	}
 	tenant := &remotev1alpha1.Tenant{}
 	if err := h.Client.Get(ctx, types.NamespacedName{Name: ownerRef.Name, Namespace: secret.Namespace}, tenant); err != nil {
-		return nil, fmt.Errorf("get Tenant %q: %w", ownerRef.Name, err)
+		if apierrors.IsNotFound(err) {
+			return nil, httpErr(http.StatusForbidden, agentclientv1.ReasonUnknownToken, fmt.Errorf("Tenant %q is gone", ownerRef.Name))
+		}
+		return nil, httpErr(http.StatusInternalServerError, agentclientv1.ReasonInternalError, fmt.Errorf("get Tenant %q: %w", ownerRef.Name, err))
+	}
+	if !tenant.DeletionTimestamp.IsZero() {
+		return nil, httpErr(http.StatusForbidden, agentclientv1.ReasonUnknownToken, fmt.Errorf("Tenant %q is being deleted", tenant.Name))
 	}
 	return tenant, nil
 }
@@ -257,79 +411,6 @@ func extractHMACSecret(secret *corev1.Secret) ([]byte, error) {
 		return nil, fmt.Errorf("Secret %q does not parse: %w", secret.Name, err)
 	}
 	return parsedToken.Secret, nil
-}
-
-// ensureTenantConnection creates the TenantConnection, or returns the
-// existing one (with its resourceVersion, so the status update that
-// follows is accepted) when a previous handshake already created it.
-func (h *Handler) ensureTenantConnection(ctx context.Context, tenant *remotev1alpha1.Tenant, tenantConnName, kubeconfigSecretName string) (*remotev1alpha1.TenantConnection, error) {
-	tenantConn := &remotev1alpha1.TenantConnection{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      tenantConnName,
-			Namespace: tenant.Namespace,
-			Labels:    map[string]string{TenantLabelKey: tenant.Name},
-		},
-		Spec: remotev1alpha1.TenantConnectionSpec{
-			TenantRef:           corev1.LocalObjectReference{Name: tenant.Name},
-			KubeconfigSecretRef: &corev1.LocalObjectReference{Name: kubeconfigSecretName},
-		},
-	}
-	if err := controllerutil.SetOwnerReference(tenant, tenantConn, h.Scheme); err != nil {
-		return nil, fmt.Errorf("set owner reference on TenantConnection %q: %w", tenantConnName, err)
-	}
-	err := h.Client.Create(ctx, tenantConn)
-	if err == nil {
-		return tenantConn, nil
-	}
-	if !apierrors.IsAlreadyExists(err) {
-		return nil, fmt.Errorf("create TenantConnection %q: %w", tenantConnName, err)
-	}
-
-	existing := &remotev1alpha1.TenantConnection{}
-	if err := h.Client.Get(ctx, client.ObjectKeyFromObject(tenantConn), existing); err != nil {
-		return nil, fmt.Errorf("get existing TenantConnection %q: %w", tenantConnName, err)
-	}
-	// Guard against a name collision with another Tenant's TenantConnection.
-	if existing.Spec.TenantRef.Name != tenant.Name {
-		return nil, fmt.Errorf("TenantConnection %q belongs to Tenant %q, not %q", tenantConnName, existing.Spec.TenantRef.Name, tenant.Name)
-	}
-	return existing, nil
-}
-
-func (h *Handler) writeKubeconfigSecret(ctx context.Context, tenantConn *remotev1alpha1.TenantConnection, name, namespace string, payload *agentclientv1.HandshakeRequest) error {
-	kubeconfigBytes, err := buildKubeconfig(payload)
-	if err != nil {
-		return fmt.Errorf("build kubeconfig: %w", err)
-	}
-
-	kcSecret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}}
-	if _, err := controllerutil.CreateOrUpdate(ctx, h.Client, kcSecret, func() error {
-		if err := controllerutil.SetControllerReference(tenantConn, kcSecret, h.Scheme); err != nil {
-			return err
-		}
-		if kcSecret.Labels == nil {
-			kcSecret.Labels = map[string]string{}
-		}
-		kcSecret.Labels[KubeconfigLabelKey] = "true"
-		if kcSecret.Data == nil {
-			kcSecret.Data = map[string][]byte{}
-		}
-		kcSecret.Data[kubeconfigSecretKey] = kubeconfigBytes
-		return nil
-	}); err != nil {
-		return fmt.Errorf("upsert kubeconfig Secret %q: %w", name, err)
-	}
-	return nil
-}
-
-func (h *Handler) markTenantConnectionActive(ctx context.Context, tenantConn *remotev1alpha1.TenantConnection) error {
-	tenantConn.Status.Phase = remotev1alpha1.TenantConnectionPhaseActive
-	now := metav1.Now()
-	tenantConn.Status.LastRefreshed = &now
-	if err := h.Client.Status().Update(ctx, tenantConn); err != nil {
-		return fmt.Errorf("update TenantConnection.status for %q: %w", tenantConn.Name, err)
-	}
-	return nil
 }
 
 func buildKubeconfig(payload *agentclientv1.HandshakeRequest) ([]byte, error) {

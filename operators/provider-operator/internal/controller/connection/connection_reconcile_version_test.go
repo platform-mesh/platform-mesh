@@ -42,7 +42,7 @@ func TestVersion_CacheHit_SkipsProbe(t *testing.T) {
 	cache.set(srv.URL, agentclient.V1)
 	v := &versionReconciler{verCache: cache}
 
-	picked, _, done, err := v.reconcile(testCtx(t),srv.Client(), fx.conn)
+	picked, _, done, err := v.reconcile(testCtx(t), srv.Client(), fx.conn)
 	if err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
@@ -69,7 +69,7 @@ func TestVersion_ProbeSucceeds_PicksAndCaches(t *testing.T) {
 	cache := newVersionCache()
 	v := &versionReconciler{verCache: cache}
 
-	picked, _, done, err := v.reconcile(testCtx(t),srv.Client(), fx.conn)
+	picked, _, done, err := v.reconcile(testCtx(t), srv.Client(), fx.conn)
 	if err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
@@ -92,7 +92,7 @@ func TestVersion_ProbeFails_SetsUnreachable(t *testing.T) {
 	fx := newFixture(t, srv.URL)
 	v := &versionReconciler{verCache: newVersionCache()}
 
-	_, res, done, err := v.reconcile(testCtx(t),srv.Client(), fx.conn)
+	_, res, done, err := v.reconcile(testCtx(t), srv.Client(), fx.conn)
 	if err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
@@ -116,7 +116,7 @@ func TestVersion_NoOverlap_SetsUnsupported(t *testing.T) {
 	fx := newFixture(t, srv.URL)
 	v := &versionReconciler{verCache: newVersionCache()}
 
-	_, res, done, err := v.reconcile(testCtx(t),srv.Client(), fx.conn)
+	_, res, done, err := v.reconcile(testCtx(t), srv.Client(), fx.conn)
 	if err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}

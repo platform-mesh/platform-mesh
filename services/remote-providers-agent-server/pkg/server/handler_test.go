@@ -20,20 +20,26 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
 
 	remotev1alpha1 "go.platform-mesh.io/apis/providers/remote/v1alpha1"
+	pmmws "go.platform-mesh.io/golang-commons/middleware"
 	agentclient "go.platform-mesh.io/remote-providers-agent-server/client"
 	agentclientv1 "go.platform-mesh.io/remote-providers-agent-server/client/v1"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/clientcmd"
+	"k8s.io/client-go/tools/events"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -91,81 +97,157 @@ func newHandler(t *testing.T, ti testTenant) *Handler {
 	cl := fake.NewClientBuilder().
 		WithScheme(sch).
 		WithObjects(ti.tenant, ti.tokenSecr).
-		WithStatusSubresource(&remotev1alpha1.TenantConnection{}).
 		Build()
 	return &Handler{
 		Client:      cl,
 		Scheme:      sch,
 		ReplayCache: agentclient.NewReplayCache(0),
+		Recorder:    events.NewFakeRecorder(10),
 	}
 }
 
-func doPost(t *testing.T, srv *httptest.Server, jwt string, body []byte) *http.Response {
+// newServer mounts h the way cmd does, so PathValue is populated, behind
+// the request-ID middleware.
+func newServer(t *testing.T, h *Handler) *httptest.Server {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodPost, srv.URL+"/connect", bytes.NewReader(body))
+	pattern := agentclient.ConnectionsPath(agentclient.V1) + "{" + ConnectionIDPathValue + "}"
+	mux := http.NewServeMux()
+	mux.Handle(http.MethodPut+" "+pattern, h)
+	mux.Handle(http.MethodDelete+" "+pattern, h)
+	srv := httptest.NewServer(pmmws.SetRequestId()(mux))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// recordedEvents drains the Events the handler recorded so far.
+func recordedEvents(h *Handler) []string {
+	var out []string
+	ch := h.Recorder.(*events.FakeRecorder).Events
+	for {
+		select {
+		case e := <-ch:
+			out = append(out, e)
+		default:
+			return out
+		}
+	}
+}
+
+func payloadBody(t *testing.T, saToken string) []byte {
+	t.Helper()
+	b, err := json.Marshal(agentclientv1.HandshakeRequest{KcpURL: "https://kcp.pm.example/clusters/root", KcpCABundle: "ca-pem", SAToken: saToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func sign(t *testing.T, ti testTenant, method, connectionID string, body []byte) string {
+	t.Helper()
+	jwt, err := agentclient.SignCallCredential(ti.hmacSecret, ti.tokenID, method, agentclient.ConnectionPath(agentclient.V1, connectionID), body, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return jwt
+}
+
+// do sends the request and returns status code and body.
+func do(t *testing.T, srv *httptest.Server, method, connectionID, jwt string, body []byte) (int, string) {
+	t.Helper()
+	resp := doRaw(t, srv, method, connectionID, jwt, body, "")
+	respBody, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, strings.TrimSpace(string(respBody))
+}
+
+func doRaw(t *testing.T, srv *httptest.Server, method, connectionID, jwt string, body []byte, requestID string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(method, srv.URL+agentclient.ConnectionPath(agentclient.V1, connectionID), bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.Header.Set("Authorization", "Bearer "+jwt)
 	req.Header.Set("Content-Type", "application/json")
+	if requestID != "" {
+		req.Header.Set(agentclientv1.RequestIDHeader, requestID)
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { resp.Body.Close() })
 	return resp
 }
 
-func TestHandler_200_CreatesTenantConnectionAndKubeconfig(t *testing.T) {
+// decodeError asserts an ErrorResponse body and returns it.
+func decodeError(t *testing.T, resp *http.Response) agentclientv1.ErrorResponse {
+	t.Helper()
+	if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("Content-Type = %q, want application/json", ct)
+	}
+	var er agentclientv1.ErrorResponse
+	if err := json.NewDecoder(resp.Body).Decode(&er); err != nil {
+		t.Fatalf("decode ErrorResponse: %v", err)
+	}
+	return er
+}
+
+func put(t *testing.T, srv *httptest.Server, ti testTenant, connectionID, saToken string) (int, string) {
+	t.Helper()
+	body := payloadBody(t, saToken)
+	return do(t, srv, http.MethodPut, connectionID, sign(t, ti, http.MethodPut, connectionID, body), body)
+}
+
+func del(t *testing.T, srv *httptest.Server, ti testTenant, connectionID string) (int, string) {
+	t.Helper()
+	return do(t, srv, http.MethodDelete, connectionID, sign(t, ti, http.MethodDelete, connectionID, nil), nil)
+}
+
+func listKubeconfigSecrets(t *testing.T, h *Handler) []corev1.Secret {
+	t.Helper()
+	var list corev1.SecretList
+	if err := h.Client.List(context.Background(), &list, client.HasLabels{remotev1alpha1.KubeconfigLabelKey}); err != nil {
+		t.Fatalf("list Secrets: %v", err)
+	}
+	return list.Items
+}
+
+func kubeconfigToken(t *testing.T, s *corev1.Secret) string {
+	t.Helper()
+	cfg, err := clientcmd.Load(s.Data[kubeconfigSecretKey])
+	if err != nil {
+		t.Fatalf("parse kubeconfig: %v", err)
+	}
+	return cfg.AuthInfos["pm-sa"].Token
+}
+
+func TestPut_WritesOnlyTheKubeconfigSecret(t *testing.T) {
 	ti := newTenant(t)
 	h := newHandler(t, ti)
-	srv := httptest.NewServer(h)
-	defer srv.Close()
+	srv := newServer(t, h)
 
-	payload := agentclientv1.HandshakeRequest{
-		ConnectionID: "conn-uid",
-		KcpURL:      "https://kcp.pm.example/clusters/root",
-		KcpCABundle: "ca-pem",
-		SAToken:     "sa-token-value",
-	}
-	body, _ := json.Marshal(payload)
-	jwt, err := agentclient.SignCallCredential(ti.hmacSecret, ti.tokenID, body, 0)
-	if err != nil {
-		t.Fatal(err)
+	if code, body := put(t, srv, ti, "conn-a", "sa-token-value"); code != http.StatusOK {
+		t.Fatalf("PUT = %d %q, want 200", code, body)
 	}
 
-	resp := doPost(t, srv, jwt, body)
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	secrets := listKubeconfigSecrets(t, h)
+	if len(secrets) != 1 {
+		t.Fatalf("expected 1 kubeconfig Secret, got %d", len(secrets))
 	}
-
-	// TenantConnection CR was created.
-	var tenantConnList remotev1alpha1.TenantConnectionList
-	if err := h.Client.List(context.Background(), &tenantConnList); err != nil {
-		t.Fatalf("list TenantConnection: %v", err)
+	s := &secrets[0]
+	tenantConnName := buildTenantConnectionName("customer", "conn-a")
+	if s.Name != kubeconfigSecretName(tenantConnName) {
+		t.Errorf("Secret name = %q, want %q", s.Name, kubeconfigSecretName(tenantConnName))
 	}
-	if len(tenantConnList.Items) != 1 {
-		t.Fatalf("expected 1 TenantConnection, got %d", len(tenantConnList.Items))
+	if s.Labels[remotev1alpha1.TenantLabelKey] != "customer" {
+		t.Errorf("tenant label = %q, want customer", s.Labels[remotev1alpha1.TenantLabelKey])
 	}
-	tenantConn := &tenantConnList.Items[0]
-	if tenantConn.Spec.TenantRef.Name != "customer" {
-		t.Errorf("TenantConnection.spec.tenantRef = %q, want customer", tenantConn.Spec.TenantRef.Name)
+	if s.Labels[remotev1alpha1.TenantConnectionLabelKey] != tenantConnName {
+		t.Errorf("tenant-connection label = %q, want %q", s.Labels[remotev1alpha1.TenantConnectionLabelKey], tenantConnName)
 	}
-	if tenantConn.Status.Phase != remotev1alpha1.TenantConnectionPhaseActive {
-		t.Errorf("TenantConnection.status.phase = %q, want Active", tenantConn.Status.Phase)
+	if owner := metav1.GetControllerOf(s); owner == nil || owner.Kind != "Tenant" || owner.Name != "customer" {
+		t.Errorf("controller owner = %+v, want Tenant customer", owner)
 	}
-
-	// Kubeconfig Secret was created and is a parseable kubeconfig.
-	kcName := tenantConn.Spec.KubeconfigSecretRef.Name
-	kcSecret := &corev1.Secret{}
-	if err := h.Client.Get(context.Background(), types.NamespacedName{Name: kcName, Namespace: "default"}, kcSecret); err != nil {
-		t.Fatalf("get kubeconfig Secret %q: %v", kcName, err)
-	}
-	kcBytes := kcSecret.Data[kubeconfigSecretKey]
-	if len(kcBytes) == 0 {
-		t.Fatalf("kubeconfig Secret has no %q data", kubeconfigSecretKey)
-	}
-	cfg, err := clientcmd.Load(kcBytes)
+	cfg, err := clientcmd.Load(s.Data[kubeconfigSecretKey])
 	if err != nil {
 		t.Fatalf("parse kubeconfig: %v", err)
 	}
@@ -175,234 +257,263 @@ func TestHandler_200_CreatesTenantConnectionAndKubeconfig(t *testing.T) {
 	if cfg.AuthInfos["pm-sa"].Token != "sa-token-value" {
 		t.Errorf("kubeconfig SA token mismatch")
 	}
+
+	// TenantConnections are the operator's job.
+	var tcs remotev1alpha1.TenantConnectionList
+	if err := h.Client.List(context.Background(), &tcs); err != nil {
+		t.Fatalf("list TenantConnections: %v", err)
+	}
+	if len(tcs.Items) != 0 {
+		t.Errorf("handler created %d TenantConnections, want 0", len(tcs.Items))
+	}
 }
 
-func TestHandler_UnknownTenant_403(t *testing.T) {
+// TestPut_IdempotentPerConnectionID covers retries and re-handshakes:
+// PUTs for the same connection ID (each with a fresh call credential)
+// update one Secret, a different connection ID gets its own.
+func TestPut_IdempotentPerConnectionID(t *testing.T) {
 	ti := newTenant(t)
 	h := newHandler(t, ti)
-	srv := httptest.NewServer(h)
-	defer srv.Close()
+	srv := newServer(t, h)
 
-	// JWT signed under a different tokenID.
-	body := []byte(`{"kcpURL":"x","saToken":"y"}`)
-	jwt, _ := agentclient.SignCallCredential([]byte("something"), "unknown", body, 0)
+	for _, saToken := range []string{"token-1", "token-2"} {
+		if code, body := put(t, srv, ti, "conn-a", saToken); code != http.StatusOK {
+			t.Fatalf("PUT %s = %d %q, want 200", saToken, code, body)
+		}
+	}
+	secrets := listKubeconfigSecrets(t, h)
+	if len(secrets) != 1 {
+		t.Fatalf("after two PUTs: %d Secrets, want 1", len(secrets))
+	}
+	if got := kubeconfigToken(t, &secrets[0]); got != "token-2" {
+		t.Errorf("kubeconfig token = %q, want token-2", got)
+	}
 
-	resp := doPost(t, srv, jwt, body)
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Errorf("status = %d, want 403", resp.StatusCode)
+	if code, body := put(t, srv, ti, "conn-b", "token-b"); code != http.StatusOK {
+		t.Fatalf("PUT conn-b = %d %q, want 200", code, body)
+	}
+	if n := len(listKubeconfigSecrets(t, h)); n != 2 {
+		t.Errorf("after second connection: %d Secrets, want 2", n)
 	}
 }
 
-func TestHandler_VerifyFailure_WrongSecret_403(t *testing.T) {
+func TestDelete_RemovesSecretAndIsIdempotent(t *testing.T) {
 	ti := newTenant(t)
 	h := newHandler(t, ti)
-	srv := httptest.NewServer(h)
-	defer srv.Close()
+	srv := newServer(t, h)
 
-	body := []byte(`{"kcpURL":"x","saToken":"y"}`)
-	jwt, _ := agentclient.SignCallCredential([]byte("wrong-secret"), ti.tokenID, body, 0)
+	if code, body := put(t, srv, ti, "conn-a", "t"); code != http.StatusOK {
+		t.Fatalf("PUT = %d %q, want 200", code, body)
+	}
+	if code, body := put(t, srv, ti, "conn-b", "t"); code != http.StatusOK {
+		t.Fatalf("PUT = %d %q, want 200", code, body)
+	}
 
-	resp := doPost(t, srv, jwt, body)
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Errorf("status = %d, want 403", resp.StatusCode)
+	for i := range 2 {
+		if code, body := del(t, srv, ti, "conn-a"); code != http.StatusOK {
+			t.Fatalf("DELETE #%d = %d %q, want 200", i+1, code, body)
+		}
+	}
+	secrets := listKubeconfigSecrets(t, h)
+	if len(secrets) != 1 || secrets[0].Labels[remotev1alpha1.TenantConnectionLabelKey] != buildTenantConnectionName("customer", "conn-b") {
+		t.Errorf("after DELETE conn-a: Secrets = %v, want only conn-b's", secrets)
 	}
 }
 
-func TestHandshake(t *testing.T) {
-	validPayload := func() []byte {
-		b, _ := json.Marshal(agentclientv1.HandshakeRequest{ConnectionID: "conn-uid", KcpURL: "https://kcp/clusters/root", KcpCABundle: "ca", SAToken: "t"})
-		return b
-	}
+func TestRejections(t *testing.T) {
+	ti := newTenant(t)
+	body := payloadBody(t, "t")
+	path := agentclient.ConnectionPath(agentclient.V1, "conn-a")
 
-	t.Run("success returns tenant and payload", func(t *testing.T) {
-		ti := newTenant(t)
-		h := newHandler(t, ti)
-		body := validPayload()
-		jwt, err := agentclient.SignCallCredential(ti.hmacSecret, ti.tokenID, body, 0)
+	expiredJWT := func() string {
+		now := time.Now()
+		claims := agentclient.CallClaims{
+			RegisteredClaims: jwt.RegisteredClaims{
+				Subject:   ti.tokenID,
+				IssuedAt:  jwt.NewNumericDate(now.Add(-2 * time.Hour)),
+				ExpiresAt: jwt.NewNumericDate(now.Add(-1 * time.Hour)),
+				ID:        "jti-expired",
+			},
+			Method: http.MethodPut,
+			Path:   path,
+		}
+		raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(ti.hmacSecret)
 		if err != nil {
 			t.Fatal(err)
 		}
-
-		vh, err := h.doHandshake(context.Background(), jwt, body)
-		if err != nil {
-			t.Fatalf("handshake: %v", err)
-		}
-		if vh.tenant.Name != "customer" {
-			t.Errorf("tenant.Name = %q, want customer", vh.tenant.Name)
-		}
-		if vh.payload.KcpURL != "https://kcp/clusters/root" {
-			t.Errorf("payload.KcpURL = %q, want https://kcp/clusters/root", vh.payload.KcpURL)
-		}
-		if vh.payload.ConnectionID != "conn-uid" {
-			t.Errorf("payload.ConnectionID = %q, want conn-uid", vh.payload.ConnectionID)
-		}
-	})
-
-	t.Run("verify failure returns 403", func(t *testing.T) {
-		ti := newTenant(t)
-		h := newHandler(t, ti)
-		body := validPayload()
-		jwt, _ := agentclient.SignCallCredential([]byte("wrong-secret"), ti.tokenID, body, 0)
-
-		_, err := h.doHandshake(context.Background(), jwt, body)
-		var he *httpError
-		if !errors.As(err, &he) {
-			t.Fatalf("err = %v, want *httpError", err)
-		}
-		if he.code != http.StatusForbidden {
-			t.Errorf("code = %d, want 403", he.code)
-		}
-	})
-
-	t.Run("invalid body returns 403", func(t *testing.T) {
-		ti := newTenant(t)
-		h := newHandler(t, ti)
-		body := []byte(`{"kcpURL":"","saToken":""}`)
-		jwt, _ := agentclient.SignCallCredential(ti.hmacSecret, ti.tokenID, body, 0)
-
-		_, err := h.doHandshake(context.Background(), jwt, body)
-		var he *httpError
-		if !errors.As(err, &he) {
-			t.Fatalf("err = %v, want *httpError", err)
-		}
-		if he.code != http.StatusForbidden {
-			t.Errorf("code = %d, want 403", he.code)
-		}
-	})
-
-	t.Run("missing connectionID returns 403", func(t *testing.T) {
-		ti := newTenant(t)
-		h := newHandler(t, ti)
-		body, _ := json.Marshal(agentclientv1.HandshakeRequest{KcpURL: "https://kcp/clusters/root", KcpCABundle: "ca", SAToken: "t"})
-		jwt, _ := agentclient.SignCallCredential(ti.hmacSecret, ti.tokenID, body, 0)
-
-		_, err := h.doHandshake(context.Background(), jwt, body)
-		var he *httpError
-		if !errors.As(err, &he) {
-			t.Fatalf("err = %v, want *httpError", err)
-		}
-		if he.code != http.StatusForbidden {
-			t.Errorf("code = %d, want 403", he.code)
-		}
-	})
-}
-
-// TestCommit_IdempotentPerConnectionID covers retries and re-handshakes:
-// commits with the same connectionID reuse one TenantConnection (and
-// reactivate it if Revoked), while a different connectionID under the
-// same Tenant gets its own.
-func TestCommit_IdempotentPerConnectionID(t *testing.T) {
-	ctx := context.Background()
-	ti := newTenant(t)
-	h := newHandler(t, ti)
-	commit := func(connectionID, saToken string) {
-		t.Helper()
-		vh := &validatedHandshake{
-			tenant:  ti.tenant,
-			payload: &agentclientv1.HandshakeRequest{ConnectionID: connectionID, KcpURL: "https://kcp/clusters/root", KcpCABundle: "ca", SAToken: saToken},
-		}
-		if err := h.doCommit(ctx, vh); err != nil {
-			t.Fatalf("commit %s: %v", connectionID, err)
-		}
-	}
-	listTenantConns := func() []remotev1alpha1.TenantConnection {
-		t.Helper()
-		var list remotev1alpha1.TenantConnectionList
-		if err := h.Client.List(ctx, &list); err != nil {
-			t.Fatalf("list TenantConnection: %v", err)
-		}
-		return list.Items
+		return raw
 	}
 
-	commit("conn-a", "token-1")
-	first := listTenantConns()
-	if len(first) != 1 {
-		t.Fatalf("after first commit: %d TenantConnections, want 1", len(first))
+	tests := []struct {
+		name       string
+		method     string
+		jwt        func() string
+		body       []byte
+		wantCode   int
+		wantReason string
+		// wantEvent is a substring of the Tenant Event, or "" when the
+		// request cannot be attributed to the Tenant.
+		wantEvent string
+	}{
+		{
+			name:   "unknown token",
+			method: http.MethodPut,
+			jwt: func() string {
+				jwt, _ := agentclient.SignCallCredential([]byte("other"), "unknown", http.MethodPut, path, body, 0)
+				return jwt
+			},
+			body:       body,
+			wantCode:   http.StatusForbidden,
+			wantReason: agentclientv1.ReasonUnknownToken,
+		},
+		{
+			name:   "wrong secret",
+			method: http.MethodPut,
+			jwt: func() string {
+				jwt, _ := agentclient.SignCallCredential([]byte("wrong-secret"), ti.tokenID, http.MethodPut, path, body, 0)
+				return jwt
+			},
+			body:       body,
+			wantCode:   http.StatusForbidden,
+			wantReason: agentclientv1.ReasonInvalidCredential,
+			wantEvent:  "DeliveryRejected",
+		},
+		{
+			name:       "expired credential",
+			method:     http.MethodPut,
+			jwt:        expiredJWT,
+			body:       body,
+			wantCode:   http.StatusForbidden,
+			wantReason: agentclientv1.ReasonCredentialExpired,
+			wantEvent:  "relative to this server's clock",
+		},
+		{
+			name:       "PUT credential used for DELETE",
+			method:     http.MethodDelete,
+			jwt:        func() string { return sign(t, ti, http.MethodPut, "conn-a", nil) },
+			wantCode:   http.StatusForbidden,
+			wantReason: agentclientv1.ReasonInvalidCredential,
+			wantEvent:  "DeliveryRejected",
+		},
+		{
+			name:       "credential for another connection",
+			method:     http.MethodPut,
+			jwt:        func() string { return sign(t, ti, http.MethodPut, "conn-b", body) },
+			body:       body,
+			wantCode:   http.StatusForbidden,
+			wantReason: agentclientv1.ReasonInvalidCredential,
+			wantEvent:  "DeliveryRejected",
+		},
+		{
+			name:       "missing bearer",
+			method:     http.MethodPut,
+			jwt:        func() string { return "" },
+			body:       body,
+			wantCode:   http.StatusForbidden,
+			wantReason: agentclientv1.ReasonInvalidCredential,
+		},
+		{
+			name:       "body missing kcpURL",
+			method:     http.MethodPut,
+			jwt:        func() string { return sign(t, ti, http.MethodPut, "conn-a", []byte(`{"saToken":"t"}`)) },
+			body:       []byte(`{"saToken":"t"}`),
+			wantCode:   http.StatusBadRequest,
+			wantReason: agentclientv1.ReasonInvalidRequest,
+			wantEvent:  "DeliveryRejected",
+		},
 	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHandler(t, ti)
+			srv := newServer(t, h)
+			resp := doRaw(t, srv, tc.method, "conn-a", tc.jwt(), tc.body, "rid-123")
+			if resp.StatusCode != tc.wantCode {
+				t.Errorf("status = %d, want %d", resp.StatusCode, tc.wantCode)
+			}
+			if got := resp.Header.Get(agentclientv1.RequestIDHeader); got != "rid-123" {
+				t.Errorf("%s header = %q, want rid-123", agentclientv1.RequestIDHeader, got)
+			}
+			er := decodeError(t, resp)
+			if er.Reason != tc.wantReason {
+				t.Errorf("reason = %q, want %q", er.Reason, tc.wantReason)
+			}
+			if er.Message == "" || er.RequestID != "rid-123" {
+				t.Errorf("ErrorResponse = %+v, want a message and requestID rid-123", er)
+			}
+			if n := len(listKubeconfigSecrets(t, h)); n != 0 {
+				t.Errorf("rejected request left %d Secrets", n)
+			}
 
-	// Simulate the renewal controller giving up on this TenantConnection.
-	revoked := first[0].DeepCopy()
-	revoked.Status.Phase = remotev1alpha1.TenantConnectionPhaseRevoked
-	if err := h.Client.Status().Update(ctx, revoked); err != nil {
-		t.Fatalf("mark Revoked: %v", err)
-	}
-
-	// Re-handshake for the same Connection with a fresh SA token.
-	commit("conn-a", "token-2")
-	again := listTenantConns()
-	if len(again) != 1 {
-		t.Fatalf("after re-handshake: %d TenantConnections, want 1", len(again))
-	}
-	if again[0].Name != first[0].Name {
-		t.Errorf("TenantConnection name = %q, want %q", again[0].Name, first[0].Name)
-	}
-	if again[0].Status.Phase != remotev1alpha1.TenantConnectionPhaseActive {
-		t.Errorf("phase = %q, want Active", again[0].Status.Phase)
-	}
-	kcSecret := &corev1.Secret{}
-	if err := h.Client.Get(ctx, types.NamespacedName{Name: again[0].Spec.KubeconfigSecretRef.Name, Namespace: "default"}, kcSecret); err != nil {
-		t.Fatalf("get kubeconfig Secret: %v", err)
-	}
-	cfg, err := clientcmd.Load(kcSecret.Data[kubeconfigSecretKey])
-	if err != nil {
-		t.Fatalf("parse kubeconfig: %v", err)
-	}
-	if cfg.AuthInfos["pm-sa"].Token != "token-2" {
-		t.Errorf("kubeconfig token = %q, want token-2", cfg.AuthInfos["pm-sa"].Token)
-	}
-
-	// A second Connection under the same Tenant gets its own TenantConnection.
-	commit("conn-b", "token-b")
-	if n := len(listTenantConns()); n != 2 {
-		t.Errorf("after second Connection: %d TenantConnections, want 2", n)
+			evs := recordedEvents(h)
+			if tc.wantEvent == "" {
+				if len(evs) != 0 {
+					t.Errorf("events = %v, want none", evs)
+				}
+				return
+			}
+			if len(evs) != 1 || !strings.Contains(evs[0], "Warning") || !strings.Contains(evs[0], tc.wantEvent) || !strings.Contains(evs[0], "rid-123") {
+				t.Errorf("events = %v, want one Warning containing %q and the request ID", evs, tc.wantEvent)
+			}
+		})
 	}
 }
 
-func TestCommit(t *testing.T) {
+func TestPut_TenantBeingDeleted_UnknownToken(t *testing.T) {
 	ti := newTenant(t)
+	now := metav1.Now()
+	ti.tenant.DeletionTimestamp = &now
+	ti.tenant.Finalizers = []string{"test/hold"}
 	h := newHandler(t, ti)
-	vh := &validatedHandshake{
-		tenant:  ti.tenant,
-		payload: &agentclientv1.HandshakeRequest{ConnectionID: "conn-uid", KcpURL: "https://kcp/clusters/root", KcpCABundle: "ca", SAToken: "t"},
-	}
+	srv := newServer(t, h)
 
-	if err := h.doCommit(context.Background(), vh); err != nil {
-		t.Fatalf("commit: %v", err)
+	body := payloadBody(t, "t")
+	resp := doRaw(t, srv, http.MethodPut, "conn-a", sign(t, ti, http.MethodPut, "conn-a", body), body, "")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", resp.StatusCode)
 	}
-
-	var list remotev1alpha1.TenantConnectionList
-	if err := h.Client.List(context.Background(), &list); err != nil {
-		t.Fatalf("list TenantConnection: %v", err)
+	if er := decodeError(t, resp); er.Reason != agentclientv1.ReasonUnknownToken {
+		t.Errorf("reason = %q, want %q", er.Reason, agentclientv1.ReasonUnknownToken)
 	}
-	if len(list.Items) != 1 {
-		t.Fatalf("expected 1 TenantConnection, got %d", len(list.Items))
-	}
-	if list.Items[0].Status.Phase != remotev1alpha1.TenantConnectionPhaseActive {
-		t.Errorf("phase = %q, want Active", list.Items[0].Status.Phase)
+	if n := len(listKubeconfigSecrets(t, h)); n != 0 {
+		t.Errorf("PUT for a deleting Tenant wrote %d Secrets", n)
 	}
 }
 
-func TestHandler_Replay_403(t *testing.T) {
+func TestPut_EchoesRequestIDAndRecordsEvent(t *testing.T) {
 	ti := newTenant(t)
 	h := newHandler(t, ti)
-	srv := httptest.NewServer(h)
-	defer srv.Close()
+	srv := newServer(t, h)
 
-	payload := agentclientv1.HandshakeRequest{ConnectionID: "conn-uid", KcpURL: "https://kcp/clusters/root", KcpCABundle: "ca", SAToken: "t"}
-	body, _ := json.Marshal(payload)
-	jwt, _ := agentclient.SignCallCredential(ti.hmacSecret, ti.tokenID, body, 0)
-
-	resp1 := doPost(t, srv, jwt, body)
-	resp1.Body.Close()
-	if resp1.StatusCode != http.StatusOK {
-		t.Fatalf("first dial = %d, want 200", resp1.StatusCode)
+	body := payloadBody(t, "t")
+	resp := doRaw(t, srv, http.MethodPut, "conn-a", sign(t, ti, http.MethodPut, "conn-a", body), body, "rid-ok")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
 	}
+	if got := resp.Header.Get(agentclientv1.RequestIDHeader); got != "rid-ok" {
+		t.Errorf("%s header = %q, want rid-ok", agentclientv1.RequestIDHeader, got)
+	}
+	evs := recordedEvents(h)
+	if len(evs) != 1 || !strings.Contains(evs[0], "Normal") || !strings.Contains(evs[0], "Delivered") || !strings.Contains(evs[0], "rid-ok") {
+		t.Errorf("events = %v, want one Normal Delivered with the request ID", evs)
+	}
+}
 
-	resp2 := doPost(t, srv, jwt, body)
-	resp2.Body.Close()
-	if resp2.StatusCode != http.StatusForbidden {
-		t.Errorf("replay dial = %d, want 403", resp2.StatusCode)
+func TestPut_Replay_403(t *testing.T) {
+	ti := newTenant(t)
+	h := newHandler(t, ti)
+	srv := newServer(t, h)
+
+	body := payloadBody(t, "t")
+	jwt := sign(t, ti, http.MethodPut, "conn-a", body)
+
+	if code, respBody := do(t, srv, http.MethodPut, "conn-a", jwt, body); code != http.StatusOK {
+		t.Fatalf("first PUT = %d %q, want 200", code, respBody)
+	}
+	resp := doRaw(t, srv, http.MethodPut, "conn-a", jwt, body, "")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("replayed PUT = %d, want 403", resp.StatusCode)
+	}
+	if er := decodeError(t, resp); er.Reason != agentclientv1.ReasonInvalidCredential {
+		t.Errorf("reason = %q, want %q", er.Reason, agentclientv1.ReasonInvalidCredential)
 	}
 }
