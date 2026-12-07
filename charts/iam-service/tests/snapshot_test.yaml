@@ -27,6 +27,16 @@ tests:
         path: spec.template.spec.containers[0].args
         content: --keycloak-base-url=https://identity.example.net/keycloak
     template: deploy.yaml
+  - it: passes the allowed CORS origins
+    set:
+      cors.allowedOrigins:
+        - http://*.example.com
+        - https://portal.example.net
+    asserts:
+    - contains:
+        path: spec.template.spec.containers[0].args
+        content: --cors-allowed-origins=http://*.example.com,https://portal.example.net
+    template: deploy.yaml
   - it: omits the Keycloak settings without an identity provider
     set:
       idm.provider: none

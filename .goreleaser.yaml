@@ -14,8 +14,10 @@
 
 # Release assets of a Platform Mesh release, attached to the GitHub release:
 #
-#   pmctl_<version>_<os>_<arch>.tar.gz   the pmctl CLI
-#   pmctl_<version>_checksums.txt        SHA-256 of the archives
+#   pmctl_<version>_<os>_<arch>.tar.gz          the pmctl CLI
+#   pm_<version>_<os>_<arch>.tar.gz             `pm start`, Platform Mesh as one
+#                                               process for development (cmd/pm)
+#   platform-mesh_<version>_checksums.txt       SHA-256 of the archives
 #
 # Images, charts and OCM components are not built here, job-publish.yml
 # publishes them to the registry before this runs.
@@ -27,7 +29,8 @@
 #
 # Environment:
 #
-#   LDFLAGS                  linker flags stamping pmctl (`task pmctl-ldflags`)
+#   LDFLAGS                  linker flags stamping pmctl (`task pmctl-ldflags`);
+#                            pm is not stamped, it has no version of its own
 #   GORELEASER_CURRENT_TAG   the release tag; set explicitly because the
 #                            repository also carries library tags (<name>/vX.Y.Z)
 
@@ -50,6 +53,24 @@ builds:
     goarch:
       - amd64
       - arm64
+  # A Go module of its own (it builds against the kcp fork of Kubernetes):
+  # goreleaser runs the build inside it. Pure Go, SQLite included
+  # (modernc.org/sqlite), so it cross-compiles without cgo.
+  - id: pm
+    dir: ./cmd/pm
+    main: .
+    binary: pm
+    ldflags:
+      - -s -w
+    env:
+      - CGO_ENABLED=0
+      - GOFIPS140=certified
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
 
 archives:
   - id: pmctl
@@ -58,9 +79,18 @@ archives:
     formats:
       - tar.gz
     name_template: "pmctl_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+  - id: pm
+    ids:
+      - pm
+    formats:
+      - tar.gz
+    name_template: "pm_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - src: cmd/pm/README.md
+        dst: README.md
 
 checksum:
-  name_template: "pmctl_{{ .Version }}_checksums.txt"
+  name_template: "platform-mesh_{{ .Version }}_checksums.txt"
 
 # A snapshot is named after the version the task passes in, like a release.
 snapshot:
