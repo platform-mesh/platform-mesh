@@ -3,7 +3,7 @@
 {{- range $directory := list "common" .Values.ocm.profile }}
 {{- range $path, $_ := $.Files.Glob (printf "files/values/%s/*.yaml" $directory) }}
 {{- $component := trimSuffix ".yaml" (base $path) }}
-{{- $values := mergeOverwrite (index $components $component | default dict) (fromYaml ($.Files.Get $path) | default dict) }}
+{{- $values := mergeOverwrite (index $components $component | default dict) (fromYaml (tpl ($.Files.Get $path) $) | default dict) }}
 {{- $_ := set $components $component $values }}
 {{- end }}
 {{- end }}

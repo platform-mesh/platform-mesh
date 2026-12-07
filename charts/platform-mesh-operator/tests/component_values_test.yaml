@@ -20,6 +20,20 @@ tests:
     asserts:
       - hasDocuments:
           count: 11
+  - it: resolves host aliases for a custom kind gateway
+    documentSelector:
+      path: metadata.name
+      value: account-operator-values-override
+    set:
+      gateway.baseDomain: mesh.localtest.dev
+      gateway.clusterIP: 10.96.1.23
+    asserts:
+      - matchRegex:
+          path: data["values.yaml"]
+          pattern: 'hostAliases:\s+enabled: true\s+entries:\s+- hostnames:\s+- mesh\.localtest\.dev\s+- kcp\.api\.mesh\.localtest\.dev\s+- root\.kcp\.mesh\.localtest\.dev\s+ip: 10\.96\.1\.23'
+      - notMatchRegex:
+          path: data["values.yaml"]
+          pattern: '\{\{'
   - it: labels bootstrap maps for Flux and preserves them on Helm deletion
     documentSelector:
       path: metadata.name

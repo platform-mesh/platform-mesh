@@ -388,7 +388,7 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
-  - it: leaves host alias preparation to the installer
+  - it: resolves kind host aliases from the installation gateway
     template: component-values.yaml
     documentSelector:
       path: metadata.name
@@ -403,7 +403,7 @@ tests:
     asserts:
       - matchRegex:
           path: data["values.yaml"]
-          pattern: 'hostAliases:\s+enabled: true\s+entries: \[\]'
+          pattern: 'hostAliases:\s+enabled: true\s+entries:\s+- hostnames:\s+- platform\.example\.com\s+- kcp\.api\.platform\.example\.com\s+- root\.kcp\.platform\.example\.com\s+ip: 10\.96\.188\.4'
       - notMatchRegex:
           path: data["values.yaml"]
           pattern: '__GATEWAY_SERVICE_CLUSTER_IP__|\{\{'
