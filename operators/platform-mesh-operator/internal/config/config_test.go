@@ -29,6 +29,8 @@ func TestNewOperatorConfig(t *testing.T) {
 	cfg := NewOperatorConfig()
 
 	assert.Equal(t, "platform-mesh-system", cfg.KCP.Namespace)
+	assert.Equal(t, "fluxcd", cfg.Infra.DeploymentTechnology)
+
 	assert.Equal(t, "root", cfg.KCP.RootShardName)
 	assert.Equal(t, "frontproxy", cfg.KCP.FrontProxyName)
 	assert.Equal(t, "8443", cfg.KCP.FrontProxyPort)
@@ -61,6 +63,7 @@ func TestOperatorConfigAddFlags(t *testing.T) {
 	cfg.AddFlags(fs)
 
 	err := fs.Parse([]string{
+		"--deployment-technology=argocd",
 		"--kcp-url=https://kcp.example.local",
 		"--kcp-namespace=custom-ns",
 		"--kcp-root-shard-name=custom-root",
@@ -84,6 +87,7 @@ func TestOperatorConfigAddFlags(t *testing.T) {
 	})
 
 	assert.NoError(t, err)
+	assert.Equal(t, "argocd", cfg.Infra.DeploymentTechnology)
 	assert.Equal(t, "https://kcp.example.local", cfg.KCP.Url)
 	assert.Equal(t, "custom-ns", cfg.KCP.Namespace)
 	assert.Equal(t, "custom-root", cfg.KCP.RootShardName)

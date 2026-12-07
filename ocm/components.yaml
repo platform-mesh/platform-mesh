@@ -43,7 +43,10 @@
 
 components:
   # --- root module -----------------------------------------------------------
-  # Tooling such as the release commands under hack/release.
+  # Tooling such as the release commands under hack/release. Its targets
+  # (Taskfile.root.yaml) also lint, build and test cmd/pm, a module of its own
+  # that is not a component: a development binary with no image or chart,
+  # shipped as a release asset like pmctl (.goreleaser.yaml).
   root:
     path: .
 

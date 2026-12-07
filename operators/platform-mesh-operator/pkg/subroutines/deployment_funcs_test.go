@@ -603,7 +603,12 @@ func newSubroutineWithProfile(t *testing.T, profileYAML, name, namespace string,
 			Name:      name,
 			Namespace: namespace,
 		},
-		Spec: pmcorev1alpha1.PlatformMeshSpec{},
+		Spec: pmcorev1alpha1.PlatformMeshSpec{
+			OCM: &pmcorev1alpha1.OCMConfig{
+				Component: &pmcorev1alpha1.ComponentConfig{Name: "platform-mesh"},
+				Repo:      &pmcorev1alpha1.RepoConfig{Name: "platform-mesh"},
+			},
+		},
 	}
 
 	cm := &corev1.ConfigMap{
@@ -621,11 +626,13 @@ func newSubroutineWithProfile(t *testing.T, profileYAML, name, namespace string,
 		WithObjects(inst, cm).
 		Build()
 
+	operatorCfg := config.NewOperatorConfig()
+	operatorCfg.RemoteRuntime = remoteRuntime
 	return &DeploymentSubroutine{
 		clientRuntime: fakeClient,
 		clientInfra:   fakeClient,
 		cfg:           &pmconfig.CommonServiceConfig{},
-		cfgOperator:   &config.OperatorConfig{RemoteRuntime: remoteRuntime},
+		cfgOperator:   &operatorCfg,
 		gotemplates:   gotemplates.Resources,
 	}, inst
 }
@@ -847,19 +854,27 @@ func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_DeploymentTechn
 	s.Equal("fluxcd", result["deploymentTechnology"])
 }
 
-func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_DeploymentTechnologyFromTemplateVars() {
-	sub, inst := s.newSubroutineWithProfile(minimalProfileYAML, config.RemoteClusterConfig{})
+func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_DeploymentTechnologyFromConfig() {
+	sub, inst := s.newSubroutineWithProfile("infra:\n  deploymentTechnology: fluxcd\ncomponents:\n  deploymentTechnology: fluxcd\n  services: {}\n", config.RemoteClusterConfig{})
 
-	templateVars := apiextensionsv1.JSON{Raw: []byte(`{"deploymentTechnology":"argocd"}`)}
+	sub.cfgOperator.Infra.DeploymentTechnology = "ArgoCD"
+	templateVars := apiextensionsv1.JSON{Raw: []byte(`{"deploymentTechnology":"fluxcd"}`)}
 	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, templateVars)
 
 	s.Require().NoError(err)
 	s.Equal("argocd", result["deploymentTechnology"])
+	infraVars, err := sub.templateVarsFromProfileInfra(context.Background(), inst, templateVars, sub.cfgOperator)
+	s.Require().NoError(err)
+	s.Equal("argocd", infraVars["deploymentTechnology"])
+	runtimeVars, err := sub.buildRuntimeTemplateVars(context.Background(), inst, templateVars)
+	s.Require().NoError(err)
+	s.Equal("argocd", runtimeVars["deploymentTechnology"])
 }
 
 func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_DeploymentTechnologyInvalidDefaultsToFluxcd() {
 	sub, inst := s.newSubroutineWithProfile(minimalProfileYAML, config.RemoteClusterConfig{})
 
+	sub.cfgOperator.Infra.DeploymentTechnology = "helm"
 	templateVars := apiextensionsv1.JSON{Raw: []byte(`{"deploymentTechnology":"helm"}`)}
 	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, templateVars)
 

@@ -131,6 +131,10 @@ func NewConfig() Config {
 		WorkspaceTypeName:        "keycloak",
 		HttpClientTimeoutSeconds: 30,
 		IDP: IDPConfig{
+			// The flags override these, but a Secret can deliver them as environment
+			// variables, so the password is not in the process arguments.
+			SMTPUser:                  os.Getenv("IDP_SMTP_USER"),
+			SMTPPassword:              os.Getenv("IDP_SMTP_PASSWORD"),
 			KubectlClientRedirectURLs: []string{"http://localhost:8000", "http://localhost:18000"},
 			AccessTokenLifespan:       28800,
 		},
@@ -171,8 +175,12 @@ func (c *Config) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.IDP.FromAddress, "idp-from-address", c.IDP.FromAddress, "Set SMTP from address")
 	fs.BoolVar(&c.IDP.SSL, "idp-smtp-ssl", c.IDP.SSL, "Enable SMTP SSL")
 	fs.BoolVar(&c.IDP.StartTLS, "idp-smtp-starttls", c.IDP.StartTLS, "Enable SMTP STARTTLS")
-	fs.StringVar(&c.IDP.SMTPUser, "idp-smtp-user", c.IDP.SMTPUser, "Set SMTP username")
-	fs.StringVar(&c.IDP.SMTPPassword, "idp-smtp-password", c.IDP.SMTPPassword, "Set SMTP password")
+	// Register the SMTP credentials with an empty flag default, so the value from the
+	// environment does not show in the usage text. Keep that value until a flag overrides it.
+	smtpUser, smtpPassword := c.IDP.SMTPUser, c.IDP.SMTPPassword
+	fs.StringVar(&c.IDP.SMTPUser, "idp-smtp-user", "", "Set SMTP username (default from env IDP_SMTP_USER)")
+	fs.StringVar(&c.IDP.SMTPPassword, "idp-smtp-password", "", "Set SMTP password (default from env IDP_SMTP_PASSWORD)")
+	c.IDP.SMTPUser, c.IDP.SMTPPassword = smtpUser, smtpPassword
 	fs.StringSliceVar(&c.IDP.AdditionalRedirectURLs, "idp-additional-redirect-urls", c.IDP.AdditionalRedirectURLs, "Additional redirect URLs for Keycloak clients")
 	fs.StringSliceVar(&c.IDP.KubectlClientRedirectURLs, "idp-kubectl-client-redirect-urls", c.IDP.KubectlClientRedirectURLs, "Redirect URLs for the kubectl Keycloak client")
 	fs.IntVar(&c.IDP.AccessTokenLifespan, "idp-access-token-lifespan", c.IDP.AccessTokenLifespan, "Keycloak access token lifespan in seconds")

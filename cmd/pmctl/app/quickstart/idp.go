@@ -234,11 +234,7 @@ func portalEnvOf(manifest string) ([]envVarValues, error) {
 	if err := yaml.Unmarshal([]byte(cm.Data[profileKey]), &profile); err != nil {
 		return nil, fmt.Errorf("reading the profile of the %s chart: %w", operatorChart, err)
 	}
-	portal, ok := profile.Components.Services["portal"]
-	if !ok {
-		return nil, fmt.Errorf("the profile of the %s chart has no portal service", operatorChart)
-	}
-	return portal.Values.ExtraEnvVars, nil
+	return profile.Components.Services["portal"].Values.ExtraEnvVars, nil
 }
 
 func (o *Options) withKeycloakComponentValues(values operatorValues) (operatorValues, error) {

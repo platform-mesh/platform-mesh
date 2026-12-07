@@ -23,9 +23,13 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-// ServiceDefaults groups the OCM images of a service.
+// ServiceDefaults groups the deployment metadata and OCM images of a service.
 type ServiceDefaults struct {
 	ServiceName    pmcorev1alpha1.ServiceName `json:"serviceName"`
+	External       bool                       `json:"external,omitempty"`
+	HelmRepo       bool                       `json:"helmRepo,omitempty"`
+	Suspend        bool                       `json:"suspend,omitempty"`
+	SyncWave       int                        `json:"syncWave,omitempty"`
 	ImageResources []ImageResource            `json:"imageResources"`
 }
 
@@ -50,12 +54,31 @@ type ImageResourceAnnotations struct {
 	ImageRef  string `json:"image-ref,omitempty"`
 }
 
-// injectDefaultImageResources fills missing imageResources for configured services.
+// injectServiceDefaults creates default service configurations and fills missing metadata and images.
 // Service enablement is supplied separately by PlatformMesh.spec.services.
-func injectDefaultImageResources(services map[string]any) error {
+func injectServiceDefaults(services map[string]any) error {
 	for _, defaults := range DefaultImageResources {
-		service, ok := services[string(defaults.ServiceName)].(map[string]any)
+		name := string(defaults.ServiceName)
+		if _, exists := services[name]; !exists {
+			services[name] = map[string]any{"values": map[string]any{}}
+		}
+		service, ok := services[name].(map[string]any)
 		if !ok || service == nil {
+			continue
+		}
+		if _, exists := service["external"]; !exists && defaults.External {
+			service["external"] = defaults.External
+		}
+		if _, exists := service["helmRepo"]; !exists && defaults.HelmRepo {
+			service["helmRepo"] = defaults.HelmRepo
+		}
+		if _, exists := service["suspend"]; !exists && defaults.Suspend {
+			service["suspend"] = defaults.Suspend
+		}
+		if _, exists := service["syncWave"]; !exists && defaults.SyncWave != 0 {
+			service["syncWave"] = defaults.SyncWave
+		}
+		if len(defaults.ImageResources) == 0 {
 			continue
 		}
 		if _, ok := service["imageResources"]; ok {

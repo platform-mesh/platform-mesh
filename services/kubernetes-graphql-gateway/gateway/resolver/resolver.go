@@ -273,7 +273,7 @@ func (r *Service) CreateItem(gvk schema.GroupVersionKind, scope apiextensionsv1.
 			obj.SetNamespace(namespace)
 		}
 
-		if obj.GetName() == "" && obj.GetGenerateName() == "" {
+		if obj.GetName() == "" && obj.GetGenerateName() == "" && !reviews[gvk.GroupKind()] {
 			return nil, errors.New("object metadata.name or metadata.generateName is required")
 		}
 
@@ -293,6 +293,18 @@ func (r *Service) CreateItem(gvk schema.GroupVersionKind, scope apiextensionsv1.
 
 		return obj.Object, nil
 	}
+}
+
+// reviews are the create-only kinds that Kubernetes evaluates and does not
+// store. Their API contract requires neither metadata.name nor
+// metadata.generateName.
+var reviews = map[schema.GroupKind]bool{
+	{Group: "authentication.k8s.io", Kind: "TokenReview"}:             true,
+	{Group: "authentication.k8s.io", Kind: "SelfSubjectReview"}:       true,
+	{Group: "authorization.k8s.io", Kind: "SubjectAccessReview"}:      true,
+	{Group: "authorization.k8s.io", Kind: "LocalSubjectAccessReview"}: true,
+	{Group: "authorization.k8s.io", Kind: "SelfSubjectAccessReview"}:  true,
+	{Group: "authorization.k8s.io", Kind: "SelfSubjectRulesReview"}:   true,
 }
 
 func (r *Service) UpdateItem(gvk schema.GroupVersionKind, scope apiextensionsv1.ResourceScope) graphql.FieldResolveFn {

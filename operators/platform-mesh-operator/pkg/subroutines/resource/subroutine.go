@@ -26,7 +26,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/platform-mesh-operator/internal/config"
 	"go.platform-mesh.io/platform-mesh-operator/internal/metrics"
@@ -147,15 +146,7 @@ func (r *ResourceSubroutine) Process(ctx context.Context, runtimeObj ctrlruntime
 	inst := runtimeObj.(*unstructured.Unstructured)
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("name", r.GetName())
 
-	deploymentTech, err := r.getDeploymentTechnologyFromProfile(ctx, inst.GetNamespace(), log)
-	if err != nil {
-		log.Error().Err(err).Str("namespace", inst.GetNamespace()).Msg("Failed to determine deploymentTechnology from profile")
-		return subroutineslib.OK(), err
-	}
-	if deploymentTech == "" {
-		log.Warn().Str("namespace", inst.GetNamespace()).Msg("deploymentTechnology not configured in profile, defaulting to fluxcd")
-		deploymentTech = "fluxcd"
-	}
+	deploymentTech := r.cfg.Infra.GetDeploymentTechnology()
 	log.Debug().Str("deploymentTechnology", deploymentTech).Str("resource", inst.GetName()).Str("namespace", inst.GetNamespace()).Msg("Checking deployment technology for Resource")
 
 	repo := getMetadataValue(inst, "repo")
@@ -860,86 +851,4 @@ func (r *ResourceSubroutine) getAppNamespaceFromProfile(ctx context.Context, res
 	}
 
 	return resourceNamespace, nil
-}
-
-func (r *ResourceSubroutine) getDeploymentTechnologyFromProfile(ctx context.Context, namespace string, log *logger.Logger) (string, error) {
-	platformMeshList := &pmcorev1alpha1.PlatformMeshList{}
-	if err := r.clientRuntime.List(ctx, platformMeshList, ctrlruntimeclient.InNamespace(namespace)); err != nil {
-		log.Warn().Err(err).Str("namespace", namespace).Msg("Failed to list PlatformMesh instances, trying direct ConfigMap lookup")
-		return r.getDeploymentTechnologyFromConfigMapDirect(ctx, namespace, log)
-	}
-
-	if len(platformMeshList.Items) == 0 {
-		log.Debug().Str("namespace", namespace).Msg("No PlatformMesh instances found in namespace, defaulting deploymentTechnology")
-		return "", nil
-	}
-
-	if len(platformMeshList.Items) > 1 {
-		names := make([]string, len(platformMeshList.Items))
-		for i, item := range platformMeshList.Items {
-			names[i] = item.Name
-		}
-		log.Warn().Strs("platformMeshInstances", names).Str("namespace", namespace).Msg("Multiple PlatformMesh instances found in namespace, using first one")
-	}
-
-	pm := platformMeshList.Items[0]
-	log.Info().Str("namespace", namespace).Str("platformMesh", pm.Name).Msg("Found PlatformMesh instance, reading deploymentTechnology from profile")
-
-	deploymentTech, err := subroutines.GetDeploymentTechnologyFromProfile(ctx, r.clientRuntime, &pm)
-	if err != nil {
-		log.Error().Err(err).Str("platformMesh", pm.Name).Msg("Failed to read deploymentTechnology from profile")
-		return "", err
-	}
-	log.Info().Str("deploymentTechnology", deploymentTech).Str("platformMesh", pm.Name).Str("configMap", pm.Name+"-profile").Msg("Read deploymentTechnology from profile")
-	return deploymentTech, nil
-}
-
-func (r *ResourceSubroutine) getDeploymentTechnologyFromConfigMapDirect(ctx context.Context, namespace string, log *logger.Logger) (string, error) {
-	configMapNames := profileConfigMapNames
-
-	for _, cmName := range configMapNames {
-		configMap := &corev1.ConfigMap{}
-		if err := r.clientRuntime.Get(ctx, types.NamespacedName{Name: cmName, Namespace: namespace}, configMap); err != nil {
-			if apierrors.IsNotFound(err) {
-				log.Debug().Str("configMap", cmName).Str("namespace", namespace).Msg("Profile ConfigMap not found, trying next")
-				continue
-			}
-			return "", fmt.Errorf("failed to read profile ConfigMap %s/%s: %w", namespace, cmName, err)
-		}
-
-		log.Info().Str("configMap", cmName).Str("namespace", namespace).Msg("Found ConfigMap, reading profile")
-
-		profileYAML, ok := configMap.Data[profileConfigMapKey]
-		if !ok {
-			log.Warn().Str("configMap", cmName).Msg("ConfigMap found but profile key missing")
-			continue
-		}
-
-		var profile map[string]any
-		if err := yaml.Unmarshal([]byte(profileYAML), &profile); err != nil {
-			return "", fmt.Errorf("failed to parse profile YAML from ConfigMap %s/%s: %w", namespace, cmName, err)
-		}
-
-		// Check infra section first
-		if infra, ok := profile["infra"].(map[string]any); ok {
-			if dt, ok := infra["deploymentTechnology"].(string); ok && dt != "" {
-				log.Info().Str("deploymentTechnology", strings.ToLower(dt)).Str("configMap", cmName).Str("section", "infra").Msg("Read deploymentTechnology from profile ConfigMap (direct lookup)")
-				return strings.ToLower(dt), nil
-			}
-		}
-
-		// Check components section
-		if components, ok := profile["components"].(map[string]any); ok {
-			if dt, ok := components["deploymentTechnology"].(string); ok && dt != "" {
-				log.Info().Str("deploymentTechnology", strings.ToLower(dt)).Str("configMap", cmName).Str("section", "components").Msg("Read deploymentTechnology from profile ConfigMap (direct lookup)")
-				return strings.ToLower(dt), nil
-			}
-		}
-
-		log.Debug().Str("configMap", cmName).Msg("Profile ConfigMap found but deploymentTechnology not configured")
-		return "", nil
-	}
-
-	log.Warn().Str("namespace", namespace).Msgf("no profile ConfigMap found in namespace (tried: %v), defaulting deploymentTechnology", configMapNames)
-	return "", nil
 }

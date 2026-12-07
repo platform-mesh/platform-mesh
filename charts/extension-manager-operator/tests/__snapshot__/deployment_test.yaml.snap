@@ -138,21 +138,21 @@ custom certs:
                 periodSeconds: 10
                 successThreshold: 1
                 timeoutSeconds: 1
+              volumeMounts:
+                - mountPath: /etc/ssl/certs/domain-ca.crt
+                  name: domain-ca
+                  readOnly: true
+                  subPath: tls.crt
           securityContext:
             runAsNonRoot: true
             seccompProfile:
               type: RuntimeDefault
           serviceAccountName: extension-manager-operator
           terminationGracePeriodSeconds: 10
-          volumeMounts:
-            - mountPath: /etc/ssl/certs/domain-ca.crt
-              name: domain-ca
-              readOnly: true
-              subPath: tls.crt
-        volumes:
-          - name: domain-ca
-            secret:
-              secretName: domain-certificate-ca
+          volumes:
+            - name: domain-ca
+              secret:
+                secretName: domain-certificate-ca
   4: |
     apiVersion: apps/v1
     kind: Deployment
@@ -493,14 +493,14 @@ enable Gateway API:
                 periodSeconds: 10
                 successThreshold: 1
                 timeoutSeconds: 1
+              volumeMounts: null
           securityContext:
             runAsNonRoot: true
             seccompProfile:
               type: RuntimeDefault
           serviceAccountName: extension-manager-operator
           terminationGracePeriodSeconds: 10
-          volumeMounts: null
-        volumes: null
+          volumes: null
   4: |
     apiVersion: apps/v1
     kind: Deployment
@@ -696,20 +696,20 @@ entity type validation enabled:
                 periodSeconds: 10
                 successThreshold: 1
                 timeoutSeconds: 1
+              volumeMounts:
+                - mountPath: /api-kubeconfig
+                  name: kcp-api-server
+                  readOnly: true
           securityContext:
             runAsNonRoot: true
             seccompProfile:
               type: RuntimeDefault
           serviceAccountName: extension-manager-operator
           terminationGracePeriodSeconds: 10
-          volumeMounts:
-            - mountPath: /api-kubeconfig
-              name: kcp-api-server
-              readOnly: true
-        volumes:
-          - name: kcp-api-server
-            secret:
-              secretName: test-kubeconfig
+          volumes:
+            - name: kcp-api-server
+              secret:
+                secretName: test-kubeconfig
   2: |
     apiVersion: apps/v1
     kind: Deployment
@@ -939,14 +939,14 @@ operator match the snapshot:
                 periodSeconds: 10
                 successThreshold: 1
                 timeoutSeconds: 1
+              volumeMounts: null
           securityContext:
             runAsNonRoot: true
             seccompProfile:
               type: RuntimeDefault
           serviceAccountName: extension-manager-operator
           terminationGracePeriodSeconds: 10
-          volumeMounts: null
-        volumes: null
+          volumes: null
   4: |
     apiVersion: apps/v1
     kind: Deployment
@@ -1138,14 +1138,14 @@ operator match the snapshot with tracing:
                 periodSeconds: 10
                 successThreshold: 1
                 timeoutSeconds: 1
+              volumeMounts: null
           securityContext:
             runAsNonRoot: true
             seccompProfile:
               type: RuntimeDefault
           serviceAccountName: extension-manager-operator
           terminationGracePeriodSeconds: 10
-          volumeMounts: null
-        volumes: null
+          volumes: null
   2: |
     apiVersion: apps/v1
     kind: Deployment

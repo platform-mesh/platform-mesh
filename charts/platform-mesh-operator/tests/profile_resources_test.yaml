@@ -10,9 +10,9 @@ tests:
     set:
       ocm.profile: kind
     asserts:
-      - matchRegex:
+      - notMatchRegex:
           path: data["profile.yaml"]
-          pattern: 'openfga:\s+(external: true\s+)?syncWave: 2\s+suspend: true'
+          pattern: 'deploymentTechnology:|syncWave:|suspend:|imageResources:'
       - notMatchRegex:
           path: data["profile.yaml"]
           pattern: 'resources:|hostAliases:|checkQueryCache:|telemetry:|replicaCount:'

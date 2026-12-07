@@ -30,6 +30,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
+	"github.com/rs/cors"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"golang.org/x/sync/errgroup"
@@ -376,7 +377,18 @@ func newRouter(
 		return nil, fmt.Errorf("failed to create cluster client: %w", err)
 	}
 
-	mws := pmmws.CreateMiddleware(log, true)
+	var mws []func(http.Handler) http.Handler
+	if len(serviceCfg.CORS.AllowedOrigins) > 0 {
+		// Has to come first: preflight requests carry no credentials and
+		// must not reach the authentication middlewares.
+		mws = append(mws, cors.New(cors.Options{
+			AllowedOrigins: serviceCfg.CORS.AllowedOrigins,
+			AllowedMethods: []string{http.MethodGet, http.MethodPost, http.MethodOptions},
+			AllowedHeaders: []string{"Authorization", "Content-Type"},
+			MaxAge:         600,
+		}).Handler)
+	}
+	mws = append(mws, pmmws.CreateMiddleware(log, true)...)
 	kcpmw := kcpmiddleware.New(mgr.GetLocalManager().GetConfig(), serviceCfg.IDM.ExcludedTenants, tenantRetriever, log)
 	mws = append(mws, kcpmw.SetKCPUserContext())
 

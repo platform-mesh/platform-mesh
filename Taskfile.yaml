@@ -311,7 +311,11 @@ tasks:
     desc: Build the pmctl CLI into bin/pmctl (VERSION= to override the stamped version). Also built by `task build-root`.
     cmds:
       - task --taskfile Taskfile.root.yaml pmctl {{if .VERSION}}VERSION={{.VERSION}}{{end}}
-  # The release assets: pmctl for every platform, see .goreleaser.yaml.
+  pm:
+    desc: Build `pm start` (cmd/pm, a module of its own) into bin/pm. Also built by `task build-root`.
+    cmds:
+      - task --taskfile Taskfile.root.yaml pm
+  # The release assets: pmctl and pm for every platform, see .goreleaser.yaml.
   release-snapshot:
     desc: Build the release assets into dist/ without publishing anything (VERSION= to override the version).
     cmds:
@@ -384,7 +388,12 @@ tasks:
       - |
         comp='{{index .MATCH 0}}'
         dir=$({{.YQ}} -e ".components.\"$comp\".path" ocm/components.yaml) || { echo "unknown component '$comp' (not in ocm/components.yaml)" >&2; exit 1; }
-        cd "$dir" && go mod tidy -diff && go list -m all >/dev/null
+        # The root module also checks cmd/pm, see Taskfile.root.yaml.
+        if [ "$dir" = . ]; then
+          task --taskfile Taskfile.root.yaml tidy-check
+        else
+          cd "$dir" && go mod tidy -diff && go list -m all >/dev/null
+        fi
   "boilerplate-*":
     desc: "Verify boilerplate for one component (e.g. task boilerplate-apis)."
     vars:

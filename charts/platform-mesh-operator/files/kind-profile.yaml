@@ -5,41 +5,8 @@ metadata:
   namespace: platform-mesh-system
 data:
   profile.yaml: |
-    infra:
-      deploymentTechnology: fluxcd
-      ocm:
-        component:
-          name: platform-mesh
-        interval: 3m
-        referencePath: []
-        repo:
-          name: platform-mesh
-        skipVerify: true
     components:
-      deploymentTechnology: fluxcd
-      ocm:
-        component:
-          create: true
-          name: platform-mesh
-        interval: 3m
-        referencePath: []
-        repo:
-          create: true
-          name: platform-mesh
-        skipVerify: true
       services:
-        account-operator:
-          # Installed once its image is known: a HelmRelease applied before the
-          # operator has filled in the image runs the chart's default, and Flux
-          # then waits out the install timeout on an image that may not exist.
-          # The same goes for the services below.
-          suspend: true
-          syncWave: 4
-          dependsOn: []
-        extension-manager-operator:
-          suspend: true
-          syncWave: 4
-          dependsOn: []
         infra:
           # The chart creates kcp-operator resources (RootShard, CacheServer,
           # FrontProxy). Without their CRDs its install fails, and the retry
@@ -53,79 +20,5 @@ data:
                 enabled: true
             cnpg:
               enabled: true
-        iam-ui:
-          dependsOn: []
-          syncWave: 4
-          suspend: true
-        iam-service:
-          suspend: true
-          syncWave: 4
-          dependsOn: []
-        kcp:
-          external: true
-        kcp-operator:
-          syncWave: 1
-          external: true
-          # The chart comes from kcp's Helm repository, not from an OCI registry
-          # (third_party/kcp-operator/component-constructor.yaml).
-          helmRepo: true
-          dependsOn: []
-          targetNamespace: platform-mesh-system
-        keycloak-operator:
-          # Installed by platform-mesh-prerequisites.
-          external: true
-          dependsOn: []
-          absoluteReferencePath:
-            - name: keycloak-operator
-            - name: chart
-        cnpg-operator:
-          # Installed by platform-mesh-prerequisites.
-          external: true
-          dependsOn: []
-          targetNamespace: platform-mesh-system
-          absoluteReferencePath:
-          - name: cnpg-operator
-        kubernetes-graphql-gateway:
-          suspend: true
-          syncWave: 4
-          dependsOn: []
-        openfga:
-          external: true
-          syncWave: 2
-          suspend: true
-        portal:
-          suspend: true
-          syncWave: 4
-          dependsOn: []
-        pm-openfga-authz-webhook:
-          suspend: true
-          syncWave: 4
-          dependsOn: []
-        pm-keycloak-operator:
-          suspend: true
-          syncWave: 4
-          dependsOn: []
-        pm-openfga-operator:
-          suspend: true
-          syncWave: 4
-          dependsOn: []
-        extension-manager-virtual-workspace:
-          suspend: true
-          syncWave: 4
-          dependsOn: []
-          targetNamespace: platform-mesh-system
-        marketplace:
-          suspend: true
-          syncWave: 4
-          dependsOn: []
-          targetNamespace: platform-mesh-system
-        marketplace-ui:
-          dependsOn: []
-          suspend: true
-        terminal-controller-manager:
-          dependsOn: []
         observability:
-          syncWave: 4
           targetNamespace: observability
-          dependsOn: []
-      targetNamespace: platform-mesh-system

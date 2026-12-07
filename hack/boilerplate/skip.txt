@@ -30,6 +30,9 @@ contrib/tilt/.cache
 # Release assets built by goreleaser (task release-snapshot), gitignored
 /dist/
 
+# Local build output (tools, generated release constructor), gitignored
+/bin/
+
 # Derived from the kcp project, keeps the upstream copyright
 operators/platform-mesh-operator/hack/download-tool.sh
 
@@ -41,3 +44,5 @@ operators/platform-mesh-operator/hack/download-tool.sh
 /docs/migration-openfga-cnpg/
 # kcp test server work dirs (tests/.test), gitignored
 .test
+# pm start state directory (cmd/pm/.pm), gitignored
+.pm

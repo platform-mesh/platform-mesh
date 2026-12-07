@@ -217,6 +217,23 @@ func TestCredentialNamespaceAndRuntimeClient(t *testing.T) {
 	}
 }
 
+func TestEnsureInfraCredentialsWithArgoSyncWave(t *testing.T) {
+	cl := fake.NewClientBuilder().Build()
+	r := &DeploymentSubroutine{clientRuntime: cl}
+	inst := &pmcorev1alpha1.PlatformMesh{ObjectMeta: metav1.ObjectMeta{Namespace: "runtime"}}
+	vars := credentialTestVars(t, generatedCredentialValues)
+	vars["deploymentTechnology"] = deploymentTechArgoCD
+	infra := vars["values"].(map[string]any)["services"].(map[string]any)["infra"].(map[string]any)
+	// calculateSyncWaves adds a Go int. Copying the entire service map used to
+	// panic on this field, which credential generation does not need to read.
+	infra["syncWave"] = 2
+	ctx := credentialTestContext(t)
+	require.NoError(t, r.ensureInfraCredentials(ctx, inst, vars))
+	var secrets corev1.SecretList
+	require.NoError(t, cl.List(ctx, &secrets))
+	require.Len(t, secrets.Items, 3)
+}
+
 func TestCredentialErrors(t *testing.T) {
 	for _, operation := range []string{"read", "create", "preserve", "invalid service", "invalid values"} {
 		t.Run(operation, func(t *testing.T) {

@@ -14,15 +14,25 @@
 
 version: '3'
 
+# The root module, and cmd/pm: `pm start` is a Go module of its own (it builds
+# against the kcp fork of Kubernetes, which the root module must not) but not
+# a component of ocm/components.yaml: a development binary with no image or
+# chart, shipped as a release asset like pmctl (.goreleaser.yaml). Its lint,
+# tidy check, build and tests run with the root's.
+
 includes:
   tools:
     taskfile: tools/Taskfile.yaml
     dir: .
 
+vars:
+  PM_DIR: cmd/pm
+
 tasks:
   fmt:
     cmds:
       - go fmt ./...
+      - cd {{.PM_DIR}} && go fmt ./...
   lint:
     vars:
       GOLANGCI_LINT:
@@ -30,11 +40,17 @@ tasks:
     cmds:
       - task: fmt
       - '{{.GOLANGCI_LINT}} run --config {{.ROOT_DIR}}/.golangci.yaml --timeout 15m ./...'
+      - 'cd {{.PM_DIR}} && {{.GOLANGCI_LINT}} run --config {{.ROOT_DIR}}/.golangci.yaml --timeout 15m ./...'
   build:
     cmds:
       - go build ./...
       - go vet ./tests/...
       - task: pmctl
+      - task: pm
+  pm:
+    desc: Build `pm start` into bin/pm.
+    cmds:
+      - cd {{.PM_DIR}} && go build -o {{.ROOT_DIR}}/bin/pm .
   pmctl:
     desc: Build the pmctl CLI into bin/pmctl (VERSION= to override the stamped version).
     vars: &pmctl-vars
@@ -61,9 +77,10 @@ tasks:
     cmds:
       - 'echo "root: nothing to generate"'
   test:
-    desc: Unit tests of the root module. tests/integration, tests/e2e and tests/upgrade need an environment and have their own tasks (test-integration, test-e2e, test-upgrade).
+    desc: Unit tests of the root module and of cmd/pm. tests/integration, tests/e2e and tests/upgrade need an environment and have their own tasks (test-integration, test-e2e, test-upgrade).
     cmds:
       - go test $(go list ./... | grep -v -e /tests/integration/ -e /tests/e2e/ -e /tests/upgrade)
+      - cd {{.PM_DIR}} && go test -count=1 ./...
   test-e2e:
     desc: No e2e tests in the root module.
     cmds:
@@ -71,3 +88,11 @@ tasks:
   tidy:
     cmds:
       - go mod tidy
+      - cd {{.PM_DIR}} && go mod tidy
+  tidy-check:
+    desc: Verify the root module and cmd/pm are tidy (run by `task tidy-check-root`).
+    env:
+      GOWORK: "off"
+    cmds:
+      - go mod tidy -diff && go list -m all >/dev/null
+      - cd {{.PM_DIR}} && go mod tidy -diff && go list -m all >/dev/null

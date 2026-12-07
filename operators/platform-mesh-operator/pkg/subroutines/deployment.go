@@ -46,6 +46,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/clientcmd"
@@ -137,7 +138,7 @@ func (r *DeploymentSubroutine) getProfileConfigMap(ctx context.Context, inst *pm
 	return nil, err
 }
 
-// loadProfileSections returns infra and components profile sections as separate YAML strings
+// loadProfileSections returns the infra and components deployment sections.
 func (r *DeploymentSubroutine) loadProfileSections(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh) (infraProfile string, componentsProfile string, err error) {
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 
@@ -159,6 +160,9 @@ func (r *DeploymentSubroutine) loadProfileSections(ctx context.Context, inst *pm
 
 	// Extract infra section
 	infraData := unifiedProfile["infra"]
+	if infraData == nil {
+		infraData = map[string]any{}
+	}
 	infraYAML, err := yaml.Marshal(infraData)
 	if err != nil {
 		return "", "", errors.Wrap(err, "failed to marshal infra profile")
@@ -234,17 +238,7 @@ func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlrunti
 	}
 	log.Debug().Msg("Successfully rendered and applied components runtime templates")
 
-	// Get deploymentTechnology from template vars or config (needed for checking resource readiness)
-	tmplVars, err := r.templateVarsFromProfileInfra(ctx, inst, templateVars, r.cfgOperator)
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to get template vars for deploymentTechnology check")
-		return subroutines.OK(), err
-	}
-	deploymentTech, _ := tmplVars["deploymentTechnology"].(string)
-	if deploymentTech == "" {
-		deploymentTech = deploymentTechFluxCD // default to fluxcd if not in profile
-	}
-	deploymentTech = strings.ToLower(deploymentTech)
+	deploymentTech := r.cfgOperator.Infra.GetDeploymentTechnology()
 
 	// Render and apply components infra templates (HelmReleases for services)
 	componentsNamespace, componentsRendered, oErr := r.renderAndApplyComponentsInfraTemplates(ctx, inst, templateVars)
@@ -375,27 +369,17 @@ func (r *DeploymentSubroutine) templateVarsFromProfileInfra(ctx context.Context,
 		infraProfileMap["kubeConfigSecretKey"] = config.RemoteRuntime.InfraSecretKey
 	}
 
-	// Add deploymentTechnology from profile or templateVars (defaults to fluxcd if not specified)
-	deploymentTech := deploymentTechFluxCD // default
-	if deploymentTechFromProfile, ok := infraProfileMap["deploymentTechnology"].(string); ok && deploymentTechFromProfile != "" {
-		deploymentTech = deploymentTechFromProfile
-	}
-	if deploymentTechFromTemplateVars, ok := templateVarsMap["deploymentTechnology"].(string); ok && deploymentTechFromTemplateVars != "" {
-		deploymentTech = deploymentTechFromTemplateVars
-	}
-	// Normalize to lowercase
-	deploymentTech = strings.ToLower(deploymentTech)
-	if deploymentTech != deploymentTechFluxCD && deploymentTech != deploymentTechArgoCD {
-		deploymentTech = deploymentTechFluxCD // default to fluxcd if invalid
-	}
-	infraProfileMap["deploymentTechnology"] = deploymentTech
-
 	// Merge infra profile (base) with templateVars (overrides)
 	// templateVars take precedence over profile values
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 	tmplVars, err := merge.MergeMaps(infraProfileMap, templateVarsMap, log)
 	if err != nil {
 		return nil, errors.Wrap(err, "Failed to merge infra profile with templateVars")
+	}
+	tmplVars["deploymentTechnology"] = config.Infra.GetDeploymentTechnology()
+	tmplVars["ocm"], err = ocmTemplateVars(inst.Spec.OCM)
+	if err != nil {
+		return nil, err
 	}
 
 	// Ensure helmReleaseNamespace is set: prefer deploymentNamespace, then existing helmReleaseNamespace, then inst.Namespace
@@ -465,37 +449,10 @@ func (r *DeploymentSubroutine) buildRuntimeTemplateVars(ctx context.Context, ins
 		}
 	}
 
-	// Merge PlatformMesh.spec.OCM config
-	if inst.Spec.OCM != nil {
-		ocmConfig := make(map[string]any)
-		if inst.Spec.OCM.Repo != nil {
-			ocmConfig["repo"] = map[string]any{
-				"name": inst.Spec.OCM.Repo.Name,
-			}
-		}
-		if inst.Spec.OCM.Component != nil {
-			ocmConfig["component"] = map[string]any{
-				"name": inst.Spec.OCM.Component.Name,
-			}
-		}
-		if len(inst.Spec.OCM.ReferencePath) > 0 {
-			refPath := make([]any, len(inst.Spec.OCM.ReferencePath))
-			for i, el := range inst.Spec.OCM.ReferencePath {
-				refPath[i] = map[string]any{"name": el.Name}
-			}
-			ocmConfig["referencePath"] = refPath
-		}
-		if len(ocmConfig) > 0 {
-			// Merge OCM config into existing ocm key if present
-			if existingOcm, ok := baseVars["ocm"].(map[string]any); ok {
-				var err error
-				ocmConfig, err = merge.MergeMaps(existingOcm, ocmConfig, log)
-				if err != nil {
-					return nil, errors.Wrap(err, "Failed to merge OCM config")
-				}
-			}
-			baseVars["ocm"] = ocmConfig
-		}
+	baseVars["deploymentTechnology"] = r.cfgOperator.Infra.GetDeploymentTechnology()
+	baseVars["ocm"], err = ocmTemplateVars(inst.Spec.OCM)
+	if err != nil {
+		return nil, err
 	}
 
 	// Get profile-components.yaml services
@@ -548,6 +505,18 @@ func (r *DeploymentSubroutine) buildRuntimeTemplateVars(ctx context.Context, ins
 	return baseVars, nil
 }
 
+// ocmTemplateVars exposes PlatformMesh.spec.ocm to the deployment templates.
+func ocmTemplateVars(spec *pmcorev1alpha1.OCMConfig) (map[string]any, error) {
+	if spec == nil {
+		return nil, nil
+	}
+	data, err := runtime.DefaultUnstructuredConverter.ToUnstructured(spec)
+	if err != nil {
+		return nil, errors.Wrap(err, "Failed to serialize PlatformMesh.spec.ocm")
+	}
+	return data, nil
+}
+
 // buildComponentsTemplateVars parses components profile using TemplateVars and produces the data
 // structure expected by gotemplates/components (root keys: values, releaseNamespace).
 // The second return value is the set of HelmRelease keys ("namespace/name") that are disabled and meant to be removed.
@@ -593,6 +562,10 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 		return nil, nil, errors.Wrap(err, "Failed to merge infra profile with templateVars")
 	}
 	infraNamespace := infraHelmReleaseNamespace(infraVars, inst.Namespace)
+	ocmVars, err := ocmTemplateVars(inst.Spec.OCM)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	// Merge components profile (base) with templateVars (overrides)
 	// templateVars take precedence over profile values
@@ -636,6 +609,9 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 		baseServices = services
 	} else {
 		baseServices = make(map[string]any)
+	}
+	if err := injectServiceDefaults(baseServices); err != nil {
+		return nil, nil, err
 	}
 
 	// Before spec.Values is merged, which keeps the last word.
@@ -694,9 +670,6 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := injectDefaultImageResources(mergedServices); err != nil {
-		return nil, nil, err
-	}
 
 	// Validate before operator-owned values override explicit configuration.
 	if conflicts := featureToggleConflicts(inst, mergedServices); len(conflicts) > 0 {
@@ -727,6 +700,7 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 
 	// Put the merged services back into values
 	values["services"] = mergedServices
+	values["ocm"] = ocmVars
 
 	// Root data passed to component gotemplates
 	data := map[string]any{
@@ -742,19 +716,7 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 		data["kubeConfigSecretKey"] = r.cfgOperator.RemoteRuntime.InfraSecretKey
 	}
 
-	// Add deploymentTechnology from profile or templateVars (defaults to fluxcd if not specified)
-	deploymentTech := deploymentTechFluxCD // default
-	if deploymentTechFromProfile, ok := values["deploymentTechnology"].(string); ok && deploymentTechFromProfile != "" {
-		deploymentTech = deploymentTechFromProfile
-	}
-	if deploymentTechFromTemplateVars, ok := templateVarsMap["deploymentTechnology"].(string); ok && deploymentTechFromTemplateVars != "" {
-		deploymentTech = deploymentTechFromTemplateVars
-	}
-	// Normalize to lowercase
-	deploymentTech = strings.ToLower(deploymentTech)
-	if deploymentTech != deploymentTechFluxCD && deploymentTech != deploymentTechArgoCD {
-		deploymentTech = deploymentTechFluxCD // default to fluxcd if invalid
-	}
+	deploymentTech := r.cfgOperator.Infra.GetDeploymentTechnology()
 	data["deploymentTechnology"] = deploymentTech
 
 	// Calculate sync waves for ArgoCD Applications based on dependsOn

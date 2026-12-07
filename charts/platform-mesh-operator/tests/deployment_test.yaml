@@ -232,3 +232,15 @@ tests:
     - equal:
         path: spec.template.spec.containers[0].volumeMounts[?(@.name=="extra-volume-mount")].mountPath
         value: /mnt/extra
+
+- it: passes deployment technology without bundled installation
+  template: deployment.yaml
+  set:
+    ocm:
+      enabled: false
+    infra:
+      deploymentTechnology: argocd
+  asserts:
+    - contains:
+        path: spec.template.spec.containers[0].args
+        content: --deployment-technology=argocd

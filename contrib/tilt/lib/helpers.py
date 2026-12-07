@@ -82,19 +82,20 @@ def _deep_merge(base, overrides):
     return out
 
 
-def component_values(service, tvars, overrides={}):
+def component_values(service, tvars, overrides={}, inject_runtime_values=True):
     """Merge common, kind and local component values, then inject the shared contract.
 
+    Profile entries are optional.
     tvars:     runtime inputs (baseDomain, port, internalFrontProxyUrl, gatewayClassName)
     overrides: Tilt runtime inputs applied after the local component file
+    inject_runtime_values: add the shared contract consumed by first-party charts
     """
     profile = str(decode_yaml(read_file(KIND_PROFILE))['data']['profile.yaml'])
     services = decode_yaml(profile)['components']['services']
-    if service not in services:
-        fail('{} is not a service in {}'.format(service, KIND_PROFILE))
+    service_config = services.get(service, {})
     values = decode_yaml(read_file(os.path.join(COMMON_VALUES, service + '.yaml'), default='{}'))
     values = _deep_merge(values, decode_yaml(read_file(os.path.join(KIND_VALUES, service + '.yaml'), default='{}')))
-    values = _deep_merge(values, services[service].get('values', {}))
+    values = _deep_merge(values, service_config.get('values', {}))
     local_values = decode_yaml(read_file(os.path.join(LOCAL_VALUES, service + '.yaml'), default='{}'))
     if type(local_values) != 'dict':
         fail('local values for {} must be a YAML map'.format(service))
@@ -102,7 +103,7 @@ def component_values(service, tvars, overrides={}):
     if 'hostAliases' in values:
         values['hostAliases'] = {'enabled': False}
     values = _deep_merge(_deep_merge(values, local_values), overrides)
-    if services[service].get('external', False):
+    if not inject_runtime_values:
         return values
     protocol = tvars.get('protocol', 'https')
     port = int(tvars['port'])
@@ -136,9 +137,9 @@ def write_values(service, values):
     return write_yaml('.cache/values/{}.yaml'.format(service), values)
 
 
-def component_values_file(service, tvars, resource_deps, overrides={}, namespace='platform-mesh-system'):
+def component_values_file(service, tvars, resource_deps, overrides={}, namespace='platform-mesh-system', inject_runtime_values=True):
     """Watch local inputs, publish nonempty values, and render the same payload directly."""
-    values = component_values(service, tvars, overrides)
+    values = component_values(service, tvars, overrides, inject_runtime_values)
     if values:
         k8s_yaml(encode_yaml({
             'apiVersion': 'v1',
