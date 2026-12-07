@@ -105,7 +105,7 @@ func TestArgoReconciliationPreservesLocalValuesAndSources(t *testing.T) {
 		"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
 		"metadata": map[string]any{"name": "openfga", "namespace": "controllers"},
 		"spec": map[string]any{"sources": []any{
-			map[string]any{"repoURL": "charts.example.com", "chart": "openfga", "targetRevision": "1.2.3", "helm": map[string]any{"values": "replicaCount: 2\nextraVolumes: []\n", "valuesObject": map[string]any{}}},
+			map[string]any{"repoURL": "charts.example.com", "chart": "openfga", "targetRevision": "1.2.3", "helm": map[string]any{"values": "replicaCount: 2\nextraVolumes: []\n"}},
 			map[string]any{"repoURL": "https://example.com/ops.git", "targetRevision": "main", "ref": "overrides"},
 		}},
 	}}
@@ -120,15 +120,16 @@ func TestArgoReconciliationPreservesLocalValuesAndSources(t *testing.T) {
 	source["targetRevision"] = argoPlaceholderRepoURL
 	delete(source["helm"].(map[string]any), "values")
 	desired.Object["spec"].(map[string]any)["sources"].([]any)[1].(map[string]any)["targetRevision"] = "release"
-	sub := &DeploymentSubroutine{clientInfra: client}
-	require.NoError(t, sub.preserveExistingArgoSourceFields(context.Background(), desired.Object, app.GetName(), app.GetNamespace(), testLogger(t)))
+	store := NewImageVersionStore()
+	store.Set(app.GetNamespace(), app.GetName(), "image.tag", "new-pin")
+	sub := &DeploymentSubroutine{clientInfra: client, imageVersionStore: store}
+	require.NoError(t, sub.infraManifestPostProcess(context.Background(), testLogger(t), nil)(context.Background(), desired))
 	assert.Equal(t, "charts.example.com", source["repoURL"])
 	assert.Equal(t, "1.2.3", source["targetRevision"])
 	assert.Equal(t, existing.GetResourceVersion(), desired.GetResourceVersion())
-	require.NoError(t, SetArgoImageValues(desired.Object, []ImageVersion{{Path: "image.tag", Version: "new-pin"}}))
 	helm := source["helm"].(map[string]any)
-	assert.Equal(t, "replicaCount: 2\nextraVolumes: []\n", helm["values"])
-	assert.Equal(t, map[string]any{"image": map[string]any{"tag": "new-pin"}}, helm["valuesObject"])
+	require.NotContains(t, helm, "valuesObject")
+	assert.YAMLEq(t, "replicaCount: 2\nextraVolumes: []\nimage:\n  tag: new-pin\n", helm["values"].(string))
 	assert.Equal(t, "release", desired.Object["spec"].(map[string]any)["sources"].([]any)[1].(map[string]any)["targetRevision"])
 }
 

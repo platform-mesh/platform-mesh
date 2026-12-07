@@ -36,7 +36,7 @@ func TestArgoSourcePatchPreservesValuesSources(t *testing.T) {
 		"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
 		"metadata": map[string]any{"name": "openfga", "namespace": "controllers"},
 		"spec": map[string]any{"sources": []any{
-			map[string]any{"repoURL": "charts.example.com", "chart": "openfga", "targetRevision": "1.0.0", "helm": map[string]any{"values": "replicaCount: 2", "valuesObject": map[string]any{}}},
+			map[string]any{"repoURL": "charts.example.com", "chart": "openfga", "targetRevision": "1.0.0", "helm": map[string]any{"values": "replicaCount: 2"}},
 			map[string]any{"repoURL": "https://example.com/values.git", "targetRevision": "main", "ref": "overrides"},
 		}},
 	}}
@@ -55,7 +55,9 @@ func TestArgoSourcePatchPreservesValuesSources(t *testing.T) {
 	sources := actual.Object["spec"].(map[string]any)["sources"].([]any)
 	require.Len(t, sources, 2)
 	assert.Equal(t, app.Object["spec"].(map[string]any)["sources"].([]any)[1], sources[1])
-	assert.Equal(t, "replicaCount: 2", sources[0].(map[string]any)["helm"].(map[string]any)["values"])
+	helm := sources[0].(map[string]any)["helm"].(map[string]any)
+	require.NotContains(t, helm, "valuesObject")
+	assert.YAMLEq(t, "replicaCount: 2\nimage:\n  tag: new-pin\n", helm["values"].(string))
 	assert.Equal(t, "2.0.0", sources[0].(map[string]any)["targetRevision"])
 	// A stale list update must not overwrite a later developer edit.
 	err = r.patchArgoSource(context.Background(), existing, updated, "ocm-resource", "repoURL", "targetRevision")

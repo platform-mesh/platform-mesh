@@ -47,8 +47,7 @@ func ArgoChartSource(obj map[string]any) (map[string]any, error) {
 	return source, nil
 }
 
-// SetArgoImageValues updates only operator-owned values, preserving developer
-// helm.values and Git sources in the native references mode.
+// SetArgoImageValues merges image pins into the chart's existing inline values format.
 func SetArgoImageValues(obj map[string]any, versions []ImageVersion) error {
 	source, err := ArgoChartSource(obj)
 	if err != nil {
@@ -59,10 +58,8 @@ func SetArgoImageValues(obj map[string]any, versions []ImageVersion) error {
 		helm = map[string]any{}
 		source["helm"] = helm
 	}
-	_, multi := obj["spec"].(map[string]any)["sources"]
-	_, structured := helm["valuesObject"]
-	_, files := helm["valueFiles"]
-	if multi || structured || files {
+	// Creating valuesObject would make Argo ignore the entire helm.values string.
+	if _, structured := helm["valuesObject"]; structured {
 		for _, version := range versions {
 			path := append([]string{"valuesObject"}, SplitPath(version.Path)...)
 			if err := unstructured.SetNestedField(helm, version.Version, path...); err != nil {
