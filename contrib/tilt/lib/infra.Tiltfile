@@ -148,7 +148,7 @@ def infra_blob(ctx):
                     "usernameClaim": "email",
                 }
             }
-        blob = component_chart("infra", NAMESPACE, TEMPLATE_VARS, overrides=overrides)
+        blob = component_chart("infra", NAMESPACE, TEMPLATE_VARS, ctx.deps, overrides=overrides)
         objects = _selected_only(blob, ctx)
         blob = encode_yaml_stream(objects)
         if objects:

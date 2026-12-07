@@ -136,7 +136,7 @@ def write_values(service, values):
     return write_yaml('.cache/values/{}.yaml'.format(service), values)
 
 
-def component_values_file(service, tvars, overrides={}, namespace='platform-mesh-system'):
+def component_values_file(service, tvars, resource_deps, overrides={}, namespace='platform-mesh-system'):
     """Watch local inputs, publish nonempty values, and render the same payload directly."""
     values = component_values(service, tvars, overrides)
     if values:
@@ -150,6 +150,13 @@ def component_values_file(service, tvars, overrides={}, namespace='platform-mesh
             },
             'data': {'values.yaml': str(encode_yaml(values))},
         }))
+        # No pod references these maps, so Tilt cannot group them automatically.
+        k8s_resource(
+            new_name=service + '-values',
+            objects=[service + '-values-override:configmap'],
+            resource_deps=resource_deps,
+            labels=['config'],
+        )
     return write_values(service, values)
 
 
@@ -254,12 +261,12 @@ def chart(name, namespace, values=[], set=[]):
     return _release(helm('{}/{}'.format(CHARTS, name), name=name, namespace=namespace, values=values, set=set), namespace)
 
 
-def component_chart(name, namespace, tvars, overrides={}):
+def component_chart(name, namespace, tvars, resource_deps, overrides={}):
     """Render charts/<name> with its component values; returns a blob for k8s_yaml().
 
     tvars, overrides: see component_values
     """
-    return chart(name, namespace, values=[component_values_file(name, tvars, overrides, namespace=namespace)])
+    return chart(name, namespace, values=[component_values_file(name, tvars, resource_deps, overrides, namespace=namespace)])
 
 
 def remote_chart(name, repo, version, namespace, values=[], set=[]):
@@ -313,7 +320,7 @@ def service(name, namespace, tvars, path=None, deps=[], overrides={}, workloads=
     resource_deps: resources every workload of the chart waits for
     exclude:       predicate for objects of the chart that are deployed elsewhere
     """
-    blob = component_chart(name, namespace, tvars, overrides)
+    blob = component_chart(name, namespace, tvars, resource_deps, overrides)
     if exclude:
         blob = encode_yaml_stream([o for o in decode_yaml_stream(blob) if o and not exclude(o)])
     if path:

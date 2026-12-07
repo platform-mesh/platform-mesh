@@ -175,7 +175,7 @@ def remote_chart_service(repo, component_values=False):
             repo,
             third_party_version(c.name, "chart"),
             NAMESPACE,
-            values=[component_values_file(c.name, TEMPLATE_VARS)] if component_values else [],
+            values=[component_values_file(c.name, TEMPLATE_VARS, ctx.deps)] if component_values else [],
         )
         k8s_yaml(blob)
         k8s_resource(c.name, objects=select_objects(blob, lambda o: True), resource_deps=ctx.deps, labels=[c.label])
