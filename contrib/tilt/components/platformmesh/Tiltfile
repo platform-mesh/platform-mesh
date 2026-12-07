@@ -13,7 +13,7 @@
 # limitations under the License.
 
 load("../../lib/component.Tiltfile", "component", "wait")
-load("../../lib/helpers.py", "KIND_PROFILE", "render")
+load("../../lib/helpers.py", "component_values", "render")
 load(
     "../../lib/settings.Tiltfile",
     "BASE_DOMAIN",
@@ -69,7 +69,7 @@ def _deploy(c, ctx):
             o["spec"].pop("kcp")
         if o["kind"] == "ConfigMap" and ctx.selected("postgres"):
             profile = decode_yaml(o["data"]["profile.yaml"])
-            values = decode_yaml(decode_yaml(read_file(KIND_PROFILE))["data"]["profile.yaml"])["components"]["services"]["infra"]["values"]
+            values = component_values("infra", TEMPLATE_VARS, inject_runtime_values=False)
             values["keycloak"]["operator"]["enabled"] = ctx.selected("keycloak")
             # PMO provisions credentials; Tilt still deploys the chart.
             profile["components"]["services"]["infra"] = {
