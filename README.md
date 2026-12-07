@@ -74,7 +74,7 @@ There are three tiers. Unit tests live next to the code; everything that needs a
 task test                # unit tests of every component (no kcp, no cluster)
 task test-integration    # tests/integration: components in-process against a kcp in Docker
 task tests:integration PKG=./integration/security/...   # one integration area
-task test-e2e            # tests/e2e: Go suites, then the Playwright portal suite, against a deployed stack (KUBECONFIG)
+task test-e2e            # tests/e2e: Go suites, then the Playwright portal suite, against Tilt or the stack ADMIN_KUBECONFIG points at
 ```
 
 ```
@@ -99,7 +99,7 @@ Then bring up the kind cluster and tilt:
 ```sh
 task tilt:up  # brings up tilt with a webinterface
 task tilt:ci  # bring up tilt until all resources are green, then exits
-task tilt:e2e # runs the tests/e2e Go suites, then the portal e2e tests, against a tilt PM instance brought up by tilt:ci
+task test-e2e # runs the tests/e2e Go suites, then the portal e2e tests, against a tilt PM instance brought up by tilt:ci
 ```
 
 `task tilt:up` runs everything except the fixtures of the e2e suites (the HTTPBin provider and a second kcp shard); `task tilt:ci` includes them, as does `task tilt:up -- full`. Locally it also adds the optional kcp access and MCP virtual workspaces (the `vw` group), which CI does not run. To run only the part you work on, name groups or components; whatever they need comes along:
