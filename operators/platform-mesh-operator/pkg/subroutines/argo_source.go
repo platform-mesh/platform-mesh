@@ -27,22 +27,22 @@ import (
 func ArgoChartSource(obj map[string]any) (map[string]any, error) {
 	spec, ok := obj["spec"].(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("Argo Application has no spec")
+		return nil, fmt.Errorf("argo application has no spec")
 	}
 	if sources, found := spec["sources"]; found {
 		list, ok := sources.([]any)
 		if !ok || len(list) == 0 {
-			return nil, fmt.Errorf("Argo Application sources must be a nonempty list")
+			return nil, fmt.Errorf("argo application sources must be a nonempty list")
 		}
 		source, ok := list[0].(map[string]any)
 		if !ok {
-			return nil, fmt.Errorf("Argo Application chart source must be an object")
+			return nil, fmt.Errorf("argo application chart source must be an object")
 		}
 		return source, nil
 	}
 	source, ok := spec["source"].(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("Argo Application has no chart source")
+		return nil, fmt.Errorf("argo application has no chart source")
 	}
 	return source, nil
 }
