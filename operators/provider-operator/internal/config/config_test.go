@@ -23,11 +23,13 @@ import (
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 )
 
 func TestDefaults(t *testing.T) {
 	cfg := NewOperatorConfig()
 	assert.Equal(t, "providers.platform-mesh.io", cfg.Providers.APIExportEndpointSliceName)
+	assert.Equal(t, "connections.providers.platform-mesh.io", cfg.Connection.APIExportEndpointSliceName)
 	assert.Equal(t, time.Hour, cfg.Providers.KubeconfigTokenExpiration)
 	assert.Empty(t, cfg.Providers.KubeconfigServerURL)
 	assert.Empty(t, cfg.KCP.Kubeconfig)
@@ -72,4 +74,32 @@ func TestValidate(t *testing.T) {
 	cfg = valid()
 	cfg.Providers.KubeconfigTokenExpiration = time.Minute
 	assert.ErrorContains(t, cfg.Validate(), "--provider-kubeconfig-token-expiration")
+
+	cfg = valid()
+	cfg.Connection.APIExportEndpointSliceName = ""
+	assert.NoError(t, cfg.Validate(), "the Connection slice is only required with the Connection controller")
+	cfg.Connection.Enabled = true
+	assert.ErrorContains(t, cfg.Validate(), "--connection-apiexport-endpoint-slice-name")
+}
+
+func TestIsProviderCluster(t *testing.T) {
+	assert.True(t, IsProviderCluster(multicluster.ClusterName(ProvidersProviderName+ProviderSeparator+"2abc3def"), ProvidersProviderName))
+	assert.False(t, IsProviderCluster(multicluster.ClusterName(ConnectionsProviderName+ProviderSeparator+"2abc3def"), ProvidersProviderName))
+	assert.False(t, IsProviderCluster("2abc3def", ProvidersProviderName))
+}
+
+func TestLogicalClusterName(t *testing.T) {
+	cases := []struct {
+		name string
+		in   multicluster.ClusterName
+		want string
+	}{
+		{"prefixed", multicluster.ClusterName(ConnectionsProviderName + ProviderSeparator + "2abc3def"), "2abc3def"},
+		{"unprefixed", "2abc3def", "2abc3def"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, LogicalClusterName(tc.in))
+		})
+	}
 }

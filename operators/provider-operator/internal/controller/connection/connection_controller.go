@@ -28,10 +28,12 @@ import (
 	"go.platform-mesh.io/provider-operator/internal/config"
 
 	"k8s.io/client-go/util/workqueue"
+	"sigs.k8s.io/controller-runtime/pkg/cluster"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	mcbuilder "sigs.k8s.io/multicluster-runtime/pkg/builder"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
+	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 	mcreconcile "sigs.k8s.io/multicluster-runtime/pkg/reconcile"
 )
 
@@ -40,7 +42,8 @@ import (
 const ControllerName = "Connection"
 
 // Controller wires the Connection Reconciler into a multi-cluster
-// manager backed by an apiexport-provider for providers.platform-mesh.io.
+// manager, engaging the clusters of the
+// connections.providers.platform-mesh.io apiexport provider.
 type Controller struct {
 	reconciler  *Reconciler
 	rateLimiter workqueue.TypedRateLimiter[mcreconcile.Request]
@@ -74,10 +77,17 @@ func (c *Controller) SetupWithManager(mgr mcmanager.Manager, commonCfg *pmconfig
 	}
 	return mcbuilder.ControllerManagedBy(mgr).
 		Named(ControllerName).
-		// Connections live in kcp Provider Workspaces, reached through the
-		// providers.platform-mesh.io APIExport provider; never the local
-		// runtime cluster.
-		For(&pmprovidersv1alpha1.Connection{}).
+		// Connections live in kcp workspaces bound to the
+		// connections.providers.platform-mesh.io APIExport, reached through its
+		// provider in the multi-provider; never the local runtime cluster, and
+		// never the clusters of the other APIExports, which don't serve them.
+		For(&pmprovidersv1alpha1.Connection{},
+			mcbuilder.WithEngageWithLocalCluster(false),
+			mcbuilder.WithEngageWithProviderClusters(true),
+			mcbuilder.WithClusterFilter(func(name multicluster.ClusterName, _ cluster.Cluster) bool {
+				return config.IsProviderCluster(name, config.ConnectionsProviderName)
+			}),
+		).
 		WithOptions(opts).
 		Complete(c.reconciler)
 }

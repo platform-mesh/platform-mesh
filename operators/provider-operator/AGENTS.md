@@ -22,13 +22,13 @@
   - `provider_controller.go`: options, `SetupWithManager`, `Reconcile` (read, run the reconcilers on a copy, patch finalizers and status);
   - `provider_reconcile.go`: the ordered list of reconcilers and the loop that runs them;
   - `provider_reconcile_<step>.go`: one step each (`finalizer`, `workspace`, `serviceaccount`, `kubeconfig`, `ready`).
-- `config`: kustomize manifests for local use (manager, leader election and metrics RBAC). Production deploys through the Helm chart in `charts/provider-operator`.
+- `config`: kustomize manifests for local use (manager, leader election and metrics RBAC). `config/crd` holds the generated providers.platform-mesh.io CRDs, the input of apigen. Production deploys through the Helm chart in `charts/provider-operator`.
 
 ## Architecture
 
 ### Runtime model
 - The operator talks to kcp only, through `--kcp-kubeconfig` (an admin kubeconfig for `root:platform-mesh-system`, created by platform-mesh-operator as `provider-operator-kubeconfig`). The cluster it runs in holds only the leader-election lease.
-- `cmd/operator.go` creates an `mcmanager.Manager` with the `apiexport` provider pointed at the `providers.platform-mesh.io` APIExportEndpointSlice. Controllers set `WithEngageWithLocalCluster(false)` and `WithEngageWithProviderClusters(true)`.
+- `cmd/operator.go` creates an `mcmanager.Manager` on a multicluster-runtime `multi` provider holding one `apiexport` provider per APIExportEndpointSlice: `providers.platform-mesh.io` (registered as `config.ProvidersProviderName`) and, with the Connection controller enabled, `connections.providers.platform-mesh.io` (`config.ConnectionsProviderName`). Cluster names are prefixed `<provider name>#`. Controllers set `WithEngageWithLocalCluster(false)`, `WithEngageWithProviderClusters(true)` and a `WithClusterFilter` on their own provider's prefix (`config.IsProviderCluster`); code that needs the kcp logical cluster strips the prefix with `config.LogicalClusterName`.
 - Workspaces outside the APIExport (`root:providers` and the provider workspaces) are reached by path through a `github.com/kcp-dev/multicluster-provider/client` `ClusterClient`, built in `cmd/operator.go` from the kcp base URL (`golang-commons/kcpconfig.Root`).
 
 ### Reconciliation model
@@ -45,7 +45,7 @@ Run from this directory:
 - `task test`: run unit tests.
 - `task cover`: run tests with coverage output.
 - `task build`: compile all packages.
-- `task generate`: nothing to generate; kept so that the root `task generate` can fan out.
+- `task generate`: generates the providers.platform-mesh.io CRDs into `config/crd` and, with apigen, the APIExport and APIResourceSchemas into `apis/static-assets/resources/provider-operator`, then copies the permission claims of the deployed export (`apis/static-assets/kcp/01-platform-mesh-system/apiexport-providers.platform-mesh.io.yaml`) into the generated one. The deployed exports and schemas in `apis/static-assets/kcp/` (`providers.platform-mesh.io`, `connections.providers.platform-mesh.io`) are curated by hand from that output.
 - `task docker-build`: build the image (build context is the repository root).
 
 Run from the repository root:

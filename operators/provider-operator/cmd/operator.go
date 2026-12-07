@@ -28,6 +28,7 @@ import (
 	pmcontext "go.platform-mesh.io/golang-commons/context"
 	"go.platform-mesh.io/golang-commons/kcpconfig"
 	"go.platform-mesh.io/golang-commons/traces"
+	"go.platform-mesh.io/provider-operator/internal/config"
 	"go.platform-mesh.io/provider-operator/internal/controller/connection"
 	"go.platform-mesh.io/provider-operator/internal/controller/provider"
 
@@ -39,6 +40,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
+	mcmulti "sigs.k8s.io/multicluster-runtime/providers/multi"
 
 	mcapiexportprovider "github.com/kcp-dev/multicluster-provider/apiexport"
 	mcclient "github.com/kcp-dev/multicluster-provider/client"
@@ -129,23 +131,39 @@ func RunController(_ *cobra.Command, _ []string) { // coverage-ignore
 		}
 	}
 
-	sliceName := operatorCfg.Providers.APIExportEndpointSliceName
-	var apiExportProvider *mcapiexportprovider.Provider
-	err = wait.PollUntilContextCancel(ctx, apiExportProviderRetryPeriod, true, func(context.Context) (bool, error) {
-		var err error
-		apiExportProvider, err = mcapiexportprovider.New(rest.CopyConfig(kcpCfg), sliceName, mcapiexportprovider.Options{
-			Scheme: scheme,
+	// Providers and Connections are served by separate APIExports, so the manager
+	// runs on a multi-provider with one apiexport provider per
+	// APIExportEndpointSlice. Each controller engages only the clusters of its own
+	// provider, recognised by the provider-name prefix of the cluster name.
+	multiProvider := mcmulti.New(mcmulti.Options{Separator: config.ProviderSeparator})
+
+	apiExportProviders := map[string]string{
+		config.ProvidersProviderName: operatorCfg.Providers.APIExportEndpointSliceName,
+	}
+	if operatorCfg.Connection.Enabled {
+		apiExportProviders[config.ConnectionsProviderName] = operatorCfg.Connection.APIExportEndpointSliceName
+	}
+	for providerName, sliceName := range apiExportProviders {
+		var apiExportProvider *mcapiexportprovider.Provider
+		err = wait.PollUntilContextCancel(ctx, apiExportProviderRetryPeriod, true, func(context.Context) (bool, error) {
+			var err error
+			apiExportProvider, err = mcapiexportprovider.New(rest.CopyConfig(kcpCfg), sliceName, mcapiexportprovider.Options{
+				Scheme: scheme,
+			})
+			if err != nil {
+				log.Error().Err(err).Str("endpointslice", sliceName).Msg("failed to create apiexport provider, retrying")
+			}
+			return err == nil, nil
 		})
 		if err != nil {
-			log.Error().Err(err).Str("endpointslice", sliceName).Msg("failed to create apiexport provider, retrying")
+			log.Fatal().Err(err).Str("endpointslice", sliceName).Msg("failed to create apiexport provider")
 		}
-		return err == nil, nil
-	})
-	if err != nil {
-		log.Fatal().Err(err).Msg("failed to create apiexport provider")
+		if err := multiProvider.AddProvider(providerName, apiExportProvider); err != nil {
+			log.Fatal().Err(err).Str("provider", providerName).Msg("failed to add apiexport provider")
+		}
 	}
 
-	mgr, err := mcmanager.New(kcpCfg, apiExportProvider, mcmanager.Options{
+	mgr, err := mcmanager.New(kcpCfg, multiProvider, mcmanager.Options{
 		Scheme: scheme,
 		Metrics: metricsserver.Options{
 			BindAddress:   defaultCfg.Metrics.BindAddress,
@@ -177,8 +195,8 @@ func RunController(_ *cobra.Command, _ []string) { // coverage-ignore
 	}
 
 	if operatorCfg.Connection.Enabled {
-		// Connections are served by the same providers.platform-mesh.io APIExport as
-		// Providers, so the controller shares the manager's apiexport provider.
+		// Connections are served by connections.providers.platform-mesh.io, whose
+		// apiexport provider was added to the multi-provider above.
 		connectionController, err := connection.NewController(mgr, &operatorCfg.Connection)
 		if err != nil {
 			log.Fatal().Err(err).Msg("unable to create Connection controller")

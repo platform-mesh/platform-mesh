@@ -21,7 +21,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	"go.platform-mesh.io/provider-operator/internal/config"
@@ -35,7 +34,6 @@ import (
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	mccontext "sigs.k8s.io/multicluster-runtime/pkg/context"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
-	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 	mcreconcile "sigs.k8s.io/multicluster-runtime/pkg/reconcile"
 )
 
@@ -114,7 +112,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req mcreconcile.Request) (ct
 		return ctrl.Result{}, nil
 	}
 
-	result, dialErr := r.doReconcile(ctx, cl, conn, logicalClusterName(req.ClusterName))
+	// The /connect handshake body carries the kcp logical cluster, not the
+	// multi-provider's prefixed cluster name.
+	result, dialErr := r.doReconcile(ctx, cl, conn, config.LogicalClusterName(req.ClusterName))
 	conn.Status.ObservedGeneration = conn.Generation
 
 	if err := cl.Status().Update(ctx, conn); err != nil {
@@ -124,17 +124,6 @@ func (r *Reconciler) Reconcile(ctx context.Context, req mcreconcile.Request) (ct
 		return ctrl.Result{}, fmt.Errorf("update Connection status: %w", err)
 	}
 	return result, dialErr
-}
-
-// logicalClusterName strips the multi-provider prefix
-// ("<provider-name><separator>") from a cluster name, leaving the kcp
-// logical cluster name used to build the workspace URL delivered in the
-// /connect handshake body.
-func logicalClusterName(name multicluster.ClusterName) string {
-	if _, lc, found := strings.Cut(string(name), config.ProviderSeparator); found {
-		return lc
-	}
-	return string(name)
 }
 
 // doReconcile composes the phase reconcilers. Each phase mutates the

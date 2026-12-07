@@ -27,14 +27,17 @@ import (
 
 	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
 	"go.platform-mesh.io/golang-commons/controller/filter"
+	"go.platform-mesh.io/provider-operator/internal/config"
 
 	"k8s.io/apimachinery/pkg/api/equality"
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/cluster"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	mcbuilder "sigs.k8s.io/multicluster-runtime/pkg/builder"
 	mccontext "sigs.k8s.io/multicluster-runtime/pkg/context"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
+	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 	mcreconcile "sigs.k8s.io/multicluster-runtime/pkg/reconcile"
 
 	"github.com/kcp-dev/logicalcluster/v3"
@@ -108,10 +111,14 @@ func (c *Controller) SetupWithManager(mgr mcmanager.Manager) error {
 	return mcbuilder.ControllerManagedBy(mgr).
 		Named(ControllerName).
 		// Providers live in users' workspaces that bind the providers APIExport, never
-		// in the workspace the manager's own config points at.
+		// in the workspace the manager's own config points at, nor in the clusters of
+		// the other APIExports in the multi-provider, which don't serve them.
 		For(&pmprovidersv1alpha1.Provider{},
 			mcbuilder.WithEngageWithLocalCluster(false),
 			mcbuilder.WithEngageWithProviderClusters(true),
+			mcbuilder.WithClusterFilter(func(name multicluster.ClusterName, _ cluster.Cluster) bool {
+				return config.IsProviderCluster(name, config.ProvidersProviderName)
+			}),
 		).
 		WithOptions(controller.TypedOptions[mcreconcile.Request]{
 			MaxConcurrentReconciles: c.opts.MaxConcurrentReconciles,
@@ -123,14 +130,16 @@ func (c *Controller) SetupWithManager(mgr mcmanager.Manager) error {
 // Reconcile reads the Provider, runs the reconcilers on a copy and writes back what
 // they changed: finalizers first, then status.
 func (c *Controller) Reconcile(ctx context.Context, req mcreconcile.Request) (ctrl.Result, error) {
-	// The reconcilers read the logical cluster of the user's workspace from ctx.
-	ctx = mccontext.WithCluster(ctx, req.ClusterName)
+	// The reconcilers read the logical cluster of the user's workspace from ctx and
+	// name the provider workspace after it, so it must not carry the multi-provider
+	// prefix.
+	ctx = mccontext.WithCluster(ctx, multicluster.ClusterName(config.LogicalClusterName(req.ClusterName)))
 
-	cluster, err := c.mgr.GetCluster(ctx, req.ClusterName)
+	userCluster, err := c.mgr.GetCluster(ctx, req.ClusterName)
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("get cluster %q: %w", req.ClusterName, err)
 	}
-	cl := cluster.GetClient()
+	cl := userCluster.GetClient()
 
 	provider := &pmprovidersv1alpha1.Provider{}
 	if err := cl.Get(ctx, req.NamespacedName, provider); err != nil {

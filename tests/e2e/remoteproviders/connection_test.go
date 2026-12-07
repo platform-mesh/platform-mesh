@@ -101,9 +101,9 @@ func TestHandshakeHappyPath(t *testing.T) {
 	acctCfg := pm.Workspace(kcp, tenant.AccountPath(org, account))
 	acctCl := remoteProvidersClient(t, acctCfg)
 
-	// 2. Bind providers.platform-mesh.io in the account workspace so
-	// Connection resources are reachable there, accepting the export's
-	// permission claims so provider-operator can read the token Secret
+	// 2. Bind connections.providers.platform-mesh.io in the account
+	// workspace so Connection resources are reachable there, accepting the
+	// export's secrets claim so provider-operator can read the token Secret
 	// and mint the SA token through the APIExport virtual workspace.
 	claim := func(group, resource string) kcpapisv1alpha2.AcceptablePermissionClaim {
 		return kcpapisv1alpha2.AcceptablePermissionClaim{
@@ -115,17 +115,16 @@ func TestHandshakeHappyPath(t *testing.T) {
 		}
 	}
 	binding := &kcpapisv1alpha2.APIBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: "providers.platform-mesh.io"},
+		ObjectMeta: metav1.ObjectMeta{Name: "connections.providers.platform-mesh.io"},
 		Spec: kcpapisv1alpha2.APIBindingSpec{
 			Reference: kcpapisv1alpha2.BindingReference{
 				Export: &kcpapisv1alpha2.ExportBindingReference{
 					Path: "root:platform-mesh-system",
-					Name: "providers.platform-mesh.io",
+					Name: "connections.providers.platform-mesh.io",
 				},
 			},
 			PermissionClaims: []kcpapisv1alpha2.AcceptablePermissionClaim{
-				claim("", "namespaces"), claim("", "serviceaccounts"), claim("", "secrets"),
-				claim("rbac.authorization.k8s.io", "roles"), claim("rbac.authorization.k8s.io", "rolebindings"),
+				claim("", "secrets"),
 			},
 		},
 	}
@@ -182,7 +181,7 @@ func TestHandshakeHappyPath(t *testing.T) {
 	}))
 
 	// 6. Connection drives the handshake. provider-operator picks it up
-	// through the providers.platform-mesh.io APIExportEndpointSlice in
+	// through the connections.providers.platform-mesh.io APIExportEndpointSlice in
 	// root:platform-mesh-system.
 	conn := &pmprovidersv1alpha1.Connection{
 		ObjectMeta: metav1.ObjectMeta{Name: "to-remote", Namespace: ns.Name},
