@@ -92,6 +92,16 @@ spec:
 
 
   replicas: {{ .etcd.replicas | default 1 }}
+{{- with .etcd.storageClass }}
+  storageClass: {{ . | quote }}
+{{- end }}
+{{- with .etcd.storageCapacity }}
+  storageCapacity: {{ . | quote }}
+{{- end }}
+{{- with .etcd.schedulingConstraints }}
+  schedulingConstraints:
+{{ toYaml . | indent 4 }}
+{{- end }}
 {{- end -}}
 {{- define "kcp.tlsroute" -}}
 apiVersion: gateway.networking.k8s.io/v1
@@ -181,6 +191,14 @@ deploymentTemplate:
           {{- end }}
       spec:
         {{- include "common.hostAliases" .root | nindent 8 }}
+        {{- with .affinity }}
+        affinity:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        {{- with .topologySpreadConstraints }}
+        topologySpreadConstraints:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
 {{- $extraArgs := .extraArgs }}
 {{- if and (.audit).enabled ((.audit).log).enabled }}
 {{- $extraArgs = concat (.extraArgs | default list) (list "--audit-log-path=-" (printf "--audit-log-format=%s" (.audit.log.format | default "json"))) }}

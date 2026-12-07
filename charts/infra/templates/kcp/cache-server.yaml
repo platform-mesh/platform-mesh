@@ -10,15 +10,26 @@ spec:
   {{- with .Values.kcp.cacheServer.replicas }}
   replicas: {{ . }}
   {{- end }}
-  {{- with .Values.kcp.cacheServer.resources }}
+  {{- $cacheServer := .Values.kcp.cacheServer }}
+  {{- if or $cacheServer.resources $cacheServer.affinity $cacheServer.topologySpreadConstraints }}
   deploymentTemplate:
     spec:
       template:
         spec:
+          {{- with $cacheServer.affinity }}
+          affinity:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $cacheServer.topologySpreadConstraints }}
+          topologySpreadConstraints:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $cacheServer.resources }}
           containers:
             - name: cache-server
               resources:
                 {{- toYaml . | nindent 16 }}
+          {{- end }}
   {{- end }}
   etcd:
     endpoints:

@@ -107,11 +107,22 @@ kcp:
       autoCompactionMode: periodic
       autoCompactionRetention: "30m"
     replicas: 1
+    # -- Storage class of the etcd volumes. Empty uses the cluster default.
+    storageClass: ""
+    # -- Size of the etcd volumes, for example 16Gi. Empty uses the etcd-druid default.
+    storageCapacity: ""
+    # -- Placement of the etcd members, passed to the Etcd spec.schedulingConstraints
+    # (affinity, topologySpreadConstraints). For example spread three members over three zones.
+    schedulingConstraints: {}
 
   cacheServer:
     name: cache-server
     replicas: ""
     resources: {}
+    # -- Affinity of the cache server pods.
+    affinity: {}
+    # -- Topology spread constraints of the cache server pods.
+    topologySpreadConstraints: []
     etcd:
       name: etcd-cache
       service:
@@ -163,6 +174,10 @@ kcp:
     #     memory: "1Gi"
     extraArgs:
     - --feature-gates=WorkspaceAuthentication=true,CacheAPIs=true
+    # -- Affinity of the root shard pods. Shards without their own spec.affinity use it too.
+    affinity: {}
+    # -- Topology spread constraints of the root shard pods. Shards without their own spec.topologySpreadConstraints use them too.
+    topologySpreadConstraints: []
   shards:
     - name: nereus
     - name: triton
@@ -179,6 +194,10 @@ kcp:
     #   requests:
     #     cpu: 100m
     #     memory: 128Mi
+    # -- Affinity of the front proxy pods.
+    affinity: {}
+    # -- Topology spread constraints of the front proxy pods.
+    topologySpreadConstraints: []
     additionalPathMappings:
       - path: /services/contentconfigurations
         backend: https://extension-manager-virtual-workspace.platform-mesh-system:8443
@@ -206,6 +225,9 @@ keycloak:
     enabled: false
     # -- Number of Keycloak instances
     instances: 1
+    # -- Placement of the Keycloak pods, passed to the Keycloak spec.scheduling
+    # (affinity, topologySpreadConstraints, tolerations, priorityClassName).
+    scheduling: {}
     image:
       # -- Keycloak image registry
       registry: ghcr.io
@@ -358,6 +380,18 @@ cnpg:
     instances: 2
     storage:
       size: 2Gi
+    # -- Pod affinity of the PostgreSQL instances (CNPG Cluster spec.affinity).
+    affinity: {}
+    # -- Topology spread constraints of the PostgreSQL instances.
+    topologySpreadConstraints: []
+    # -- Seconds to wait before a failover after the primary fails (CNPG failoverDelay). Unset (null) keeps the CNPG default.
+    failoverDelay: null
+    # -- Seconds for a smart shutdown before a fast shutdown (CNPG smartShutdownTimeout). Unset (null) keeps the CNPG default. 0 skips the smart shutdown.
+    smartShutdownTimeout: null
+    # -- Seconds to wait for an instance to stop (CNPG stopDelay). Unset (null) keeps the CNPG default.
+    stopDelay: null
+    # -- Seconds the primary has to shut down during a switchover (CNPG switchoverDelay). Unset (null) keeps the CNPG default.
+    switchoverDelay: null
     postgresql:
       maxConnections: "200"
       sharedBuffers: "128MB"

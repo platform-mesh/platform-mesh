@@ -56,5 +56,13 @@ spec:
       template:
         spec:
           {{- include "common.hostAliases" $ | nindent 10 }}
+          {{- with .Values.kcp.frontProxy.affinity }}
+          affinity:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.kcp.frontProxy.topologySpreadConstraints }}
+          topologySpreadConstraints:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
   extraArgs:
 {{ toYaml .Values.kcp.frontProxy.extraArgs | indent 4 }}

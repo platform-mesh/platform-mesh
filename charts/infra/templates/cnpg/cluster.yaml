@@ -12,6 +12,20 @@ spec:
   instances: {{ .Values.cnpg.cluster.instances }}
   storage:
     size: {{ .Values.cnpg.cluster.storage.size }}
+  {{- with .Values.cnpg.cluster.affinity }}
+  affinity:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.cnpg.cluster.topologySpreadConstraints }}
+  topologySpreadConstraints:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- range $field := list "failoverDelay" "smartShutdownTimeout" "stopDelay" "switchoverDelay" }}
+  {{- $value := index $.Values.cnpg.cluster $field }}
+  {{- if not (kindIs "invalid" $value) }}
+  {{ $field }}: {{ $value }}
+  {{- end }}
+  {{- end }}
   managed:
     roles:
       - name: {{ .Values.cnpg.roles.keycloak.username }}
