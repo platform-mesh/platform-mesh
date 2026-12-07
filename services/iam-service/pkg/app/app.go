@@ -37,6 +37,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
+	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmkeycloakv1alpha1 "go.platform-mesh.io/apis/keycloak/v1alpha1"
 	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
@@ -121,6 +122,7 @@ type Deps struct {
 func NewScheme() *runtime.Scheme {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(pmcorev1alpha1.AddToScheme(scheme))
+	utilruntime.Must(pmauthorizationv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(pmkeycloakv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(pmprovidersv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(kcptenancyv1alpha1.AddToScheme(scheme))
@@ -141,6 +143,12 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg Config, deps Deps) error 
 		return stderrors.New("common and service config are required")
 	case deps.Logger == nil:
 		return stderrors.New("logger is required")
+	}
+
+	switch cfg.Service.AccessBackend {
+	case "", config.AccessBackendFGA, config.AccessBackendRoleAssignments:
+	default:
+		return fmt.Errorf("access-backend must be fga or roleassignments")
 	}
 
 	log := deps.Logger
@@ -171,7 +179,7 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg Config, deps Deps) error 
 	}
 
 	fgaClient := deps.OpenFGA
-	if fgaClient == nil {
+	if fgaClient == nil && serviceCfg.AccessBackend != config.AccessBackendRoleAssignments {
 		fgaConn, err := grpc.NewClient(serviceCfg.OpenFGA.GRPCAddr,
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
 			grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
@@ -193,12 +201,33 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg Config, deps Deps) error 
 		}
 	}
 
+	var assignmentClients, inviteClients workspace.ClientFactory
+	var accessProviders []*pathaware.Provider
+	if serviceCfg.AccessBackend == config.AccessBackendRoleAssignments {
+		assignmentProvider, err := pathaware.New(restCfg, "authorization.platform-mesh.io", apiexport.Options{Scheme: scheme})
+		if err != nil {
+			return err
+		}
+		accessProviders = append(accessProviders, assignmentProvider)
+		assignmentClients = workspace.ProviderClients{Provider: assignmentProvider}
+		if serviceCfg.IDM.Provider != idm.ProviderNone {
+			inviteProvider, err := pathaware.New(restCfg, "keycloak.platform-mesh.io", apiexport.Options{Scheme: scheme})
+			if err != nil {
+				return err
+			}
+			accessProviders = append(accessProviders, inviteProvider)
+			inviteClients = workspace.ProviderClients{Provider: inviteProvider}
+		}
+		if deps.UserDirectory == nil && serviceCfg.IDM.Provider == idm.ProviderNone {
+			deps.UserDirectory = none.NewFromRoleAssignments(workspace.NewClientFactory(mgr), assignmentClients)
+		}
+	}
 	userDirectory, tenantRetriever, err := newIDM(ctx, serviceCfg, fgaClient, deps.UserDirectory, log)
 	if err != nil {
 		return err
 	}
 
-	router, err := newRouter(mgr, rootCfg, scheme, cfg, fgaClient, userDirectory, tenantRetriever, rolesRetriever, log)
+	router, err := newRouter(mgr, rootCfg, scheme, cfg, fgaClient, userDirectory, tenantRetriever, rolesRetriever, log, assignmentClients, inviteClients)
 	if err != nil {
 		return err
 	}
@@ -221,6 +250,9 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg Config, deps Deps) error 
 	}
 
 	g, gctx := errgroup.WithContext(ctx)
+	for _, provider := range accessProviders {
+		g.Go(func() error { return provider.Start(gctx, nil) })
+	}
 
 	if runRolesRetriever != nil {
 		g.Go(func() error { return runRolesRetriever(gctx) })
@@ -369,6 +401,7 @@ func newRouter(
 	tenantRetriever idmmw.IDMTenantRetriever,
 	rolesRetriever roles.RolesRetriever,
 	log *logger.Logger,
+	assignmentClients, inviteClients workspace.ClientFactory,
 ) (*chi.Mux, error) {
 	serviceCfg := cfg.Service
 
@@ -407,6 +440,7 @@ func newRouter(
 	ad := directive.NewAuthorizedDirective(
 		accountInfoRetriever,
 		wsClient,
+		workspace.NewClientFactory(mgr),
 		rootCfg,
 		log,
 	)
@@ -415,7 +449,7 @@ func newRouter(
 	}
 
 	// create Resolver Service
-	svc := pm.NewResolverService(fgaClient, userDirectory, serviceCfg, mgr, rolesRetriever)
+	svc := pm.NewResolverServiceWithClients(fgaClient, userDirectory, serviceCfg, mgr, rolesRetriever, assignmentClients, inviteClients)
 	res := resolver.New(svc, log.ComponentLogger("resolver"))
 
 	return iamRouter.CreateRouter(cfg.Common, serviceCfg, res, log, mws, dr), nil

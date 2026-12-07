@@ -1,0 +1,87 @@
+# Copyright The Platform Mesh Authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+version: '3'
+vars:
+  KIND_CLUSTER_NAME: '{{.KIND_CLUSTER_NAME | default "platform-mesh-authz"}}'
+  # Not CONTEXT: the root Taskfile's image builds read that as their build context.
+  POC_CONTEXT: 'kind-{{.KIND_CLUSTER_NAME}}'
+  EVIDENCE_ROOT: '{{.EVIDENCE_ROOT | default "contrib/poc/authz/results"}}'
+tasks:
+  up:
+    desc: Start the assignment projector on Tilt. Pass --without=openfga after -- for RBAC.
+    env:
+      KIND_CLUSTER_NAME: '{{.KIND_CLUSTER_NAME}}'
+    cmds:
+      - task tilt:up -- iam e2e authz-controller --with=dex --context={{.POC_CONTEXT}} {{.CLI_ARGS}}
+  fixtures:
+    desc: Provision the administrator-owned PoC organizations, accounts and namespaces.
+    env:
+      KUBECONFIG: '{{.ROOT_DIR}}/contrib/tilt/.secret/kcp-admin.kubeconfig'
+    cmds:
+      - bash contrib/poc/authz/evidence.sh "{{.POC_CONTEXT}}" "{{.EVIDENCE_ROOT}}" {{.CLI_ARGS}}
+      - bash contrib/poc/authz/fixtures.sh {{.CLI_ARGS}}
+  validate:
+    env:
+      KUBECONFIG: '{{.ROOT_DIR}}/contrib/tilt/.secret/kcp-admin.kubeconfig'
+    desc: Run API and SelfSubjectAccessReview scenarios and produce evidence.
+    vars:
+      REVISION:
+        sh: 'git describe --always --dirty'
+    cmds:
+      - bash contrib/poc/authz/validate.sh "{{.POC_CONTEXT}}" "{{.EVIDENCE_ROOT}}" "{{.REVISION}}" {{.CLI_ARGS}}
+  demo:
+    cmds:
+      - task: fixtures
+      - task: validate
+  report:
+    desc: Display the recorded result matrix; never infer success without a run.
+    cmds:
+      - |
+        for backend in openfga rbac baseline; do
+          dir="{{.EVIDENCE_ROOT}}/$backend"
+          if test -f "$dir/run-status.txt"; then
+            echo "$backend $(cat "$dir/run-status.txt")"
+            test ! -f "$dir/results.md" || cat "$dir/results.md"
+          else
+            echo "$backend has no recorded run"
+          fi
+        done
+  test:
+    desc: Run focused PoC contract/projection checks.
+    cmds:
+      - go test ./contrib/poc/authz/...
+      - go -C apis test ./authorization/... ./core/v1alpha1
+      - go -C operators/account-operator test ./pkg/subroutines/authorizationintent
+      - go -C services/iam-service test ./pkg/idm/none ./pkg/invite ./pkg/roleassignments ./pkg/resolver/pm
+      - go -C operators/pm-openfga-operator test ./internal/subroutine
+      - python3 -B -m unittest discover -s contrib/poc/authz -p 'test_*.py'
+
+  generate:
+    deps: [':tools:controller-gen', ':tools:apigen']
+    desc: Regenerate the authorization.platform-mesh.io deepcopy, CRD and APIResourceSchema.
+    cmds:
+      - '{{.ROOT_DIR}}/bin/controller-gen object:headerFile={{.ROOT_DIR}}/hack/boilerplate/boilerplate.go.txt paths={{.ROOT_DIR}}/apis/authorization/...'
+      - '{{.ROOT_DIR}}/bin/controller-gen crd:headerFile={{.ROOT_DIR}}/hack/boilerplate/boilerplate.yaml.txt paths={{.ROOT_DIR}}/apis/authorization/... output:crd:artifacts:config={{.ROOT_DIR}}/contrib/poc/authz/config/crd'
+      - '{{.ROOT_DIR}}/bin/apigen --input-dir {{.ROOT_DIR}}/contrib/poc/authz/config/crd --output-dir {{.ROOT_DIR}}/contrib/poc/authz/config/apigen --header-file {{.ROOT_DIR}}/hack/boilerplate/boilerplate.yaml.txt'
+      # The deployed copies are curated by hand (apis/static-assets/README.md):
+      # copy a changed schema into apis/static-assets/kcp/01-platform-mesh-system
+      # and point the APIExport at its new name.
+
+  experiment:
+    desc: Run an explicit failure, recovery or eligibility experiment on the dedicated PoC cluster.
+    env:
+      KUBECONFIG: '{{.ROOT_DIR}}/contrib/tilt/.secret/kcp-admin.kubeconfig'
+    cmds:
+      - bash contrib/poc/authz/experiments.sh {{.POC_CONTEXT}} {{.EXPERIMENT}}

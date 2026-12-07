@@ -24,6 +24,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmkeycloakv1alpha1 "go.platform-mesh.io/apis/keycloak/v1alpha1"
@@ -672,4 +674,23 @@ func TestService_AssignRolesToUsers_WithInvites_InvalidEmail(t *testing.T) {
 	assert.Equal(t, 2, result.AssignedCount) // Roles still get assigned
 	assert.NotEmpty(t, result.Errors)
 	assert.Contains(t, result.Errors[0], "failed to create invite")
+}
+
+func TestService_AssignRolesToUsers_DuplicateTuplesAreNotErrors(t *testing.T) {
+	service, client := createTestService(t)
+	log, _ := logger.New(logger.DefaultConfig())
+	ctx := logger.SetLoggerInContext(context.Background(), log)
+	ctx = appcontext.SetKCPContext(ctx, appcontext.KCPContext{IDMTenant: "test-tenant", OrganizationName: "test-org"})
+	ctx = appcontext.SetClusterId(ctx, "cluster-123")
+	rCtx := graph.ResourceContext{Group: "core.platform-mesh.io", Kind: "Account", Resource: &graph.Resource{Name: "test-account"}, AccountPath: "root:org"}
+
+	client.EXPECT().ListStores(mock.Anything, mock.Anything).Return(&openfgav1.ListStoresResponse{Stores: []*openfgav1.Store{{Id: "store-123", Name: "test-org"}}}, nil)
+	duplicate := status.Error(codes.Code(openfgav1.ErrorCode_write_failed_due_to_invalid_input), "tuple exists")
+	client.EXPECT().Write(mock.Anything, mock.Anything).Return(nil, duplicate).Times(2)
+
+	result, err := service.AssignRolesToUsers(ctx, rCtx, []*graph.UserRoleChange{{UserID: "user@example.com", Roles: []string{"member"}}}, nil)
+	require.NoError(t, err)
+	assert.True(t, result.Success)
+	assert.Empty(t, result.Errors)
+	assert.Zero(t, result.AssignedCount)
 }

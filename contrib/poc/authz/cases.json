@@ -1,0 +1,335 @@
+[
+  {
+    "id": "local-member-grant",
+    "workspace": "root:orgs:org-a",
+    "user": "member",
+    "assignmentName": "member-one",
+    "role": "member",
+    "expectedAllowed": true
+  },
+  {
+    "id": "member-httpbin-write-denied",
+    "workspace": "root:orgs:org-a",
+    "user": "member",
+    "name": "probe-member",
+    "expectedAllowed": false,
+    "group": "orchestrate.platform-mesh.io",
+    "resource": "httpbins",
+    "namespace": "poc",
+    "verb": "create"
+  },
+  {
+    "id": "owner-grant",
+    "workspace": "root:orgs:org-a",
+    "user": "owner",
+    "assignmentName": "owner-one",
+    "role": "owner",
+    "expectedAllowed": true
+  },
+  {
+    "id": "owner-httpbin-create",
+    "workspace": "root:orgs:org-a",
+    "user": "owner",
+    "name": "probe-owner",
+    "expectedAllowed": true,
+    "group": "orchestrate.platform-mesh.io",
+    "resource": "httpbins",
+    "namespace": "poc",
+    "verb": "create"
+  },
+  {
+    "id": "member-grant-management-denied",
+    "workspace": "root:orgs:org-a",
+    "user": "member",
+    "name": "probe-member-grant",
+    "expectedAllowed": false,
+    "group": "authorization.platform-mesh.io",
+    "resource": "roleassignments",
+    "verb": "create",
+    "spec": {
+      "subject": {
+        "kind": "User",
+        "name": "probe"
+      },
+      "roleRef": "member"
+    }
+  },
+  {
+    "id": "owner-grant-management",
+    "workspace": "root:orgs:org-a",
+    "user": "owner",
+    "name": "probe-owner-grant",
+    "expectedAllowed": true,
+    "group": "authorization.platform-mesh.io",
+    "resource": "roleassignments",
+    "verb": "create",
+    "spec": {
+      "subject": {
+        "kind": "User",
+        "name": "probe"
+      },
+      "roleRef": "member"
+    }
+  },
+  {
+    "id": "owner-cannot-update-grant-metadata",
+    "workspace": "root:orgs:org-a",
+    "user": "owner",
+    "expectedAllowed": false,
+    "group": "authorization.platform-mesh.io",
+    "resource": "roleassignments",
+    "name": "owner-one",
+    "verb": "update"
+  },
+  {
+    "id": "owner-cannot-patch-grant-metadata",
+    "workspace": "root:orgs:org-a",
+    "user": "owner",
+    "expectedAllowed": false,
+    "group": "authorization.platform-mesh.io",
+    "resource": "roleassignments",
+    "name": "owner-one",
+    "verb": "patch"
+  },
+  {
+    "id": "sibling-isolation",
+    "workspace": "root:orgs:org-b",
+    "user": "member",
+    "expectedAllowed": false
+  },
+  {
+    "id": "member-not-inherited",
+    "workspace": "root:orgs:org-a:account-a",
+    "user": "member",
+    "expectedAllowed": false
+  },
+  {
+    "id": "member-provider-update",
+    "workspace": "root:orgs:org-a",
+    "user": "member",
+    "expectedAllowed": true,
+    "group": "orchestrate.platform-mesh.io",
+    "resource": "httpbins",
+    "verb": "update",
+    "name": "existing",
+    "namespace": "poc"
+  },
+  {
+    "id": "member-provider-patch",
+    "workspace": "root:orgs:org-a",
+    "user": "member",
+    "expectedAllowed": true,
+    "group": "orchestrate.platform-mesh.io",
+    "resource": "httpbins",
+    "verb": "patch",
+    "name": "existing",
+    "namespace": "poc"
+  },
+  {
+    "id": "member-provider-delete",
+    "workspace": "root:orgs:org-a",
+    "user": "member",
+    "expectedAllowed": true,
+    "group": "orchestrate.platform-mesh.io",
+    "resource": "httpbins",
+    "verb": "delete",
+    "name": "existing",
+    "namespace": "poc"
+  },
+  {
+    "id": "member-create-subaccount",
+    "workspace": "root:orgs:org-a",
+    "user": "member",
+    "expectedAllowed": true,
+    "group": "core.platform-mesh.io",
+    "resource": "accounts",
+    "verb": "create",
+    "name": "probe-account",
+    "spec": {
+      "type": "account",
+      "displayName": "probe"
+    }
+  },
+  {
+    "id": "child-member-grant",
+    "workspace": "root:orgs:org-a:account-a",
+    "user": "child-member",
+    "expectedAllowed": true,
+    "assignmentName": "child-member",
+    "role": "member"
+  },
+  {
+    "id": "child-member-read-own-account",
+    "workspace": "root:orgs:org-a",
+    "user": "child-member",
+    "expectedAllowed": true,
+    "group": "core.platform-mesh.io",
+    "resource": "accounts",
+    "verb": "get",
+    "name": "account-a"
+  },
+  {
+    "id": "child-member-cannot-delete-own-account",
+    "workspace": "root:orgs:org-a",
+    "user": "child-member",
+    "expectedAllowed": false,
+    "group": "core.platform-mesh.io",
+    "resource": "accounts",
+    "verb": "delete",
+    "name": "account-a"
+  },
+  {
+    "id": "child-owner-grant",
+    "workspace": "root:orgs:org-a:account-a",
+    "user": "child-owner",
+    "expectedAllowed": true,
+    "assignmentName": "child-owner",
+    "role": "owner"
+  },
+  {
+    "id": "child-owner-delete-own-account",
+    "workspace": "root:orgs:org-a",
+    "user": "child-owner",
+    "expectedAllowed": true,
+    "group": "core.platform-mesh.io",
+    "resource": "accounts",
+    "verb": "delete",
+    "name": "account-a"
+  },
+  {
+    "id": "newly-bound-api-owner-create",
+    "workspace": "root:orgs:org-a",
+    "user": "owner",
+    "expectedAllowed": true,
+    "before": "bind-provider",
+    "group": "fixture.example.io",
+    "resource": "widgets",
+    "verb": "create",
+    "name": "probe"
+  },
+  {
+    "id": "newly-bound-api-default-denies-member-create",
+    "workspace": "root:orgs:org-a",
+    "user": "member",
+    "expectedAllowed": false,
+    "group": "fixture.example.io",
+    "resource": "widgets",
+    "verb": "create",
+    "name": "probe"
+  },
+  {
+    "id": "provider-override-allows-member-create",
+    "workspace": "root:orgs:org-a",
+    "user": "member",
+    "expectedAllowed": true,
+    "before": "override-provider",
+    "group": "fixture.example.io",
+    "resource": "widgets",
+    "verb": "create",
+    "name": "probe"
+  },
+  {
+    "id": "overlapping-member-grant",
+    "workspace": "root:orgs:org-a",
+    "user": "member",
+    "assignmentName": "member-two",
+    "role": "member",
+    "expectedAllowed": true
+  },
+  {
+    "id": "revoke-first-grant",
+    "workspace": "root:orgs:org-a",
+    "user": "member",
+    "assignmentName": "member-one",
+    "action": "revoke",
+    "expectedAllowed": true
+  },
+  {
+    "id": "revoke-last-grant",
+    "workspace": "root:orgs:org-a",
+    "user": "member",
+    "assignmentName": "member-two",
+    "action": "revoke",
+    "expectedAllowed": false
+  },
+  {
+    "id": "owner-inheritance",
+    "workspace": "root:orgs:org-a:account-a",
+    "user": "owner",
+    "expectedAllowed": true
+  },
+  {
+    "id": "inherited-owner-at-depth-two",
+    "workspace": "root:orgs:org-a:account-a:nested",
+    "user": "owner",
+    "expectedAllowed": true
+  },
+  {
+    "id": "revoke-ancestor-owner",
+    "workspace": "root:orgs:org-a",
+    "user": "owner",
+    "expectedAllowed": false,
+    "assignmentName": "owner-one",
+    "action": "revoke"
+  },
+  {
+    "id": "inherited-owner-revoked",
+    "workspace": "root:orgs:org-a:account-a:nested",
+    "user": "owner",
+    "expectedAllowed": false
+  },
+  {
+    "id": "iam-caller-owner",
+    "workspace": "root:orgs:org-a",
+    "user": "dev@portal.localhost",
+    "expectedAllowed": true,
+    "assignmentName": "iam-caller",
+    "role": "owner"
+  },
+  {
+    "id": "iam-assign-and-known-users",
+    "workspace": "root:orgs:org-a",
+    "user": "assigned@example.com",
+    "expectedAllowed": true,
+    "before": "iam-assign",
+    "action": "observe",
+    "assignmentName": "member-e8029d07bb02243d",
+    "role": "member"
+  },
+  {
+    "id": "iam-remove",
+    "workspace": "root:orgs:org-a",
+    "user": "assigned@example.com",
+    "expectedAllowed": false,
+    "before": "iam-remove",
+    "action": "absent",
+    "assignmentName": "member-e8029d07bb02243d",
+    "role": "member"
+  },
+  {
+    "id": "creator-before-revocation",
+    "workspace": "root:orgs:org-b",
+    "user": "fixture-creator",
+    "expectedAllowed": true,
+    "action": "observe",
+    "assignmentName": "creator",
+    "role": "owner"
+  },
+  {
+    "id": "revoke-creator",
+    "workspace": "root:orgs:org-b",
+    "user": "fixture-creator",
+    "expectedAllowed": false,
+    "action": "revoke",
+    "assignmentName": "creator"
+  },
+  {
+    "id": "creator-stays-revoked",
+    "workspace": "root:orgs:org-b",
+    "user": "fixture-creator",
+    "expectedAllowed": false,
+    "before": "reconcile-creator",
+    "action": "absent",
+    "assignmentName": "creator"
+  }
+]

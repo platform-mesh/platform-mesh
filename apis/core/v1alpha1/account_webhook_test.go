@@ -229,3 +229,20 @@ func TestAccountValidator_ValidateUpdate(t *testing.T) {
 		})
 	}
 }
+
+func TestBootstrapCompletionCannotBeReset(t *testing.T) {
+	const marker = "authz.platform-mesh.io/bootstrap-created"
+	v := &AccountValidator{AccountTypeAllowList: []AccountType{AccountTypeAccount}}
+	old := &Account{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{marker: "true"}}, Spec: AccountSpec{Type: AccountTypeAccount}}
+	for _, value := range []string{"", "false", "true"} {
+		next := old.DeepCopy()
+		next.Annotations = map[string]string{}
+		if value != "" {
+			next.Annotations[marker] = value
+		}
+		_, err := v.ValidateUpdate(t.Context(), old, next)
+		if (err == nil) != (value == "true") {
+			t.Fatalf("marker %q: unexpected error %v", value, err)
+		}
+	}
+}

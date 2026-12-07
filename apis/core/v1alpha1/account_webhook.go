@@ -83,7 +83,12 @@ func (v *AccountValidator) ValidateCreate(_ context.Context, account *Account) (
 	return nil, nil
 }
 
-func (v *AccountValidator) ValidateUpdate(_ context.Context, _, account *Account) (admission.Warnings, error) {
+func (v *AccountValidator) ValidateUpdate(_ context.Context, old, account *Account) (admission.Warnings, error) {
+	// Once bootstrap has completed, updates must never enable it again.
+	const bootstrapCreated = "authz.platform-mesh.io/bootstrap-created"
+	if old != nil && old.Annotations[bootstrapCreated] == "true" && account.Annotations[bootstrapCreated] != "true" {
+		return nil, fmt.Errorf("authorization bootstrap completion cannot be reset")
+	}
 	accountType := string(account.Spec.Type)
 
 	if !slices.Contains(v.AccountTypeAllowList, account.Spec.Type) {

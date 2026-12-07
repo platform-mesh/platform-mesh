@@ -24,6 +24,7 @@ import (
 	"strings"
 	"text/template"
 
+	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmopenfgav1alpha1 "go.platform-mesh.io/apis/openfga/v1alpha1"
 	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
@@ -316,9 +317,9 @@ func (a *AuthorizationModelGenerationSubroutine) Process(ctx context.Context, ob
 	var providerClient ctrlruntimeclient.Client
 	var providerPermissions *pmprovidersv1alpha1.ProviderPermissions
 
-	// A self-bound export has no provider workspace and uses the template defaults. Every
-	// other export must resolve, or the model would lose the provider's permission overrides.
-	if binding.Status.APIExportClusterName != logicalcluster.From(binding).String() {
+	// Self-bound exports use model defaults. The authorization export has a built-in policy
+	// and is available even when the provider permissions feature is disabled.
+	if apiExport.Name != pmauthorizationv1alpha1.GroupName && binding.Status.APIExportClusterName != logicalcluster.From(binding).String() {
 		providerCluster, err := a.mgr.GetCluster(ctx, config.MultiProviderName(config.ProvidersProviderName, binding.Status.APIExportClusterName))
 		if err != nil {
 			return subroutines.OK(), fmt.Errorf("getting provider cluster: %w", err)
@@ -377,6 +378,13 @@ func (a *AuthorizationModelGenerationSubroutine) Process(ctx context.Context, ob
 			input.Roles = getRolesForResource(providerPermissions.Spec.Roles, permissionKey)
 		}
 
+		if resourceSchema.Spec.Group == pmauthorizationv1alpha1.GroupName && resourceSchema.Spec.Names.Plural == "roleassignments" {
+			// The empty difference keeps metadata edits denied for every role.
+			input.Update = "owner but not owner"
+			input.Patch = input.Update
+			input.Create = "owner"
+			input.Delete = "owner"
+		}
 		var buffer bytes.Buffer
 		if err := modelTpl.Execute(&buffer, input); err != nil {
 			return subroutines.OK(), fmt.Errorf("executing model template: %w", err)

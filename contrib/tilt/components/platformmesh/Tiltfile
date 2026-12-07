@@ -37,6 +37,9 @@ def _deploy(c, ctx):
     toggles = ["feature-accounts-in-accounts"] + [
         toggle for backend, toggle in _DISABLE.items() if not ctx.selected(backend)
     ]
+    if ctx.selected("authz-controller"):
+        # The PoC validates provider permission overrides in both backends.
+        toggles.append("feature-enable-provider-permissions")
     if ctx.selected("keycloak"):
         # No SMTP on kind: nothing verifies the e-mail of a user who signs up in
         # the welcome realm. Org realms get the same from pm-keycloak-operator's

@@ -18,6 +18,8 @@ load("../../contrib/tilt/lib/settings.Tiltfile", "DEX_CLIENT_ID", "DEX_ISSUER", 
 
 def _deploy(c, ctx):
     overrides = {}
+    if ctx.selected("authz-controller"):
+        overrides["extraArgs"] = ["--authorization-intent-enabled"]
     if ctx.selected("dex"):
         # What platform-mesh-operator derives from spec.authentication.oidc: the
         # issuer every AccountInfo has, read by the portal for its kubeconfigs.
