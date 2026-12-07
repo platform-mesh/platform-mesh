@@ -45,7 +45,7 @@ tests:
       - equal:
           path: metadata.annotations["helm.sh/resource-policy"]
           value: keep
-  - it: preserves bundled fields without interpreting top-level IDP inputs
+  - it: forwards IDP flags into a new kind ConfigMap
     documentSelector:
       path: metadata.name
       value: pm-keycloak-operator-values-override
@@ -55,10 +55,40 @@ tests:
     asserts:
       - matchRegex:
           path: data["values.yaml"]
+          pattern: 'allowUnverifiedEmails: true'
+      - matchRegex:
+          path: data["values.yaml"]
+          pattern: 'setDefaultPassword: true'
+  - it: keeps both IDP flags disabled by default
+    documentSelector:
+      path: metadata.name
+      value: pm-keycloak-operator-values-override
+    asserts:
+      - matchRegex:
+          path: data["values.yaml"]
           pattern: 'allowUnverifiedEmails: false'
       - matchRegex:
           path: data["values.yaml"]
           pattern: 'setDefaultPassword: false'
+  - it: leaves an existing IDP ConfigMap unchanged when installation flags differ
+    set:
+      idp.allowUnverifiedEmails: true
+      idp.setDefaultPassword: true
+    kubernetesProvider:
+      objects:
+        - apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: pm-keycloak-operator-values-override
+            namespace: platform-mesh-system
+          data:
+            values.yaml: |
+              idp:
+                allowUnverifiedEmails: false
+                setDefaultPassword: false
+    asserts:
+      - hasDocuments:
+          count: 10
   - it: keeps the original kind infrastructure budgets
     documentSelector:
       path: metadata.name

@@ -10,6 +10,10 @@
 {{- range $component, $values := $components }}
 {{- $name := printf "%s-values-override" $component }}
 {{- if not (lookup "v1" "ConfigMap" $.Release.Namespace $name) }}
+{{- if eq $component "pm-keycloak-operator" }}
+{{- $_ := set $values.idp "allowUnverifiedEmails" $.Values.idp.allowUnverifiedEmails }}
+{{- $_ := set $values.idp "setDefaultPassword" $.Values.idp.setDefaultPassword }}
+{{- end }}
 {{- if $values }}
 apiVersion: v1
 kind: ConfigMap
