@@ -1,0 +1,14 @@
+apiVersion: v2
+name: remote-providers-agent-server
+description: A Helm chart to deploy the Platform Mesh remote providers agent server on a remote provider's cluster.
+type: application
+version: 0.0.0
+appVersion: "0.0.0"
+dependencies:
+  - name: common
+    version: 0.0.0
+    repository: file://../common
+  - name: remote-providers-agent-crds
+    version: 0.0.0
+    repository: file://../remote-providers-agent-crds
+    condition: crds.enabled

@@ -18,37 +18,88 @@ package config
 
 import (
 	"testing"
+	"time"
 
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 )
 
-func TestNewOperatorConfig(t *testing.T) {
+func TestDefaults(t *testing.T) {
 	cfg := NewOperatorConfig()
-
-	assert.Equal(t, "platform-mesh-system", cfg.KCP.Namespace)
-	assert.Equal(t, "frontproxy", cfg.KCP.FrontProxyName)
-	assert.Equal(t, "8443", cfg.KCP.FrontProxyPort)
-	assert.Equal(t, "kcp-cluster-admin-client-cert", cfg.KCP.ClusterAdminSecretName)
+	assert.Equal(t, "providers.platform-mesh.io", cfg.Providers.APIExportEndpointSliceName)
+	assert.Equal(t, "connections.providers.platform-mesh.io", cfg.Connection.APIExportEndpointSliceName)
+	assert.Equal(t, time.Hour, cfg.Providers.KubeconfigTokenExpiration)
+	assert.Empty(t, cfg.Providers.KubeconfigServerURL)
+	assert.Empty(t, cfg.KCP.Kubeconfig)
 }
 
-func TestOperatorConfigAddFlags(t *testing.T) {
+func TestAddFlags(t *testing.T) {
 	cfg := NewOperatorConfig()
 	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
 	cfg.AddFlags(fs)
 
-	err := fs.Parse([]string{
-		"--kcp-url=https://kcp.example.local",
-		"--kcp-namespace=custom-ns",
-		"--kcp-front-proxy-name=custom-proxy",
-		"--kcp-front-proxy-port=7443",
-		"--kcp-cluster-admin-secret-name=custom-admin-secret",
-	})
+	require.NoError(t, fs.Parse([]string{
+		"--kcp-kubeconfig=/kcp-kubeconfig/kubeconfig",
+		"--providers-apiexport-endpointslice-name=custom.providers.io",
+		"--provider-kubeconfig-server-url=https://kcp.example.com",
+		"--provider-kubeconfig-token-expiration=2h",
+	}))
 
-	assert.NoError(t, err)
-	assert.Equal(t, "https://kcp.example.local", cfg.KCP.Url)
-	assert.Equal(t, "custom-ns", cfg.KCP.Namespace)
-	assert.Equal(t, "custom-proxy", cfg.KCP.FrontProxyName)
-	assert.Equal(t, "7443", cfg.KCP.FrontProxyPort)
-	assert.Equal(t, "custom-admin-secret", cfg.KCP.ClusterAdminSecretName)
+	assert.Equal(t, "/kcp-kubeconfig/kubeconfig", cfg.KCP.Kubeconfig)
+	assert.Equal(t, "custom.providers.io", cfg.Providers.APIExportEndpointSliceName)
+	assert.Equal(t, "https://kcp.example.com", cfg.Providers.KubeconfigServerURL)
+	assert.Equal(t, 2*time.Hour, cfg.Providers.KubeconfigTokenExpiration)
+}
+
+func TestValidate(t *testing.T) {
+	valid := func() OperatorConfig {
+		cfg := NewOperatorConfig()
+		cfg.KCP.Kubeconfig = "/kubeconfig"
+		return cfg
+	}
+
+	cfg := valid()
+	assert.NoError(t, cfg.Validate())
+
+	cfg = valid()
+	cfg.KCP.Kubeconfig = ""
+	assert.ErrorContains(t, cfg.Validate(), "--kcp-kubeconfig")
+
+	cfg = valid()
+	cfg.Providers.APIExportEndpointSliceName = ""
+	assert.ErrorContains(t, cfg.Validate(), "--providers-apiexport-endpointslice-name")
+
+	cfg = valid()
+	cfg.Providers.KubeconfigTokenExpiration = time.Minute
+	assert.ErrorContains(t, cfg.Validate(), "--provider-kubeconfig-token-expiration")
+
+	cfg = valid()
+	cfg.Connection.APIExportEndpointSliceName = ""
+	assert.NoError(t, cfg.Validate(), "the Connection slice is only required with the Connection controller")
+	cfg.Connection.Enabled = true
+	assert.ErrorContains(t, cfg.Validate(), "--connection-apiexport-endpoint-slice-name")
+}
+
+func TestIsProviderCluster(t *testing.T) {
+	assert.True(t, IsProviderCluster(multicluster.ClusterName(ProvidersProviderName+ProviderSeparator+"2abc3def"), ProvidersProviderName))
+	assert.False(t, IsProviderCluster(multicluster.ClusterName(ConnectionsProviderName+ProviderSeparator+"2abc3def"), ProvidersProviderName))
+	assert.False(t, IsProviderCluster("2abc3def", ProvidersProviderName))
+}
+
+func TestLogicalClusterName(t *testing.T) {
+	cases := []struct {
+		name string
+		in   multicluster.ClusterName
+		want string
+	}{
+		{"prefixed", multicluster.ClusterName(ConnectionsProviderName + ProviderSeparator + "2abc3def"), "2abc3def"},
+		{"unprefixed", "2abc3def", "2abc3def"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, LogicalClusterName(tc.in))
+		})
+	}
 }

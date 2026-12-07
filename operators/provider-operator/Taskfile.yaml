@@ -21,7 +21,7 @@ includes:
     dir: .
 
 vars:
-  RBAC_DIRECTORY: config/rbac
+  CRD_DIRECTORY: config/crd
 
 tasks:
   build:
@@ -35,24 +35,26 @@ tasks:
       - go fmt ./...
 
   manifests:
-    desc: Generate RBAC manifests
+    desc: Generate the providers.platform-mesh.io CRDs, the input of apigen
     cmds:
-      - task: tools:generate-rbac
+      - task: tools:generate-crds
         vars:
-          PATHS: ./...
-          OUTPUT: '{{.RBAC_DIRECTORY}}'
+          # v1alpha1 only: apis/providers/remote holds the remote-side CRDs,
+          # which ship in the remote-providers-agent-crds chart instead.
+          PATH: /providers/v1alpha1/...
+          OUTPUT: '{{.CRD_DIRECTORY}}'
 
   generate:
-    desc: Generate code (RBAC manifests, mocks)
+    desc: Generate the providers.platform-mesh.io APIExport and APIResourceSchemas
+    deps: [tools:apigen, tools:yq]
     cmds:
       - task: manifests
-      - task: mockery
-
-  mockery:
-    desc: Generate mocks using mockery
-    deps: [tools:mockery]
-    cmds:
-      - "{{.MOCKERY}}"
+      # ManagedProviders live on the runtime cluster only (see the
+      # platform-mesh-operator-crds chart), not in kcp.
+      - "{{.APIGEN}} --input-dir {{.CRD_DIRECTORY}} --output-dir {{.TOPLEVEL}}/apis/static-assets/resources/provider-operator --header-file {{.HACK}}/boilerplate/boilerplate.yaml.txt --ignore-schemas managedproviders.providers.platform-mesh.io"
+      # The deployed export's permission claims, copied so the generated
+      # export matches what the platform-mesh-operator installs.
+      - YQ={{.YQ}} {{.HACK}}/sync-export-claims.sh {{.TOPLEVEL}}/apis/static-assets/resources/provider-operator/apiexport-providers.platform-mesh.io.yaml {{.TOPLEVEL}}/apis/static-assets/kcp/01-platform-mesh-system/apiexport-providers.platform-mesh.io.yaml
 
   lint:
     desc: Run linter

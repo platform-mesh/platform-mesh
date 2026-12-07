@@ -86,7 +86,7 @@ func (s *IntegrationSuite) SetupSuite() {
 		// deployed manifests (no component generates a copy of them).
 		fixtures.WithResources(coreresources.Resources, "*.yaml"),
 		fixtures.WithResources(kcpmanifests.Resources, "01-platform-mesh-system/apiexport-providers.platform-mesh.io.yaml"),
-		fixtures.WithResources(kcpmanifests.Resources, "01-platform-mesh-system/apiresourceschema-provider*.providers.platform-mesh.io.yaml"),
+		fixtures.WithResources(kcpmanifests.Resources, "01-platform-mesh-system/apiresourceschema-*.providers.platform-mesh.io.yaml"),
 		fixtures.WithResources(openfgaresources.Resources, "*.yaml"),
 		// The deployed manifests serve AuthorizationModels from an export of
 		// their own; apigen puts the whole group into openfga.platform-mesh.io.

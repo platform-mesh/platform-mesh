@@ -18,12 +18,4 @@ resources:
   module: go.platform-mesh.io/apis@v0.1.0
   path: go.platform-mesh.io/apis/providers/v1alpha1
   version: v1alpha1
-- controller: true
-  domain: platform-mesh.io
-  external: true
-  group: providers
-  kind: ManagedProvider
-  module: go.platform-mesh.io/apis@v0.1.0
-  path: go.platform-mesh.io/apis/providers/v1alpha1
-  version: v1alpha1
 version: "3"

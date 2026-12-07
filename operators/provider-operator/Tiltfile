@@ -14,18 +14,39 @@
 
 load("../../contrib/tilt/lib/component.Tiltfile", "component")
 load("../../contrib/tilt/lib/helpers.py", "IMAGE_PREFIX", "chart", "component_binary", "select_objects", "writable_rootfs", "write_values")
-load("../../contrib/tilt/lib/settings.Tiltfile", "GO_DEPS", "NAMESPACE", "PORT")
+load("../../contrib/tilt/lib/settings.Tiltfile", "GO_DEPS", "KCP_URL", "NAMESPACE")
 
 
 def _deploy(c, ctx):
     image = IMAGE_PREFIX + c.name
     component_binary(c.name, "operators/provider-operator", deps=GO_DEPS, image=image, labels=[c.label])
 
+    values = {"log": {"level": "debug"}}
+    # The tests/e2e/remoteproviders suite drives Connections against the
+    # remote-providers-agent-server of the "e2e" group (what task tilt:ci
+    # brings up and task tilt:e2e runs against).
+    # The handshake hands the remote side a kcp URL (must be https, it is
+    # rejected as InvalidCredential otherwise) and the CA to trust it with:
+    # kcp.api passes TLS through to kcp, so that is the kcp root CA.
+    if ctx.selected("remote-providers-agent-server"):
+        values["extraArgs"] = [
+            "--controllers-connection-enabled=true",
+            "--connection-kcp-external-url=" + KCP_URL,
+            "--connection-kcp-ca-bundle-path=/etc/kcp-root-ca/ca.crt",
+        ]
+        values["extraVolumeMounts"] = [{"name": "kcp-root-ca", "mountPath": "/etc/kcp-root-ca", "readOnly": True}]
+        values["extraVolumes"] = [
+            {
+                "name": "kcp-root-ca",
+                "secret": {"secretName": "root-ca", "items": [{"key": "tls.crt", "path": "ca.crt"}]},
+            }
+        ]
+
     # Not go_service: the kind profile has no entry for this chart.
     blob = chart(
         c.name,
         NAMESPACE,
-        values=[write_values(c.name, {"kcp": {"frontProxyPort": PORT}, "log": {"level": "debug"}})],
+        values=[write_values(c.name, values)],
     )
     blob = writable_rootfs(blob, image)
     k8s_yaml(blob)
@@ -37,8 +58,9 @@ def _deploy(c, ctx):
     )
 
 
-# Opt-in (--with=provider-operator): reconciles ManagedProviders instead of
-# platform-mesh-operator.
+# Part of the "extern" group (or --with=provider-operator with any other
+# group): reconciles Providers instead of platform-mesh-operator, which then
+# runs with its Provider and ManagedProvider controllers off.
 COMPONENT = component(
     name="provider-operator",
     label="core",

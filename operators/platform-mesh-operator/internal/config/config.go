@@ -140,6 +140,7 @@ type ControllerConfig struct {
 
 type ControllersConfig struct {
 	ManagedProvider ControllerConfig
+	Provider        ControllerConfig
 }
 
 // OperatorConfig struct to hold the app config
@@ -176,6 +177,7 @@ func NewOperatorConfig() OperatorConfig {
 		Providers: NewProvidersConfig(),
 		Controllers: ControllersConfig{
 			ManagedProvider: ControllerConfig{Enabled: true},
+			Provider:        ControllerConfig{Enabled: true},
 		},
 		Subroutines: SubroutinesConfig{
 			Deployment: DeploymentSubroutineConfig{
@@ -234,6 +236,7 @@ func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.IDP.UserClaim, "user-claim", c.IDP.UserClaim, "Set the ID token user claim for workspace authentication")
 
 	fs.BoolVar(&c.Controllers.ManagedProvider.Enabled, "controllers-managed-provider-enabled", c.Controllers.ManagedProvider.Enabled, "Run the ManagedProvider controller; switch it off when deploying provider-operator")
+	fs.BoolVar(&c.Controllers.Provider.Enabled, "controllers-provider-enabled", c.Controllers.Provider.Enabled, "Run the Provider controller and its providers APIExport engagement; switch it off when deploying provider-operator")
 
 	fs.BoolVar(&c.Subroutines.Deployment.Enabled, "subroutines-deployment-enabled", c.Subroutines.Deployment.Enabled, "Enable deployment subroutine")
 	fs.StringVar(&c.Subroutines.Deployment.AuthorizationWebhookSecretName, "authorization-webhook-secret-name", c.Subroutines.Deployment.AuthorizationWebhookSecretName, "Authorization webhook secret name")

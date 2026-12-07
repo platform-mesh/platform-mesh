@@ -17,6 +17,8 @@ kind: APIExport
 metadata:
   name: providers.platform-mesh.io
 spec:
+  # TODO(RFC-006 open question #4): finalise constraints (e.g. namespace selectors)
+  # for each claim once the permission-claim design is settled.
   permissionClaims:
   - group: ""
     resource: namespaces
@@ -76,7 +78,7 @@ spec:
       crd: {}
   - group: providers.platform-mesh.io
     name: providers
-    schema: v261106-dd002fb0.providers.providers.platform-mesh.io
+    schema: v261203-bcb48705.providers.providers.platform-mesh.io
     storage:
       crd: {}
 status: {}

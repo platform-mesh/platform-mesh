@@ -9,36 +9,39 @@ tests:
   - it: operator matches the snapshot
     asserts:
       - matchSnapshot: {}
-  - it: points the operator at kcp in the release namespace
+  - it: mounts the kcp kubeconfig Secret created by platform-mesh-operator
     template: deployment.yaml
     asserts:
       - contains:
           path: spec.template.spec.containers[0].args
-          content: --kcp-namespace=platform-mesh-system
+          content: --kcp-kubeconfig=/kcp-kubeconfig/kubeconfig
       - contains:
-          path: spec.template.spec.containers[0].args
-          content: --kcp-front-proxy-port=443
-  - it: takes the kcp front-proxy port from values
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: kcp-kubeconfig
+            mountPath: /kcp-kubeconfig
+            readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: kcp-kubeconfig
+            secret:
+              secretName: provider-operator-kubeconfig
+  - it: takes the kcp kubeconfig Secret from values
     template: deployment.yaml
     set:
-      kcp:
-        frontProxyPort: 8443
+      kubeconfigSecret: other-kubeconfig
     asserts:
       - contains:
-          path: spec.template.spec.containers[0].args
-          content: --kcp-front-proxy-port=8443
-  - it: grants no list or watch on Secrets
-    template: cluster-role.yaml
-    asserts:
-      - contains:
-          path: rules
+          path: spec.template.spec.volumes
           content:
-            apiGroups:
-              - ""
-            resources:
-              - secrets
-            verbs:
-              - create
-              - delete
-              - get
-              - update
+            name: kcp-kubeconfig
+            secret:
+              secretName: other-kubeconfig
+  - it: fails without a kcp kubeconfig Secret
+    template: deployment.yaml
+    set:
+      kubeconfigSecret: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: kubeconfigSecret is required
