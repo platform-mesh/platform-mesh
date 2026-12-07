@@ -32,12 +32,8 @@ spec:
   ignoreDifferences:
 {{ toYaml $config.ignoreDifferences | nindent 4 }}
   {{- end }}
-  {{- if $config.valuesSources }}
   sources:
   -
-  {{- else }}
-  source:
-  {{- end }}
     {{- if $config.helmRepo }}
     {{- if $config.repoURL }}
     repoURL: {{ $config.repoURL }}
