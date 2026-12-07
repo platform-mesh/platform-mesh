@@ -1,0 +1,37 @@
+keycloak:
+  operator:
+    resources:
+      requests:
+        memory: 1Gi
+      limits:
+        memory: 2Gi
+gatewayApi:
+  enabled: true
+kcp:
+  etcd:
+    resources:
+      requests:
+        memory: 128Mi
+    backup:
+      resources:
+        requests:
+          memory: 64Mi
+  proxy:
+    replicas: 1
+  # One kind node: a single cache server, and CPU requests far
+  # below what kcp-operator defaults to (1 CPU per shard, 500m
+  # per cache server), so the installation fits on 4 CPUs.
+  cacheServer:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 256Mi
+  rootShard:
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        memory: 2Gi
+  shards: []

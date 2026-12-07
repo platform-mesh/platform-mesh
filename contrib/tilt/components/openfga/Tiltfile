@@ -19,5 +19,5 @@ COMPONENT = component(
     name="openfga",
     label="infra",
     needs=["namespace", "postgres"],
-    runtime=remote_chart_service("oci://ghcr.io/openfga/helm-charts", profile_values=True),
+    runtime=remote_chart_service("oci://ghcr.io/openfga/helm-charts", component_values=True),
 )

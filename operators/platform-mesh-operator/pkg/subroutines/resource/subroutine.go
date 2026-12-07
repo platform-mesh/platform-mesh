@@ -35,6 +35,7 @@ import (
 	subroutineslib "go.platform-mesh.io/subroutines"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -365,25 +366,25 @@ func (r *ResourceSubroutine) updateArgoCDApplication(ctx context.Context, inst *
 		return subroutineslib.OK(), fmt.Errorf("application %s/%s not found", appNamespace, appName)
 	}
 
-	currentRevision, _, _ := unstructured.NestedString(existingApp.Object, "spec", "source", "targetRevision")
-	currentRepoURL, _, _ := unstructured.NestedString(existingApp.Object, "spec", "source", "repoURL")
+	source, err := subroutines.ArgoChartSource(existingApp.Object)
+	if err != nil {
+		return subroutineslib.OK(), err
+	}
+	currentRevision, _ := source["targetRevision"].(string)
+	currentRepoURL, _ := source["repoURL"].(string)
 	if currentRevision == targetRevision && currentRepoURL == repoURL {
 		return subroutineslib.OK(), nil
 	}
 
-	patchObj := &unstructured.Unstructured{}
-	patchObj.SetGroupVersionKind(argocdApplicationGvk)
-	patchObj.SetName(appName)
-	patchObj.SetNamespace(appNamespace)
-	if err := unstructured.SetNestedField(patchObj.Object, targetRevision, "spec", "source", "targetRevision"); err != nil {
+	updated := existingApp.DeepCopy()
+	updatedSource, err := subroutines.ArgoChartSource(updated.Object)
+	if err != nil {
 		return subroutineslib.OK(), err
 	}
-	if err := unstructured.SetNestedField(patchObj.Object, repoURL, "spec", "source", "repoURL"); err != nil {
-		return subroutineslib.OK(), err
-	}
-
+	updatedSource["targetRevision"] = targetRevision
+	updatedSource["repoURL"] = repoURL
 	fieldManager := fmt.Sprintf("%s-%s", resourceFieldManager, inst.GetName())
-	if err := r.client.Patch(ctx, patchObj, ctrlruntimeclient.Apply, ctrlruntimeclient.FieldOwner(fieldManager), ctrlruntimeclient.ForceOwnership); err != nil { //nolint:staticcheck // Apply via Patch is required for unstructured objects
+	if err := r.patchArgoSource(ctx, existingApp, updated, fieldManager, "repoURL", "targetRevision"); err != nil {
 		log.Error().Err(err).Msg("Failed to update ArgoCD Application")
 		return subroutineslib.OK(), err
 	}
@@ -492,34 +493,57 @@ func (r *ResourceSubroutine) updateArgoCDApplicationHelmValues(ctx context.Conte
 		return subroutineslib.OK(), fmt.Errorf("application %s/%s not found", appNamespace, appName)
 	}
 
-	existingValues, _, _ := unstructured.NestedString(existingApp.Object, "spec", "source", "helm", "values")
-	currentTag := getValueFromYAML(existingValues, updatePath)
-	if currentTag == version {
+	updated := existingApp.DeepCopy()
+	if err := subroutines.SetArgoImageValues(updated.Object, []subroutines.ImageVersion{{Path: pathStr, Version: version}}); err != nil {
+		return subroutineslib.OK(), err
+	}
+	if equality.Semantic.DeepEqual(existingApp.Object, updated.Object) {
 		r.storeImageVersion(appNamespace, appName, pathStr, version)
 		return subroutineslib.OK(), nil
 	}
-
-	updatedValues, err := subroutines.SetHelmValues(existingValues, []subroutines.ImageVersion{{Path: pathStr, Version: version}})
-	if err != nil {
-		return subroutineslib.OK(), err
-	}
-
-	patchObj := &unstructured.Unstructured{}
-	patchObj.SetGroupVersionKind(argocdApplicationGvk)
-	patchObj.SetName(appName)
-	patchObj.SetNamespace(appNamespace)
-	if err := unstructured.SetNestedField(patchObj.Object, updatedValues, "spec", "source", "helm", "values"); err != nil {
-		return subroutineslib.OK(), err
-	}
-
 	fieldManager := fmt.Sprintf("%s-%s", resourceFieldManager, inst.GetName())
-	if err := r.client.Patch(ctx, patchObj, ctrlruntimeclient.Apply, ctrlruntimeclient.FieldOwner(fieldManager), ctrlruntimeclient.ForceOwnership); err != nil { //nolint:staticcheck // Apply via Patch is required for unstructured objects
+	if err := r.patchArgoSource(ctx, existingApp, updated, fieldManager, "helm"); err != nil {
 		return subroutineslib.OK(), err
 	}
 
 	log.Info().Str("application", appName).Str("path", pathStr).Str("version", version).Msg("Updated ArgoCD Application helm values")
 	r.storeImageVersion(appNamespace, appName, pathStr, version)
 	return subroutineslib.OK(), nil
+}
+
+// patchArgoSource preserves every Git reference and rejects concurrent list edits.
+func (r *ResourceSubroutine) patchArgoSource(ctx context.Context, existing, updated *unstructured.Unstructured, fieldManager string, fields ...string) error {
+	if _, multi := updated.Object["spec"].(map[string]any)["sources"]; multi {
+		patch := ctrlruntimeclient.MergeFromWithOptions(existing, ctrlruntimeclient.MergeFromWithOptimisticLock{})
+		return r.client.Patch(ctx, updated, patch)
+	}
+	source, err := subroutines.ArgoChartSource(updated.Object)
+	if err != nil {
+		return err
+	}
+	patchObj := &unstructured.Unstructured{}
+	patchObj.SetGroupVersionKind(argocdApplicationGvk)
+	patchObj.SetName(updated.GetName())
+	patchObj.SetNamespace(updated.GetNamespace())
+	// Send the complete set of owned fields on every apply, including unchanged
+	// coordinates; omitting an owned leaf would delete it under SSA.
+	changed := map[string]any{}
+	for _, field := range fields {
+		value := source[field]
+		if field == "helm" {
+			helm := value.(map[string]any)
+			key := "values"
+			if _, structured := helm["valuesObject"]; structured {
+				key = "valuesObject"
+			}
+			value = map[string]any{key: helm[key]}
+		}
+		changed[field] = value
+	}
+	if err := unstructured.SetNestedMap(patchObj.Object, changed, "spec", "source"); err != nil {
+		return err
+	}
+	return r.client.Patch(ctx, patchObj, ctrlruntimeclient.Apply, ctrlruntimeclient.FieldOwner(fieldManager), ctrlruntimeclient.ForceOwnership) //nolint:staticcheck // Apply via Patch is required for unstructured objects
 }
 
 func (r *ResourceSubroutine) storeImageVersion(namespace, name, path, version string) {

@@ -507,7 +507,7 @@ func (s *DeploymentHelpersTestSuite) Test_preserveExistingArgoSourceFields() {
 				cfgOperator: &operatorCfg,
 			}
 
-			sub.preserveExistingArgoSourceFields(ctx, tt.objMap, "test-app", "argocd", s.log)
+			s.NoError(sub.preserveExistingArgoSourceFields(ctx, tt.objMap, "test-app", "argocd", s.log))
 
 			spec := tt.objMap["spec"].(map[string]any)
 			source := spec["source"].(map[string]any)
@@ -548,7 +548,7 @@ func (s *DeploymentHelpersTestSuite) Test_preserveExistingArgoSourceFields_GetEr
 		},
 	}
 
-	sub.preserveExistingArgoSourceFields(ctx, objMap, "nonexistent-app", "argocd", s.log)
+	s.NoError(sub.preserveExistingArgoSourceFields(ctx, objMap, "nonexistent-app", "argocd", s.log))
 
 	spec := objMap["spec"].(map[string]any)
 	source := spec["source"].(map[string]any)

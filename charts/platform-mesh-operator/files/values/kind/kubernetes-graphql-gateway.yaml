@@ -1,0 +1,22 @@
+hostAliases:
+  enabled: true
+  entries: []
+
+
+gateway:
+  playground: true
+  logLevel: trace
+  resources:
+    requests:
+      cpu: 50m
+gatewayApi:
+  enabled: true
+kubeConfig:
+  enabled: true
+  secretName: kubernetes-graphql-gateway-kubeconfig
+listener:
+  resources:
+    requests:
+      cpu: 50m
+sentry:
+  environment: dev

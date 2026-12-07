@@ -1,0 +1,14 @@
+idp:
+  allowUnverifiedEmails: false
+  setDefaultPassword: false
+hostAliases:
+  enabled: true
+  entries: []
+
+
+# Each of the chart's three Deployments requests this.
+deployment:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi

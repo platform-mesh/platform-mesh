@@ -28,6 +28,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -170,7 +171,11 @@ func (e *Env) helmValue(ctx context.Context, release string, path ...string) (va
 	if err != nil {
 		return nil, false, fmt.Errorf("HelmRelease %s: %w", release, err)
 	}
-	return unstructured.NestedFieldNoCopy(hr.Object, append([]string{"spec", "values"}, path...)...)
+	value, found, err = unstructured.NestedFieldNoCopy(hr.Object, append([]string{"spec", "values"}, path...)...)
+	if err != nil || found {
+		return value, found, err
+	}
+	return e.componentMapValue(ctx, hr, path...)
 }
 
 // setProfile sets values in the installation profile and has the operator
@@ -182,7 +187,47 @@ func (e *Env) setProfile(ctx context.Context, set map[string]any) error {
 	if err != nil {
 		return fmt.Errorf("reading the profile: %w", err)
 	}
-	profile, err := setYAML(cm.Data[profileKey], set)
+	profileUpdates, componentUpdates, err := e.partitionComponentValues(ctx, set)
+	if err != nil {
+		return err
+	}
+	for component, updates := range componentUpdates {
+		valuesMap, err := configMaps.Get(ctx, component+"-values-override", metav1.GetOptions{})
+		missing := apierrors.IsNotFound(err)
+		if missing {
+			valuesMap = &corev1.ConfigMap{
+				ObjectMeta: metav1.ObjectMeta{Name: component + "-values-override", Namespace: e.Namespace},
+				Data:       map[string]string{"values.yaml": "{}"},
+			}
+		} else if err != nil {
+			return fmt.Errorf("reading component values for %s: %w", component, err)
+		}
+		content, ok := valuesMap.Data["values.yaml"]
+		if !ok {
+			return fmt.Errorf("component %s values map has no values.yaml key", component)
+		}
+		edited, err := setYAML(content, updates)
+		if err != nil {
+			return fmt.Errorf("changing component values for %s: %w", component, err)
+		}
+		valuesMap.Data["values.yaml"] = edited
+		if valuesMap.Labels == nil {
+			valuesMap.Labels = map[string]string{}
+		}
+		valuesMap.Labels["reconcile.fluxcd.io/watch"] = "Enabled"
+		if missing {
+			_, err = configMaps.Create(ctx, valuesMap, metav1.CreateOptions{})
+		} else {
+			_, err = configMaps.Update(ctx, valuesMap, metav1.UpdateOptions{})
+		}
+		if err != nil {
+			return fmt.Errorf("writing component values for %s: %w", component, err)
+		}
+	}
+	if len(profileUpdates) == 0 {
+		return nil
+	}
+	profile, err := setYAML(cm.Data[profileKey], profileUpdates)
 	if err != nil {
 		return fmt.Errorf("changing %s of ConfigMap %s: %w", profileKey, profileConfigMap, err)
 	}

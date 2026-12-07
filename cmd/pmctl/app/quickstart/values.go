@@ -19,6 +19,9 @@ package quickstart
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+
+	"sigs.k8s.io/yaml"
 )
 
 // The values quickstart sets on the two charts, as types: only what it sets,
@@ -82,8 +85,12 @@ type traefikPortValues struct {
 	NodePort    int `json:"nodePort"`
 }
 
-// operatorValues are values of the platform-mesh-operator chart.
+// operatorValues holds chart inputs and quickstart's separate ConfigMap payloads.
 type operatorValues struct {
+	// ComponentValues is applied directly to ConfigMaps, never sent to Helm.
+	// A nil map selects the legacy PlatformMesh.spec.values path.
+	ComponentValues map[string]map[string]any `json:"-"`
+
 	OCM          ocmValues          `json:"ocm"`
 	Gateway      gatewayValues      `json:"gateway"`
 	KCP          kcpValues          `json:"kcp"`
@@ -142,6 +149,20 @@ type dependencyValues struct {
 
 type enabledValues struct {
 	Enabled bool `json:"enabled"`
+}
+
+type keycloakComponentValues struct {
+	IDP keycloakIDPOverrides `json:"idp"`
+}
+
+type keycloakIDPOverrides struct {
+	AllowUnverifiedEmails *bool `json:"allowUnverifiedEmails,omitempty"`
+	SetDefaultPassword    *bool `json:"setDefaultPassword,omitempty"`
+}
+
+// Only the fields consumed by operator credential provisioning stay inline.
+type infraCredentialIntegrationValues struct {
+	Keycloak infraKeycloakValues `json:"keycloak"`
 }
 
 // infraValues are values of the infra chart.
@@ -283,8 +304,8 @@ func helmValues(values any) (map[string]any, error) {
 	return out, nil
 }
 
-// withServiceValues merges o.ServiceValues over what values sets on the
-// services of the profile, and sets o.ServiceDependsOn on them.
+// withServiceValues routes ordinary values to component maps for new charts,
+// while keeping orchestration metadata and the legacy chart path available.
 func (o *Options) withServiceValues(values operatorValues) (operatorValues, error) {
 	infra, err := helmValues(InfraOverrides{
 		CNPG: cnpgValues{Cluster: cnpgClusterValues{Instances: 1}},
@@ -297,6 +318,26 @@ func (o *Options) withServiceValues(values operatorValues) (operatorValues, erro
 	}
 	for name, extra := range o.ServiceValues {
 		overrides[name] = mergeValues(overrides[name], extra)
+	}
+	for name, path := range o.ComponentValuesFiles {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return values, fmt.Errorf("reading values for %s: %w", name, err)
+		}
+		var extra map[string]any
+		if err := yaml.UnmarshalStrict(content, &extra); err != nil {
+			return values, fmt.Errorf("reading values YAML for %s: %w", name, err)
+		}
+		overrides[name] = mergeValues(overrides[name], extra)
+	}
+	if values.ComponentValues != nil {
+		for name, extra := range overrides {
+			values.ComponentValues[name] = mergeValues(values.ComponentValues[name], extra)
+		}
+		overrides = nil
+		if len(o.ServiceDependsOn) == 0 {
+			return values, nil
+		}
 	}
 	if values.PlatformMesh == nil {
 		values.PlatformMesh = &platformMeshValues{}

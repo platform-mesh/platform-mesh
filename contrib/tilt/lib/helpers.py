@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# helpers.py: chart rendering, kind-profile values and component hot-reload
+# helpers.py: chart rendering, component values and component hot-reload
 # for the Platform Mesh Tilt dev environment. Relative paths given to these
 # helpers resolve against TILT_DIR (contrib/tilt), whichever Tiltfile calls them.
 
@@ -32,6 +32,9 @@ TILT_DIR = os.path.dirname(os.getcwd())
 REPO = os.path.abspath(os.path.join(TILT_DIR, '..', '..'))
 CHARTS = os.path.join(REPO, 'charts')
 KIND_PROFILE = CHARTS + '/platform-mesh-operator/files/kind-profile.yaml'
+COMMON_VALUES = CHARTS + '/platform-mesh-operator/files/values/common'
+KIND_VALUES = CHARTS + '/platform-mesh-operator/files/values/kind'
+LOCAL_VALUES = os.getenv('PM_COMPONENT_VALUES_DIR', os.path.join(TILT_DIR, '.local-values'))
 IMAGE_PREFIX = 'ghcr.io/platform-mesh/platform-mesh/'
 
 
@@ -79,21 +82,26 @@ def _deep_merge(base, overrides):
     return out
 
 
-def profile_values(service, tvars, overrides={}):
-    """Merge static profile settings and overrides, then inject the shared contract.
+def component_values(service, tvars, overrides={}):
+    """Merge common, kind and local component values, then inject the shared contract.
 
     tvars:     runtime inputs (baseDomain, port, internalFrontProxyUrl, gatewayClassName)
-    overrides: deep-merged on top of the profile's values
+    overrides: Tilt runtime inputs applied after the local component file
     """
     profile = str(decode_yaml(read_file(KIND_PROFILE))['data']['profile.yaml'])
     services = decode_yaml(profile)['components']['services']
     if service not in services:
         fail('{} is not a service in {}'.format(service, KIND_PROFILE))
-    values = services[service].get('values', {})
+    values = decode_yaml(read_file(os.path.join(COMMON_VALUES, service + '.yaml'), default='{}'))
+    values = _deep_merge(values, decode_yaml(read_file(os.path.join(KIND_VALUES, service + '.yaml'), default='{}')))
+    values = _deep_merge(values, services[service].get('values', {}))
+    local_values = decode_yaml(read_file(os.path.join(LOCAL_VALUES, service + '.yaml'), default='{}'))
+    if type(local_values) != 'dict':
+        fail('local values for {} must be a YAML map'.format(service))
     # Tilt uses sslip.io; ignore the kind profile's gateway Service host aliases.
     if 'hostAliases' in values:
         values['hostAliases'] = {'enabled': False}
-    values = _deep_merge(values, overrides)
+    values = _deep_merge(_deep_merge(values, local_values), overrides)
     if services[service].get('external', False):
         return values
     protocol = tvars.get('protocol', 'https')
@@ -128,9 +136,21 @@ def write_values(service, values):
     return write_yaml('.cache/values/{}.yaml'.format(service), values)
 
 
-def profile_values_file(service, tvars, overrides={}):
-    """Write the kind-profile values of service (see profile_values); returns the path."""
-    return write_values(service, profile_values(service, tvars, overrides))
+def component_values_file(service, tvars, overrides={}, namespace='platform-mesh-system'):
+    """Watch local inputs, publish nonempty values, and render the same payload directly."""
+    values = component_values(service, tvars, overrides)
+    if values:
+        k8s_yaml(encode_yaml({
+            'apiVersion': 'v1',
+            'kind': 'ConfigMap',
+            'metadata': {
+                'name': service + '-values-override',
+                'namespace': namespace,
+                'labels': {'reconcile.fluxcd.io/watch': 'Enabled'},
+            },
+            'data': {'values.yaml': str(encode_yaml(values))},
+        }))
+    return write_values(service, values)
 
 
 def render(path, vars):
@@ -234,12 +254,12 @@ def chart(name, namespace, values=[], set=[]):
     return _release(helm('{}/{}'.format(CHARTS, name), name=name, namespace=namespace, values=values, set=set), namespace)
 
 
-def profile_chart(name, namespace, tvars, overrides={}):
-    """Render charts/<name> with its kind-profile values; returns a blob for k8s_yaml().
+def component_chart(name, namespace, tvars, overrides={}):
+    """Render charts/<name> with its component values; returns a blob for k8s_yaml().
 
-    tvars, overrides: see profile_values
+    tvars, overrides: see component_values
     """
-    return chart(name, namespace, values=[profile_values_file(name, tvars, overrides)])
+    return chart(name, namespace, values=[component_values_file(name, tvars, overrides, namespace=namespace)])
 
 
 def remote_chart(name, repo, version, namespace, values=[], set=[]):
@@ -282,7 +302,7 @@ def writable_rootfs(blob, image):
 
 
 def service(name, namespace, tvars, path=None, deps=[], overrides={}, workloads=[], resource_deps=[], labels=['platform-mesh'], exclude=None):
-    """Deploy charts/<name> with its kind-profile values, hot-reloaded when path is given.
+    """Deploy charts/<name> with its component values, hot-reloaded when path is given.
 
     path:          module directory relative to the repo root; None for
                    services whose image is not built here (UIs)
@@ -293,7 +313,7 @@ def service(name, namespace, tvars, path=None, deps=[], overrides={}, workloads=
     resource_deps: resources every workload of the chart waits for
     exclude:       predicate for objects of the chart that are deployed elsewhere
     """
-    blob = profile_chart(name, namespace, tvars, overrides)
+    blob = component_chart(name, namespace, tvars, overrides)
     if exclude:
         blob = encode_yaml_stream([o for o in decode_yaml_stream(blob) if o and not exclude(o)])
     if path:
