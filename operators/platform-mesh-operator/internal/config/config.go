@@ -26,6 +26,17 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
+type InfraConfig struct {
+	DeploymentTechnology string
+}
+
+func (c InfraConfig) GetDeploymentTechnology() string {
+	if strings.EqualFold(c.DeploymentTechnology, "argocd") {
+		return "argocd"
+	}
+	return "fluxcd"
+}
+
 type KCPConfig struct {
 	Url                    string
 	Namespace              string
@@ -133,6 +144,7 @@ type ControllersConfig struct {
 
 // OperatorConfig struct to hold the app config
 type OperatorConfig struct {
+	Infra         InfraConfig
 	KCP           KCPConfig
 	Exposure      ExposureConfig
 	IDP           IDPConfig
@@ -145,6 +157,7 @@ type OperatorConfig struct {
 
 func NewOperatorConfig() OperatorConfig {
 	return OperatorConfig{
+		Infra: InfraConfig{DeploymentTechnology: "fluxcd"},
 		KCP: KCPConfig{
 			Namespace:              "platform-mesh-system",
 			RootShardName:          "root",
@@ -203,6 +216,8 @@ func NewOperatorConfig() OperatorConfig {
 }
 
 func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
+	fs.StringVar(&c.Infra.DeploymentTechnology, "deployment-technology", c.Infra.DeploymentTechnology, "Deployment technology: fluxcd or argocd")
+
 	fs.StringVar(&c.KCP.Url, "kcp-url", c.KCP.Url, "Set KCP URL")
 	fs.StringVar(&c.KCP.Namespace, "kcp-namespace", c.KCP.Namespace, "Set KCP namespace")
 	fs.StringVar(&c.KCP.RootShardName, "kcp-root-shard-name", c.KCP.RootShardName, "Set KCP root shard name")

@@ -79,22 +79,23 @@ def _deep_merge(base, overrides):
     return out
 
 
-def profile_values(service, tvars, overrides={}):
+def profile_values(service, tvars, overrides={}, inject_runtime_values=True):
     """Merge static profile settings and overrides, then inject the shared contract.
 
+    Services without profile entries use chart defaults.
     tvars:     runtime inputs (baseDomain, port, internalFrontProxyUrl, gatewayClassName)
     overrides: deep-merged on top of the profile's values
+    inject_runtime_values: add the shared contract consumed by first-party charts
     """
     profile = str(decode_yaml(read_file(KIND_PROFILE))['data']['profile.yaml'])
     services = decode_yaml(profile)['components']['services']
-    if service not in services:
-        fail('{} is not a service in {}'.format(service, KIND_PROFILE))
-    values = services[service].get('values', {})
+    service_config = services.get(service, {})
+    values = service_config.get('values', {})
     # Tilt uses sslip.io; ignore the kind profile's gateway Service host aliases.
     if 'hostAliases' in values:
         values['hostAliases'] = {'enabled': False}
     values = _deep_merge(values, overrides)
-    if services[service].get('external', False):
+    if not inject_runtime_values:
         return values
     protocol = tvars.get('protocol', 'https')
     port = int(tvars['port'])
@@ -128,9 +129,9 @@ def write_values(service, values):
     return write_yaml('.cache/values/{}.yaml'.format(service), values)
 
 
-def profile_values_file(service, tvars, overrides={}):
+def profile_values_file(service, tvars, overrides={}, inject_runtime_values=True):
     """Write the kind-profile values of service (see profile_values); returns the path."""
-    return write_values(service, profile_values(service, tvars, overrides))
+    return write_values(service, profile_values(service, tvars, overrides, inject_runtime_values))
 
 
 def render(path, vars):

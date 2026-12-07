@@ -439,16 +439,18 @@ tests:
             - name: feature-accounts-in-accounts
         template: installation.yaml
         documentIndex: 3
-      - matchRegex:
+      - notMatchRegex:
           path: data["profile.yaml"]
-          pattern: 'allowUnverifiedEmails: false'
+          pattern: 'allowUnverifiedEmails:'
         template: installation-profile.yaml
-  - it: allows unverified emails on request
+  - it: allows unverified emails on request for kind
     set:
       ocm:
         enabled: true
+        profile: kind
       gateway:
         baseDomain: platform.example.com
+        clusterIP: 10.96.188.4
       idp:
         allowUnverifiedEmails: true
     asserts:
@@ -474,16 +476,18 @@ tests:
       gateway:
         baseDomain: platform.example.com
     asserts:
-      - matchRegex:
+      - notMatchRegex:
           path: data["profile.yaml"]
-          pattern: 'setDefaultPassword: false'
-  - it: sets a default password on request
+          pattern: 'setDefaultPassword:'
+  - it: sets a default password on request for kind
     template: installation-profile.yaml
     set:
       ocm:
         enabled: true
+        profile: kind
       gateway:
         baseDomain: platform.example.com
+        clusterIP: 10.96.188.4
       idp:
         setDefaultPassword: true
     asserts:
@@ -493,3 +497,66 @@ tests:
       - notMatchRegex:
           path: data["profile.yaml"]
           pattern: 'setDefaultPassword: false'
+  - it: keeps IDP replacements out of the production profile
+    set:
+      ocm:
+        enabled: true
+        profile: production
+      gateway:
+        baseDomain: platform.example.com
+      idp:
+        allowUnverifiedEmails: true
+        setDefaultPassword: true
+    asserts:
+      - equal:
+          path: spec.featureToggles
+          value:
+            - name: feature-accounts-in-accounts
+            - name: feature-disable-email-verification
+        template: installation.yaml
+        documentIndex: 3
+      - notMatchRegex:
+          path: data["profile.yaml"]
+          pattern: 'allowUnverifiedEmails:|setDefaultPassword:'
+        template: installation-profile.yaml
+
+  - it: uses configured OCM names for installation resources and references
+    template: installation.yaml
+    set:
+      ocm:
+        enabled: true
+        component:
+          name: custom-component
+        repo:
+          name: custom-repo
+      gateway:
+        baseDomain: platform.example.com
+    asserts:
+      - equal:
+          path: metadata.name
+          value: custom-repo
+        documentIndex: 0
+      - equal:
+          path: metadata.name
+          value: custom-component
+        documentIndex: 1
+      - equal:
+          path: spec.repositoryRef.name
+          value: custom-repo
+        documentIndex: 1
+      - contains:
+          path: spec.ocmConfig
+          content:
+            kind: Repository
+            apiVersion: delivery.ocm.software/v1alpha1
+            name: custom-repo
+            namespace: NAMESPACE
+        documentIndex: 1
+      - equal:
+          path: spec.ocm.component.name
+          value: custom-component
+        documentIndex: 3
+      - equal:
+          path: spec.ocm.repo.name
+          value: custom-repo
+        documentIndex: 3

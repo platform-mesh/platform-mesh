@@ -124,7 +124,8 @@ func componentNames(t *testing.T, profileYAML, section string) []string {
 		if section == componentsSection {
 			supported := false
 			for _, defaults := range DefaultImageResources {
-				if string(defaults.ServiceName) == name {
+				// Metadata-only entries such as kcp are not deployable component services.
+				if string(defaults.ServiceName) == name && len(defaults.ImageResources) > 0 {
 					supported = true
 					break
 				}

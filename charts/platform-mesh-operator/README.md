@@ -72,16 +72,19 @@ repeatedly apply install-mode renders must manage the profile separately.
 | image.digest | string | `""` | The image digest (when set, overrides tag: registry/repository@digest) |
 | image.registry | string | `"ghcr.io"` | The image registry |
 | image.repository | string | `"platform-mesh/platform-mesh/platform-mesh-operator"` | The image repository path (without registry) |
+| infra.deploymentTechnology | string | `"fluxcd"` | Deployment technology used for infrastructure and components: fluxcd or argocd. |
 | istio.enabled | bool | `false` |  |
 | jwt.userIdClaim | string | `"email"` |  |
 | kcp | object | `{"frontProxyPort":null}` | kcp connectivity configuration (used when ocm.enabled=true). |
 | kcp.frontProxyPort | string | `nil` | Internal kcp front-proxy Service port; empty uses gateway.port, matching the derived FrontProxy external port. |
 | log.level | string | `"info"` | log level. Permissible values: debug, info, warn, error |
-| ocm | object | `{"bundledTrustedRoot":true,"enabled":false,"installSigningCertificate":true,"profile":"production","repository":"ghcr.io/platform-mesh","signatureName":"platform-mesh","signingIdentity":"","signingIssuer":"https://token.actions.githubusercontent.com","version":"0.5.2"}` | When enabled, manages the OCM Repository/Component CRs and the PlatformMesh CR, and creates the profile ConfigMap once on Helm install if absent. Helm upgrades preserve the existing profile. Disable to supply PlatformMesh resources from a separate GitOps source. |
+| ocm | object | `{"bundledTrustedRoot":true,"component":{"name":"platform-mesh"},"enabled":false,"installSigningCertificate":true,"profile":"production","repo":{"name":"platform-mesh"},"repository":"ghcr.io/platform-mesh","signatureName":"platform-mesh","signingIdentity":"","signingIssuer":"https://token.actions.githubusercontent.com","version":"0.5.2"}` | When enabled, manages the OCM Repository/Component CRs and the PlatformMesh CR, and creates the profile ConfigMap once on Helm install if absent. Helm upgrades preserve the existing profile. Disable to supply PlatformMesh resources from a separate GitOps source. |
 | ocm.bundledTrustedRoot | bool | `true` | Verify keyless signatures with the Sigstore trusted root bundled in the chart, without access to Sigstore. Set to false to have the OCM controller fetch the current trusted root instead. |
+| ocm.component.name | string | `"platform-mesh"` | Name of the OCM Component resource referenced by PlatformMesh.spec.ocm. |
 | ocm.enabled | bool | `false` | Enable the bundled installation resources. Keep enabled on upgrades to continue managing the OCM and PlatformMesh resources. |
 | ocm.installSigningCertificate | bool | `true` | Set to false when the OCM component is signed by a different trusted key, the Secret ocm-signing-public-cert must then exist with a .ocmconfig key verifying ocm.signatureName. |
 | ocm.profile | string | `"production"` | Initial profile, applied only on Helm install when no profile ConfigMap exists. Changes on upgrade do not update the profile. `production` assumes the infrastructure prerequisites already exist; `kind` includes the full local installation. |
+| ocm.repo.name | string | `"platform-mesh"` | Name of the OCM Repository resource referenced by PlatformMesh.spec.ocm. |
 | ocm.repository | string | `"ghcr.io/platform-mesh"` | OCI registry (and optional path) the Platform Mesh OCM components are read from. Point this at a mirror, or at a fork's registry, to install from there. |
 | ocm.signatureName | string | `"platform-mesh"` | Name of the OCM signature the components are verified against. `platform-mesh` is the keyless signature of a release. Releases signed with a key need their name: `v26.11.platform-mesh.platform-mesh`, or `platform-mesh.platform-mesh` for Platform Mesh 26.10.x and older. |
 | ocm.signingIdentity | string | `""` | Identity that must have made a keyless signature. Empty derives the release workflow at the tag of `ocm.version`; set it for prereleases, forks and mirrors. |

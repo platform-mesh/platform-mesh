@@ -6,7 +6,7 @@
 apiVersion: delivery.ocm.software/v1alpha1
 kind: Repository
 metadata:
-  name: platform-mesh
+  name: {{ .Values.ocm.repo.name }}
   namespace: {{ .Release.Namespace }}
 spec:
   repositorySpec:
@@ -22,18 +22,18 @@ spec:
 apiVersion: delivery.ocm.software/v1alpha1
 kind: Component
 metadata:
-  name: platform-mesh
+  name: {{ .Values.ocm.component.name }}
   namespace: {{ .Release.Namespace }}
 spec:
   repositoryRef:
-    name: platform-mesh
+    name: {{ .Values.ocm.repo.name }}
   component: github.com/platform-mesh/platform-mesh
   semver: {{ .Values.ocm.version | quote }}
   interval: 1m0s
   ocmConfig:
     - kind: Repository
       apiVersion: delivery.ocm.software/v1alpha1
-      name: platform-mesh
+      name: {{ .Values.ocm.repo.name }}
       namespace: {{ .Release.Namespace }}
     # Verification of ocm.signatureName comes from this Secret's .ocmconfig; the
     # Component field that carried it, spec.verify, is gone since the OCM
@@ -71,9 +71,9 @@ spec:
     protocol: https
   ocm:
     repo:
-      name: platform-mesh
+      name: {{ .Values.ocm.repo.name }}
     component:
-      name: platform-mesh
+      name: {{ .Values.ocm.component.name }}
     referencePath: []
   {{- if .Values.services }}
   services:

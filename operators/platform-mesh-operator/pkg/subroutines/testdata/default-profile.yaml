@@ -20,15 +20,6 @@ metadata:
 data:
   profile.yaml: |
     infra:
-      deploymentTechnology: fluxcd
-      ocm:
-        component:
-          name: platform-mesh
-        interval: 3m
-        referencePath: []
-        repo:
-          name: platform-mesh
-        skipVerify: true
       certManager:
         enabled: false
         interval: 1m
@@ -70,17 +61,6 @@ data:
             autoGenerateCert:
               enabled: true
     components:
-      deploymentTechnology: fluxcd
-      ocm:
-        component:
-          create: true
-          name: platform-mesh
-        interval: 3m
-        referencePath: []
-        repo:
-          create: true
-          name: platform-mesh
-        skipVerify: true
       services:
         account-operator:
           imageResources:

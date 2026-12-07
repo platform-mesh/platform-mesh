@@ -209,6 +209,7 @@ func (s *DeploymentProcessTestSuite) newContext(operatorCfg config.OperatorConfi
 
 func (s *DeploymentProcessTestSuite) newOperatorConfig() config.OperatorConfig {
 	return config.OperatorConfig{
+		Infra: config.InfraConfig{DeploymentTechnology: "fluxcd"},
 		KCP: config.KCPConfig{
 			Namespace:      "platform-mesh-system",
 			RootShardName:  "root",
@@ -227,20 +228,8 @@ func (s *DeploymentProcessTestSuite) newOperatorConfig() config.OperatorConfig {
 	}
 }
 
-const testProfileFluxCD = `
+const testProfile = `
 infra:
-  deploymentTechnology: fluxcd
-  certManager:
-    enabled: true
-    name: cert-manager
-    targetNamespace: cert-manager
-components:
-  services: {}
-`
-
-const testProfileArgoCD = `
-infra:
-  deploymentTechnology: argocd
   certManager:
     enabled: true
     name: cert-manager
@@ -251,7 +240,6 @@ components:
 
 const testProfileArgoCDWithDeploymentNamespace = `
 infra:
-  deploymentTechnology: argocd
   deploymentNamespace: custom-deploy-ns
   certManager:
     enabled: true
@@ -337,7 +325,7 @@ func (s *DeploymentProcessTestSuite) Test_Process_FluxCD_HappyPath() {
 
 	profileCM := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: "platform-mesh-profile", Namespace: ns},
-		Data:       map[string]string{profileConfigMapKey: testProfileFluxCD},
+		Data:       map[string]string{profileConfigMapKey: testProfile},
 	}
 
 	cl := fake.NewClientBuilder().
@@ -370,6 +358,7 @@ func (s *DeploymentProcessTestSuite) Test_Process_FluxCD_HappyPath() {
 func (s *DeploymentProcessTestSuite) Test_Process_ArgoCD_HappyPath() {
 	ns := "platform-mesh-system"
 	operatorCfg := s.newOperatorConfig()
+	operatorCfg.Infra.DeploymentTechnology = "argocd"
 	ctx := s.newContext(operatorCfg)
 
 	inst := &pmcorev1alpha1.PlatformMesh{
@@ -385,7 +374,7 @@ func (s *DeploymentProcessTestSuite) Test_Process_ArgoCD_HappyPath() {
 
 	profileCM := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: "platform-mesh-profile", Namespace: ns},
-		Data:       map[string]string{profileConfigMapKey: testProfileArgoCD},
+		Data:       map[string]string{profileConfigMapKey: testProfile},
 	}
 
 	cl := fake.NewClientBuilder().
@@ -428,7 +417,7 @@ func (s *DeploymentProcessTestSuite) Test_Process_CertManagerCRDsNotEstablished_
 
 	profileCM := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: "platform-mesh-profile", Namespace: ns},
-		Data:       map[string]string{profileConfigMapKey: testProfileFluxCD},
+		Data:       map[string]string{profileConfigMapKey: testProfile},
 	}
 
 	cl := fake.NewClientBuilder().
@@ -504,7 +493,7 @@ func (s *DeploymentProcessTestSuite) Test_Process_RootShardNotReady() {
 
 	profileCM := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: "platform-mesh-profile", Namespace: ns},
-		Data:       map[string]string{profileConfigMapKey: testProfileFluxCD},
+		Data:       map[string]string{profileConfigMapKey: testProfile},
 	}
 
 	cl := fake.NewClientBuilder().
@@ -534,6 +523,7 @@ func (s *DeploymentProcessTestSuite) Test_Process_RootShardNotReady() {
 func (s *DeploymentProcessTestSuite) Test_Process_DeploymentNamespace() {
 	ns := "platform-mesh-system"
 	operatorCfg := s.newOperatorConfig()
+	operatorCfg.Infra.DeploymentTechnology = "argocd"
 	ctx := s.newContext(operatorCfg)
 
 	inst := &pmcorev1alpha1.PlatformMesh{
