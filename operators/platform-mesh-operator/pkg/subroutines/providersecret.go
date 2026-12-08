@@ -158,7 +158,7 @@ func (r *ProvidersecretSubroutine) Process(
 		providers = append(instance.Spec.Kcp.ProviderConnections, instance.Spec.Kcp.ExtraProviderConnections...)
 	}
 
-	if HasFeatureToggle(instance, "feature-enable-terminal-controller-manager") {
+	if HasFeatureToggle(instance, FeatureEnableTerminalControllerManager) {
 		providers = append(providers, pmcorev1alpha1.ProviderConnection{
 			Path:      "root:platform-mesh-system",
 			Secret:    "terminal-controller-manager-kubeconfig",
@@ -177,8 +177,15 @@ func (r *ProvidersecretSubroutine) Process(
 		log.Error().Err(err).Msg("Failed to build kubeconfig")
 		return subroutines.OK(), gcerrors.Wrap(err, "Failed to build kubeconfig")
 	}
+	// With the components running their init, KcpSetup writes their
+	// kubeconfigs: an identity of their own in place of kcp admin.
+	ownedByKcpSetup := componentKubeconfigSecrets(instance, &operatorCfg)
 	hasScoped := false
 	for _, pc := range providers {
+		if writtenByKcpSetup(ownedByKcpSetup, &operatorCfg, pc) {
+			hasScoped = true
+			continue
+		}
 		if _, connErr := r.HandleProviderConnection(ctx, instance, pc, cfg); connErr != nil {
 			log.Error().Err(connErr).Msg("Failed to handle provider connection")
 			return subroutines.OK(), connErr

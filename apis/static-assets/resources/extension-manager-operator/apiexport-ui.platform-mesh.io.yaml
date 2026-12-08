@@ -22,7 +22,7 @@ spec:
       namespace: kcp-system
       name: core.platform-mesh.io
   permissionClaims:
-    # Copied from apis/static-assets/kcp/01-platform-mesh-system/apiexport-ui.platform-mesh.io.yaml by hack/sync-export-claims.sh (task generate). Do not edit here.
+    # Copied from apis/static-assets/components/extension-manager-operator/init/01-platform-mesh-system/apiexport-ui.platform-mesh.io.yaml by hack/sync-export-claims.sh (task generate). Do not edit here.
     - resource: apiexports
       group: apis.kcp.io
       identityHash: ""

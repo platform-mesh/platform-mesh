@@ -28,12 +28,14 @@ func TestNewDefaults(t *testing.T) {
 
 	cfg := New()
 
-	require.Equal(t, "ui.platform-mesh.ui/entity", cfg.EntityLabel)
+	// The label the ContentConfigurations of the components carry.
+	require.Equal(t, "ui.platform-mesh.io/entity", cfg.EntityLabel)
 	require.Equal(t, "ui.platform-mesh.io/content-for", cfg.ContentForLabel)
 	require.Equal(t, "main", cfg.MainEntityName)
 	require.Equal(t, "core_platform-mesh_io_account", cfg.AccountEntityName)
-	require.Equal(t, "v250704-6d57f16.contentconfigurations.ui.platform-mesh.io", cfg.ResourceSchemaName)
-	require.Equal(t, "root:openmfp-system", cfg.ResourceSchemaWorkspace)
+	// What the extension-manager-operator installs into kcp.
+	require.Regexp(t, `^v[0-9]+-[0-9a-f]+\.contentconfigurations\.ui\.platform-mesh\.io$`, cfg.ResourceSchemaName)
+	require.Equal(t, "root:platform-mesh-system", cfg.ResourceSchemaWorkspace)
 }
 
 func TestAddFlagsParsesValues(t *testing.T) {

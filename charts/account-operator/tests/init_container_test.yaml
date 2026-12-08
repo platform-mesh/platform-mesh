@@ -1,0 +1,32 @@
+suite: init container
+templates:
+  - deployment.yaml
+tests:
+  - it: is not rendered by default
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers
+  - it: installs the component's objects with the kubeconfig the operator runs with
+    set:
+      init.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].args
+          value:
+            - init
+            - --init-kubeconfig=/api-kubeconfig/kubeconfig
+            - --webhooks-cert-dir=/certs
+      - equal:
+          path: spec.template.spec.initContainers[0].volumeMounts[0].name
+          value: external-api-server
+  - it: leaves the webhooks out when they are off
+    set:
+      init.enabled: true
+      webhooks.enabled: false
+    asserts:
+      - contains:
+          path: spec.template.spec.initContainers[0].args
+          content: --webhooks-enabled=false
+      - lengthEqual:
+          path: spec.template.spec.initContainers[0].volumeMounts
+          count: 1

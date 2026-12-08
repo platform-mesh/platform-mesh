@@ -15,7 +15,7 @@
 # limitations under the License.
 
 # Copies spec.permissionClaims and spec.identity of a deployed APIExport
-# manifest (apis/static-assets/kcp or apis/static-assets/features) into the
+# manifest (apis/static-assets/components/<component>) into the
 # apigen-generated APIExport of a component (apis/static-assets/resources), so
 # the generated export carries exactly what the platform deploys. apigen only
 # rewrites spec.resources, so the copied fields survive regeneration; running

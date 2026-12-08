@@ -41,8 +41,8 @@ import (
 // cfg.WorkspaceTypeName WorkspaceType and removes the initializer from them.
 //
 // kcpCfg is a kcp rest config; the WorkspaceType is looked up in the workspace
-// named by cfg.KCP.Workspace (empty: the one kcpCfg points at). cfg.CoreModulePath must be readable unless
-// cfg.Initializer.WorkspaceInitializerEnabled is off.
+// named by cfg.KCP.Workspace (empty: the one kcpCfg points at). cfg.CoreModulePath, when set, must be readable
+// unless cfg.Initializer.WorkspaceInitializerEnabled is off.
 func RunInitializer(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, deps Deps) error {
 	if err := prepare(kcpCfg, cfg, &deps); err != nil {
 		return err
@@ -77,8 +77,8 @@ func RunInitializer(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config
 // terminator from them.
 //
 // kcpCfg is a kcp rest config; the WorkspaceType is looked up in the workspace
-// named by cfg.KCP.Workspace (empty: the one kcpCfg points at). cfg.CoreModulePath must be readable unless
-// cfg.Initializer.WorkspaceInitializerEnabled is off.
+// named by cfg.KCP.Workspace (empty: the one kcpCfg points at). cfg.CoreModulePath, when set, must be readable
+// unless cfg.Initializer.WorkspaceInitializerEnabled is off.
 func RunTerminator(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, deps Deps) error {
 	if err := prepare(kcpCfg, cfg, &deps); err != nil {
 		return err

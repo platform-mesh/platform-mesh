@@ -22,8 +22,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	kcpmanifests "go.platform-mesh.io/apis/static-assets/kcp"
-
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
@@ -86,7 +84,7 @@ func TestDecodeSortPatch(t *testing.T) {
 
 func TestWorkspaceTypesDecode(t *testing.T) {
 	for _, file := range workspaceTypeFiles {
-		raw, err := fs.ReadFile(kcpmanifests.Resources, file)
+		raw, err := fs.ReadFile(kcpTree, file)
 		require.NoError(t, err)
 		objs := Decode(t, Render(t, raw, manifestData))
 		require.Len(t, objs, 1, file)

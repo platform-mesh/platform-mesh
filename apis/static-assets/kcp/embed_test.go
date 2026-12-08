@@ -43,7 +43,7 @@ func TestResourcesEmbedEveryManifest(t *testing.T) {
 	}
 
 	embedded := map[string]struct{}{}
-	err = fs.WalkDir(Resources, ".", func(p string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(Platform, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
