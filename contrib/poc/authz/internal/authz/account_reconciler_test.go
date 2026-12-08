@@ -29,11 +29,9 @@ import (
 
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/types"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -50,7 +48,7 @@ func testScheme(t *testing.T) *runtime.Scheme {
 
 // allFrom returns Workspaces that serve every export with one ClientFor.
 func allFrom(clientFor ClientFor) Workspaces {
-	return Workspaces{Authorization: clientFor, System: clientFor, Core: clientFor, Providers: clientFor}
+	return Workspaces{Authorization: clientFor, Core: clientFor, Providers: clientFor}
 }
 
 type fakeFGA func(context.Context, *pmcorev1alpha1.AccountInfo, []rbacv1.ClusterRoleBinding) error
@@ -157,62 +155,4 @@ func TestPermissionsRefreshWithholdsVerbAndRecovers(t *testing.T) {
 	require.NoError(t, c.Get(ctx, key, &role))
 	require.True(t, allows(role.Rules, group, "items", "patch"))
 	require.NotContains(t, role.Annotations, notExpressibleAnnotation)
-}
-
-func TestReconcilePoliciesUsesEachPolicysWorkspace(t *testing.T) {
-	s := testScheme(t)
-	policy := func(cluster string) *apiExportPolicy {
-		return &apiExportPolicy{
-			ObjectMeta: metav1.ObjectMeta{Name: "provider", UID: types.UID("policy-" + cluster), Annotations: map[string]string{"kcp.io/cluster": cluster}},
-			Spec:       pmcorev1alpha1.APIExportPolicySpec{APIExportRef: pmcorev1alpha1.APIExportRef{ClusterPath: "provider", Name: "export"}, AllowPathExpressions: []string{":root:orgs:*"}},
-		}
-	}
-	workspace := func(cluster string) ctrlruntimeclient.Client {
-		p := policy(cluster)
-		return fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(p).WithObjects(p).Build()
-	}
-	orgs, other := workspace("orgs"), workspace("other")
-	provider := fake.NewClientBuilder().WithScheme(s).Build()
-	account := &pmcorev1alpha1.AccountInfo{ObjectMeta: metav1.ObjectMeta{Name: "a"}, Spec: pmcorev1alpha1.AccountInfoSpec{Account: pmcorev1alpha1.AccountLocation{Path: "root:orgs:a", GeneratedClusterId: "c-a"}}}
-	r := AccountReconciler{
-		Backend:  pmauthorization.BackendKube,
-		Accounts: fake.NewClientBuilder().WithScheme(s).WithObjects(account).Build(),
-		Policies: &aggregate{[]ctrlruntimeclient.Client{orgs, other}},
-		Workspaces: Workspaces{
-			System:        reach(map[string]ctrlruntimeclient.Client{"orgs": orgs, "other": other}),
-			Authorization: reach(map[string]ctrlruntimeclient.Client{"provider": provider}),
-		},
-	}
-	for range 3 {
-		require.NoError(t, r.ReconcilePolicies(t.Context()))
-	}
-	for _, c := range []ctrlruntimeclient.Client{orgs, other} {
-		var p apiExportPolicy
-		require.NoError(t, c.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "provider"}, &p))
-		require.Contains(t, p.Finalizers, policyFinalizer)
-		require.True(t, meta.IsStatusConditionTrue(p.Status.Conditions, "Reconciled"))
-	}
-	var roles rbacv1.ClusterRoleList
-	require.NoError(t, provider.List(t.Context(), &roles))
-	require.Len(t, roles.Items, 2, "one bind role per policy")
-}
-
-type failingLister struct{ err error }
-
-func (l failingLister) List(context.Context, ctrlruntimeclient.ObjectList, ...ctrlruntimeclient.ListOption) error {
-	return l.err
-}
-
-func TestReconcilePoliciesReportsListingFailures(t *testing.T) {
-	for _, test := range []struct {
-		name string
-		r    AccountReconciler
-	}{
-		{"listing fails", AccountReconciler{Policies: failingLister{fmt.Errorf("API unavailable")}}},
-		{"listing not configured", AccountReconciler{}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			require.Error(t, test.r.ReconcilePolicies(t.Context()))
-		})
-	}
 }

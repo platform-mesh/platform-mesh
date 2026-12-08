@@ -40,7 +40,7 @@ removed=$(k get deployments -A -o json | jq -r '
   | (.spec.template.spec | (.initContainers[]?, .containers[]?))
   | (.command[]?, .args[]?)
   | select(test("^--(access-backend|authorization-intent-enabled|creator-tuples-disabled|fga-creator-relation|openfga-grpc-addr)(=|$)")
-      or ($meta.name == "authz-controller" and test("^--backend(=|$)")))
+      or ($meta.name == "authz-controller" and test("^--(backend|poll-interval)(=|$)")))
   | "\($meta.namespace)/\($meta.name): \(.)"
 ')
 [[ -z $removed ]] || { printf 'Removed authorization flags found:\n%s\n' "$removed" >&2; exit 1; }

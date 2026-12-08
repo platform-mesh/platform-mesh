@@ -33,8 +33,6 @@ type Workspaces struct {
 	// Authorization serves the export's claimed, labelled ClusterRoles and
 	// ClusterRoleBindings (read-write).
 	Authorization ClientFor
-	// System serves APIExportPolicies (read-write).
-	System ClientFor
 	// Core serves AccountInfos and its claimed APIBindings and
 	// APIResourceSchemas (read-only).
 	Core ClientFor

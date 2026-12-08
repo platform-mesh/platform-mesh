@@ -29,8 +29,6 @@ import (
 
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/cluster"
@@ -50,49 +48,10 @@ type AccountReconciler struct {
 	Workspaces Workspaces
 	Backend    pmauthorization.Backend
 	FGA        FGA
-	// Accounts lists AccountInfos to expand wildcard APIExportPolicy expressions.
+	// Accounts lists AccountInfos to find an account's descendants.
 	Accounts Lister
 	// Bindings lists APIBindings of consumers for provider permission changes.
 	Bindings Lister
-	// Policies lists APIExportPolicies wherever the system export is bound.
-	// Only the RBAC backend projects policies.
-	Policies Lister
-}
-
-// ReconcilePolicies reconciles binding eligibility for every APIExportPolicy.
-// Policies are still polled; assignments are watched instead.
-func (r *AccountReconciler) ReconcilePolicies(ctx context.Context) error {
-	if r.Policies == nil {
-		return fmt.Errorf("policy listing is not configured")
-	}
-	var policies apiExportPolicyList
-	if err := r.Policies.List(ctx, &policies); err != nil {
-		return err
-	}
-	var errs []error
-	for i := range policies.Items {
-		policy := &policies.Items[i]
-		c, err := r.Workspaces.System(logicalcluster.From(policy).String())
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if err := r.Policy(ctx, c, policy); err != nil {
-			before := policy.DeepCopy()
-			reason := "ProjectionFailed"
-			if errors.Is(err, errUnsupportedCapability) {
-				reason = "UnsupportedCapability"
-			}
-			meta.SetStatusCondition(&policy.Status.Conditions, metav1.Condition{Type: "Reconciled", Status: metav1.ConditionFalse, Reason: reason, Message: err.Error(), ObservedGeneration: policy.Generation})
-			if statusErr := c.Status().Patch(ctx, policy, ctrlruntimeclient.MergeFrom(before)); statusErr != nil {
-				errs = append(errs, statusErr)
-			}
-			if !errors.Is(err, errUnsupportedCapability) {
-				errs = append(errs, fmt.Errorf("policy %s|%s: %w", logicalcluster.From(policy), policy.Name, err))
-			}
-		}
-	}
-	return errors.Join(errs...)
 }
 
 // reconcileWorkspace reads the current assignments from one account workspace.

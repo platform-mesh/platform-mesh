@@ -21,15 +21,25 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
 
 	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
 	rbacv1 "k8s.io/api/rbac/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/workqueue"
+	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
+	mcreconcile "sigs.k8s.io/multicluster-runtime/pkg/reconcile"
 )
 
 func TestParseAllowExpression(t *testing.T) {
@@ -121,7 +131,7 @@ type policyFixture struct {
 	provider ctrlruntimeclient.Client
 	accounts ctrlruntimeclient.Client
 	policy   *apiExportPolicy
-	r        AccountReconciler
+	r        APIExportPolicyReconciler
 }
 
 func newPolicyFixture(t *testing.T, expressions []string, infos ...pmcorev1alpha1.AccountInfo) *policyFixture {
@@ -137,12 +147,17 @@ func newPolicyFixture(t *testing.T, expressions []string, infos ...pmcorev1alpha
 	for i := range infos {
 		f.addAccount(infos[i])
 	}
-	f.r = AccountReconciler{Backend: pmauthorization.BackendKube, Accounts: f.accounts, Workspaces: Workspaces{Authorization: func(name string) (ctrlruntimeclient.Client, error) {
-		if name == "provider" {
-			return f.provider, nil
-		}
-		return nil, errors.New("unexpected workspace " + name)
-	}}}
+	f.r = APIExportPolicyReconciler{
+		Accounts: f.accounts,
+		Policies: f.source,
+		System:   reach(map[string]ctrlruntimeclient.Client{"orgs": f.source}),
+		Authorization: func(name string) (ctrlruntimeclient.Client, error) {
+			if name == "provider" {
+				return f.provider, nil
+			}
+			return nil, errors.New("unexpected workspace " + name)
+		},
+	}
 	return f
 }
 
@@ -160,20 +175,22 @@ func (f *policyFixture) removeAccount(name string) {
 	}
 }
 
-// reconcile runs the policy to a fixed point, as the poll loop does.
+// reconcile processes the events caused by the policy's own metadata and status updates.
 func (f *policyFixture) reconcile() error {
 	f.t.Helper()
-	var err error
 	for range 6 {
-		if getErr := f.source.Get(context.Background(), ctrlruntimeclient.ObjectKey{Name: f.policy.Name}, f.policy); getErr != nil {
-			if ctrlruntimeclient.IgnoreNotFound(getErr) == nil {
-				return nil
-			}
-			f.t.Fatal(getErr)
+		if _, err := f.r.Reconcile(f.t.Context(), policyRequest("system/orgs", f.policy.Name)); err != nil {
+			return err
 		}
-		err = f.r.Policy(context.Background(), f.source, f.policy)
 	}
-	return err
+	return nil
+}
+
+func policyRequest(cluster, name string) mcreconcile.Request {
+	return mcreconcile.Request{
+		ClusterName: multicluster.ClusterName(cluster),
+		Request:     ctrl.Request{NamespacedName: ctrlruntimeclient.ObjectKey{Name: name}},
+	}
 }
 
 // subjects returns the sorted consumer clusters the provider workspace allows to bind.
@@ -205,7 +222,7 @@ func TestPolicyProjectsSubtree(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 	var role rbacv1.ClusterRole
-	if err := f.provider.Get(context.Background(), ctrlruntimeclient.ObjectKey{Name: "authz-poc-bind-policy"}, &role); err != nil {
+	if err := f.provider.Get(context.Background(), ctrlruntimeclient.ObjectKey{Name: "platform-mesh:apiexportpolicy:policy"}, &role); err != nil {
 		t.Fatal(err)
 	}
 	if len(role.Rules) != 1 || !slices.Equal(role.Rules[0].Verbs, []string{"bind"}) || !slices.Equal(role.Rules[0].ResourceNames, []string{"export"}) || !slices.Equal(role.Rules[0].Resources, []string{"apiexports"}) {
@@ -300,13 +317,46 @@ func TestPolicyEmptyListingDoesNotRevoke(t *testing.T) {
 	}
 }
 
-func TestPolicyRejectsUnsupportedExpressionBeforeWriting(t *testing.T) {
-	f := newPolicyFixture(t, []string{":root:orgs:org-a", ":root:orgs:*:team"}, info("a", "root:orgs:org-a", "c-a"))
-	if err := f.reconcile(); !errors.Is(err, errUnsupportedCapability) {
-		t.Fatalf("got %v, want UnsupportedCapability", err)
-	}
-	if got := f.subjects(); len(got) != 0 {
-		t.Fatalf("an unsupported policy projected %v", got)
+func TestPolicyReportsReconciliationFailures(t *testing.T) {
+	unavailable := errors.New("provider unavailable")
+	for _, tc := range []struct {
+		name, reason             string
+		expressions              []string
+		providerError, wantError error
+		wantRequeue              time.Duration
+	}{
+		{name: "provider error is returned for retry", expressions: []string{":root:orgs:*"}, reason: "ReconciliationFailed", providerError: unavailable, wantError: unavailable},
+		{name: "provider workspace has yet to bind the export", expressions: []string{":root:orgs:*"}, reason: "ReconciliationFailed", providerError: multicluster.ErrClusterNotFound, wantRequeue: time.Second},
+		{name: "unsupported expression is not retried", expressions: []string{":root:orgs:org-a", ":root:orgs:*:account"}, reason: "UnsupportedCapability"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newPolicyFixture(t, tc.expressions, info("a", "root:orgs:org-a", "c-a"))
+			f.r.Authorization = func(string) (ctrlruntimeclient.Client, error) {
+				if tc.providerError == nil {
+					t.Fatal("looked up provider for an unsupported expression")
+				}
+				return nil, tc.providerError
+			}
+			request := policyRequest("system/orgs", f.policy.Name)
+			// Persist the reference before evaluating the policy and add the
+			// finalizer before attempting RBAC writes.
+			_, err := f.r.Reconcile(t.Context(), request)
+			require.NoError(t, err)
+			if tc.providerError != nil {
+				_, err = f.r.Reconcile(t.Context(), request)
+				require.NoError(t, err)
+			}
+			result, err := f.r.Reconcile(t.Context(), request)
+			require.ErrorIs(t, err, tc.wantError)
+			require.Equal(t, ctrl.Result{RequeueAfter: tc.wantRequeue}, result)
+			require.NoError(t, f.source.Get(t.Context(), request.NamespacedName, f.policy))
+			condition := meta.FindStatusCondition(f.policy.Status.Conditions, "Reconciled")
+			require.NotNil(t, condition)
+			require.Equal(t, metav1.ConditionFalse, condition.Status)
+			require.Equal(t, tc.reason, condition.Reason)
+			require.Equal(t, f.policy.Generation, condition.ObservedGeneration)
+			require.Empty(t, f.subjects())
+		})
 	}
 }
 
@@ -318,7 +368,7 @@ func TestPolicyDeletionRemovesProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Another policy's projection must survive.
-	other := &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "authz-poc-bind-other-0", Labels: map[string]string{policyLabel: "other"}}}
+	other := &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "platform-mesh:apiexportpolicy:other:0", Labels: map[string]string{policyLabel: "other"}}}
 	if err := f.provider.Create(context.Background(), other); err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +417,7 @@ func TestPolicyExportChangeRemovesPreviousProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	var role rbacv1.ClusterRole
-	if err := f.provider.Get(context.Background(), ctrlruntimeclient.ObjectKey{Name: "authz-poc-bind-policy"}, &role); err != nil {
+	if err := f.provider.Get(context.Background(), ctrlruntimeclient.ObjectKey{Name: "platform-mesh:apiexportpolicy:policy"}, &role); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(role.Rules[0].ResourceNames, []string{"renamed"}) {
@@ -376,4 +426,57 @@ func TestPolicyExportChangeRemovesPreviousProjection(t *testing.T) {
 	if got, want := f.subjects(), []string{"system:cluster:c-a"}; !slices.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
+}
+
+func TestAccountInfoEventEnqueuesPoliciesInTheirWorkspaces(t *testing.T) {
+	s := testScheme(t)
+	policy := func(cluster string) *apiExportPolicy {
+		return &apiExportPolicy{
+			ObjectMeta: metav1.ObjectMeta{Name: "provider", UID: types.UID("policy-" + cluster), Annotations: map[string]string{"kcp.io/cluster": cluster}},
+			Spec:       pmcorev1alpha1.APIExportPolicySpec{APIExportRef: pmcorev1alpha1.APIExportRef{ClusterPath: "provider", Name: "export"}, AllowPathExpressions: []string{":root:orgs:*"}},
+		}
+	}
+	workspace := func(cluster string) ctrlruntimeclient.Client {
+		p := policy(cluster)
+		return fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(p).WithObjects(p).Build()
+	}
+	orgs, other := workspace("orgs"), workspace("other")
+	provider := fake.NewClientBuilder().WithScheme(s).Build()
+	account := &pmcorev1alpha1.AccountInfo{ObjectMeta: metav1.ObjectMeta{Name: "a"}, Spec: pmcorev1alpha1.AccountInfoSpec{Account: pmcorev1alpha1.AccountLocation{Path: "root:orgs:a", GeneratedClusterId: "c-a"}}}
+	r := APIExportPolicyReconciler{
+		Accounts:      fake.NewClientBuilder().WithScheme(s).WithObjects(account).Build(),
+		Policies:      &aggregate{[]ctrlruntimeclient.Client{orgs, other}},
+		System:        reach(map[string]ctrlruntimeclient.Client{"orgs": orgs, "other": other}),
+		Authorization: reach(map[string]ctrlruntimeclient.Client{"provider": provider}),
+	}
+	want := []mcreconcile.Request{policyRequest("system/orgs", "provider"), policyRequest("system/other", "provider")}
+	handler := r.accountInfoEvent("core/c-a", nil)
+	q := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[mcreconcile.Request]())
+	defer q.ShutDown()
+	handler.Create(t.Context(), event.TypedCreateEvent[ctrlruntimeclient.Object]{Object: account}, q)
+	require.Equal(t, len(want), q.Len())
+	var requests []mcreconcile.Request
+	for q.Len() > 0 {
+		request, _ := q.Get()
+		requests = append(requests, request)
+		q.Done(request)
+	}
+	require.ElementsMatch(t, want, requests)
+	handler.Delete(t.Context(), event.TypedDeleteEvent[ctrlruntimeclient.Object]{Object: account}, q)
+	require.Equal(t, len(want), q.Len())
+	for _, request := range requests {
+		for range 3 {
+			_, err := r.Reconcile(t.Context(), request)
+			require.NoError(t, err)
+		}
+	}
+	for _, c := range []ctrlruntimeclient.Client{orgs, other} {
+		var p apiExportPolicy
+		require.NoError(t, c.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "provider"}, &p))
+		require.Contains(t, p.Finalizers, policyFinalizer)
+		require.True(t, meta.IsStatusConditionTrue(p.Status.Conditions, "Reconciled"))
+	}
+	var roles rbacv1.ClusterRoleList
+	require.NoError(t, provider.List(t.Context(), &roles))
+	require.Len(t, roles.Items, 2, "one bind role per policy")
 }

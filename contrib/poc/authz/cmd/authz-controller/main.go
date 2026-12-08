@@ -20,7 +20,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"sync"
 	"time"
@@ -109,7 +108,6 @@ type options struct {
 	healthAddr      string
 	exportWorkspace string
 	endpointSlice   string
-	interval        time.Duration
 }
 
 func (o *options) addFlags(command *cobra.Command) {
@@ -120,7 +118,6 @@ func (o *options) addFlags(command *cobra.Command) {
 	f.StringVar(&o.backendName, "authorization-backend", string(pmauthorization.BackendOpenFGA), "account authorization backend (openfga or kube)")
 	f.StringVar(&o.exportWorkspace, "export-workspace", "root:platform-mesh-system", "workspace holding the APIExportEndpointSlices")
 	f.StringVar(&o.endpointSlice, "api-export-endpoint-slice-name", "authorization.platform-mesh.io", "APIExportEndpointSlice claiming labelled RBAC")
-	f.DurationVar(&o.interval, "poll-interval", time.Second, "APIExportPolicy reconciliation interval")
 	f.StringVar(&o.fgaAddr, "fga-target", "localhost:8081", "OpenFGA gRPC address, the server pm-openfga-operator manages")
 	f.StringVar(&o.objectType, "fga-object-type", authz.DefaultObjectType, "OpenFGA type of an account, as pm-openfga-operator's --fga-object-type")
 }
@@ -131,9 +128,6 @@ func (o *options) validate() error {
 		return err
 	}
 	o.backend = backend
-	if o.interval <= 0 {
-		return fmt.Errorf("poll interval must be positive")
-	}
 	if o.kubeconfig == "" {
 		return fmt.Errorf("--kcp-kubeconfig is required")
 	}
@@ -144,6 +138,8 @@ func (o *options) validate() error {
 }
 
 func run(ctx context.Context, o options) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(pmcorev1alpha1.AddToScheme(scheme))
@@ -209,15 +205,12 @@ func run(ctx context.Context, o options) error {
 		Authorization: exportClients(ctx, scheme, byName["assignments"]),
 		Core:          exportClients(ctx, scheme, byName["core"]),
 		Providers:     unavailable("providers.platform-mesh.io"),
-		System:        unavailable("system.platform-mesh.io"),
 	}
 	// AccountInfos expand wildcard APIExportPolicy expressions and find
 	// an account's children.
 	reconciler.Accounts = byName["core"].Lister()
 	if o.backend == pmauthorization.BackendKube {
 		reconciler.Workspaces.Providers = exportClients(ctx, scheme, byName["providers"])
-		reconciler.Workspaces.System = exportClients(ctx, scheme, byName["system"])
-		reconciler.Policies = byName["system"].Lister()
 		reconciler.Bindings = byName["core"].Lister()
 	}
 	mgr, err := mcmanager.New(exportCfg, providers, mcmanager.Options{Scheme: scheme, Metrics: metricsserver.Options{BindAddress: "0"}})
@@ -227,34 +220,27 @@ func run(ctx context.Context, o options) error {
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		return err
 	}
-	go func() {
-		if err := mgr.Start(ctx); err != nil {
-			serverErrors <- err
+	if o.backend == pmauthorization.BackendKube {
+		policies := &authz.APIExportPolicyReconciler{
+			System:        exportClients(ctx, scheme, byName["system"]),
+			Authorization: reconciler.Workspaces.Authorization,
+			Accounts:      reconciler.Accounts,
+			Policies:      byName["system"].Lister(),
 		}
-	}()
+		if err := policies.SetupWithManager(mgr); err != nil {
+			return err
+		}
+	}
+	go func() { serverErrors <- mgr.Start(ctx) }()
 	health.SetReady(true)
-	ticker := time.NewTicker(o.interval)
-	defer ticker.Stop()
-	for {
-		// With OpenFGA, pm-openfga-operator projects APIExportPolicies.
-		if o.backend == pmauthorization.BackendKube {
-			attempt, cancel := context.WithTimeout(ctx, 5*time.Second)
-			err := reconciler.ReconcilePolicies(attempt)
-			cancel()
-			if err != nil {
-				slog.Error("APIExportPolicy reconciliation pending", "error", err)
-			}
-		}
-		select {
-		case <-ctx.Done():
+	select {
+	case <-ctx.Done():
+		return nil
+	case err := <-serverErrors:
+		if errors.Is(err, http.ErrServerClosed) {
 			return nil
-		case err := <-serverErrors:
-			if !errors.Is(err, http.ErrServerClosed) {
-				return err
-			}
-			return nil
-		case <-ticker.C:
 		}
+		return err
 	}
 }
 

@@ -25,6 +25,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
@@ -33,11 +34,19 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/cluster"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	mcbuilder "sigs.k8s.io/multicluster-runtime/pkg/builder"
+	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
+	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
+	mcreconcile "sigs.k8s.io/multicluster-runtime/pkg/reconcile"
+
+	"github.com/kcp-dev/logicalcluster/v3"
 )
 
-// Keep the finalizer used by existing APIExportPolicy objects.
 // The kube backend uses the core APIExportPolicy because the openfga.platform-mesh.io group is absent.
 //
 //nolint:staticcheck
@@ -46,12 +55,89 @@ type (
 	apiExportPolicyList = pmcorev1alpha1.APIExportPolicyList
 )
 
-const policyFinalizer = "core.platform-mesh.io/authorization-projection"
+const policyFinalizer = "authorization.platform-mesh.io/apiexportpolicy"
 
-// policyLabel marks the RBAC objects projected from one APIExportPolicy, by its UID.
+// policyLabel marks the RBAC objects managed by one APIExportPolicy, by its UID.
 const policyLabel = "authz.platform-mesh.io/policy"
 
 var errUnsupportedCapability = errors.New("UnsupportedCapability")
+
+const systemExport = "system"
+
+// APIExportPolicyReconciler reconciles exporter-side bind permission in kube mode.
+type APIExportPolicyReconciler struct {
+	System, Authorization ClientFor
+	Accounts, Policies    Lister
+}
+
+func (r *APIExportPolicyReconciler) SetupWithManager(mgr mcmanager.Manager) error {
+	return mcbuilder.ControllerManagedBy(mgr).Named("api-export-policy").
+		For(&apiExportPolicy{}, mcbuilder.WithClusterFilter(fromExport(systemExport))).
+		Watches(&pmcorev1alpha1.AccountInfo{}, r.accountInfoEvent, mcbuilder.WithClusterFilter(fromExport("core"))).
+		Complete(r)
+}
+
+func (r *APIExportPolicyReconciler) accountInfoEvent(_ multicluster.ClusterName, _ cluster.Cluster) handler.TypedEventHandler[ctrlruntimeclient.Object, mcreconcile.Request] {
+	return handler.TypedEnqueueRequestsFromMapFunc(func(ctx context.Context, _ ctrlruntimeclient.Object) []mcreconcile.Request {
+		var policies apiExportPolicyList
+		if err := r.Policies.List(ctx, &policies); err != nil {
+			ctrl.LoggerFrom(ctx).Error(err, "Listing APIExportPolicies")
+			return nil
+		}
+		requests := make([]mcreconcile.Request, 0, len(policies.Items))
+		for i := range policies.Items {
+			policy := &policies.Items[i]
+			if workspace := logicalcluster.From(policy).String(); workspace != "" {
+				requests = append(requests, mcreconcile.Request{
+					ClusterName: multicluster.ClusterName(systemExport + "/" + workspace),
+					Request:     ctrl.Request{NamespacedName: ctrlruntimeclient.ObjectKeyFromObject(policy)},
+				})
+			}
+		}
+		return requests
+	})
+}
+
+func (r *APIExportPolicyReconciler) Reconcile(ctx context.Context, req mcreconcile.Request) (ctrl.Result, error) {
+	workspace, ok := strings.CutPrefix(string(req.ClusterName), systemExport+"/")
+	if !ok || workspace == "" {
+		return ctrl.Result{}, nil
+	}
+	system, err := r.System(workspace)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	var policy apiExportPolicy
+	if err := system.Get(ctx, req.NamespacedName, &policy); err != nil {
+		return ctrl.Result{}, ctrlruntimeclient.IgnoreNotFound(err)
+	}
+	err = r.reconcilePolicy(ctx, system, &policy)
+	if err == nil {
+		return ctrl.Result{}, nil
+	}
+	unsupported := errors.Is(err, errUnsupportedCapability)
+	reason := "ReconciliationFailed"
+	if unsupported {
+		reason = "UnsupportedCapability"
+	}
+	before := policy.DeepCopy()
+	if meta.SetStatusCondition(&policy.Status.Conditions, metav1.Condition{
+		Type: "Reconciled", Status: metav1.ConditionFalse, Reason: reason,
+		Message: err.Error(), ObservedGeneration: policy.Generation,
+	}) {
+		if statusErr := system.Status().Patch(ctx, &policy, ctrlruntimeclient.MergeFrom(before)); statusErr != nil {
+			return ctrl.Result{}, fmt.Errorf("updating policy status: %w (reconciliation: %v)", statusErr, err)
+		}
+	}
+	if unsupported {
+		return ctrl.Result{}, nil
+	}
+	if errors.Is(err, multicluster.ErrClusterNotFound) {
+		// The provider workspace might still be binding the authorization export.
+		return ctrl.Result{RequeueAfter: time.Second}, nil
+	}
+	return ctrl.Result{}, err
+}
 
 // parseAllowExpression accepts the grammar pm-openfga-operator's
 // parseAllowExpression (internal/subroutine/apiexportpolicy.go) accepts, so a
@@ -106,16 +192,14 @@ func eligibleClusters(infos []pmcorev1alpha1.AccountInfo, expressions []string) 
 	return slices.Compact(clusters), nil
 }
 
-// Policy reconciles APIExportPolicy binding eligibility into native RBAC, for
-// installations without OpenFGA. With OpenFGA, pm-openfga-operator projects
-// APIExportPolicies itself. A provider's binding eligibility is independent of
-// permissions on its resources.
+// reconcilePolicy grants APIExport binding eligibility through native RBAC.
+// A provider's binding eligibility is independent of permissions on its resources.
 //
 // The expressions are expanded to the matching accounts and the provider
 // workspace is made to match: kcp issues every consumer workspace's users a
 // system:cluster:<id> group, and that group may bind the named export. A new
 // account becomes eligible on the next reconciliation, not instantly.
-func (r *AccountReconciler) Policy(ctx context.Context, c ctrlruntimeclient.Client, p *apiExportPolicy) error {
+func (r *APIExportPolicyReconciler) reconcilePolicy(ctx context.Context, c ctrlruntimeclient.Client, p *apiExportPolicy) error {
 	const referenceKey = "authz.platform-mesh.io/projected-export-ref"
 	reference, err := json.Marshal(p.Spec.APIExportRef)
 	if err != nil {
@@ -135,7 +219,7 @@ func (r *AccountReconciler) Policy(ctx context.Context, c ctrlruntimeclient.Clie
 		if err := json.Unmarshal([]byte(oldReference), &previous.Spec.APIExportRef); err != nil {
 			return err
 		}
-		if err := r.removeProjection(ctx, previous); err != nil {
+		if err := r.removePolicyBindings(ctx, previous); err != nil {
 			return err
 		}
 		before := p.DeepCopy()
@@ -149,7 +233,7 @@ func (r *AccountReconciler) Policy(ctx context.Context, c ctrlruntimeclient.Clie
 	}
 
 	if !p.DeletionTimestamp.IsZero() {
-		if err := r.removeProjection(ctx, p); err != nil {
+		if err := r.removePolicyBindings(ctx, p); err != nil {
 			return err
 		}
 		before := p.DeepCopy()
@@ -180,7 +264,7 @@ func (r *AccountReconciler) Policy(ctx context.Context, c ctrlruntimeclient.Clie
 	}
 	// The authorization export reaches the provider workspace because the
 	// provider WorkspaceType binds it; its claims cover the labelled RBAC.
-	provider, err := r.Workspaces.Authorization(p.Spec.APIExportRef.ClusterPath)
+	provider, err := r.Authorization(p.Spec.APIExportRef.ClusterPath)
 	if err != nil {
 		return err
 	}
@@ -192,7 +276,7 @@ func (r *AccountReconciler) Policy(ctx context.Context, c ctrlruntimeclient.Clie
 	}
 	before := p.DeepCopy()
 	p.Status.ManagedAllowExpressions = slices.Clone(p.Spec.AllowPathExpressions)
-	meta.SetStatusCondition(&p.Status.Conditions, metav1.Condition{Type: "Reconciled", Status: metav1.ConditionTrue, Reason: "Reconciled", Message: "binding eligibility projected", ObservedGeneration: p.Generation})
+	meta.SetStatusCondition(&p.Status.Conditions, metav1.Condition{Type: "Reconciled", Status: metav1.ConditionTrue, Reason: "Reconciled", Message: "binding eligibility reconciled", ObservedGeneration: p.Generation})
 	if equality.Semantic.DeepEqual(before.Status, p.Status) {
 		return nil
 	}
@@ -200,7 +284,7 @@ func (r *AccountReconciler) Policy(ctx context.Context, c ctrlruntimeclient.Clie
 }
 
 func policyObjectName(p *apiExportPolicy) string {
-	return "authz-poc-bind-" + string(p.UID)
+	return "platform-mesh:apiexportpolicy:" + string(p.UID)
 }
 
 // bucket spreads the consumers over 16 bindings by a hash of their cluster.
@@ -242,7 +326,7 @@ func syncBindings(ctx context.Context, provider ctrlruntimeclient.Client, p *api
 	}
 	var errs []error
 	for key, want := range subjects {
-		bindingName := name + "-" + key
+		bindingName := name + ":" + key
 		binding, ok := have[bindingName]
 		delete(have, bindingName)
 		if !ok {
@@ -268,10 +352,10 @@ func syncBindings(ctx context.Context, provider ctrlruntimeclient.Client, p *api
 	return errors.Join(errs...)
 }
 
-// removeProjection deletes everything projected from the policy, found by its
-// label rather than through the accounts it matched: those may be gone.
-func (r *AccountReconciler) removeProjection(ctx context.Context, p *apiExportPolicy) error {
-	provider, err := r.Workspaces.Authorization(p.Spec.APIExportRef.ClusterPath)
+// removePolicyBindings finds the managed RBAC resources by policy UID. The
+// accounts matched by the policy may already be gone.
+func (r *APIExportPolicyReconciler) removePolicyBindings(ctx context.Context, p *apiExportPolicy) error {
+	provider, err := r.Authorization(p.Spec.APIExportRef.ClusterPath)
 	if err != nil {
 		return err
 	}
