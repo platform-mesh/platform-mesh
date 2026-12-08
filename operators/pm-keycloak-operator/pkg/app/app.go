@@ -69,16 +69,22 @@ func NewScheme() *runtime.Scheme {
 type Deps struct {
 	// Log is the operator logger.
 	Log *logger.Logger
-	// CommonConfig is the shared service config (concurrency, debug label).
+	// CommonConfig is the shared service config (metrics and health probe
+	// addresses, leader election, concurrency, debug label).
 	// NewDefaultConfig is used when nil.
 	CommonConfig *platformeshconfig.CommonServiceConfig
 	// KeycloakProvider is the provider behind the keycloak.platform-mesh.io
 	// APIExport; secrets and organization resources are written through it.
+	// Only SetupOperatorControllers reads it; the Run functions build their
+	// own providers.
 	KeycloakProvider *provider.Provider
-	// RuntimeClient reaches the cluster the operator runs in.
+	// RuntimeClient reaches the cluster the operator runs in. When nil the
+	// Run functions build one from the in-cluster or the KUBECONFIG config.
 	RuntimeClient ctrlruntimeclient.Client
 	// RestConfig reaches kcp as the operator itself, for the organization
 	// workspaces the initializer writes to and the webhook reads from.
+	// Only SetupOperatorControllers reads it; the Run functions use their
+	// kcp rest config.
 	RestConfig *rest.Config
 }
 

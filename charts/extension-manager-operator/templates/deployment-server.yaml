@@ -51,6 +51,7 @@ spec:
           timeoutSeconds: 1
         args:
           - server
+          - --roles=validation
           {{- if .Values.entityTypeValidation.enabled }}
           - --entity-type-validation-enabled
           {{- end }}

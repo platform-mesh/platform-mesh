@@ -61,15 +61,19 @@ func (c *command) run(cmd *cobra.Command, args []string) error {
 	ctrl.SetLogger(zap.New(zap.UseDevMode(true)))
 	log.SetLogger(klog.NewKlogr())
 
-	completed, err := c.options.Complete()
+	return Run(genericapiserver.SetupSignalContext(), c.options)
+}
+
+// Run runs the listener with opts until ctx is done. Logging is set up by
+// the caller.
+func Run(ctx context.Context, opts *options.Options) error {
+	completed, err := opts.Complete()
 	if err != nil {
 		return err
 	}
 	if err := completed.Validate(); err != nil {
 		return err
 	}
-
-	ctx := genericapiserver.SetupSignalContext()
 
 	if completed.Common.Tracing.Enabled {
 		shutdown, err := traces.InitProvider(ctx, completed.Common.Tracing.Collector)

@@ -86,6 +86,7 @@ custom certs:
           containers:
             - args:
                 - server
+                - --roles=validation
                 - --leader-elect
                 - --metrics-bind-address=:9090
                 - --health-probe-bind-address=:8090
@@ -175,7 +176,8 @@ custom certs:
           automountServiceAccountToken: true
           containers:
             - args:
-                - operator
+                - server
+                - --roles=controller
                 - --kcp-api-export-endpoint-slice-name=ui.platform-mesh.io
                 - --leader-elect
                 - --metrics-bind-address=:9090
@@ -280,7 +282,8 @@ deployment with external kubeconfig:
           automountServiceAccountToken: true
           containers:
             - args:
-                - operator
+                - server
+                - --roles=controller
                 - --kcp-api-export-endpoint-slice-name=ui.platform-mesh.io
                 - --leader-elect
                 - --metrics-bind-address=:9090
@@ -441,6 +444,7 @@ enable Gateway API:
           containers:
             - args:
                 - server
+                - --roles=validation
                 - --leader-elect
                 - --metrics-bind-address=:9090
                 - --health-probe-bind-address=:8090
@@ -523,7 +527,8 @@ enable Gateway API:
           automountServiceAccountToken: true
           containers:
             - args:
-                - operator
+                - server
+                - --roles=controller
                 - --kcp-api-export-endpoint-slice-name=ui.platform-mesh.io
                 - --leader-elect
                 - --metrics-bind-address=:9090
@@ -641,6 +646,7 @@ entity type validation enabled:
           containers:
             - args:
                 - server
+                - --roles=validation
                 - --entity-type-validation-enabled
                 - --leader-elect
                 - --metrics-bind-address=:9090
@@ -732,7 +738,8 @@ entity type validation enabled:
           automountServiceAccountToken: true
           containers:
             - args:
-                - operator
+                - server
+                - --roles=controller
                 - --kcp-api-export-endpoint-slice-name=ui.platform-mesh.io
                 - --entity-type-validation-enabled
                 - --leader-elect
@@ -889,6 +896,7 @@ operator match the snapshot:
           containers:
             - args:
                 - server
+                - --roles=validation
                 - --leader-elect
                 - --metrics-bind-address=:8080
                 - --health-probe-bind-address=:8081
@@ -969,7 +977,8 @@ operator match the snapshot:
           automountServiceAccountToken: true
           containers:
             - args:
-                - operator
+                - server
+                - --roles=controller
                 - --kcp-api-export-endpoint-slice-name=ui.platform-mesh.io
                 - --leader-elect
                 - --metrics-bind-address=:8080
@@ -1085,6 +1094,7 @@ operator match the snapshot with tracing:
           containers:
             - args:
                 - server
+                - --roles=validation
                 - --leader-elect
                 - --metrics-bind-address=:8080
                 - --health-probe-bind-address=:8090
@@ -1168,7 +1178,8 @@ operator match the snapshot with tracing:
           automountServiceAccountToken: true
           containers:
             - args:
-                - operator
+                - server
+                - --roles=controller
                 - --kcp-api-export-endpoint-slice-name=ui.platform-mesh.io
                 - --leader-elect
                 - --metrics-bind-address=:8080

@@ -19,11 +19,12 @@ package cmd
 import (
 	"errors"
 
-	"github.com/go-logr/logr"
 	"github.com/spf13/cobra"
 
 	platformeshconfig "go.platform-mesh.io/golang-commons/config"
 	"go.platform-mesh.io/golang-commons/logger"
+	commonroles "go.platform-mesh.io/golang-commons/roles"
+	"go.platform-mesh.io/pm-keycloak-operator/pkg/app"
 	"go.platform-mesh.io/pm-keycloak-operator/pkg/config"
 
 	"k8s.io/client-go/rest"
@@ -32,12 +33,11 @@ import (
 )
 
 var (
-	defaultCfg     *platformeshconfig.CommonServiceConfig
-	initializerCfg config.Config
-	terminatorCfg  config.Config
-	operatorCfg    config.Config
-	log            *logger.Logger
-	setupLog       logr.Logger
+	defaultCfg *platformeshconfig.CommonServiceConfig
+	// operatorCfg is the config of whichever role command runs: each of them
+	// binds its flags to it.
+	operatorCfg config.Config
+	log         *logger.Logger
 )
 
 var rootCmd = &cobra.Command{
@@ -45,24 +45,36 @@ var rootCmd = &cobra.Command{
 }
 
 func init() {
-	rootCmd.AddCommand(initializerCmd)
-	rootCmd.AddCommand(terminatorCmd)
-	rootCmd.AddCommand(operatorCmd)
-	rootCmd.AddCommand(initContainerCmd)
-
 	defaultCfg = platformeshconfig.NewDefaultConfig()
 	operatorCfg = config.NewConfig()
-	initializerCfg = config.NewConfig()
-	terminatorCfg = config.NewConfig()
 	initContainerCfg = config.NewInitContainerConfig()
 
 	defaultCfg.AddFlags(rootCmd.PersistentFlags())
-	operatorCfg.AddFlags(operatorCmd.Flags())
-	initializerCfg.AddFlags(initializerCmd.Flags())
-	terminatorCfg.AddFlags(terminatorCmd.Flags())
+
+	rootCmd.AddCommand(serverCmd)
+	operatorCfg.AddFlags(serverCmd.Flags())
+	commonroles.AddFlag(serverCmd.Flags(), &roleNames)
+
+	for _, role := range deprecatedRoleCommands {
+		roleCmd := newDeprecatedRoleCommand(role.use, role.role)
+		operatorCfg.AddFlags(roleCmd.Flags())
+		rootCmd.AddCommand(roleCmd)
+	}
+
+	rootCmd.AddCommand(initContainerCmd)
 	initContainerCfg.AddFlags(initContainerCmd.Flags())
 
 	cobra.OnInitialize(initLog)
+}
+
+// deprecatedRoleCommands are the commands that ran a single role each before
+// "server --roles" replaced them.
+var deprecatedRoleCommands = []struct {
+	use  string
+	role app.Role
+}{
+	{"initializer", app.RoleInitializer},
+	{"terminator", app.RoleTerminator},
 }
 
 func getKubeconfigFromPath(kubeconfigPath string) (*rest.Config, error) {
@@ -92,7 +104,6 @@ func initLog() { // coverage-ignore
 	}
 
 	ctrl.SetLogger(log.Logr())
-	setupLog = ctrl.Log.WithName("setup") // coverage-ignore
 }
 
 func Execute() {

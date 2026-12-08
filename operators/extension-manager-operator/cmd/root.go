@@ -25,6 +25,7 @@ import (
 	"go.platform-mesh.io/extension-manager-operator/pkg/config"
 	platformmeshconfig "go.platform-mesh.io/golang-commons/config"
 	"go.platform-mesh.io/golang-commons/logger"
+	commonroles "go.platform-mesh.io/golang-commons/roles"
 
 	ctrl "sigs.k8s.io/controller-runtime"
 )
@@ -49,12 +50,15 @@ func init() { // coverage-ignore
 	operatorCfg = config.NewOperatorConfig()
 	serverCfg = config.NewServerConfig()
 
-	rootCmd.AddCommand(operatorCmd)
 	rootCmd.AddCommand(serverCmd)
 
 	defaultCfg.AddFlags(rootCmd.PersistentFlags())
-	operatorCfg.AddFlags(operatorCmd.Flags())
-	serverCfg.AddFlags(serverCmd.Flags())
+	// The server command runs both roles. --entity-type-validation-enabled
+	// is a flag of both of them: it is the controller's here, and the command
+	// copies its value to the validation role.
+	operatorCfg.AddFlags(serverCmd.Flags())
+	commonroles.AddMissingFlags(serverCmd.Flags(), serverCfg.AddFlags)
+	commonroles.AddFlag(serverCmd.Flags(), &roleNames)
 
 	cobra.OnInitialize(initLog)
 }

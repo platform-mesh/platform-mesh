@@ -82,7 +82,8 @@ operator matches the snapshot:
           automountServiceAccountToken: true
           containers:
             - args:
-                - operator
+                - server
+                - --roles=controller
                 - --keycloak-base-url=https://example.com/keycloak
                 - --base-domain=example.com
                 - --user-claim=email
@@ -581,7 +582,8 @@ operator matches the snapshot w. sentry:
           automountServiceAccountToken: true
           containers:
             - args:
-                - operator
+                - server
+                - --roles=controller
                 - --keycloak-base-url=https://example.com/keycloak
                 - --base-domain=example.com
                 - --user-claim=email
