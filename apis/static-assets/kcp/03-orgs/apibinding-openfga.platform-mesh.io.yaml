@@ -13,7 +13,7 @@
 # limitations under the License.
 
 
-{{- if not .featureDisableOpenFGA }}
+{{- if eq .authorizationBackend "openfga" }}
 apiVersion: apis.kcp.io/v1alpha2
 kind: APIBinding
 metadata:

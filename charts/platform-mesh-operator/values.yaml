@@ -42,6 +42,8 @@ platformMesh:
   extraFeatureToggles: []
   # -- `spec.authentication` of the PlatformMesh resource: the OIDC issuer kcp and the portal use instead of Keycloak. Needs the `feature-disable-keycloak` toggle.
   authentication: {}
+  # -- `spec.authorization` of the PlatformMesh resource. Set `backend: kube` for native kcp RBAC. The API defaults to `openfga`.
+  authorization: {}
   # -- `spec.values` of the PlatformMesh resource: component chart values and deployment settings merged over the profile. Set service enabled flags in the top-level services map; they become spec.services.
   values: {}
 

@@ -17,8 +17,10 @@ limitations under the License.
 package subroutines
 
 import (
+	"fmt"
 	"time"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -43,30 +45,28 @@ const FeatureDisableIDPWebhook = "feature-disable-idp-webhook"
 
 const FeatureDisableKeycloak = "feature-disable-keycloak"
 
-const FeatureDisableOpenFGA = "feature-disable-openfga"
+// validateAuthorizationBackend rejects the retired toggle before reconciliation
+// changes a previously configured kube installation.
+func validateAuthorizationBackend(inst *pmcorev1alpha1.PlatformMesh) error {
+	if HasFeatureToggle(inst, "feature-disable-openfga") {
+		return fmt.Errorf("feature-disable-openfga was replaced by spec.authorization.backend: kube")
+	}
+	_, err := pmauthorization.ParseBackend(string(inst.AuthorizationBackend()))
+	return err
+}
 
 // FeatureToggleConflicts lists field paths below the services that must
 // be off when a feature toggle is set.
 // When a listed disable toggle is set, explicitly enabled flags stop reconciliation.
 // After validation, the operator injects false for that toggle's chart flags.
 // When the corresponding toggle is unset, configured Helm values and chart defaults apply.
-// If the postgres for either openfga or keycloak are managed by
-// pm-operator they are not deleted even if the respective feature is
-// disabled. They must be deleted manually by the administrator.
+// Disabling Keycloak retains any database managed by platform-mesh-operator.
 var FeatureToggleConflicts = map[string][][]string{
 	FeatureDisableKeycloak: {
 		{"pm-keycloak-operator", "enabled"},
 		{"iam-service", "enabled"},
 		{"iam-ui", "enabled"},
 		{"infra", "values", "keycloak", "operator", "enabled"},
-	},
-	FeatureDisableOpenFGA: {
-		{"pm-openfga-operator", "enabled"},
-		{"pm-openfga-authz-webhook", "enabled"},
-		{"iam-service", "enabled"},
-		{"iam-ui", "enabled"},
-		{"openfga", "enabled"},
-		{"infra", "values", "kcp", "webhook", "enabled"},
 	},
 }
 
@@ -115,6 +115,19 @@ var DefaultProviderConnections = []pmcorev1alpha1.ProviderConnection{
 		Secret:         "iam-service-kubeconfig",
 		APIExportNames: []string{"core.platform-mesh.io", "providers.platform-mesh.io", "keycloak.platform-mesh.io", "authorization.platform-mesh.io"},
 		AdminAuth:      ptr.To(false),
+	},
+	{
+		Path:           "root:platform-mesh-system",
+		Secret:         "authz-controller-kubeconfig",
+		APIExportNames: []string{pmauthorization.GroupName, "system.platform-mesh.io"},
+		AdminAuth:      ptr.To(false),
+	},
+	{
+		Path:           "root:platform-mesh-system",
+		Secret:         "authz-controller-read-kubeconfig",
+		APIExportNames: []string{"core.platform-mesh.io", "providers.platform-mesh.io"},
+		AdminAuth:      ptr.To(false),
+		ReadOnly:       true,
 	},
 	{
 		Path:      "root:orgs",

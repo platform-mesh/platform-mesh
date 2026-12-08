@@ -26,6 +26,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
@@ -1892,4 +1893,31 @@ func (s *ProvidersecretTestSuite) TestHandleProviderConnections() {
 	res, opErr := s.testObj.Process(ctx, instance)
 	s.Require().Nil(opErr)
 	s.Assert().Equal(subroutines.OK(), res)
+}
+
+func TestDefaultAuthorizationProviderConnections(t *testing.T) {
+	for _, tc := range []struct {
+		secret   string
+		exports  []string
+		readOnly bool
+	}{
+		{secret: "authz-controller-kubeconfig", exports: []string{"authorization.platform-mesh.io", "system.platform-mesh.io"}},
+		{secret: "authz-controller-read-kubeconfig", exports: []string{"core.platform-mesh.io", "providers.platform-mesh.io"}, readOnly: true},
+	} {
+		t.Run(tc.secret, func(t *testing.T) {
+			var matches []pmcorev1alpha1.ProviderConnection
+			for _, connection := range DefaultProviderConnections {
+				if connection.Secret == tc.secret {
+					matches = append(matches, connection)
+				}
+			}
+			require.Len(t, matches, 1)
+			connection := matches[0]
+			require.Equal(t, "root:platform-mesh-system", connection.Path)
+			require.NotNil(t, connection.AdminAuth)
+			require.False(t, *connection.AdminAuth)
+			require.Equal(t, tc.readOnly, connection.ReadOnly)
+			require.Equal(t, tc.exports, connection.APIExportNames)
+		})
+	}
 }

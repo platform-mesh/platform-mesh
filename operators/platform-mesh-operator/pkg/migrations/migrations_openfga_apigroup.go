@@ -20,6 +20,7 @@ import (
 	"context"
 	"slices"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	gcerrors "go.platform-mesh.io/golang-commons/errors"
 	"go.platform-mesh.io/golang-commons/logger"
 
@@ -54,7 +55,7 @@ type openfgaAPIGroupSplit struct{}
 func (openfgaAPIGroupSplit) Name() string { return "openfga-apigroup-split" }
 
 func (m openfgaAPIGroupSplit) Run(ctx context.Context, deps Deps) error {
-	if hasFeatureToggle(deps.Instance, featureDisableOpenFGA) {
+	if deps.Instance.AuthorizationBackend() == pmauthorization.BackendKube {
 		return nil
 	}
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("migration", m.Name())

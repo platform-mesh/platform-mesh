@@ -322,27 +322,13 @@ func Test_featureToggleConflicts(t *testing.T) {
 		assert.Empty(t, featureToggleConflicts(&pmcorev1alpha1.PlatformMesh{}, services))
 	})
 
-	t.Run("lists the switches the toggle rules out that are on", func(t *testing.T) {
+	t.Run("lists the switches Keycloak prevents", func(t *testing.T) {
 		inst := &pmcorev1alpha1.PlatformMesh{Spec: pmcorev1alpha1.PlatformMeshSpec{
-			FeatureToggles: []pmcorev1alpha1.FeatureToggle{{Name: FeatureDisableOpenFGA}},
-		}}
-		assert.Equal(t, []string{
-			FeatureDisableOpenFGA + ": services.iam-service.enabled",
-			FeatureDisableOpenFGA + ": services.infra.values.kcp.webhook.enabled",
-			FeatureDisableOpenFGA + ": services.pm-openfga-operator.enabled",
-		}, featureToggleConflicts(inst, services), "iam-ui is absent, the webhook and openfga disabled")
-	})
-
-	t.Run("both toggles", func(t *testing.T) {
-		inst := &pmcorev1alpha1.PlatformMesh{Spec: pmcorev1alpha1.PlatformMeshSpec{
-			FeatureToggles: []pmcorev1alpha1.FeatureToggle{{Name: FeatureDisableKeycloak}, {Name: FeatureDisableOpenFGA}},
+			FeatureToggles: []pmcorev1alpha1.FeatureToggle{{Name: FeatureDisableKeycloak}},
 		}}
 		assert.Equal(t, []string{
 			FeatureDisableKeycloak + ": services.iam-service.enabled",
 			FeatureDisableKeycloak + ": services.pm-keycloak-operator.enabled",
-			FeatureDisableOpenFGA + ": services.iam-service.enabled",
-			FeatureDisableOpenFGA + ": services.infra.values.kcp.webhook.enabled",
-			FeatureDisableOpenFGA + ": services.pm-openfga-operator.enabled",
 		}, featureToggleConflicts(inst, services))
 	})
 

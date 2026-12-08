@@ -57,7 +57,7 @@ spec:
     with:
       - name: universal
         path: root
-{{- if not .featureDisableOpenFGA }}
+{{- if eq .authorizationBackend "openfga" }}
       - name: openfga
         path: root
 {{- end }}

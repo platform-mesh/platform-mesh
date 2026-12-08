@@ -88,8 +88,9 @@ repeatedly apply install-mode renders must manage the profile separately.
 | ocm.signingIssuer | string | `"https://token.actions.githubusercontent.com"` | OIDC issuer of `ocm.signingIdentity`. |
 | ocm.version | string | `"0.5.2"` | Platform Mesh OCM component version to reconcile. |
 | operator.leaderElect | bool | `true` |  |
-| platformMesh | object | `{"authentication":{},"extraFeatureToggles":[],"values":{}}` | Additions to the PlatformMesh resource (used when ocm.enabled=true). |
+| platformMesh | object | `{"authentication":{},"authorization":{},"extraFeatureToggles":[],"values":{}}` | Additions to the PlatformMesh resource (used when ocm.enabled=true). |
 | platformMesh.authentication | object | `{}` | `spec.authentication` of the PlatformMesh resource: the OIDC issuer kcp and the portal use instead of Keycloak. Needs the `feature-disable-keycloak` toggle. |
+| platformMesh.authorization | object | `{}` | `spec.authorization` of the PlatformMesh resource. Set `backend: kube` for native kcp RBAC. The API defaults to `openfga`. |
 | platformMesh.extraFeatureToggles | list | `[]` | Feature toggles to set on the PlatformMesh resource, next to the ones the chart sets, e.g. `feature-disable-keycloak`. |
 | platformMesh.values | object | `{}` | `spec.values` of the PlatformMesh resource: component chart values and deployment settings merged over the profile. Set service enabled flags in the top-level services map; they become spec.services. |
 | remoteInfra.enabled | bool | `false` | Enables reconciliation of PlatformMesh resources on remote clusters |

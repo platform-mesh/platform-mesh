@@ -59,7 +59,10 @@ tests:
       - notExists:
           path: spec.values
         documentIndex: 3
-  - it: adds feature toggles, authentication and values to the PlatformMesh resource
+      - notExists:
+          path: spec.authorization
+        documentIndex: 3
+  - it: adds feature toggles, authentication, authorization and values to the PlatformMesh resource
     template: installation.yaml
     set:
       ocm:
@@ -72,6 +75,8 @@ tests:
       platformMesh:
         extraFeatureToggles:
           - feature-disable-keycloak
+        authorization:
+          backend: kube
         authentication:
           oidc:
             issuerURL: https://platform.example.com/dex
@@ -89,6 +94,10 @@ tests:
           value:
             - name: feature-accounts-in-accounts
             - name: feature-disable-keycloak
+        documentIndex: 3
+      - equal:
+          path: spec.authorization.backend
+          value: kube
         documentIndex: 3
       - equal:
           path: spec.authentication.oidc

@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	kcpmanifests "go.platform-mesh.io/apis/static-assets/kcp"
 	"go.platform-mesh.io/golang-commons/context/keys"
@@ -1349,15 +1350,15 @@ func (s *KcpsetupTestSuite) Test_IDPWebhookTemplate_FeatureDisableIDPWebhook() {
 	s.Assert().NotContains(string(disabled), "kind: ValidatingWebhookConfiguration")
 }
 
-// Test_OpenFGAManifests_FeatureDisableOpenFGA locks in that every OpenFGA-backed
-// manifest renders to nothing (or without its OpenFGA parts) when the toggle is
-// "true", and stays complete otherwise.
-func (s *KcpsetupTestSuite) Test_OpenFGAManifests_FeatureDisableOpenFGA() {
-	render := func(file string, toggle bool) map[string]any {
+// Test_OpenFGAManifests_AuthorizationBackend locks in that every OpenFGA-backed
+// manifest renders to nothing (or without its OpenFGA parts) in kube mode,
+// and stays complete in OpenFGA mode.
+func (s *KcpsetupTestSuite) Test_OpenFGAManifests_AuthorizationBackend() {
+	render := func(file string, backend pmauthorization.Backend) map[string]any {
 		templateBytes, err := fs.ReadFile(kcpmanifests.Resources, file)
 		s.Require().NoError(err, file)
 		out, err := ReplaceTemplate(map[string]any{
-			"featureDisableOpenFGA":                  toggle,
+			"authorizationBackend":                   string(backend),
 			"featureDisableKeycloak":                 false,
 			"featureEnableTerminalControllerManager": false,
 			"apiExportRootTenancyKcpIoIdentityHash":  "hash",
@@ -1378,12 +1379,13 @@ func (s *KcpsetupTestSuite) Test_OpenFGAManifests_FeatureDisableOpenFGA() {
 		"01-platform-mesh-system/apiexportendpointslice-openfga.platform-mesh.io.yaml",
 		"01-platform-mesh-system/apiexportendpointslice-provider-openfga.platform-mesh.io.yaml",
 		"01-platform-mesh-system/apibinding-openfga.platform-mesh.io.yaml",
+		"01-platform-mesh-system/apibinding-provider-openfga.platform-mesh.io.yaml",
 		"03-orgs/apibinding-fga.platform-mesh.io.yaml",
 		"03-orgs/apibinding-openfga.platform-mesh.io.yaml",
 		"03-orgs/store.yaml",
 	} {
-		s.Assert().Nil(render(file, true), "%s must render to nothing without OpenFGA", file)
-		s.Assert().NotNil(render(file, false), "%s must render with OpenFGA", file)
+		s.Assert().Nil(render(file, pmauthorization.BackendKube), "%s must render to nothing without OpenFGA", file)
+		s.Assert().NotNil(render(file, pmauthorization.BackendOpenFGA), "%s must render with OpenFGA", file)
 	}
 
 	names := func(obj map[string]any, path ...string) []string {
@@ -1401,12 +1403,12 @@ func (s *KcpsetupTestSuite) Test_OpenFGAManifests_FeatureDisableOpenFGA() {
 		return out
 	}
 	for _, file := range []string{"02-root/workspace-type-org.yaml", "02-root/workspace-type-account.yaml"} {
-		s.Assert().NotContains(names(render(file, true), "spec", "extend", "with"), "openfga", file)
-		s.Assert().Contains(names(render(file, false), "spec", "extend", "with"), "openfga", file)
+		s.Assert().NotContains(names(render(file, pmauthorization.BackendKube), "spec", "extend", "with"), "openfga", file)
+		s.Assert().Contains(names(render(file, pmauthorization.BackendOpenFGA), "spec", "extend", "with"), "openfga", file)
 	}
 	for _, export := range []string{"provider-fga.platform-mesh.io", "provider-openfga.platform-mesh.io"} {
-		s.Assert().NotContains(names(render("02-root/workspace-type-provider.yaml", true), "spec", "defaultAPIBindings"), export)
-		s.Assert().Contains(names(render("02-root/workspace-type-provider.yaml", false), "spec", "defaultAPIBindings"), export)
+		s.Assert().NotContains(names(render("02-root/workspace-type-provider.yaml", pmauthorization.BackendKube), "spec", "defaultAPIBindings"), export)
+		s.Assert().Contains(names(render("02-root/workspace-type-provider.yaml", pmauthorization.BackendOpenFGA), "spec", "defaultAPIBindings"), export)
 	}
 }
 
@@ -1417,7 +1419,7 @@ func (s *KcpsetupTestSuite) Test_OrgWorkspaceType_NoExtensions() {
 	s.Require().NoError(err)
 
 	out, err := ReplaceTemplate(map[string]any{
-		"featureDisableOpenFGA":                  true,
+		"authorizationBackend":                   string(pmauthorization.BackendKube),
 		"featureDisableKeycloak":                 true,
 		"featureEnableTerminalControllerManager": false,
 	}, templateBytes)

@@ -24,6 +24,7 @@ import (
 	"slices"
 	"time"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmconfig "go.platform-mesh.io/golang-commons/config"
 	gcerrors "go.platform-mesh.io/golang-commons/errors"
@@ -165,7 +166,7 @@ func (r *ProvidersecretSubroutine) Process(
 			AdminAuth: ptr.To(true),
 		})
 	}
-	if HasFeatureToggle(instance, FeatureDisableOpenFGA) {
+	if instance.AuthorizationBackend() == pmauthorization.BackendKube {
 		providers = slices.DeleteFunc(slices.Clone(providers), func(pc pmcorev1alpha1.ProviderConnection) bool {
 			return pc.Secret == OpenfgaAuthzWebhookKubeconfigSecret
 		})

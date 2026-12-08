@@ -29,6 +29,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	k8smanifests "go.platform-mesh.io/apis/static-assets/k8s"
 	pmconfig "go.platform-mesh.io/golang-commons/config"
@@ -188,6 +189,10 @@ func (r *DeploymentSubroutine) Finalizers(instance ctrlruntimeclient.Object) []s
 }
 
 func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlruntimeclient.Object) (res subroutines.Result, err error) {
+	inst := runtimeObj.(*pmcorev1alpha1.PlatformMesh)
+	if err := validateAuthorizationBackend(inst); err != nil {
+		return subroutines.OK(), err
+	}
 	start := time.Now()
 	defer func() {
 		labelResult := "success"
@@ -197,7 +202,6 @@ func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlrunti
 		metrics.SubroutineTotal.WithLabelValues(r.GetName(), labelResult).Inc()
 		metrics.SubroutineDuration.WithLabelValues(r.GetName()).Observe(time.Since(start).Seconds())
 	}()
-	inst := runtimeObj.(*pmcorev1alpha1.PlatformMesh)
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
 
@@ -693,6 +697,13 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 	mergedServices, err = applyServiceEnablement(mergedServices, inst.Spec.Services)
 	if err != nil {
 		return nil, nil, err
+	}
+	if inst.AuthorizationBackend() == pmauthorization.BackendKube {
+		for _, name := range []pmcorev1alpha1.ServiceName{pmcorev1alpha1.OpenFGA, pmcorev1alpha1.PMOpenFGAOperator, pmcorev1alpha1.PMOpenFGAAuthzWebhook} {
+			if service, ok := mergedServices[string(name)].(map[string]any); ok && service != nil {
+				service["enabled"] = false
+			}
+		}
 	}
 	if err := injectDefaultImageResources(mergedServices); err != nil {
 		return nil, nil, err

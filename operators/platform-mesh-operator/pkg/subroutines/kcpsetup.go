@@ -94,6 +94,10 @@ func (r *KcpsetupSubroutine) Finalizers(_ ctrlruntimeclient.Object) []string { /
 }
 
 func (r *KcpsetupSubroutine) Process(ctx context.Context, runtimeObj ctrlruntimeclient.Object) (res subroutines.Result, err error) {
+	inst := runtimeObj.(*pmcorev1alpha1.PlatformMesh)
+	if err := validateAuthorizationBackend(inst); err != nil {
+		return subroutines.OK(), err
+	}
 	start := time.Now()
 	defer func() {
 		labelResult := "success"
@@ -106,7 +110,6 @@ func (r *KcpsetupSubroutine) Process(ctx context.Context, runtimeObj ctrlruntime
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
 
-	inst := runtimeObj.(*pmcorev1alpha1.PlatformMesh)
 	log.Debug().Str("subroutine", r.GetName()).Str("name", inst.Name).Msg("Processing Platform Mesh resource")
 
 	rootShard := &unstructured.Unstructured{}
@@ -205,7 +208,7 @@ func (r *KcpsetupSubroutine) createKcpResources(ctx context.Context, config *res
 	templateData["featureDisableContentConfigurations"] = HasFeatureToggle(inst, "feature-disable-contentconfigurations")
 	templateData["featureEnableTerminalControllerManager"] = HasFeatureToggle(inst, "feature-enable-terminal-controller-manager")
 	templateData["featureDisableKeycloak"] = HasFeatureToggle(inst, FeatureDisableKeycloak)
-	templateData["featureDisableOpenFGA"] = HasFeatureToggle(inst, FeatureDisableOpenFGA)
+	templateData["authorizationBackend"] = string(inst.AuthorizationBackend())
 	templateData["featureDisableIDPWebhook"] = idpWebhookDisabled(inst)
 	templateData["registrationAllowed"] = r.cfg.IDP.RegistrationAllowed
 	templateData["welcomeAdditionalRedirectUris"] = r.cfg.IDP.WelcomeAdditionalRedirectUris

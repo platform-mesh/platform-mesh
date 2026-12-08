@@ -28,7 +28,7 @@ spec:
     # write bind eligibility (APIExportPolicy) next to a provider's APIExports.
     - export: authorization.platform-mesh.io
       path: root:platform-mesh-system
-{{- if not .featureDisableOpenFGA }}
+{{- if eq .authorizationBackend "openfga" }}
     - export: provider-fga.platform-mesh.io
       path: root:platform-mesh-system
     - export: provider-openfga.platform-mesh.io

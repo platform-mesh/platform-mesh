@@ -93,6 +93,10 @@ spec:
   authentication:
     {{- toYaml . | nindent 4 }}
   {{- end }}
+  {{- with .Values.platformMesh.authorization }}
+  authorization:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   {{- with .Values.platformMesh.values }}
   values:
     {{- toYaml . | nindent 4 }}

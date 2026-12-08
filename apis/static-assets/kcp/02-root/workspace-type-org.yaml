@@ -17,10 +17,10 @@ kind: WorkspaceType
 metadata:
   name: org
 spec:
-{{- if or (not .featureDisableOpenFGA) (not .featureDisableKeycloak) }}
+{{- if or (eq .authorizationBackend "openfga") (not .featureDisableKeycloak) }}
   extend:
     with:
-{{- if not .featureDisableOpenFGA }}
+{{- if eq .authorizationBackend "openfga" }}
     - name: openfga
       path: root
 {{- end }}

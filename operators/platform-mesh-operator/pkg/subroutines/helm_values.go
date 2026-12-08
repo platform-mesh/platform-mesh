@@ -19,6 +19,7 @@ package subroutines
 import (
 	"fmt"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	"go.platform-mesh.io/golang-commons/errors"
 	"go.platform-mesh.io/golang-commons/logger"
@@ -126,11 +127,11 @@ func injectHelmValues(services map[string]any, values helmValues, log *logger.Lo
 	return merge.MergeMaps(services, resolved, log)
 }
 
-// buildInfraFeatureOverrides expresses feature-toggle decisions as chart inputs.
+// buildInfraFeatureOverrides selects infra chart inputs for the backend and feature toggles.
 // An absent toggle leaves that branch out so Helm keeps its normal defaults.
 func buildInfraFeatureOverrides(inst *pmcorev1alpha1.PlatformMesh) infraFeatureOverrides {
 	var overrides infraFeatureOverrides
-	if HasFeatureToggle(inst, FeatureDisableOpenFGA) {
+	if inst.AuthorizationBackend() == pmauthorization.BackendKube {
 		overrides.KCP = &kcpFeatureOverrides{
 			Webhook: enabledFlag{Enabled: false},
 		}
