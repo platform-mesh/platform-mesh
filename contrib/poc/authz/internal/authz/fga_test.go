@@ -35,7 +35,7 @@ import (
 )
 
 func TestFGATuplesUseMainFormat(t *testing.T) {
-	a := Account{StoreID: "store", Origin: "org-cluster", Name: "team-a"}
+	a := fgaAccount{StoreID: "store", Origin: "org-cluster", Name: "team-a"}
 	for _, test := range []struct {
 		name, objectType, role string
 		assignment, link       *fga.TupleKey
@@ -52,7 +52,7 @@ func TestFGATuplesUseMainFormat(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			assignment, link := (&FGA{ObjectType: test.objectType}).Tuples(a, "alice@example.com", test.role)
+			assignment, link := NewFGA(nil, test.objectType).(*openFGA).tuples(a, "alice@example.com", test.role)
 			require.Equal(t, test.assignment, assignment)
 			require.Equal(t, test.link, link)
 		})
@@ -66,15 +66,15 @@ func TestAccountFromInfo(t *testing.T) {
 			Account: pmcorev1alpha1.AccountLocation{Name: name, OriginClusterId: origin},
 		}}
 	}
-	a, err := AccountFromInfo(info("store", "org-cluster", "team-a"))
+	a, err := accountFromInfo(info("store", "org-cluster", "team-a"))
 	require.NoError(t, err)
-	require.Equal(t, Account{StoreID: "store", Origin: "org-cluster", Name: "team-a"}, a)
+	require.Equal(t, fgaAccount{StoreID: "store", Origin: "org-cluster", Name: "team-a"}, a)
 
-	_, err = AccountFromInfo(info("", "org-cluster", "team-a"))
-	require.ErrorIs(t, err, ErrStorePending)
-	_, err = AccountFromInfo(info("store", "", "team-a"))
+	_, err = accountFromInfo(info("", "org-cluster", "team-a"))
+	require.ErrorIs(t, err, errStorePending)
+	_, err = accountFromInfo(info("store", "", "team-a"))
 	require.Error(t, err)
-	require.NotErrorIs(t, err, ErrStorePending)
+	require.NotErrorIs(t, err, errStorePending)
 }
 
 // recordingOrgStore keeps the tuples of every store in memory and the requests it
@@ -129,10 +129,13 @@ func (m *recordingOrgStore) Read(_ context.Context, req *fga.ReadRequest, _ ...g
 	return response, nil
 }
 
+const memberRole = "role:core_platform-mesh_io_account/org-cluster/team-a/member"
+
 func TestFGASyncBindingChanges(t *testing.T) {
-	a := Account{StoreID: "store", Origin: "org-cluster", Name: "team-a"}
+	a := fgaAccount{StoreID: "store", Origin: "org-cluster", Name: "team-a"}
 	store := newRecordingOrgStore()
-	backend := &FGA{Client: store}
+	backend := NewFGA(store, "").(*openFGA)
+	info := fgaAccountInfo(a.StoreID)
 	alice := pmauthorization.NewBinding("alice", member, "alice")
 	multi := pmauthorization.NewBinding("multi", member, "alice")
 	multi.Subjects = append(multi.Subjects,
@@ -144,7 +147,7 @@ func TestFGASyncBindingChanges(t *testing.T) {
 	inherited := pmauthorization.NewBinding("inherited", member, "ignored")
 	inherited.Labels[pmauthorization.InheritedLabel] = "true"
 	foreign := &fga.TupleKey{User: "team:external#member", Relation: "assignee", Object: memberRole}
-	_, link := backend.Tuples(a, "", member)
+	_, link := backend.tuples(a, "", member)
 	for _, step := range []struct {
 		name       string
 		bindings   []rbacv1.ClusterRoleBinding
@@ -163,7 +166,7 @@ func TestFGASyncBindingChanges(t *testing.T) {
 			} else {
 				delete(store.tuples, storeTupleID(a.StoreID, foreign))
 			}
-			require.NoError(t, backend.Sync(t.Context(), a, step.bindings))
+			require.NoError(t, backend.Sync(t.Context(), info, step.bindings))
 			require.Equal(t, step.linked, store.has(a.StoreID, link.User, link.Relation, link.Object))
 			for _, user := range step.assignees {
 				require.True(t, store.has(a.StoreID, user, "assignee", memberRole), user)
@@ -174,7 +177,7 @@ func TestFGASyncBindingChanges(t *testing.T) {
 			}
 			require.Len(t, store.tuples, expected)
 			writes := len(store.requests)
-			require.NoError(t, backend.Sync(t.Context(), a, step.bindings))
+			require.NoError(t, backend.Sync(t.Context(), info, step.bindings))
 			require.Len(t, store.requests, writes)
 		})
 	}

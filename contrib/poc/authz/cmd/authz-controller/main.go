@@ -150,7 +150,7 @@ func run(ctx context.Context, o options) error {
 	utilruntime.Must(pmprovidersv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(kcpapisv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(kcpapisv1alpha2.AddToScheme(scheme))
-	reconciler := &authz.Reconciler{Backend: o.backend}
+	reconciler := &authz.AccountReconciler{Backend: o.backend}
 	serverErrors := make(chan error, 2)
 	if o.backend == pmauthorization.BackendOpenFGA {
 		// Role assignments are written into the stores pm-openfga-operator manages;
@@ -160,7 +160,7 @@ func run(ctx context.Context, o options) error {
 			return err
 		}
 		defer func() { _ = conn.Close() }()
-		reconciler.FGA = &authz.FGA{Client: fga.NewOpenFGAServiceClient(conn), ObjectType: o.objectType}
+		reconciler.FGA = authz.NewFGA(fga.NewOpenFGAServiceClient(conn), o.objectType)
 	}
 	health := &authz.Health{}
 	healthServer := &http.Server{Addr: o.healthAddr, Handler: health.Handler(), ReadHeaderTimeout: 5 * time.Second}
@@ -214,18 +214,17 @@ func run(ctx context.Context, o options) error {
 	// AccountInfos expand wildcard APIExportPolicy expressions and find
 	// an account's children.
 	reconciler.Accounts = byName["core"].Lister()
-	controller := &authz.Controller{Reconciler: reconciler, Accounts: reconciler.Accounts}
 	if o.backend == pmauthorization.BackendKube {
 		reconciler.Workspaces.Providers = exportClients(ctx, scheme, byName["providers"])
 		reconciler.Workspaces.System = exportClients(ctx, scheme, byName["system"])
 		reconciler.Policies = byName["system"].Lister()
-		controller.Bindings = byName["core"].Lister()
+		reconciler.Bindings = byName["core"].Lister()
 	}
 	mgr, err := mcmanager.New(exportCfg, providers, mcmanager.Options{Scheme: scheme, Metrics: metricsserver.Options{BindAddress: "0"}})
 	if err != nil {
 		return fmt.Errorf("creating manager: %w", err)
 	}
-	if err := controller.SetupWithManager(mgr); err != nil {
+	if err := reconciler.SetupWithManager(mgr); err != nil {
 		return err
 	}
 	go func() {

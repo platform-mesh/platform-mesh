@@ -38,12 +38,20 @@ import (
 )
 
 // Keep the finalizer used by existing APIExportPolicy objects.
+// The kube backend uses the core APIExportPolicy because the openfga.platform-mesh.io group is absent.
+//
+//nolint:staticcheck
+type (
+	apiExportPolicy     = pmcorev1alpha1.APIExportPolicy
+	apiExportPolicyList = pmcorev1alpha1.APIExportPolicyList
+)
+
 const policyFinalizer = "core.platform-mesh.io/authorization-projection"
 
-// PolicyLabel marks the RBAC objects projected from one APIExportPolicy, by its UID.
-const PolicyLabel = "authz.platform-mesh.io/policy"
+// policyLabel marks the RBAC objects projected from one APIExportPolicy, by its UID.
+const policyLabel = "authz.platform-mesh.io/policy"
 
-var ErrUnsupportedCapability = errors.New("UnsupportedCapability")
+var errUnsupportedCapability = errors.New("UnsupportedCapability")
 
 // parseAllowExpression accepts the grammar pm-openfga-operator's
 // parseAllowExpression (internal/subroutine/apiexportpolicy.go) accepts, so a
@@ -54,13 +62,13 @@ var ErrUnsupportedCapability = errors.New("UnsupportedCapability")
 func parseAllowExpression(expr string) (path string, subtree bool, err error) {
 	path = strings.TrimPrefix(expr, ":")
 	if !strings.HasPrefix(path, "root:orgs:") {
-		return "", false, fmt.Errorf("%w: only paths under root:orgs are portable", ErrUnsupportedCapability)
+		return "", false, fmt.Errorf("%w: only paths under root:orgs are portable", errUnsupportedCapability)
 	}
 	if rest, ok := strings.CutSuffix(path, ":*"); ok {
 		path, subtree = rest, true
 	}
 	if strings.ContainsAny(path, "*?,") || strings.HasSuffix(path, ":") || strings.Contains(path, "::") {
-		return "", false, fmt.Errorf("%w: only an exact path or a trailing :* is portable", ErrUnsupportedCapability)
+		return "", false, fmt.Errorf("%w: only an exact path or a trailing :* is portable", errUnsupportedCapability)
 	}
 	return path, subtree, nil
 }
@@ -107,7 +115,7 @@ func eligibleClusters(infos []pmcorev1alpha1.AccountInfo, expressions []string) 
 // workspace is made to match: kcp issues every consumer workspace's users a
 // system:cluster:<id> group, and that group may bind the named export. A new
 // account becomes eligible on the next reconciliation, not instantly.
-func (r *Reconciler) Policy(ctx context.Context, c ctrlruntimeclient.Client, p *pmcorev1alpha1.APIExportPolicy) error { //nolint:staticcheck // RBAC binding experiment uses the compatibility API when OpenFGA is disabled.
+func (r *AccountReconciler) Policy(ctx context.Context, c ctrlruntimeclient.Client, p *apiExportPolicy) error {
 	const referenceKey = "authz.platform-mesh.io/projected-export-ref"
 	reference, err := json.Marshal(p.Spec.APIExportRef)
 	if err != nil {
@@ -191,7 +199,7 @@ func (r *Reconciler) Policy(ctx context.Context, c ctrlruntimeclient.Client, p *
 	return c.Status().Patch(ctx, p, ctrlruntimeclient.MergeFrom(before))
 }
 
-func policyObjectName(p *pmcorev1alpha1.APIExportPolicy) string { //nolint:staticcheck // RBAC binding experiment uses the compatibility API when OpenFGA is disabled.
+func policyObjectName(p *apiExportPolicy) string {
 	return "authz-poc-bind-" + string(p.UID)
 }
 
@@ -207,10 +215,10 @@ func bucket(cluster string) string {
 // for the policy: one ClusterRole allowing bind on the export, and bucketed
 // ClusterRoleBindings naming the consumers' system:cluster groups. Stale
 // bindings are removed only with prune.
-func syncBindings(ctx context.Context, provider ctrlruntimeclient.Client, p *pmcorev1alpha1.APIExportPolicy, desired []string, prune bool) error { //nolint:staticcheck // RBAC binding experiment uses the compatibility API when OpenFGA is disabled.
+func syncBindings(ctx context.Context, provider ctrlruntimeclient.Client, p *apiExportPolicy, desired []string, prune bool) error {
 	name := policyObjectName(p)
 	labels := managedLabels()
-	labels[PolicyLabel] = string(p.UID)
+	labels[policyLabel] = string(p.UID)
 	role := &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: name}}
 	if _, err := controllerutil.CreateOrUpdate(ctx, provider, role, func() error {
 		role.Labels = labels
@@ -225,7 +233,7 @@ func syncBindings(ctx context.Context, provider ctrlruntimeclient.Client, p *pmc
 		subjects[key] = append(subjects[key], rbacv1.Subject{Kind: "Group", APIGroup: rbacv1.GroupName, Name: "system:cluster:" + cluster})
 	}
 	var existing rbacv1.ClusterRoleBindingList
-	if err := provider.List(ctx, &existing, ctrlruntimeclient.MatchingLabels{PolicyLabel: string(p.UID)}); err != nil {
+	if err := provider.List(ctx, &existing, ctrlruntimeclient.MatchingLabels{policyLabel: string(p.UID)}); err != nil {
 		return err
 	}
 	have := map[string]*rbacv1.ClusterRoleBinding{}
@@ -262,12 +270,12 @@ func syncBindings(ctx context.Context, provider ctrlruntimeclient.Client, p *pmc
 
 // removeProjection deletes everything projected from the policy, found by its
 // label rather than through the accounts it matched: those may be gone.
-func (r *Reconciler) removeProjection(ctx context.Context, p *pmcorev1alpha1.APIExportPolicy) error { //nolint:staticcheck // RBAC binding experiment uses the compatibility API when OpenFGA is disabled.
+func (r *AccountReconciler) removeProjection(ctx context.Context, p *apiExportPolicy) error {
 	provider, err := r.Workspaces.Authorization(p.Spec.APIExportRef.ClusterPath)
 	if err != nil {
 		return err
 	}
-	selector := ctrlruntimeclient.MatchingLabels{PolicyLabel: string(p.UID)}
+	selector := ctrlruntimeclient.MatchingLabels{policyLabel: string(p.UID)}
 	var bindings rbacv1.ClusterRoleBindingList
 	if err := provider.List(ctx, &bindings, selector); err != nil {
 		return ctrlruntimeclient.IgnoreNotFound(err)

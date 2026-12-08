@@ -108,7 +108,7 @@ func TestBuildCatalogFollowsBindingsAndProviderPermissions(t *testing.T) {
 	// Internal exports and an unbound export need no provider client.
 	exports := map[string]ctrlruntimeclient.Client{"provider-cluster": provider}
 	core := map[string]ctrlruntimeclient.Client{"account": workspace, "provider-cluster": provider}
-	catalog, err := BuildCatalog(ctx, Workspaces{Core: reach(core), Providers: reach(exports)}, "account")
+	catalog, err := buildCatalog(ctx, Workspaces{Core: reach(core), Providers: reach(exports)}, "account")
 	require.NoError(t, err)
 	member, owner := catalog.Rules["member"], catalog.Rules["owner"]
 	for _, test := range []struct {
@@ -164,7 +164,7 @@ func TestBuildCatalogWithoutProviderPermissionsUsesModelDefaults(t *testing.T) {
 		{"providers export failing", func(string) (ctrlruntimeclient.Client, error) { return nil, errors.New("unavailable") }, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			catalog, err := BuildCatalog(t.Context(), Workspaces{Core: core, Providers: test.providers}, "account")
+			catalog, err := buildCatalog(t.Context(), Workspaces{Core: core, Providers: test.providers}, "account")
 			if test.wantErr {
 				require.Error(t, err)
 				return
@@ -206,7 +206,7 @@ func TestSelfBoundExportUsesModelDefaults(t *testing.T) {
 		permissions("example", "example.io", map[string]pmprovidersv1alpha1.ResourcePermissions{
 			"widget.example.io": {DefaultPermissions: pmprovidersv1alpha1.DefaultPermissions{Create: "member"}},
 		})).Build()
-	catalog, err := BuildCatalog(t.Context(), AllFrom(func(string) (ctrlruntimeclient.Client, error) { return ws, nil }), "provider")
+	catalog, err := buildCatalog(t.Context(), allFrom(func(string) (ctrlruntimeclient.Client, error) { return ws, nil }), "provider")
 	require.NoError(t, err)
 	require.False(t, allows(catalog.Rules[member], "example.io", "widgets", "create"))
 }

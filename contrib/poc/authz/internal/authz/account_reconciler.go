@@ -1,0 +1,279 @@
+/*
+Copyright The Platform Mesh Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package authz
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	pmauthorization "go.platform-mesh.io/apis/authorization"
+	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
+
+	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	ctrl "sigs.k8s.io/controller-runtime"
+	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/cluster"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	mcbuilder "sigs.k8s.io/multicluster-runtime/pkg/builder"
+	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
+	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
+	mcreconcile "sigs.k8s.io/multicluster-runtime/pkg/reconcile"
+
+	"github.com/kcp-dev/logicalcluster/v3"
+	kcpapisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
+)
+
+// AccountReconciler synchronizes account authorization from workspace bindings.
+type AccountReconciler struct {
+	Workspaces Workspaces
+	Backend    pmauthorization.Backend
+	FGA        FGA
+	// Accounts lists AccountInfos to expand wildcard APIExportPolicy expressions.
+	Accounts Lister
+	// Bindings lists APIBindings of consumers for provider permission changes.
+	Bindings Lister
+	// Policies lists APIExportPolicies wherever the system export is bound.
+	// Only the RBAC backend projects policies.
+	Policies Lister
+}
+
+// ReconcilePolicies reconciles binding eligibility for every APIExportPolicy.
+// Policies are still polled; assignments are watched instead.
+func (r *AccountReconciler) ReconcilePolicies(ctx context.Context) error {
+	if r.Policies == nil {
+		return fmt.Errorf("policy listing is not configured")
+	}
+	var policies apiExportPolicyList
+	if err := r.Policies.List(ctx, &policies); err != nil {
+		return err
+	}
+	var errs []error
+	for i := range policies.Items {
+		policy := &policies.Items[i]
+		c, err := r.Workspaces.System(logicalcluster.From(policy).String())
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if err := r.Policy(ctx, c, policy); err != nil {
+			before := policy.DeepCopy()
+			reason := "ProjectionFailed"
+			if errors.Is(err, errUnsupportedCapability) {
+				reason = "UnsupportedCapability"
+			}
+			meta.SetStatusCondition(&policy.Status.Conditions, metav1.Condition{Type: "Reconciled", Status: metav1.ConditionFalse, Reason: reason, Message: err.Error(), ObservedGeneration: policy.Generation})
+			if statusErr := c.Status().Patch(ctx, policy, ctrlruntimeclient.MergeFrom(before)); statusErr != nil {
+				errs = append(errs, statusErr)
+			}
+			if !errors.Is(err, errUnsupportedCapability) {
+				errs = append(errs, fmt.Errorf("policy %s|%s: %w", logicalcluster.From(policy), policy.Name, err))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// reconcileWorkspace reads the current assignments from one account workspace.
+func (r *AccountReconciler) reconcileWorkspace(ctx context.Context, cluster string) error {
+	core, err := r.Workspaces.Core(cluster)
+	if errors.Is(err, multicluster.ErrClusterNotFound) {
+		// AccountInfo events also enqueue newly engaged workspaces.
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var info pmcorev1alpha1.AccountInfo
+	if err := core.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "account"}, &info); err != nil {
+		if apierrors.IsForbidden(err) && r.Accounts != nil {
+			// A workspace loses virtual workspace access as its APIBinding is
+			// deleted. Check whether an active AccountInfo still backs the request.
+			var infos pmcorev1alpha1.AccountInfoList
+			if listErr := r.Accounts.List(ctx, &infos); listErr != nil {
+				return errors.Join(err, listErr)
+			}
+			for _, account := range infos.Items {
+				if account.Spec.Account.GeneratedClusterId == cluster && account.DeletionTimestamp.IsZero() {
+					return err
+				}
+			}
+			return nil
+		}
+		return ctrlruntimeclient.IgnoreNotFound(err)
+	}
+	if !info.DeletionTimestamp.IsZero() {
+		return nil
+	}
+	// The parent Account starts terminating before the workspace loses its
+	// APIBindings. Skip RBAC writes as soon as the owner of the workspace is gone.
+	var parentAccount *pmcorev1alpha1.Account
+	if r.Backend == pmauthorization.BackendKube && info.Spec.ParentAccount != nil {
+		parentCore, err := r.Workspaces.Core(info.Spec.Account.OriginClusterId)
+		if err != nil {
+			return err
+		}
+		parentAccount = &pmcorev1alpha1.Account{}
+		if err := parentCore.Get(ctx, ctrlruntimeclient.ObjectKey{Name: info.Spec.Account.Name}, parentAccount); err != nil {
+			return ctrlruntimeclient.IgnoreNotFound(err)
+		}
+		if !parentAccount.DeletionTimestamp.IsZero() {
+			return nil
+		}
+	}
+	target, err := r.Workspaces.Authorization(cluster)
+	if err != nil {
+		return err
+	}
+	assignments, err := listAssignments(ctx, target)
+	if err != nil {
+		return err
+	}
+
+	switch r.Backend {
+	case pmauthorization.BackendKube:
+		return r.syncRBAC(ctx, target, cluster, &info, parentAccount, assignments)
+	case pmauthorization.BackendOpenFGA:
+		return r.FGA.Sync(ctx, &info, assignments)
+	default:
+		return fmt.Errorf("invalid backend %q", r.Backend)
+	}
+}
+
+func listAssignments(ctx context.Context, c ctrlruntimeclient.Client) ([]rbacv1.ClusterRoleBinding, error) {
+	var bindings rbacv1.ClusterRoleBindingList
+	if err := c.List(ctx, &bindings, ctrlruntimeclient.MatchingLabels{pmauthorization.ManagedLabel: "true"}); err != nil {
+		return nil, err
+	}
+	return bindings.Items, nil
+}
+
+func (r *AccountReconciler) syncRBAC(ctx context.Context, target ctrlruntimeclient.Client, cluster string, info *pmcorev1alpha1.AccountInfo, account *pmcorev1alpha1.Account, assignments []rbacv1.ClusterRoleBinding) error {
+	catalog, err := buildCatalog(ctx, r.Workspaces, cluster)
+	if err != nil {
+		return err
+	}
+	if err := (&rbac{client: target}).ensureRoles(ctx, catalog); err != nil {
+		return err
+	}
+	if err := r.syncInherited(ctx, target, info); err != nil {
+		return err
+	}
+	// Organization Accounts are authorized against the orgs store.
+	if account == nil {
+		return nil
+	}
+	parentClient, err := r.Workspaces.Authorization(info.Spec.Account.OriginClusterId)
+	if err != nil {
+		return err
+	}
+	return (&rbac{client: parentClient}).applyAccount(ctx, account, assignments)
+}
+
+func fromExport(prefix string) mcbuilder.ClusterFilterFunc {
+	return func(name multicluster.ClusterName, _ cluster.Cluster) bool {
+		return strings.HasPrefix(string(name), prefix+"/")
+	}
+}
+
+func workspaceRequest(name string) mcreconcile.Request {
+	return mcreconcile.Request{ClusterName: multicluster.ClusterName(name)}
+}
+
+func workspaceEvent(name multicluster.ClusterName, _ cluster.Cluster) handler.TypedEventHandler[ctrlruntimeclient.Object, mcreconcile.Request] {
+	_, workspace, _ := strings.Cut(string(name), "/")
+	return handler.TypedEnqueueRequestsFromMapFunc(func(context.Context, ctrlruntimeclient.Object) []mcreconcile.Request {
+		return []mcreconcile.Request{workspaceRequest(workspace)}
+	})
+}
+
+func (r *AccountReconciler) bindingEvent(name multicluster.ClusterName, _ cluster.Cluster) handler.TypedEventHandler[ctrlruntimeclient.Object, mcreconcile.Request] {
+	_, workspace, _ := strings.Cut(string(name), "/")
+	return handler.TypedEnqueueRequestsFromMapFunc(func(ctx context.Context, obj ctrlruntimeclient.Object) []mcreconcile.Request {
+		binding := obj.(*rbacv1.ClusterRoleBinding)
+		if binding.Labels[pmauthorization.ManagedLabel] != "true" {
+			return nil
+		}
+		requests := []mcreconcile.Request{workspaceRequest(workspace)}
+		if role, _ := pmauthorization.RoleOf(binding); role == owner && r.Backend == pmauthorization.BackendKube {
+			descendants, err := descendantClusters(ctx, r.Accounts, workspace)
+			if err != nil {
+				ctrl.LoggerFrom(ctx).Error(err, "Listing descendants", "workspace", workspace)
+			}
+			for _, name := range descendants {
+				requests = append(requests, workspaceRequest(name))
+			}
+		}
+		return requests
+	})
+}
+
+func (r *AccountReconciler) permissionsEvent(name multicluster.ClusterName, _ cluster.Cluster) handler.TypedEventHandler[ctrlruntimeclient.Object, mcreconcile.Request] {
+	_, provider, _ := strings.Cut(string(name), "/")
+	return handler.TypedEnqueueRequestsFromMapFunc(func(ctx context.Context, _ ctrlruntimeclient.Object) []mcreconcile.Request {
+		requests, err := consumerRequests(ctx, r.Bindings, provider)
+		if err != nil {
+			ctrl.LoggerFrom(ctx).Error(err, "Listing consumer workspaces", "provider", provider)
+		}
+		return requests
+	})
+}
+
+func consumerRequests(ctx context.Context, lister Lister, provider string) ([]mcreconcile.Request, error) {
+	var bindings kcpapisv1alpha2.APIBindingList
+	if err := lister.List(ctx, &bindings); err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var requests []mcreconcile.Request
+	for i := range bindings.Items {
+		binding := &bindings.Items[i]
+		name := logicalcluster.From(binding).String()
+		if binding.Status.APIExportClusterName == provider && name != "" && !seen[name] {
+			seen[name] = true
+			requests = append(requests, workspaceRequest(name))
+		}
+	}
+	return requests, nil
+}
+
+func (r *AccountReconciler) SetupWithManager(mgr mcmanager.Manager) error {
+	core := mcbuilder.WithClusterFilter(fromExport("core"))
+	builder := mcbuilder.ControllerManagedBy(mgr).Named("account-authorization").
+		Watches(&rbacv1.ClusterRoleBinding{}, r.bindingEvent, mcbuilder.WithClusterFilter(fromExport("assignments"))).
+		Watches(&pmcorev1alpha1.AccountInfo{}, workspaceEvent, core)
+	if r.Bindings != nil {
+		builder.Watches(&kcpapisv1alpha2.APIBinding{}, workspaceEvent, core).
+			Watches(&pmprovidersv1alpha1.ProviderPermissions{}, r.permissionsEvent, mcbuilder.WithClusterFilter(fromExport("providers")), mcbuilder.WithPredicates(predicate.GenerationChangedPredicate{}))
+	}
+	return builder.Complete(r)
+}
+
+func (r *AccountReconciler) Reconcile(ctx context.Context, req mcreconcile.Request) (ctrl.Result, error) {
+	err := r.reconcileWorkspace(ctx, string(req.ClusterName))
+	if errors.Is(err, errStorePending) {
+		return ctrl.Result{RequeueAfter: time.Second}, nil
+	}
+	return ctrl.Result{}, err
+}

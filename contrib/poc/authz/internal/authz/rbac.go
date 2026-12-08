@@ -34,18 +34,19 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
-const ManagedLabel = pmauthorization.ManagedLabel
 const notExpressibleAnnotation = pmauthorization.GroupName + "/not-expressible"
 
-func managedLabels() map[string]string { return map[string]string{ManagedLabel: "true"} }
+func managedLabels() map[string]string {
+	return map[string]string{pmauthorization.ManagedLabel: "true"}
+}
 
-type RBAC struct{ Client ctrlruntimeclient.Client }
+type rbac struct{ client ctrlruntimeclient.Client }
 
 // EnsureRoles writes both account roles even when there are no assignments.
-func (b *RBAC) EnsureRoles(ctx context.Context, catalog Catalog) error {
+func (b *rbac) ensureRoles(ctx context.Context, catalog roleCatalog) error {
 	for _, role := range []string{owner, member} {
 		clusterRole := &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: pmauthorization.RoleName(role)}}
-		if err := ensureRBACObject(ctx, b.Client, clusterRole, func() error {
+		if err := ensureRBACObject(ctx, b.client, clusterRole, func() error {
 			clusterRole.Labels = managedLabels()
 			clusterRole.Rules = catalog.Rules[role]
 			if len(catalog.NotExpressible) == 0 {
@@ -82,20 +83,20 @@ var accountVerbs = map[string][]string{
 }
 
 // ApplyAccount synchronizes the bindings and rules for a child Account in its parent workspace.
-func (b *RBAC) ApplyAccount(ctx context.Context, account *pmcorev1alpha1.Account, assignments []rbacv1.ClusterRoleBinding) error {
+func (b *rbac) applyAccount(ctx context.Context, account *pmcorev1alpha1.Account, assignments []rbacv1.ClusterRoleBinding) error {
 	for _, role := range []string{owner, member} {
 		name := "platform-mesh:account:" + account.Name + ":" + role
 		clusterRole := &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: name}}
 		binding := &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: name}}
 		subjects := rbacSubjects(assignments, role)
 		if len(subjects) == 0 {
-			if err := errors.Join(ctrlruntimeclient.IgnoreNotFound(b.Client.Delete(ctx, binding)), ctrlruntimeclient.IgnoreNotFound(b.Client.Delete(ctx, clusterRole))); err != nil {
+			if err := errors.Join(ctrlruntimeclient.IgnoreNotFound(b.client.Delete(ctx, binding)), ctrlruntimeclient.IgnoreNotFound(b.client.Delete(ctx, clusterRole))); err != nil {
 				return err
 			}
 			continue
 		}
 		ownerRef := []metav1.OwnerReference{{APIVersion: pmcorev1alpha1.SchemeGroupVersion.String(), Kind: "Account", Name: account.Name, UID: account.UID}}
-		if err := ensureRBACObject(ctx, b.Client, clusterRole, func() error {
+		if err := ensureRBACObject(ctx, b.client, clusterRole, func() error {
 			clusterRole.Labels = managedLabels()
 			clusterRole.OwnerReferences = ownerRef
 			clusterRole.Rules = []rbacv1.PolicyRule{
@@ -106,7 +107,7 @@ func (b *RBAC) ApplyAccount(ctx context.Context, account *pmcorev1alpha1.Account
 		}); err != nil {
 			return err
 		}
-		if err := ensureRBACObject(ctx, b.Client, binding, func() error {
+		if err := ensureRBACObject(ctx, b.client, binding, func() error {
 			binding.Labels = managedLabels()
 			binding.OwnerReferences = ownerRef
 			binding.RoleRef = rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: name}

@@ -57,7 +57,7 @@ func TestParseAllowExpression(t *testing.T) {
 		t.Run(tc.expr, func(t *testing.T) {
 			path, subtree, err := parseAllowExpression(tc.expr)
 			if tc.wantErr {
-				if !errors.Is(err, ErrUnsupportedCapability) {
+				if !errors.Is(err, errUnsupportedCapability) {
 					t.Fatalf("got %v, want UnsupportedCapability", err)
 				}
 				return
@@ -109,7 +109,7 @@ func TestEligibleClusters(t *testing.T) {
 			}
 		})
 	}
-	if _, err := eligibleClusters(infos, []string{":root:orgs:a", ":root:orgs:*:x"}); !errors.Is(err, ErrUnsupportedCapability) {
+	if _, err := eligibleClusters(infos, []string{":root:orgs:a", ":root:orgs:*:x"}); !errors.Is(err, errUnsupportedCapability) {
 		t.Fatalf("an unsupported expression must fail the whole policy, got %v", err)
 	}
 }
@@ -120,8 +120,8 @@ type policyFixture struct {
 	source   ctrlruntimeclient.Client
 	provider ctrlruntimeclient.Client
 	accounts ctrlruntimeclient.Client
-	policy   *pmcorev1alpha1.APIExportPolicy //nolint:staticcheck // RBAC binding experiment uses the compatibility API when OpenFGA is disabled.
-	r        Reconciler
+	policy   *apiExportPolicy
+	r        AccountReconciler
 }
 
 func newPolicyFixture(t *testing.T, expressions []string, infos ...pmcorev1alpha1.AccountInfo) *policyFixture {
@@ -129,7 +129,7 @@ func newPolicyFixture(t *testing.T, expressions []string, infos ...pmcorev1alpha
 	s := runtime.NewScheme()
 	_ = pmcorev1alpha1.AddToScheme(s)
 	_ = rbacv1.AddToScheme(s)
-	policy := &pmcorev1alpha1.APIExportPolicy{ObjectMeta: metav1.ObjectMeta{Name: "provider", UID: "policy"}, Spec: pmcorev1alpha1.APIExportPolicySpec{APIExportRef: pmcorev1alpha1.APIExportRef{ClusterPath: "provider", Name: "export"}, AllowPathExpressions: expressions}} //nolint:staticcheck // RBAC binding experiment uses the compatibility API when OpenFGA is disabled.
+	policy := &apiExportPolicy{ObjectMeta: metav1.ObjectMeta{Name: "provider", UID: "policy"}, Spec: pmcorev1alpha1.APIExportPolicySpec{APIExportRef: pmcorev1alpha1.APIExportRef{ClusterPath: "provider", Name: "export"}, AllowPathExpressions: expressions}}
 	f := &policyFixture{t: t, scheme: s, policy: policy}
 	f.source = fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(policy).WithObjects(policy).Build()
 	f.provider = fake.NewClientBuilder().WithScheme(s).Build()
@@ -137,7 +137,7 @@ func newPolicyFixture(t *testing.T, expressions []string, infos ...pmcorev1alpha
 	for i := range infos {
 		f.addAccount(infos[i])
 	}
-	f.r = Reconciler{Backend: pmauthorization.BackendKube, Accounts: f.accounts, Workspaces: Workspaces{Authorization: func(name string) (ctrlruntimeclient.Client, error) {
+	f.r = AccountReconciler{Backend: pmauthorization.BackendKube, Accounts: f.accounts, Workspaces: Workspaces{Authorization: func(name string) (ctrlruntimeclient.Client, error) {
 		if name == "provider" {
 			return f.provider, nil
 		}
@@ -222,7 +222,7 @@ func TestPolicyProjectsSubtree(t *testing.T) {
 		}
 		return l
 	}()...) {
-		if labels[ManagedLabel] != "true" || labels[PolicyLabel] != "policy" {
+		if labels[pmauthorization.ManagedLabel] != "true" || labels[policyLabel] != "policy" {
 			t.Fatalf("projected object lacks the managed or policy label: %v", labels)
 		}
 	}
@@ -302,7 +302,7 @@ func TestPolicyEmptyListingDoesNotRevoke(t *testing.T) {
 
 func TestPolicyRejectsUnsupportedExpressionBeforeWriting(t *testing.T) {
 	f := newPolicyFixture(t, []string{":root:orgs:org-a", ":root:orgs:*:team"}, info("a", "root:orgs:org-a", "c-a"))
-	if err := f.reconcile(); !errors.Is(err, ErrUnsupportedCapability) {
+	if err := f.reconcile(); !errors.Is(err, errUnsupportedCapability) {
 		t.Fatalf("got %v, want UnsupportedCapability", err)
 	}
 	if got := f.subjects(); len(got) != 0 {
@@ -318,7 +318,7 @@ func TestPolicyDeletionRemovesProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Another policy's projection must survive.
-	other := &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "authz-poc-bind-other-0", Labels: map[string]string{PolicyLabel: "other"}}}
+	other := &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "authz-poc-bind-other-0", Labels: map[string]string{policyLabel: "other"}}}
 	if err := f.provider.Create(context.Background(), other); err != nil {
 		t.Fatal(err)
 	}

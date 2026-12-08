@@ -80,7 +80,7 @@ func TestDescendantInheritanceAndBindingEvents(t *testing.T) {
 	s := testScheme(t)
 	alice := pmauthorization.NewBinding("alice", owner, "alice")
 	alice.Subjects = append(alice.Subjects, rbacv1.Subject{Kind: rbacv1.GroupKind, APIGroup: rbacv1.GroupName, Name: "team"})
-	inherited := pmauthorization.NewBinding(InheritedOwnersBinding, owner, "unrelated")
+	inherited := pmauthorization.NewBinding(inheritedOwnersBinding, owner, "unrelated")
 	inherited.Labels[pmauthorization.InheritedLabel] = "true"
 	bob := pmauthorization.NewBinding("bob", member, "bob")
 	childAccount := &pmcorev1alpha1.Account{ObjectMeta: metav1.ObjectMeta{Name: "child", UID: "child-id"}}
@@ -89,9 +89,9 @@ func TestDescendantInheritanceAndBindingEvents(t *testing.T) {
 	child := accountWorkspace(s, "child", "org", grandchildAccount)
 	grandchild := accountWorkspace(s, "grandchild", "child")
 	other := accountWorkspace(s, "other", "")
-	r := &Reconciler{Backend: pmauthorization.BackendKube, Workspaces: AllFrom(reach(map[string]ctrlruntimeclient.Client{"org": org, "child": child, "grandchild": grandchild, "other": other}))}
-	controller := &Controller{Reconciler: r, Accounts: &aggregate{[]ctrlruntimeclient.Client{org, child, grandchild, other}}}
-	handler := controller.bindingEvent("assignments/org", nil)
+	r := &AccountReconciler{Backend: pmauthorization.BackendKube, Workspaces: allFrom(reach(map[string]ctrlruntimeclient.Client{"org": org, "child": child, "grandchild": grandchild, "other": other}))}
+	r.Accounts = &aggregate{[]ctrlruntimeclient.Client{org, child, grandchild, other}}
+	handler := r.bindingEvent("assignments/org", nil)
 	for _, step := range []struct {
 		name    string
 		binding *rbacv1.ClusterRoleBinding
@@ -125,9 +125,9 @@ func TestDescendantInheritanceAndBindingEvents(t *testing.T) {
 			for _, name := range []string{"child", "grandchild"} {
 				ws, err := r.Workspaces.Authorization(name)
 				require.NoError(t, err)
-				require.NoError(t, r.ReconcileWorkspace(ctx, name))
+				require.NoError(t, r.reconcileWorkspace(ctx, name))
 				var got rbacv1.ClusterRoleBinding
-				err = ws.Get(ctx, ctrlruntimeclient.ObjectKey{Name: InheritedOwnersBinding}, &got)
+				err = ws.Get(ctx, ctrlruntimeclient.ObjectKey{Name: inheritedOwnersBinding}, &got)
 				if step.revoke {
 					require.True(t, apierrors.IsNotFound(err))
 				} else {

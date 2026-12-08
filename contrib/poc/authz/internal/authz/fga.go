@@ -33,64 +33,73 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 )
 
-// FGA synchronizes account bindings into each organization's OpenFGA store.
-type FGA struct {
-	Client     fga.OpenFGAServiceClient
-	ObjectType string
+// FGA reconciles the role assignments of an account workspace in OpenFGA.
+type FGA interface {
+	Sync(context.Context, *pmcorev1alpha1.AccountInfo, []rbacv1.ClusterRoleBinding) error
+}
+
+type openFGA struct {
+	client     fga.OpenFGAServiceClient
+	objectType string
+}
+
+// NewFGA creates an OpenFGA reconciler using the configured account object type.
+func NewFGA(client fga.OpenFGAServiceClient, objectType string) FGA {
+	if objectType == "" {
+		objectType = DefaultObjectType
+	}
+	return &openFGA{client: client, objectType: objectType}
 }
 
 // DefaultObjectType is the OpenFGA type of a Platform Mesh account, the
 // default of pm-openfga-operator's --fga-object-type.
 const DefaultObjectType = "core_platform-mesh_io_account"
 
-// ErrStorePending reports an account workspace whose organization store is not
+// errStorePending reports an account workspace whose organization store is not
 // recorded in its AccountInfo yet.
-var ErrStorePending = errors.New("the OpenFGA store of the organization is not recorded in AccountInfo yet")
+var errStorePending = errors.New("the OpenFGA store of the organization is not recorded in AccountInfo yet")
 
-// Account is an account as the organization's store knows it. The object is
+// fgaAccount is an account as the organization's store knows it. The object is
 // <type>:<origin>/<name>, where origin is the logical cluster holding the
 // Account resource, i.e. the parent workspace.
-type Account struct {
+type fgaAccount struct {
 	StoreID string
 	Origin  string
 	Name    string
 }
 
-// AccountFromInfo reads the account of a workspace from its AccountInfo.
-func AccountFromInfo(info *pmcorev1alpha1.AccountInfo) (Account, error) {
-	a := Account{StoreID: info.Spec.FGA.Store.Id, Origin: info.Spec.Account.OriginClusterId, Name: info.Spec.Account.Name}
+// accountFromInfo reads the account of a workspace from its AccountInfo.
+func accountFromInfo(info *pmcorev1alpha1.AccountInfo) (fgaAccount, error) {
+	a := fgaAccount{StoreID: info.Spec.FGA.Store.Id, Origin: info.Spec.Account.OriginClusterId, Name: info.Spec.Account.Name}
 	if a.Origin == "" || a.Name == "" {
-		return Account{}, fmt.Errorf("AccountInfo does not name the account yet")
+		return fgaAccount{}, fmt.Errorf("AccountInfo does not name the account yet")
 	}
 	if a.StoreID == "" {
-		return Account{}, ErrStorePending
+		return fgaAccount{}, errStorePending
 	}
 	return a, nil
 }
 
-func (b *FGA) objectType() string {
-	if b.ObjectType == "" {
-		return DefaultObjectType
-	}
-	return b.ObjectType
-}
-
-// Tuples returns the assignee and the account role link used by the OpenFGA model.
+// tuples returns the assignee and the account role link used by the OpenFGA model.
 //
 //	user:<subject>                     assignee  role:<type>/<origin>/<name>/<role>
 //	role:<type>/<origin>/<name>/<role>#assignee  <role>  <type>:<origin>/<name>
 //
 // The subject is the kcp username, as pm-openfga-authz-webhook checks it.
-func (b *FGA) Tuples(a Account, subject, role string) (assignment, link *fga.TupleKey) {
-	object := fmt.Sprintf("%s:%s/%s", b.objectType(), a.Origin, a.Name)
-	roleObject := fmt.Sprintf("role:%s/%s/%s/%s", b.objectType(), a.Origin, a.Name, role)
+func (b *openFGA) tuples(a fgaAccount, subject, role string) (assignment, link *fga.TupleKey) {
+	object := fmt.Sprintf("%s:%s/%s", b.objectType, a.Origin, a.Name)
+	roleObject := fmt.Sprintf("role:%s/%s/%s/%s", b.objectType, a.Origin, a.Name, role)
 	return &fga.TupleKey{User: "user:" + subject, Relation: "assignee", Object: roleObject},
 		&fga.TupleKey{User: roleObject + "#assignee", Relation: role, Object: object}
 }
 
 // Sync reconciles both roles from a fresh workspace snapshot. Account lifecycle owns
 // the account and parent tuples, while bindings own direct user assignees.
-func (b *FGA) Sync(ctx context.Context, account Account, assignments []rbacv1.ClusterRoleBinding) error {
+func (b *openFGA) Sync(ctx context.Context, info *pmcorev1alpha1.AccountInfo, assignments []rbacv1.ClusterRoleBinding) error {
+	account, err := accountFromInfo(info)
+	if err != nil {
+		return err
+	}
 	desired := map[string]map[string]*fga.TupleKey{owner: {}, member: {}}
 	for i := range assignments {
 		binding := &assignments[i]
@@ -103,7 +112,7 @@ func (b *FGA) Sync(ctx context.Context, account Account, assignments []rbacv1.Cl
 				ctrl.LoggerFrom(ctx).Info("Skipping unsupported binding subject", "binding", binding.Name, "kind", subject.Kind)
 				continue
 			}
-			tuple, _ := b.Tuples(account, subject.Name, role)
+			tuple, _ := b.tuples(account, subject.Name, role)
 			desired[role][tuple.User] = tuple
 		}
 	}
@@ -115,8 +124,8 @@ func (b *FGA) Sync(ctx context.Context, account Account, assignments []rbacv1.Cl
 	return nil
 }
 
-func (b *FGA) syncRole(ctx context.Context, account Account, role string, desired map[string]*fga.TupleKey) error {
-	assignee, link := b.Tuples(account, "", role)
+func (b *openFGA) syncRole(ctx context.Context, account fgaAccount, role string, desired map[string]*fga.TupleKey) error {
+	assignee, link := b.tuples(account, "", role)
 	existing, err := b.readTuples(ctx, account.StoreID, &fga.ReadRequestTupleKey{Object: assignee.Object, Relation: assignee.Relation})
 	if err != nil {
 		return err
@@ -149,11 +158,11 @@ func (b *FGA) syncRole(ctx context.Context, account Account, role string, desire
 	return b.writeChanges(ctx, account.StoreID, deletes, writes)
 }
 
-func (b *FGA) readTuples(ctx context.Context, store string, key *fga.ReadRequestTupleKey) ([]*fga.TupleKey, error) {
+func (b *openFGA) readTuples(ctx context.Context, store string, key *fga.ReadRequestTupleKey) ([]*fga.TupleKey, error) {
 	req := &fga.ReadRequest{StoreId: store, TupleKey: key, Consistency: fga.ConsistencyPreference_HIGHER_CONSISTENCY}
 	var tuples []*fga.TupleKey
 	for {
-		response, err := b.Client.Read(ctx, req)
+		response, err := b.client.Read(ctx, req)
 		if err != nil {
 			return nil, err
 		}
@@ -168,7 +177,7 @@ func (b *FGA) readTuples(ctx context.Context, store string, key *fga.ReadRequest
 }
 
 // The default OpenFGA write limit is 100 combined additions and deletions.
-func (b *FGA) writeChanges(ctx context.Context, store string, deletes []*fga.TupleKeyWithoutCondition, writes []*fga.TupleKey) error {
+func (b *openFGA) writeChanges(ctx context.Context, store string, deletes []*fga.TupleKeyWithoutCondition, writes []*fga.TupleKey) error {
 	const batchSize = 100
 	for len(deletes)+len(writes) > 0 {
 		req := &fga.WriteRequest{StoreId: store}
@@ -180,7 +189,7 @@ func (b *FGA) writeChanges(ctx context.Context, store string, deletes []*fga.Tup
 		if add > 0 {
 			req.Writes = &fga.WriteRequestWrites{TupleKeys: writes[:add], OnDuplicate: "ignore"}
 		}
-		if _, err := b.Client.Write(ctx, req); err != nil {
+		if _, err := b.client.Write(ctx, req); err != nil {
 			return err
 		}
 		deletes, writes = deletes[remove:], writes[add:]

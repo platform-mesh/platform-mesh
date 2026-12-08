@@ -53,8 +53,8 @@ var internalExports = []string{
 	"keycloak.platform-mesh.io", "openfga.platform-mesh.io", "provider-openfga.platform-mesh.io",
 }
 
-// Catalog holds the RBAC rules of both roles in one account workspace.
-type Catalog struct {
+// roleCatalog holds the RBAC rules of both roles in one account workspace.
+type roleCatalog struct {
 	Rules map[string][]rbacv1.PolicyRule
 	// NotExpressible lists the permissions whose ProviderPermissions expression
 	// is not made of role names. Neither role gets them: RBAC cannot evaluate
@@ -126,15 +126,15 @@ func rolesFor(expression string) ([]string, bool) {
 //
 // APIBindings and APIResourceSchemas are read through the core export's claims,
 // ProviderPermissions through the providers export.
-func BuildCatalog(ctx context.Context, workspaces Workspaces, cluster string) (Catalog, error) {
-	catalog := Catalog{Rules: coreRules()}
+func buildCatalog(ctx context.Context, workspaces Workspaces, cluster string) (roleCatalog, error) {
+	catalog := roleCatalog{Rules: coreRules()}
 	workspace, err := workspaces.Core(cluster)
 	if err != nil {
-		return Catalog{}, err
+		return roleCatalog{}, err
 	}
 	var bindings kcpapisv1alpha2.APIBindingList
 	if err := workspace.List(ctx, &bindings); err != nil {
-		return Catalog{}, fmt.Errorf("listing APIBindings: %w", err)
+		return roleCatalog{}, fmt.Errorf("listing APIBindings: %w", err)
 	}
 	sort.Slice(bindings.Items, func(i, j int) bool { return bindings.Items[i].Name < bindings.Items[j].Name })
 	for i := range bindings.Items {
@@ -145,19 +145,19 @@ func BuildCatalog(ctx context.Context, workspaces Workspaces, cluster string) (C
 		}
 		provider, err := workspaces.Core(b.Status.APIExportClusterName)
 		if err != nil {
-			return Catalog{}, err
+			return roleCatalog{}, err
 		}
 		var permissions *pmprovidersv1alpha1.ProviderPermissions
 		if b.Status.APIExportClusterName != logicalcluster.From(b).String() {
 			permissions, err = providerPermissions(ctx, workspaces.Providers, b.Status.APIExportClusterName, export.Name)
 			if err != nil {
-				return Catalog{}, err
+				return roleCatalog{}, err
 			}
 		}
 		for _, bound := range b.Status.BoundResources {
 			var schema kcpapisv1alpha1.APIResourceSchema
 			if err := provider.Get(ctx, ctrlruntimeclient.ObjectKey{Name: bound.Schema.Name}, &schema); err != nil {
-				return Catalog{}, fmt.Errorf("getting APIResourceSchema %s of %s: %w", bound.Schema.Name, export.Name, err)
+				return roleCatalog{}, fmt.Errorf("getting APIResourceSchema %s of %s: %w", bound.Schema.Name, export.Name, err)
 			}
 			key := schema.Spec.Names.Singular + "." + schema.Spec.Group
 			var policy pmprovidersv1alpha1.ResourcePermissions

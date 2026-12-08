@@ -29,8 +29,8 @@ import (
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// InheritedOwnersBinding binds the owners of an account's ancestors to its owner role.
-const InheritedOwnersBinding = "platform-mesh:inherited-owners"
+// inheritedOwnersBinding binds the owners of an account's ancestors to its owner role.
+const inheritedOwnersBinding = "platform-mesh:inherited-owners"
 
 // maxDepth bounds the walk up the account tree against a cycle in AccountInfo.
 const maxDepth = 64
@@ -60,12 +60,12 @@ func descendantClusters(ctx context.Context, accounts Lister, cluster string) ([
 	return queue[1:], nil
 }
 
-func (r *Reconciler) syncInherited(ctx context.Context, ws ctrlruntimeclient.Client, info *pmcorev1alpha1.AccountInfo) error {
+func (r *AccountReconciler) syncInherited(ctx context.Context, ws ctrlruntimeclient.Client, info *pmcorev1alpha1.AccountInfo) error {
 	subjects, err := r.inheritedOwners(ctx, info)
 	if err != nil {
 		return err
 	}
-	binding := &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: InheritedOwnersBinding}}
+	binding := &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: inheritedOwnersBinding}}
 	if len(subjects) == 0 {
 		return ctrlruntimeclient.IgnoreNotFound(ws.Delete(ctx, binding))
 	}
@@ -78,7 +78,7 @@ func (r *Reconciler) syncInherited(ctx context.Context, ws ctrlruntimeclient.Cli
 	})
 }
 
-func (r *Reconciler) inheritedOwners(ctx context.Context, info *pmcorev1alpha1.AccountInfo) ([]rbacv1.Subject, error) {
+func (r *AccountReconciler) inheritedOwners(ctx context.Context, info *pmcorev1alpha1.AccountInfo) ([]rbacv1.Subject, error) {
 	var owners []rbacv1.Subject
 	for range maxDepth {
 		parent := info.Spec.ParentAccount

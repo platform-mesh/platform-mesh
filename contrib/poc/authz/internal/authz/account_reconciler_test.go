@@ -48,6 +48,17 @@ func testScheme(t *testing.T) *runtime.Scheme {
 	return s
 }
 
+// allFrom returns Workspaces that serve every export with one ClientFor.
+func allFrom(clientFor ClientFor) Workspaces {
+	return Workspaces{Authorization: clientFor, System: clientFor, Core: clientFor, Providers: clientFor}
+}
+
+type fakeFGA func(context.Context, *pmcorev1alpha1.AccountInfo, []rbacv1.ClusterRoleBinding) error
+
+func (f fakeFGA) Sync(ctx context.Context, info *pmcorev1alpha1.AccountInfo, bindings []rbacv1.ClusterRoleBinding) error {
+	return f(ctx, info, bindings)
+}
+
 func fgaAccountInfo(store string) *pmcorev1alpha1.AccountInfo {
 	return &pmcorev1alpha1.AccountInfo{
 		ObjectMeta: metav1.ObjectMeta{Name: "account"},
@@ -58,8 +69,6 @@ func fgaAccountInfo(store string) *pmcorev1alpha1.AccountInfo {
 	}
 }
 
-const memberRole = "role:core_platform-mesh_io_account/org-cluster/team-a/member"
-
 func TestReconcileWorkspaceWithoutAccountInfoOrStore(t *testing.T) {
 	for _, tc := range []struct {
 		name           string
@@ -69,35 +78,32 @@ func TestReconcileWorkspaceWithoutAccountInfoOrStore(t *testing.T) {
 	}{
 		{name: "unengaged workspace", missingCluster: true},
 		{name: "not an account workspace"},
-		{name: "store pending", info: fgaAccountInfo(""), wantErr: ErrStorePending},
+		{name: "store pending", info: fgaAccountInfo(""), wantErr: errStorePending},
 		{name: "store ready", info: fgaAccountInfo("org-store")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := testScheme(t)
-			store := newRecordingOrgStore()
 			assigned := pmauthorization.NewBinding("member", member, "alice")
 			b := fake.NewClientBuilder().WithScheme(s).WithObjects(assigned)
 			if tc.info != nil {
 				b.WithObjects(tc.info)
 			}
 			c := b.Build()
-			r := Reconciler{Backend: pmauthorization.BackendOpenFGA, FGA: &FGA{Client: store}, Workspaces: AllFrom(func(string) (ctrlruntimeclient.Client, error) {
+			called := false
+			r := AccountReconciler{Backend: pmauthorization.BackendOpenFGA, FGA: fakeFGA(func(_ context.Context, info *pmcorev1alpha1.AccountInfo, bindings []rbacv1.ClusterRoleBinding) error {
+				require.Equal(t, tc.info.Spec, info.Spec)
+				require.Len(t, bindings, 1)
+				require.Equal(t, assigned.Name, bindings[0].Name)
+				called = true
+				return tc.wantErr
+			}), Workspaces: allFrom(func(string) (ctrlruntimeclient.Client, error) {
 				if tc.missingCluster {
 					return nil, multicluster.ErrClusterNotFound
 				}
 				return c, nil
 			})}
-			require.ErrorIs(t, r.ReconcileWorkspace(t.Context(), "cluster"), tc.wantErr)
-			if tc.info != nil && tc.wantErr == nil {
-				require.True(t, store.has("org-store", "user:alice", "assignee", memberRole), "tuples: %v", store.tuples)
-				require.NoError(t, c.Delete(t.Context(), assigned))
-				// A freshly constructed controller has no record of the deleted binding.
-				r.FGA = &FGA{Client: store}
-				require.NoError(t, r.ReconcileWorkspace(t.Context(), "cluster"))
-				require.Empty(t, store.tuples)
-			} else {
-				require.Empty(t, store.requests)
-			}
+			require.ErrorIs(t, r.reconcileWorkspace(t.Context(), "cluster"), tc.wantErr)
+			require.Equal(t, tc.info != nil, called)
 			var roles rbacv1.ClusterRoleList
 			require.NoError(t, c.List(t.Context(), &roles))
 			require.Empty(t, roles.Items)
@@ -126,8 +132,8 @@ func TestReconcileWorkspaceCoreAccessDuringTeardown(t *testing.T) {
 			if tc.hasInfo {
 				accounts = accountWorkspace(s, "cluster", "")
 			}
-			r := Reconciler{Accounts: accounts, Workspaces: Workspaces{Core: reach(map[string]ctrlruntimeclient.Client{"cluster": core})}}
-			require.ErrorIs(t, r.ReconcileWorkspace(t.Context(), "cluster"), tc.wantErr)
+			r := AccountReconciler{Accounts: accounts, Workspaces: Workspaces{Core: reach(map[string]ctrlruntimeclient.Client{"cluster": core})}}
+			require.ErrorIs(t, r.reconcileWorkspace(t.Context(), "cluster"), tc.wantErr)
 		})
 	}
 }
@@ -138,8 +144,8 @@ func TestPermissionsRefreshWithholdsVerbAndRecovers(t *testing.T) {
 	group := "fixture.example"
 	p := permissions("p", group, map[string]pmprovidersv1alpha1.ResourcePermissions{"item." + group: {DefaultPermissions: pmprovidersv1alpha1.DefaultPermissions{Patch: "member or owner"}}})
 	c := accountWorkspace(s, "cluster", "", binding(group, group, "cluster", bound(group, "items")), resourceSchema(group, "items", "item"), p)
-	r := Reconciler{Backend: pmauthorization.BackendKube, Workspaces: AllFrom(func(string) (ctrlruntimeclient.Client, error) { return c, nil })}
-	require.NoError(t, r.ReconcileWorkspace(ctx, "cluster"))
+	r := AccountReconciler{Backend: pmauthorization.BackendKube, Workspaces: allFrom(func(string) (ctrlruntimeclient.Client, error) { return c, nil })}
+	require.NoError(t, r.reconcileWorkspace(ctx, "cluster"))
 	var role rbacv1.ClusterRole
 	key := ctrlruntimeclient.ObjectKey{Name: pmauthorization.RoleName(member)}
 	require.NoError(t, c.Get(ctx, key, &role))
@@ -147,7 +153,7 @@ func TestPermissionsRefreshWithholdsVerbAndRecovers(t *testing.T) {
 	require.False(t, allows(role.Rules, group, "items", "patch"))
 	require.True(t, allows(role.Rules, group, "items", "get"))
 	require.NoError(t, c.Delete(ctx, p))
-	require.NoError(t, r.ReconcileWorkspace(ctx, "cluster"))
+	require.NoError(t, r.reconcileWorkspace(ctx, "cluster"))
 	require.NoError(t, c.Get(ctx, key, &role))
 	require.True(t, allows(role.Rules, group, "items", "patch"))
 	require.NotContains(t, role.Annotations, notExpressibleAnnotation)
@@ -155,8 +161,8 @@ func TestPermissionsRefreshWithholdsVerbAndRecovers(t *testing.T) {
 
 func TestReconcilePoliciesUsesEachPolicysWorkspace(t *testing.T) {
 	s := testScheme(t)
-	policy := func(cluster string) *pmcorev1alpha1.APIExportPolicy { //nolint:staticcheck // RBAC binding experiment uses the compatibility API when OpenFGA is disabled.
-		return &pmcorev1alpha1.APIExportPolicy{ //nolint:staticcheck // RBAC binding experiment uses the compatibility API when OpenFGA is disabled.
+	policy := func(cluster string) *apiExportPolicy {
+		return &apiExportPolicy{
 			ObjectMeta: metav1.ObjectMeta{Name: "provider", UID: types.UID("policy-" + cluster), Annotations: map[string]string{"kcp.io/cluster": cluster}},
 			Spec:       pmcorev1alpha1.APIExportPolicySpec{APIExportRef: pmcorev1alpha1.APIExportRef{ClusterPath: "provider", Name: "export"}, AllowPathExpressions: []string{":root:orgs:*"}},
 		}
@@ -168,7 +174,7 @@ func TestReconcilePoliciesUsesEachPolicysWorkspace(t *testing.T) {
 	orgs, other := workspace("orgs"), workspace("other")
 	provider := fake.NewClientBuilder().WithScheme(s).Build()
 	account := &pmcorev1alpha1.AccountInfo{ObjectMeta: metav1.ObjectMeta{Name: "a"}, Spec: pmcorev1alpha1.AccountInfoSpec{Account: pmcorev1alpha1.AccountLocation{Path: "root:orgs:a", GeneratedClusterId: "c-a"}}}
-	r := Reconciler{
+	r := AccountReconciler{
 		Backend:  pmauthorization.BackendKube,
 		Accounts: fake.NewClientBuilder().WithScheme(s).WithObjects(account).Build(),
 		Policies: &aggregate{[]ctrlruntimeclient.Client{orgs, other}},
@@ -181,7 +187,7 @@ func TestReconcilePoliciesUsesEachPolicysWorkspace(t *testing.T) {
 		require.NoError(t, r.ReconcilePolicies(t.Context()))
 	}
 	for _, c := range []ctrlruntimeclient.Client{orgs, other} {
-		var p pmcorev1alpha1.APIExportPolicy //nolint:staticcheck // RBAC binding experiment uses the compatibility API when OpenFGA is disabled.
+		var p apiExportPolicy
 		require.NoError(t, c.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "provider"}, &p))
 		require.Contains(t, p.Finalizers, policyFinalizer)
 		require.True(t, meta.IsStatusConditionTrue(p.Status.Conditions, "Reconciled"))
@@ -200,10 +206,10 @@ func (l failingLister) List(context.Context, ctrlruntimeclient.ObjectList, ...ct
 func TestReconcilePoliciesReportsListingFailures(t *testing.T) {
 	for _, test := range []struct {
 		name string
-		r    Reconciler
+		r    AccountReconciler
 	}{
-		{"listing fails", Reconciler{Policies: failingLister{fmt.Errorf("API unavailable")}}},
-		{"listing not configured", Reconciler{}},
+		{"listing fails", AccountReconciler{Policies: failingLister{fmt.Errorf("API unavailable")}}},
+		{"listing not configured", AccountReconciler{}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			require.Error(t, test.r.ReconcilePolicies(t.Context()))
