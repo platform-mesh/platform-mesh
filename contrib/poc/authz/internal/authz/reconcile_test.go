@@ -33,17 +33,15 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-
-	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
+	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 )
 
 func testScheme(t *testing.T) *runtime.Scheme {
 	t.Helper()
 	s := catalogScheme(t)
-	require.NoError(t, kcptenancyv1alpha1.AddToScheme(s))
 	require.NoError(t, pmcorev1alpha1.AddToScheme(s))
 	require.NoError(t, pmauthorizationv1alpha1.AddToScheme(s))
 	require.NoError(t, rbacv1.AddToScheme(s))
@@ -75,11 +73,11 @@ func TestReconcileRBACLifecycle(t *testing.T) {
 	g := newRoleAssignment("g", "alice", pmauthorizationv1alpha1.RoleAssignmentRoleMember)
 	source := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(g).WithObjects(g).Build()
 	target := fake.NewClientBuilder().WithScheme(s).WithObjects(accountInfo()).Build()
-	r := &Reconciler{Backend: "rbac", ClientFor: func(name string) (ctrlruntimeclient.Client, error) {
+	r := &Reconciler{Backend: "rbac", Workspaces: AllFrom(func(name string) (ctrlruntimeclient.Client, error) {
 		// The projection target is the assignment's own logical cluster.
 		require.Equal(t, "account-cluster", name)
 		return target, nil
-	}}
+	})}
 	reconcileUntilStable(t, r, source, "account-cluster", "g", 3)
 	require.NoError(t, source.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "g"}, g))
 	require.Contains(t, g.Finalizers, pmauthorizationv1alpha1.RoleAssignmentFinalizer)
@@ -104,19 +102,20 @@ func TestOwnerInheritanceAndRevocation(t *testing.T) {
 	}
 	g := newRoleAssignment("owner", "alice", owner)
 	childInfo := accountInfo()
-	childInfo.Spec.Account = pmcorev1alpha1.AccountLocation{Name: "child", OriginClusterId: "org"}
+	childInfo.Spec.Account = pmcorev1alpha1.AccountLocation{Name: "child", OriginClusterId: "org", GeneratedClusterId: "child"}
 	childInfo.Spec.ParentAccount = &pmcorev1alpha1.AccountLocation{GeneratedClusterId: "org"}
-	org := makeClient(accountInfo(), g, &pmcorev1alpha1.Account{ObjectMeta: metav1.ObjectMeta{Name: "child"}})
+	org := makeClient(accountInfo(), g)
 	child := makeClient(childInfo)
-	clients := map[string]ctrlruntimeclient.Client{"org": org, "child": child}
-	r := &Reconciler{Backend: "rbac", ClientFor: func(name string) (ctrlruntimeclient.Client, error) { return clients[name], nil }}
+	accounts := &aggregate{[]ctrlruntimeclient.Client{org}}
+	r := &Reconciler{Backend: "rbac", Accounts: accounts, Workspaces: AllFrom(reach(map[string]ctrlruntimeclient.Client{"org": org, "child": child}))}
 	// A child refresh before the ancestor is finalized must confer no access.
-	require.NoError(t, r.syncInherited(ctx, child))
+	require.NoError(t, r.syncInherited(ctx, "child"))
 	var pending rbacv1.ClusterRoleBinding
 	require.True(t, apierrors.IsNotFound(child.Get(ctx, ctrlruntimeclient.ObjectKey{Name: InheritedOwnersBinding}, &pending)))
 	reconcileUntilStable(t, r, org, "org", "owner", 2)
-	// The child workspace is scheduled after the owner's assignment has reconciled.
-	require.NoError(t, org.Create(ctx, &kcptenancyv1alpha1.Workspace{ObjectMeta: metav1.ObjectMeta{Name: "child"}, Spec: kcptenancyv1alpha1.WorkspaceSpec{Cluster: "child"}}))
+	// The child account appears after the owner's assignment has reconciled:
+	// its own refresh brings the inherited owners.
+	accounts.workspaces = append(accounts.workspaces, child)
 	controller := RoleAssignmentController{Reconciler: r}
 	require.NoError(t, controller.refresh(ctx, "child"))
 	var binding rbacv1.ClusterRoleBinding
@@ -141,13 +140,13 @@ func TestChildAssignmentManagesNamedAccountInParent(t *testing.T) {
 			info.Spec.ParentAccount = &pmcorev1alpha1.AccountLocation{GeneratedClusterId: "org"}
 			child := fake.NewClientBuilder().WithScheme(s).WithObjects(g, info).WithStatusSubresource(g).Build()
 			parent := fake.NewClientBuilder().WithScheme(s).WithObjects(accountInfo()).Build()
-			r := &Reconciler{Backend: "rbac", ClientFor: func(name string) (ctrlruntimeclient.Client, error) {
+			r := &Reconciler{Backend: "rbac", Accounts: &aggregate{[]ctrlruntimeclient.Client{child, parent}}, Workspaces: AllFrom(func(name string) (ctrlruntimeclient.Client, error) {
 				if name == "org" {
 					return parent, nil
 				}
 				require.Equal(t, "team", name)
 				return child, nil
-			}}
+			})}
 			reconcileUntilStable(t, r, child, "team", g.Name, 3)
 			var binding rbacv1.ClusterRoleBinding
 			key := ctrlruntimeclient.ObjectKey{Name: "authz-poc-" + string(g.UID)}
@@ -177,7 +176,7 @@ func TestPermissionsRefreshWithholdsVerbAndRecovers(t *testing.T) {
 	group := "fixture.example"
 	p := permissions("p", group, map[string]pmprovidersv1alpha1.ResourcePermissions{"item." + group: {DefaultPermissions: pmprovidersv1alpha1.DefaultPermissions{Patch: "member or owner"}}})
 	c := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(g).WithObjects(g, accountInfo(), binding(group, group, "cluster", bound(group, "items")), resourceSchema(group, "items", "item"), p).Build()
-	r := &Reconciler{Backend: "rbac", ClientFor: func(string) (ctrlruntimeclient.Client, error) { return c, nil }}
+	r := &Reconciler{Backend: "rbac", Workspaces: AllFrom(func(string) (ctrlruntimeclient.Client, error) { return c, nil })}
 	controller := RoleAssignmentController{Reconciler: r}
 	require.NoError(t, controller.refresh(ctx, "cluster"))
 	require.NoError(t, controller.refresh(ctx, "cluster"))
@@ -206,10 +205,10 @@ func TestReconcileDeletedWithoutFinalizerIsIgnored(t *testing.T) {
 	g.Finalizers = []string{"other"}
 	g.DeletionTimestamp = &metav1.Time{Time: time.Now()}
 	c := fake.NewClientBuilder().WithScheme(s).WithObjects(g).Build()
-	r := &Reconciler{Backend: "rbac", ClientFor: func(string) (ctrlruntimeclient.Client, error) {
+	r := &Reconciler{Backend: "rbac", Workspaces: AllFrom(func(string) (ctrlruntimeclient.Client, error) {
 		t.Fatal("projected an assignment this controller never owned")
 		return nil, nil
-	}}
+	})}
 	require.NoError(t, r.Reconcile(t.Context(), c, "account-cluster", g))
 }
 
@@ -237,7 +236,7 @@ func TestReconcileFGAProjectsIntoOrgStore(t *testing.T) {
 	g := newRoleAssignment("g", "alice@example.com", pmauthorizationv1alpha1.RoleAssignmentRoleOwner)
 	c := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(g).WithObjects(g, fgaAccountInfo("store-acme")).Build()
 	m := newRecordingOrgStore()
-	r := &Reconciler{Backend: "openfga", FGA: &FGA{Client: m}, ClientFor: func(string) (ctrlruntimeclient.Client, error) { return c, nil }}
+	r := &Reconciler{Backend: "openfga", FGA: &FGA{Client: m}, Workspaces: AllFrom(func(string) (ctrlruntimeclient.Client, error) { return c, nil })}
 	reconcileUntilStable(t, r, c, "team-a-cluster", "g", 3)
 	require.NoError(t, c.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "g"}, g))
 	require.True(t, meta.IsStatusConditionTrue(g.Status.Conditions, "Reconciled"))
@@ -261,7 +260,7 @@ func TestReconcileFGAKeepsSharedAssignment(t *testing.T) {
 	second := newRoleAssignment("second", "alice@example.com", pmauthorizationv1alpha1.RoleAssignmentRoleMember)
 	c := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(first, second).WithObjects(first, second, fgaAccountInfo("store-acme")).Build()
 	m := newRecordingOrgStore()
-	r := &Reconciler{Backend: "openfga", FGA: &FGA{Client: m}, ClientFor: func(string) (ctrlruntimeclient.Client, error) { return c, nil }}
+	r := &Reconciler{Backend: "openfga", FGA: &FGA{Client: m}, Workspaces: AllFrom(func(string) (ctrlruntimeclient.Client, error) { return c, nil })}
 	reconcileUntilStable(t, r, c, "team-a-cluster", "first", 3)
 	reconcileUntilStable(t, r, c, "team-a-cluster", "second", 3)
 
@@ -280,7 +279,7 @@ func TestReconcileFGAWaitsForTheStore(t *testing.T) {
 	g := newRoleAssignment("g", "alice@example.com", pmauthorizationv1alpha1.RoleAssignmentRoleMember)
 	c := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(g).WithObjects(g, fgaAccountInfo("")).Build()
 	m := newRecordingOrgStore()
-	r := &Reconciler{Backend: "openfga", FGA: &FGA{Client: m}, ClientFor: func(string) (ctrlruntimeclient.Client, error) { return c, nil }}
+	r := &Reconciler{Backend: "openfga", FGA: &FGA{Client: m}, Workspaces: AllFrom(func(string) (ctrlruntimeclient.Client, error) { return c, nil })}
 	require.NoError(t, r.Reconcile(ctx, c, "team-a-cluster", g)) // finalizer
 	require.NoError(t, c.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "g"}, g))
 	require.ErrorIs(t, r.Reconcile(ctx, c, "team-a-cluster", g), ErrStorePending)
@@ -299,10 +298,38 @@ func TestReconcileFGAReleasesWithoutAccountInfo(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(g).WithObjects(g).Build()
 	require.NoError(t, c.Delete(ctx, g))
 	m := newRecordingOrgStore()
-	r := &Reconciler{Backend: "openfga", FGA: &FGA{Client: m}, ClientFor: func(string) (ctrlruntimeclient.Client, error) { return c, nil }}
+	r := &Reconciler{Backend: "openfga", FGA: &FGA{Client: m}, Workspaces: AllFrom(func(string) (ctrlruntimeclient.Client, error) { return c, nil })}
 	reconcileUntilStable(t, r, c, "team-a-cluster", "g", 2)
 	require.True(t, apierrors.IsNotFound(c.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "g"}, g)))
 	require.Empty(t, m.requests)
+}
+
+// During teardown the core export can stop reaching the workspace before the
+// assignment is released. A revocation must not get stuck on it; a grant waits.
+func TestReconcileWithoutCoreAccess(t *testing.T) {
+	for _, deleting := range []bool{true, false} {
+		t.Run(fmt.Sprintf("deleting=%v", deleting), func(t *testing.T) {
+			ctx := t.Context()
+			s := testScheme(t)
+			g := newRoleAssignment("g", "alice", member)
+			g.Finalizers = []string{pmauthorizationv1alpha1.RoleAssignmentFinalizer}
+			c := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(g).WithObjects(g).Build()
+			if deleting {
+				require.NoError(t, c.Delete(ctx, g))
+			}
+			require.NoError(t, c.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "g"}, g))
+			workspaces := AllFrom(func(string) (ctrlruntimeclient.Client, error) { return c, nil })
+			workspaces.Core = reach(nil)
+			r := &Reconciler{Backend: "rbac", Workspaces: workspaces}
+			err := r.Reconcile(ctx, c, "team", g)
+			if !deleting {
+				require.ErrorIs(t, err, multicluster.ErrClusterNotFound)
+				return
+			}
+			require.NoError(t, err)
+			require.True(t, apierrors.IsNotFound(c.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "g"}, g)), "the revoked assignment is released")
+		})
+	}
 }
 
 // An assignment outside an account workspace (e.g. in root:orgs) is never projected.
@@ -315,7 +342,7 @@ func TestReconcileRequiresAccountWorkspace(t *testing.T) {
 			c := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(g).WithObjects(g).Build()
 			target := fake.NewClientBuilder().WithScheme(s).Build()
 			m := newRecordingOrgStore()
-			r := &Reconciler{Backend: backend, FGA: &FGA{Client: m}, ClientFor: func(string) (ctrlruntimeclient.Client, error) { return target, nil }}
+			r := &Reconciler{Backend: backend, FGA: &FGA{Client: m}, Workspaces: AllFrom(func(string) (ctrlruntimeclient.Client, error) { return target, nil })}
 			require.NoError(t, r.Reconcile(ctx, c, "orgs-cluster", g)) // finalizer
 			require.NoError(t, c.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "g"}, g))
 			require.Error(t, r.Reconcile(ctx, c, "orgs-cluster", g))
@@ -334,35 +361,62 @@ func TestReconcileRequiresAccountWorkspace(t *testing.T) {
 	}
 }
 
-type policyListErrorClient struct {
-	ctrlruntimeclient.Client
-	listErr error
+// Policies are listed wherever the system export is bound and each is written
+// back through its own workspace.
+func TestReconcilePoliciesUsesEachPolicysWorkspace(t *testing.T) {
+	s := testScheme(t)
+	policy := func(cluster string) *pmcorev1alpha1.APIExportPolicy { //nolint:staticcheck // RBAC binding experiment uses the compatibility API when OpenFGA is disabled.
+		return &pmcorev1alpha1.APIExportPolicy{ //nolint:staticcheck // RBAC binding experiment uses the compatibility API when OpenFGA is disabled.
+			ObjectMeta: metav1.ObjectMeta{Name: "provider", UID: types.UID("policy-" + cluster), Annotations: map[string]string{"kcp.io/cluster": cluster}},
+			Spec:       pmcorev1alpha1.APIExportPolicySpec{APIExportRef: pmcorev1alpha1.APIExportRef{ClusterPath: "provider", Name: "export"}, AllowPathExpressions: []string{":root:orgs:*"}},
+		}
+	}
+	workspace := func(cluster string) ctrlruntimeclient.Client {
+		p := policy(cluster)
+		return fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(p).WithObjects(p).Build()
+	}
+	orgs, other := workspace("orgs"), workspace("other")
+	provider := fake.NewClientBuilder().WithScheme(s).Build()
+	account := &pmcorev1alpha1.AccountInfo{ObjectMeta: metav1.ObjectMeta{Name: "a"}, Spec: pmcorev1alpha1.AccountInfoSpec{Account: pmcorev1alpha1.AccountLocation{Path: "root:orgs:a", GeneratedClusterId: "c-a"}}}
+	r := Reconciler{
+		Backend:  "rbac",
+		Accounts: fake.NewClientBuilder().WithScheme(s).WithObjects(account).Build(),
+		Policies: &aggregate{[]ctrlruntimeclient.Client{orgs, other}},
+		Workspaces: Workspaces{
+			System:        reach(map[string]ctrlruntimeclient.Client{"orgs": orgs, "other": other}),
+			Authorization: reach(map[string]ctrlruntimeclient.Client{"provider": provider}),
+		},
+	}
+	for range 3 {
+		require.NoError(t, r.ReconcilePolicies(t.Context()))
+	}
+	for _, c := range []ctrlruntimeclient.Client{orgs, other} {
+		var p pmcorev1alpha1.APIExportPolicy //nolint:staticcheck // RBAC binding experiment uses the compatibility API when OpenFGA is disabled.
+		require.NoError(t, c.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "provider"}, &p))
+		require.Contains(t, p.Finalizers, policyFinalizer)
+		require.True(t, meta.IsStatusConditionTrue(p.Status.Conditions, "Reconciled"))
+	}
+	var roles rbacv1.ClusterRoleList
+	require.NoError(t, provider.List(t.Context(), &roles))
+	require.Len(t, roles.Items, 2, "one bind role per policy")
 }
 
-func (c policyListErrorClient) List(ctx context.Context, list ctrlruntimeclient.ObjectList, opts ...ctrlruntimeclient.ListOption) error {
-	if _, ok := list.(*pmcorev1alpha1.APIExportPolicyList); ok { //nolint:staticcheck // RBAC binding experiment uses the compatibility API when OpenFGA is disabled.
-		return c.listErr
-	}
-	return c.Client.List(ctx, list, opts...)
+type failingLister struct{ err error }
+
+func (l failingLister) List(context.Context, ctrlruntimeclient.ObjectList, ...ctrlruntimeclient.ListOption) error {
+	return l.err
 }
-func TestOptionalPolicyAPIMayBeAbsent(t *testing.T) {
+
+func TestReconcilePoliciesReportsListingFailures(t *testing.T) {
 	for _, test := range []struct {
-		name    string
-		err     error
-		wantErr bool
+		name string
+		r    Reconciler
 	}{
-		{"API not installed", &meta.NoKindMatchError{GroupKind: schema.GroupKind{Group: pmcorev1alpha1.GroupName, Kind: "APIExportPolicy"}}, false},
-		{"API failure", fmt.Errorf("API unavailable"), true},
+		{"listing fails", Reconciler{Policies: failingLister{fmt.Errorf("API unavailable")}}},
+		{"listing not configured", Reconciler{}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			s := runtime.NewScheme()
-			_ = pmcorev1alpha1.AddToScheme(s)
-			_ = pmauthorizationv1alpha1.AddToScheme(s)
-			c := policyListErrorClient{Client: fake.NewClientBuilder().WithScheme(s).Build(), listErr: test.err}
-			r := Reconciler{ClientFor: func(string) (ctrlruntimeclient.Client, error) { return c, nil }}
-			if err := r.Policies(context.Background(), "account-workspace"); (err != nil) != test.wantErr {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			require.Error(t, test.r.ReconcilePolicies(t.Context()))
 		})
 	}
 }

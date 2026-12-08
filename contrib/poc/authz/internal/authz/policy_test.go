@@ -136,12 +136,12 @@ func newPolicyFixture(t *testing.T, expressions []string, infos ...pmcorev1alpha
 	for i := range infos {
 		f.addAccount(infos[i])
 	}
-	f.r = Reconciler{Backend: "rbac", Accounts: f.accounts, ClientFor: func(name string) (ctrlruntimeclient.Client, error) {
+	f.r = Reconciler{Backend: "rbac", Accounts: f.accounts, Workspaces: Workspaces{Authorization: func(name string) (ctrlruntimeclient.Client, error) {
 		if name == "provider" {
 			return f.provider, nil
 		}
 		return nil, errors.New("unexpected workspace " + name)
-	}}
+	}}}
 	return f
 }
 
@@ -209,6 +209,21 @@ func TestPolicyProjectsSubtree(t *testing.T) {
 	}
 	if len(role.Rules) != 1 || !slices.Equal(role.Rules[0].Verbs, []string{"bind"}) || !slices.Equal(role.Rules[0].ResourceNames, []string{"export"}) || !slices.Equal(role.Rules[0].Resources, []string{"apiexports"}) {
 		t.Fatalf("role must allow only bind on the named export, got %+v", role.Rules)
+	}
+	// The authorization export claims only labelled RBAC objects.
+	var bindings rbacv1.ClusterRoleBindingList
+	if err := f.provider.List(context.Background(), &bindings); err != nil {
+		t.Fatal(err)
+	}
+	for _, labels := range append([]map[string]string{role.Labels}, func() (l []map[string]string) {
+		for _, b := range bindings.Items {
+			l = append(l, b.Labels)
+		}
+		return l
+	}()...) {
+		if labels[ManagedLabel] != "true" || labels[PolicyLabel] != "policy" {
+			t.Fatalf("projected object lacks the managed or policy label: %v", labels)
+		}
 	}
 
 	// A new account under the prefix becomes eligible without a spec change.

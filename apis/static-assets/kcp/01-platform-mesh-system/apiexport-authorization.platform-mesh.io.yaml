@@ -17,6 +17,22 @@ kind: APIExport
 metadata:
   name: authorization.platform-mesh.io
 spec:
+  # The projector writes role rules and bindings into every workspace that binds
+  # this export, through the export's virtual workspace instead of as kcp admin.
+  # Only objects carrying the managed label are visible and writable there.
+  permissionClaims:
+  - group: rbac.authorization.k8s.io
+    resource: clusterroles
+    verbs: [get, list, watch, create, update, patch, delete]
+    defaultSelector:
+      matchLabels:
+        authorization.platform-mesh.io/managed: "true"
+  - group: rbac.authorization.k8s.io
+    resource: clusterrolebindings
+    verbs: [get, list, watch, create, update, patch, delete]
+    defaultSelector:
+      matchLabels:
+        authorization.platform-mesh.io/managed: "true"
   resources:
   - group: authorization.platform-mesh.io
     name: roleassignments

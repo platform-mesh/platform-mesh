@@ -33,8 +33,12 @@ import (
 // workspace. Assignments for the same role share it.
 func RoleName(role string) string { return "platform-mesh:authz-poc:" + role }
 
-// ManagedByLabel marks the RBAC objects the projector owns.
-const ManagedByLabel = "authz.platform-mesh.io/managed-by"
+// ManagedLabel marks the RBAC objects the projector owns. The authorization
+// export claims ClusterRoles and ClusterRoleBindings with this label only: the
+// projector cannot see or write any other RBAC object.
+const ManagedLabel = "authorization.platform-mesh.io/managed"
+
+func managedLabels() map[string]string { return map[string]string{ManagedLabel: "true"} }
 
 // RBAC writes native permissions in the workspace addressed by Client.
 type RBAC struct{ Client ctrlruntimeclient.Client }
@@ -62,7 +66,7 @@ func (b *RBAC) ApplyRoleAssignment(ctx context.Context, g *pmauthorizationv1alph
 func (b *RBAC) EnsureRole(ctx context.Context, role string, catalog Catalog) error {
 	clusterRole := &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: RoleName(role)}}
 	_, err := controllerutil.CreateOrUpdate(ctx, b.Client, clusterRole, func() error {
-		clusterRole.Labels = map[string]string{ManagedByLabel: "authz-poc"}
+		clusterRole.Labels = managedLabels()
 		clusterRole.Rules = catalog.Rules[role]
 		return nil
 	})
@@ -71,7 +75,7 @@ func (b *RBAC) EnsureRole(ctx context.Context, role string, catalog Catalog) err
 
 func (b *RBAC) bind(ctx context.Context, binding *rbacv1.ClusterRoleBinding, role, user string) error {
 	_, err := controllerutil.CreateOrUpdate(ctx, b.Client, binding, func() error {
-		binding.Labels = map[string]string{ManagedByLabel: "authz-poc"}
+		binding.Labels = managedLabels()
 		binding.Subjects = []rbacv1.Subject{{Kind: "User", APIGroup: rbacv1.GroupName, Name: user}}
 		binding.RoleRef = rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: role}
 		return nil
@@ -103,7 +107,7 @@ func (b *RBAC) ApplyAccount(ctx context.Context, g *pmauthorizationv1alpha1.Role
 	}
 	role := &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: RoleName(g.Spec.RoleRef) + ":account:" + account}}
 	if _, err := controllerutil.CreateOrUpdate(ctx, b.Client, role, func() error {
-		role.Labels = map[string]string{ManagedByLabel: "authz-poc"}
+		role.Labels = managedLabels()
 		role.Rules = []rbacv1.PolicyRule{
 			{NonResourceURLs: []string{"/"}, Verbs: []string{"access"}},
 			{APIGroups: []string{"core.platform-mesh.io"}, Resources: []string{"accounts"}, ResourceNames: []string{account}, Verbs: accountVerbs[g.Spec.RoleRef]}}

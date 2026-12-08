@@ -17,6 +17,7 @@ limitations under the License.
 package authz
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -27,45 +28,64 @@ import (
 
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-
-	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 )
+
+// aggregate lists across workspaces, as an export's aggregate cache does.
+// Appending a workspace models the cache learning about it.
+type aggregate struct{ workspaces []ctrlruntimeclient.Client }
+
+func (a *aggregate) List(ctx context.Context, list ctrlruntimeclient.ObjectList, opts ...ctrlruntimeclient.ListOption) error {
+	var all []runtime.Object
+	for _, c := range a.workspaces {
+		l, ok := list.DeepCopyObject().(ctrlruntimeclient.ObjectList)
+		if !ok {
+			return fmt.Errorf("unexpected list %T", list)
+		}
+		if err := c.List(ctx, l, opts...); err != nil {
+			return err
+		}
+		items, err := meta.ExtractList(l)
+		if err != nil {
+			return err
+		}
+		all = append(all, items...)
+	}
+	return meta.SetList(list, all)
+}
+
+// accountWorkspace returns a workspace holding the AccountInfo of the account
+// in cluster, a child of parent unless parent is empty.
+func accountWorkspace(s *runtime.Scheme, cluster, parent string, objects ...ctrlruntimeclient.Object) ctrlruntimeclient.Client {
+	info := &pmcorev1alpha1.AccountInfo{ObjectMeta: metav1.ObjectMeta{Name: "account"}}
+	info.Spec.Account = pmcorev1alpha1.AccountLocation{Name: cluster, GeneratedClusterId: cluster}
+	if parent != "" {
+		info.Spec.ParentAccount = &pmcorev1alpha1.AccountLocation{GeneratedClusterId: parent}
+	}
+	objects = append(objects, info)
+	return fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&pmauthorizationv1alpha1.RoleAssignment{}).WithObjects(objects...).Build()
+}
 
 func TestDescendantsInheritOnlyFinalizedOwnerAssignments(t *testing.T) {
 	ctx := t.Context()
 	scheme := catalogScheme(t)
 	require.NoError(t, pmauthorizationv1alpha1.AddToScheme(scheme))
 	require.NoError(t, pmcorev1alpha1.AddToScheme(scheme))
-	require.NoError(t, kcptenancyv1alpha1.AddToScheme(scheme))
 	require.NoError(t, rbacv1.AddToScheme(scheme))
-	workspace := func(parent, child string, objects ...ctrlruntimeclient.Object) ctrlruntimeclient.Client {
-		info := &pmcorev1alpha1.AccountInfo{ObjectMeta: metav1.ObjectMeta{Name: "account"}}
-		if parent != "" {
-			info.Spec.ParentAccount = &pmcorev1alpha1.AccountLocation{GeneratedClusterId: parent}
-		}
-		objects = append(objects, info)
-		if child != "" {
-			meta := metav1.ObjectMeta{Name: child}
-			objects = append(objects, &pmcorev1alpha1.Account{ObjectMeta: meta}, &kcptenancyv1alpha1.Workspace{ObjectMeta: meta, Spec: kcptenancyv1alpha1.WorkspaceSpec{Cluster: child}})
-		}
-		return fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build()
-	}
 	alice := newRoleAssignment("alice", "alice", owner)
 	bob := newRoleAssignment("bob", "bob", member)
 	bob.Finalizers = []string{pmauthorizationv1alpha1.RoleAssignmentFinalizer}
-	org := workspace("", "payments", alice, bob)
-	payments := workspace("org", "sandbox")
-	sandbox := workspace("payments", "")
-	clients := map[string]ctrlruntimeclient.Client{"org": org, "payments": payments, "sandbox": sandbox}
-	r := Reconciler{ClientFor: func(name string) (ctrlruntimeclient.Client, error) {
-		if c := clients[name]; c != nil {
-			return c, nil
-		}
-		return nil, fmt.Errorf("unknown cluster %q", name)
-	}}
+	org := accountWorkspace(scheme, "org", "", alice, bob)
+	payments := accountWorkspace(scheme, "payments", "org")
+	sandbox := accountWorkspace(scheme, "sandbox", "payments")
+	r := Reconciler{
+		Workspaces: AllFrom(reach(map[string]ctrlruntimeclient.Client{"org": org, "payments": payments, "sandbox": sandbox})),
+		Accounts:   &aggregate{[]ctrlruntimeclient.Client{org, payments, sandbox}},
+	}
 	check := func(inherit bool) {
 		t.Helper()
 		require.NoError(t, r.SyncInheritance(ctx, "org"))
@@ -78,6 +98,7 @@ func TestDescendantsInheritOnlyFinalizedOwnerAssignments(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.Equal(t, RoleName(owner), binding.RoleRef.Name)
+			require.Equal(t, "true", binding.Labels[ManagedLabel])
 			require.Equal(t, []rbacv1.Subject{{Kind: "User", APIGroup: rbacv1.GroupName, Name: "alice"}}, binding.Subjects)
 		}
 	}
@@ -88,4 +109,31 @@ func TestDescendantsInheritOnlyFinalizedOwnerAssignments(t *testing.T) {
 	check(true)
 	require.NoError(t, org.Delete(ctx, alice))
 	check(false)
+}
+
+func TestChildClustersFromAccountInfos(t *testing.T) {
+	s := testScheme(t)
+	org := accountWorkspace(s, "org", "")
+	a := accountWorkspace(s, "a", "org")
+	b := accountWorkspace(s, "b", "org")
+	grandchild := accountWorkspace(s, "a-1", "a")
+	other := accountWorkspace(s, "other", "")
+	r := Reconciler{Accounts: &aggregate{[]ctrlruntimeclient.Client{org, b, a, grandchild, other}}}
+	for _, test := range []struct {
+		cluster string
+		want    []string
+	}{
+		{"org", []string{"a", "b"}},
+		{"a", []string{"a-1"}},
+		{"a-1", nil},
+		{"unknown", nil},
+	} {
+		t.Run(test.cluster, func(t *testing.T) {
+			got, err := r.childClusters(t.Context(), test.cluster)
+			require.NoError(t, err)
+			require.Equal(t, test.want, got)
+		})
+	}
+	_, err := (&Reconciler{}).childClusters(t.Context(), "org")
+	require.Error(t, err, "without an account listing descendants would be skipped silently")
 }

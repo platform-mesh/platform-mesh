@@ -17,6 +17,8 @@ limitations under the License.
 package authz
 
 import (
+	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -28,6 +30,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 
 	kcpapisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
 	kcpapisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
@@ -40,6 +43,17 @@ func catalogScheme(t *testing.T) *runtime.Scheme {
 	require.NoError(t, kcpapisv1alpha2.AddToScheme(s))
 	require.NoError(t, pmprovidersv1alpha1.AddToScheme(s))
 	return s
+}
+
+// reach serves the named workspaces, as an export's virtual workspace serves
+// the workspaces that bind it. Any other workspace is not reached.
+func reach(workspaces map[string]ctrlruntimeclient.Client) ClientFor {
+	return func(name string) (ctrlruntimeclient.Client, error) {
+		if c, ok := workspaces[name]; ok {
+			return c, nil
+		}
+		return nil, fmt.Errorf("cluster %s: %w", name, multicluster.ErrClusterNotFound)
+	}
 }
 
 func binding(name, export, exportCluster string, bound ...kcpapisv1alpha2.BoundAPIResource) *kcpapisv1alpha2.APIBinding {
@@ -102,16 +116,11 @@ func TestBuildCatalogFollowsBindingsAndProviderPermissions(t *testing.T) {
 			"roleassignment.authorization.platform-mesh.io": {DefaultPermissions: pmprovidersv1alpha1.DefaultPermissions{Get: "owner"}},
 		}),
 	).Build()
-	catalog, err := BuildCatalog(ctx, workspace, func(cluster string) (ctrlruntimeclient.Client, error) {
-		switch cluster {
-		case "provider-cluster":
-			return provider, nil
-		case "system-cluster":
-			return system, nil
-		}
-		t.Fatalf("read an export that needs no derivation: %s", cluster)
-		return nil, nil
-	})
+	// Any other workspace is an export that needs no derivation: reading it
+	// fails the catalog.
+	exports := map[string]ctrlruntimeclient.Client{"provider-cluster": provider, "system-cluster": system}
+	core := map[string]ctrlruntimeclient.Client{"account": workspace, "provider-cluster": provider, "system-cluster": system}
+	catalog, err := BuildCatalog(ctx, Workspaces{Core: reach(core), Providers: reach(exports)}, "account")
 	require.NoError(t, err)
 	member, owner := catalog.Rules["member"], catalog.Rules["owner"]
 	for _, test := range []struct {
@@ -161,12 +170,30 @@ func TestBuildCatalogWithoutProviderPermissionsUsesModelDefaults(t *testing.T) {
 		binding("httpbin", "orchestrate.platform-mesh.io", "provider-cluster", bound("orchestrate.platform-mesh.io", "httpbins")),
 	).Build()
 	provider := fake.NewClientBuilder().WithScheme(s).WithObjects(resourceSchema("orchestrate.platform-mesh.io", "httpbins", "httpbin")).Build()
-	catalog, err := BuildCatalog(t.Context(), workspace, func(string) (ctrlruntimeclient.Client, error) { return provider, nil })
-	require.NoError(t, err)
-	require.Empty(t, catalog.NotExpressible)
-	require.True(t, allows(catalog.Rules["member"], "orchestrate.platform-mesh.io", "httpbins", "delete"))
-	require.False(t, allows(catalog.Rules["member"], "orchestrate.platform-mesh.io", "httpbins", "create"))
-	require.True(t, allows(catalog.Rules["owner"], "orchestrate.platform-mesh.io", "httpbins", "create"))
+	core := reach(map[string]ctrlruntimeclient.Client{"account": workspace, "provider-cluster": provider})
+	for _, test := range []struct {
+		name      string
+		providers ClientFor
+		wantErr   bool
+	}{
+		{"no ProviderPermissions", reach(map[string]ctrlruntimeclient.Client{"provider-cluster": provider}), false},
+		// The provider workspace does not bind the providers export.
+		{"providers export not bound", reach(nil), false},
+		{"providers export failing", func(string) (ctrlruntimeclient.Client, error) { return nil, errors.New("unavailable") }, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			catalog, err := BuildCatalog(t.Context(), Workspaces{Core: core, Providers: test.providers}, "account")
+			if test.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Empty(t, catalog.NotExpressible)
+			require.True(t, allows(catalog.Rules["member"], "orchestrate.platform-mesh.io", "httpbins", "delete"))
+			require.False(t, allows(catalog.Rules["member"], "orchestrate.platform-mesh.io", "httpbins", "create"))
+			require.True(t, allows(catalog.Rules["owner"], "orchestrate.platform-mesh.io", "httpbins", "create"))
+		})
+	}
 }
 
 func TestRolesFor(t *testing.T) {
@@ -197,7 +224,7 @@ func TestSelfBoundExportUsesModelDefaults(t *testing.T) {
 		permissions("example", "example.io", map[string]pmprovidersv1alpha1.ResourcePermissions{
 			"widget.example.io": {DefaultPermissions: pmprovidersv1alpha1.DefaultPermissions{Create: "member"}},
 		})).Build()
-	catalog, err := BuildCatalog(t.Context(), ws, func(string) (ctrlruntimeclient.Client, error) { return ws, nil })
+	catalog, err := BuildCatalog(t.Context(), AllFrom(func(string) (ctrlruntimeclient.Client, error) { return ws, nil }), "provider")
 	require.NoError(t, err)
 	require.False(t, allows(catalog.Rules[member], "example.io", "widgets", "create"))
 }

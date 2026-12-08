@@ -35,5 +35,9 @@ def _projector(c, ctx):
     k8s_resource(c.name, resource_deps=ctx.deps, labels=[c.label])
 
 COMPONENTS = [
-    component(name="authz-controller", label="authz-poc", needs=["export-kcp-admin-kubeconfig"], runtime=_projector),
+    # The projector runs with the scoped kubeconfigs platform-mesh-operator writes
+    # for its provider connections (components/platformmesh/Tiltfile), ready
+    # with the PlatformMesh. The admin kubeconfig is exported for the host-side
+    # validation runner (authz-poc:fixtures, validate, experiment) only.
+    component(name="authz-controller", label="authz-poc", needs=["platformmesh"], alongside=["export-kcp-admin-kubeconfig"], runtime=_projector),
 ]

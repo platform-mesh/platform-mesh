@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	fga "github.com/openfga/api/proto/openfga/v1"
@@ -31,19 +32,58 @@ import (
 
 	"go.platform-mesh.io/platform-mesh/contrib/poc/authz/internal/authz"
 
+	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
+	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 	multi "sigs.k8s.io/multicluster-runtime/providers/multi"
 
 	"github.com/kcp-dev/multicluster-provider/apiexport"
 	pathaware "github.com/kcp-dev/multicluster-provider/path-aware"
 )
 
+// exportSource names an APIExport provider, its endpoint slice and the identity
+// it is reached with.
+type exportSource struct {
+	name, slice string
+	cfg         *rest.Config
+}
+
+// exportClients returns per-workspace clients through an APIExport provider.
+// Clients are uncached, so CreateOrUpdate never acts on a stale read, and
+// built once per workspace.
+func exportClients(ctx context.Context, provider *pathaware.Provider) authz.ClientFor {
+	var lock sync.Mutex
+	clients := map[string]ctrlruntimeclient.Client{}
+	return func(workspace string) (ctrlruntimeclient.Client, error) {
+		lock.Lock()
+		defer lock.Unlock()
+		if c, ok := clients[workspace]; ok {
+			return c, nil
+		}
+		cluster, err := provider.Get(ctx, multicluster.ClusterName(workspace))
+		if err != nil {
+			return nil, err
+		}
+		c, err := ctrlruntimeclient.New(cluster.GetConfig(), ctrlruntimeclient.Options{Scheme: scheme})
+		if err != nil {
+			return nil, err
+		}
+		clients[workspace] = c
+		return c, nil
+	}
+}
+
+func unavailable(export string) authz.ClientFor {
+	return func(string) (ctrlruntimeclient.Client, error) {
+		return nil, fmt.Errorf("%s is not served with this backend", export)
+	}
+}
+
 func init() {
-	var kubeconfig, backend, fgaAddr, objectType, healthAddr, exportWorkspace, endpointSlice string
-	var policyWorkspaces []string
+	var kubeconfig, readKubeconfig, backend, fgaAddr, objectType, healthAddr, exportWorkspace, endpointSlice string
 	var interval time.Duration
 	command := &cobra.Command{Use: "authz", Short: "Experimental RoleAssignment projector", RunE: func(cmd *cobra.Command, args []string) error {
 		if backend != "rbac" && backend != "openfga" {
@@ -74,38 +114,59 @@ func init() {
 			defer cancel()
 			_ = healthServer.Shutdown(shutdown)
 		}()
+		// Two scoped identities, no kcp admin: each reaches workspaces only
+		// through the virtual workspaces of the APIExports it was granted.
 		cfg, err := getKubeconfigFromPath(kubeconfig)
 		if err != nil {
 			return err
 		}
-		reconciler.ClientFor = func(workspace string) (ctrlruntimeclient.Client, error) {
-			return ctrlruntimeclient.New(authz.WorkspaceConfig(cfg, workspace), ctrlruntimeclient.Options{Scheme: scheme})
+		if readKubeconfig == "" {
+			return fmt.Errorf("--kcp-read-kubeconfig is required")
 		}
-		// Role assignments live in the workspaces they govern. Watch them across all
-		// workspaces that bind the authorization export, through its
-		// endpoint slice.
+		readCfg, err := getKubeconfigFromPath(readKubeconfig)
+		if err != nil {
+			return err
+		}
 		exportCfg := authz.WorkspaceConfig(cfg, exportWorkspace)
-		providers := multi.New(multi.Options{Separator: "/"})
-		controller := &authz.RoleAssignmentController{Reconciler: reconciler}
-		exports := map[string]string{"assignments": endpointSlice}
-		if backend == "rbac" {
-			exports["core"] = "core.platform-mesh.io"
-			exports["providers"] = "providers.platform-mesh.io"
+		readExportCfg := authz.WorkspaceConfig(readCfg, exportWorkspace)
+		exports := []exportSource{
+			// Role assignments live in the workspaces they govern; the export
+			// also claims the labelled RBAC the projection writes.
+			{"assignments", endpointSlice, exportCfg},
+			{"core", "core.platform-mesh.io", readExportCfg},
 		}
-		for name, slice := range exports {
-			provider, err := pathaware.New(exportCfg, slice, apiexport.Options{Scheme: scheme})
+		if backend == "rbac" {
+			exports = append(exports,
+				exportSource{"providers", "providers.platform-mesh.io", readExportCfg},
+				exportSource{"system", "system.platform-mesh.io", exportCfg})
+		}
+		providers := multi.New(multi.Options{Separator: "/"})
+		byName := map[string]*pathaware.Provider{}
+		for _, export := range exports {
+			provider, err := pathaware.New(export.cfg, export.slice, apiexport.Options{Scheme: scheme})
 			if err != nil {
-				return fmt.Errorf("creating %s APIExport provider: %w", name, err)
+				return fmt.Errorf("creating %s APIExport provider: %w", export.name, err)
 			}
-			if err := providers.AddProvider(name, provider); err != nil {
+			if err := providers.AddProvider(export.name, provider); err != nil {
 				return err
 			}
-			if name == "core" {
-				controller.Bindings = provider.Lister()
-				// The same cache lists AccountInfos, which expand wildcard
-				// APIExportPolicy expressions to accounts.
-				reconciler.Accounts = provider.Lister()
-			}
+			byName[export.name] = provider
+		}
+		reconciler.Workspaces = authz.Workspaces{
+			Authorization: exportClients(ctx, byName["assignments"]),
+			Core:          exportClients(ctx, byName["core"]),
+			Providers:     unavailable("providers.platform-mesh.io"),
+			System:        unavailable("system.platform-mesh.io"),
+		}
+		// AccountInfos expand wildcard APIExportPolicy expressions and find
+		// an account's children.
+		reconciler.Accounts = byName["core"].Lister()
+		controller := &authz.RoleAssignmentController{Reconciler: reconciler}
+		if backend == "rbac" {
+			reconciler.Workspaces.Providers = exportClients(ctx, byName["providers"])
+			reconciler.Workspaces.System = exportClients(ctx, byName["system"])
+			reconciler.Policies = byName["system"].Lister()
+			controller.Bindings = byName["core"].Lister()
 		}
 		mgr, err := mcmanager.New(exportCfg, providers, mcmanager.Options{Scheme: scheme, Metrics: metricsserver.Options{BindAddress: "0"}})
 		if err != nil {
@@ -121,19 +182,16 @@ func init() {
 			}
 		}()
 		health.SetReady(true)
-		// With OpenFGA, pm-openfga-operator projects APIExportPolicies.
-		if backend != "rbac" {
-			policyWorkspaces = nil
-		}
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
-			for _, workspace := range policyWorkspaces {
+			// With OpenFGA, pm-openfga-operator projects APIExportPolicies.
+			if backend == "rbac" {
 				attempt, cancel := context.WithTimeout(ctx, 5*time.Second)
-				err := reconciler.Policies(attempt, workspace)
+				err := reconciler.ReconcilePolicies(attempt)
 				cancel()
 				if err != nil {
-					slog.Error("APIExportPolicy reconciliation pending", "workspace", workspace, "error", err)
+					slog.Error("APIExportPolicy reconciliation pending", "error", err)
 				}
 			}
 			select {
@@ -150,11 +208,11 @@ func init() {
 	}}
 	f := command.Flags()
 	f.StringVar(&healthAddr, "health-probe-bind-address", ":8090", "health probe address")
-	f.StringVar(&kubeconfig, "kcp-kubeconfig", "", "administrator kcp kubeconfig")
+	f.StringVar(&kubeconfig, "kcp-kubeconfig", "", "scoped kcp kubeconfig with content access to the authorization and system APIExports")
+	f.StringVar(&readKubeconfig, "kcp-read-kubeconfig", "", "scoped kcp kubeconfig with read-only content access to the core and providers APIExports")
 	f.StringVar(&backend, "backend", "rbac", "rbac or openfga")
-	f.StringVar(&exportWorkspace, "export-workspace", "root:platform-mesh-system", "workspace holding the authorization.platform-mesh.io APIExportEndpointSlice")
+	f.StringVar(&exportWorkspace, "export-workspace", "root:platform-mesh-system", "workspace holding the APIExportEndpointSlices")
 	f.StringVar(&endpointSlice, "api-export-endpoint-slice-name", "authorization.platform-mesh.io", "APIExportEndpointSlice serving RoleAssignments")
-	f.StringSliceVar(&policyWorkspaces, "policy-workspace", nil, "workspaces polled for APIExportPolicies (rbac backend only)")
 	f.DurationVar(&interval, "poll-interval", time.Second, "APIExportPolicy reconciliation interval")
 	f.StringVar(&fgaAddr, "fga-target", "localhost:8081", "OpenFGA gRPC address, the server pm-openfga-operator manages")
 	f.StringVar(&objectType, "fga-object-type", authz.DefaultObjectType, "OpenFGA type of an account, as pm-openfga-operator's --fga-object-type")

@@ -30,54 +30,80 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
+
+	"github.com/kcp-dev/logicalcluster/v3"
 )
 
-// ClientFor returns an administrator client scoped to one logical workspace,
-// addressed by path or logical cluster name.
+// ClientFor returns a client for one logical workspace, addressed by path or
+// logical cluster name.
 type ClientFor func(string) (ctrlruntimeclient.Client, error)
+
+// Workspaces hands out per-workspace clients, one per APIExport virtual
+// workspace. The projector holds no kcp admin credentials: each client reaches
+// only what its export serves or claims in workspaces that bind it.
+type Workspaces struct {
+	// Authorization serves RoleAssignments and the export's claimed
+	// ClusterRoles and ClusterRoleBindings labelled ManagedLabel (read-write).
+	Authorization ClientFor
+	// System serves APIExportPolicies (read-write).
+	System ClientFor
+	// Core serves AccountInfos and its claimed APIBindings and
+	// APIResourceSchemas (read-only).
+	Core ClientFor
+	// Providers serves ProviderPermissions (read-only).
+	Providers ClientFor
+}
+
+// AllFrom returns Workspaces that serve every export with one ClientFor.
+func AllFrom(clientFor ClientFor) Workspaces {
+	return Workspaces{Authorization: clientFor, System: clientFor, Core: clientFor, Providers: clientFor}
+}
 
 var ErrPermissionNotExpressible = errors.New("permission not expressible")
 
-// AccountLister lists AccountInfos across all account workspaces. The core
-// export's aggregate cache satisfies it.
-type AccountLister interface {
+// Lister lists objects across all workspaces an export reaches. The aggregate
+// cache of an APIExport provider satisfies it.
+type Lister interface {
 	List(ctx context.Context, list ctrlruntimeclient.ObjectList, opts ...ctrlruntimeclient.ListOption) error
 }
 
 // Reconciler projects assignments into the selected backend. An assignment lives in the
 // account workspace it governs, so its logical cluster is the projection target.
 type Reconciler struct {
-	ClientFor ClientFor
-	Backend   string
-	FGA       *FGA
-	// Accounts enumerates the accounts a wildcard APIExportPolicy expression
-	// matches. Only the RBAC backend projects policies.
-	Accounts AccountLister
+	Workspaces Workspaces
+	Backend    string
+	FGA        *FGA
+	// Accounts lists AccountInfos of every account: it expands wildcard
+	// APIExportPolicy expressions and finds an account's children.
+	Accounts Lister
+	// Policies lists APIExportPolicies wherever the system export is bound.
+	// Only the RBAC backend projects policies.
+	Policies Lister
 }
 
-// Policies reconciles binding eligibility in one workspace. The PoC still
-// polls APIExportPolicy in configured workspaces; assignments are watched instead.
-func (r *Reconciler) Policies(ctx context.Context, workspace string) error {
-	c, err := r.ClientFor(workspace)
-	if err != nil {
-		return err
+// ReconcilePolicies reconciles binding eligibility for every APIExportPolicy.
+// Policies are still polled; assignments are watched instead.
+func (r *Reconciler) ReconcilePolicies(ctx context.Context) error {
+	if r.Policies == nil {
+		return fmt.Errorf("policy listing is not configured")
 	}
 	var policies pmcorev1alpha1.APIExportPolicyList //nolint:staticcheck // RBAC binding experiment uses the compatibility API when OpenFGA is disabled.
-	if err := c.List(ctx, &policies); err != nil {
-		// Policy intent is served by the system export, which is not bound in
-		// every workspace.
-		if meta.IsNoMatchError(err) {
-			return nil
-		}
+	if err := r.Policies.List(ctx, &policies); err != nil {
 		return err
 	}
 	var errs []error
 	for i := range policies.Items {
-		if err := r.Policy(ctx, c, &policies.Items[i]); err != nil {
-			policy := &policies.Items[i]
+		policy := &policies.Items[i]
+		c, err := r.Workspaces.System(logicalcluster.From(policy).String())
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if err := r.Policy(ctx, c, policy); err != nil {
 			before := policy.DeepCopy()
 			reason := "ProjectionFailed"
-			if strings.HasPrefix(err.Error(), "UnsupportedCapability") {
+			if errors.Is(err, ErrUnsupportedCapability) {
 				reason = "UnsupportedCapability"
 			}
 			meta.SetStatusCondition(&policy.Status.Conditions, metav1.Condition{Type: "Reconciled", Status: metav1.ConditionFalse, Reason: reason, Message: err.Error(), ObservedGeneration: policy.Generation})
@@ -85,7 +111,7 @@ func (r *Reconciler) Policies(ctx context.Context, workspace string) error {
 				errs = append(errs, statusErr)
 			}
 			if !errors.Is(err, ErrUnsupportedCapability) {
-				errs = append(errs, fmt.Errorf("policy %s: %w", policies.Items[i].Name, err))
+				errs = append(errs, fmt.Errorf("policy %s|%s: %w", logicalcluster.From(policy), policy.Name, err))
 			}
 		}
 	}
@@ -112,22 +138,27 @@ func (r *Reconciler) Reconcile(ctx context.Context, c ctrlruntimeclient.Client, 
 		g.Finalizers = append(g.Finalizers, pmauthorizationv1alpha1.RoleAssignmentFinalizer)
 		return c.Patch(ctx, g, ctrlruntimeclient.MergeFrom(before))
 	}
-	// c reaches the assignment through the authorization export's virtual workspace,
-	// which serves assignments only. AccountInfo and RBAC are read and written with
-	// the projector's own credentials.
-	target, err := r.ClientFor(cluster)
+	// c reaches the assignment through the controller's cache. RBAC is written
+	// through the authorization export, which claims labelled RBAC objects;
+	// AccountInfo is read through the core export.
+	target, err := r.Workspaces.Authorization(cluster)
 	if err != nil {
 		return r.status(ctx, c, g, "ProjectionFailed", "", err)
 	}
 	// Role assignments govern account workspaces only, recognised by their AccountInfo.
-	// An assignment being revoked may outlive it while the workspace is torn down.
+	// An assignment being revoked may outlive it while the workspace is torn down,
+	// also the workspace's core binding, which takes the AccountInfo out of reach.
 	var info pmcorev1alpha1.AccountInfo
 	hasInfo := true
-	if err := target.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "account"}, &info); err != nil {
-		if !apierrors.IsNotFound(err) {
+	core, err := r.Workspaces.Core(cluster)
+	if err == nil {
+		err = core.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "account"}, &info)
+	}
+	if err != nil {
+		if !apierrors.IsNotFound(err) && (!deleting || !errors.Is(err, multicluster.ErrClusterNotFound)) {
 			return err
 		}
-		hasInfo = false
+		hasInfo, err = false, nil
 	}
 	if !deleting && !hasInfo {
 		return r.status(ctx, c, g, "AccountInfoPending", "", fmt.Errorf("not an account workspace, or its AccountInfo is not created yet"))
@@ -184,7 +215,7 @@ func (r *Reconciler) projectRBAC(ctx context.Context, c, target ctrlruntimeclien
 		// The role rules come from the workspace's APIBindings and their
 		// ProviderPermissions, the inputs of the generated OpenFGA model.
 		var err error
-		if catalog, err = BuildCatalog(ctx, target, r.ClientFor); err != nil {
+		if catalog, err = BuildCatalog(ctx, r.Workspaces, cluster); err != nil {
 			return "", err
 		}
 	}
@@ -212,7 +243,7 @@ func (r *Reconciler) projectRBAC(ctx context.Context, c, target ctrlruntimeclien
 		}
 	}
 	if parent != "" {
-		parentClient, err := r.ClientFor(parent)
+		parentClient, err := r.Workspaces.Authorization(parent)
 		if err != nil {
 			return "", err
 		}

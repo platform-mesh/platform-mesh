@@ -32,6 +32,9 @@ if [[ ${3:-} == baseline ]]; then
   backend=baseline
 else
   [[ " $args " == *" --backend=$backend "* ]] || { echo "Projector disagrees with PlatformMesh toggles ($toggles)" >&2; exit 1; }
+  # The projector works through APIExport virtual workspaces only.
+  secrets=$(k get deploy authz-controller -o jsonpath='{.spec.template.spec.volumes[*].secret.secretName}')
+  [[ " $secrets " != *" kubeconfig-kcp-admin "* ]] || { echo 'Projector mounts the kcp admin kubeconfig' >&2; exit 1; }
   iam=$(k get deploy iam-service -o jsonpath='{.spec.template.spec.containers[0].args[*]}')
   [[ " $iam " == *" --access-backend=roleassignments "* ]]
 fi
@@ -39,6 +42,7 @@ out="$root/$backend"
 mkdir -p "$out"
 echo "$toggles" > "$out/feature-toggles.txt"
 echo "$args" > "$out/projector-args.txt"
+echo "${secrets:-}" > "$out/projector-secrets.txt"
 k get deployments -o 'custom-columns=NAME:.metadata.name,IMAGES:.spec.template.spec.containers[*].image' > "$out/components.txt"
 k get pods -o 'custom-columns=NAME:.metadata.name,IMAGE_IDS:.status.containerStatuses[*].imageID' > "$out/image-digests.txt"
 for shard in rootshard/root shard/triton; do

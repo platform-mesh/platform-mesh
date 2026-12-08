@@ -46,7 +46,9 @@ import (
 type RoleAssignmentController struct {
 	Manager    mcmanager.Manager
 	Reconciler *Reconciler
-	// Bindings lists APIBindings through the core export across shards in RBAC mode.
+	// Bindings lists APIBindings through the core export across shards in RBAC
+	// mode, where workspace inputs (APIBindings, AccountInfo, ProviderPermissions)
+	// are watched too.
 	Bindings mcpcache.Lister
 }
 
@@ -78,15 +80,21 @@ func (controller *RoleAssignmentController) SetupWithManager(mgr mcmanager.Manag
 
 // Refresh assignments and inherited-only access, including workspaces without a local assignment.
 func (controller *RoleAssignmentController) refresh(ctx context.Context, name string) error {
-	c, err := controller.Reconciler.ClientFor(name)
+	core, err := controller.Reconciler.Workspaces.Core(name)
 	if err != nil {
 		return err
 	}
 	var info pmcorev1alpha1.AccountInfo
-	if err := c.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "account"}, &info); err != nil {
+	if err := core.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "account"}, &info); err != nil {
 		return ctrlruntimeclient.IgnoreNotFound(err)
 	}
-	if err := controller.Reconciler.syncInherited(ctx, c); err != nil {
+	// Every account workspace binds the authorization export. Until the
+	// provider has engaged it, this fails and the request is retried.
+	c, err := controller.Reconciler.Workspaces.Authorization(name)
+	if err != nil {
+		return err
+	}
+	if err := controller.Reconciler.syncInherited(ctx, name); err != nil {
 		return err
 	}
 	var assignments pmauthorizationv1alpha1.RoleAssignmentList

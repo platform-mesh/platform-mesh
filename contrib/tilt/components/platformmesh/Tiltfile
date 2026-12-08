@@ -33,6 +33,38 @@ _DISABLE = {
 }
 
 
+# Scoped identities of the authorization projector (components/authz-poc). They
+# reach workspaces only through the virtual workspaces of the listed exports:
+# read-write for RoleAssignments, the export's claimed RBAC and APIExportPolicy;
+# read-only for core and providers, whose claims (workspaces, APIBindings,
+# secrets, ...) would be near admin with write access.
+_AUTHZ_CONNECTIONS = [
+    {
+        "path": "root:platform-mesh-system",
+        "secret": "authz-controller-kubeconfig",
+        "apiExportNames": ["authorization.platform-mesh.io", "system.platform-mesh.io"],
+        "adminAuth": False,
+    },
+    {
+        "path": "root:platform-mesh-system",
+        "secret": "authz-controller-read-kubeconfig",
+        "apiExportNames": ["core.platform-mesh.io", "providers.platform-mesh.io"],
+        "adminAuth": False,
+        "readOnly": True,
+    },
+]
+
+
+def _kcp_connections(spec, ctx):
+    kcp = spec.pop("kcp")
+    if not ctx.selected("httpbin"):
+        kcp = {}
+    if ctx.selected("authz-controller"):
+        kcp["extraProviderConnections"] = kcp.get("extraProviderConnections", []) + _AUTHZ_CONNECTIONS
+    if kcp:
+        spec["kcp"] = kcp
+
+
 def _deploy(c, ctx):
     toggles = ["feature-accounts-in-accounts"] + [
         toggle for backend, toggle in _DISABLE.items() if not ctx.selected(backend)
@@ -68,8 +100,8 @@ def _deploy(c, ctx):
     )
     objects = decode_yaml_stream(manifest)
     for o in objects:
-        if o["kind"] == "PlatformMesh" and not ctx.selected("httpbin"):
-            o["spec"].pop("kcp")
+        if o["kind"] == "PlatformMesh":
+            _kcp_connections(o["spec"], ctx)
         if o["kind"] == "ConfigMap" and ctx.selected("postgres"):
             profile = decode_yaml(o["data"]["profile.yaml"])
             values = profile_values("infra", TEMPLATE_VARS)

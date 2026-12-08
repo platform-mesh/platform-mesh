@@ -170,7 +170,9 @@ func (r *Reconciler) Policy(ctx context.Context, c ctrlruntimeclient.Client, p *
 	if err != nil {
 		return err
 	}
-	provider, err := r.ClientFor(p.Spec.APIExportRef.ClusterPath)
+	// The authorization export reaches the provider workspace because the
+	// provider WorkspaceType binds it; its claims cover the labelled RBAC.
+	provider, err := r.Workspaces.Authorization(p.Spec.APIExportRef.ClusterPath)
 	if err != nil {
 		return err
 	}
@@ -207,7 +209,8 @@ func bucket(cluster string) string {
 // bindings are removed only with prune.
 func syncBindings(ctx context.Context, provider ctrlruntimeclient.Client, p *pmcorev1alpha1.APIExportPolicy, desired []string, prune bool) error { //nolint:staticcheck // RBAC binding experiment uses the compatibility API when OpenFGA is disabled.
 	name := policyObjectName(p)
-	labels := map[string]string{ManagedByLabel: "authz-poc", PolicyLabel: string(p.UID)}
+	labels := managedLabels()
+	labels[PolicyLabel] = string(p.UID)
 	role := &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: name}}
 	if _, err := controllerutil.CreateOrUpdate(ctx, provider, role, func() error {
 		role.Labels = labels
@@ -260,7 +263,7 @@ func syncBindings(ctx context.Context, provider ctrlruntimeclient.Client, p *pmc
 // removeProjection deletes everything projected from the policy, found by its
 // label rather than through the accounts it matched: those may be gone.
 func (r *Reconciler) removeProjection(ctx context.Context, p *pmcorev1alpha1.APIExportPolicy) error { //nolint:staticcheck // RBAC binding experiment uses the compatibility API when OpenFGA is disabled.
-	provider, err := r.ClientFor(p.Spec.APIExportRef.ClusterPath)
+	provider, err := r.Workspaces.Authorization(p.Spec.APIExportRef.ClusterPath)
 	if err != nil {
 		return err
 	}

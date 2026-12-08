@@ -18,6 +18,7 @@ package authz
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -30,6 +31,7 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 
 	"github.com/kcp-dev/logicalcluster/v3"
 	kcpapisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
@@ -118,8 +120,15 @@ func rolesFor(expression string) ([]string, bool) {
 // pm-openfga-operator generates the OpenFGA model from: the core module, every
 // APIBinding of the workspace, and the ProviderPermissions next to the bound
 // APIExport. Provider resource names come from the binding.
-func BuildCatalog(ctx context.Context, workspace ctrlruntimeclient.Client, clientFor ClientFor) (Catalog, error) {
+//
+// APIBindings and APIResourceSchemas are read through the core export's claims,
+// ProviderPermissions through the providers export.
+func BuildCatalog(ctx context.Context, workspaces Workspaces, cluster string) (Catalog, error) {
 	catalog := Catalog{Rules: coreRules()}
+	workspace, err := workspaces.Core(cluster)
+	if err != nil {
+		return Catalog{}, err
+	}
 	var bindings kcpapisv1alpha2.APIBindingList
 	if err := workspace.List(ctx, &bindings); err != nil {
 		return Catalog{}, fmt.Errorf("listing APIBindings: %w", err)
@@ -131,13 +140,13 @@ func BuildCatalog(ctx context.Context, workspace ctrlruntimeclient.Client, clien
 		if export == nil || slices.Contains(internalExports, export.Name) || strings.HasSuffix(export.Name, "kcp.io") || len(b.Status.BoundResources) == 0 {
 			continue
 		}
-		provider, err := clientFor(b.Status.APIExportClusterName)
+		provider, err := workspaces.Core(b.Status.APIExportClusterName)
 		if err != nil {
 			return Catalog{}, err
 		}
 		var permissions *pmprovidersv1alpha1.ProviderPermissions
 		if export.Name != pmauthorizationv1alpha1.GroupName && b.Status.APIExportClusterName != logicalcluster.From(b).String() {
-			permissions, err = providerPermissions(ctx, provider, export.Name)
+			permissions, err = providerPermissions(ctx, workspaces.Providers, b.Status.APIExportClusterName, export.Name)
 			if err != nil {
 				return Catalog{}, err
 			}
@@ -196,8 +205,16 @@ func BuildCatalog(ctx context.Context, workspace ctrlruntimeclient.Client, clien
 }
 
 // providerPermissions returns the ProviderPermissions of an APIExport, or nil.
-// A workspace without the providers API has none.
-func providerPermissions(ctx context.Context, provider ctrlruntimeclient.Client, export string) (*pmprovidersv1alpha1.ProviderPermissions, error) {
+// A workspace without the providers API, which the providers export does not
+// reach, has none.
+func providerPermissions(ctx context.Context, providers ClientFor, cluster, export string) (*pmprovidersv1alpha1.ProviderPermissions, error) {
+	provider, err := providers(cluster)
+	if errors.Is(err, multicluster.ErrClusterNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
 	var list pmprovidersv1alpha1.ProviderPermissionsList
 	if err := provider.List(ctx, &list); err != nil {
 		if meta.IsNoMatchError(err) {

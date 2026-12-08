@@ -31,15 +31,23 @@ spec:
         - name: projector
           args:
             - authz
-            - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
-            # Watch RoleAssignments through the authorization.platform-mesh.io export;
-            # only APIExportPolicies are still polled.
-            - --policy-workspace=root:orgs
+            # No kcp admin: two scoped identities that reach workspaces only
+            # through the virtual workspaces of their APIExports.
+            - --kcp-kubeconfig=/kcp/rw/kubeconfig
+            - --kcp-read-kubeconfig=/kcp/ro/kubeconfig
           volumeMounts:
-            - name: api-kubeconfig
-              mountPath: /api-kubeconfig
+            - name: kcp-rw
+              mountPath: /kcp/rw
+              readOnly: true
+            - name: kcp-ro
+              mountPath: /kcp/ro
               readOnly: true
       volumes:
-        - name: api-kubeconfig
+        # authorization.platform-mesh.io and system.platform-mesh.io, read-write.
+        - name: kcp-rw
           secret:
-            secretName: kubeconfig-kcp-admin
+            secretName: authz-controller-kubeconfig
+        # core.platform-mesh.io and providers.platform-mesh.io, read-only.
+        - name: kcp-ro
+          secret:
+            secretName: authz-controller-read-kubeconfig

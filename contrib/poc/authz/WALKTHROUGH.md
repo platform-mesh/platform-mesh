@@ -68,6 +68,26 @@ In RBAC mode the experiment accepts the two forms OpenFGA accepts: an exact acco
 
 For example, once `payments` binds a Widgets API, the default rules let Alice create widgets and let Bob update existing ones. A provider can set `create: member` so Bob can create widgets too. RBAC can apply direct role expressions and provider-defined verbs. It withholds verbs it cannot translate and reports `PermissionNotExpressible`. Self-bound exports use model defaults.
 
+### Running without kcp admin
+
+The projector holds no kcp admin credentials. It reaches workspaces only through APIExport virtual workspaces, with two identities that platform-mesh-operator issues as scoped provider connections ([Tilt](../../tilt/components/platformmesh/Tiltfile)):
+
+| Identity                           | Exports, access                                                         | Used for                                                                   |
+| ---------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `authz-controller-kubeconfig`      | `authorization.platform-mesh.io`, `system.platform-mesh.io`; read-write | RoleAssignments, all projected RBAC, APIExportPolicy finalizer and status. |
+| `authz-controller-read-kubeconfig` | `core.platform-mesh.io`, `providers.platform-mesh.io`; read-only        | AccountInfo, APIBindings, APIResourceSchemas, ProviderPermissions.         |
+
+The authorization export claims `clusterroles` and `clusterrolebindings` with the selector `authorization.platform-mesh.io/managed: "true"`. Every projected object carries that label. Through the virtual workspace the projector sees and changes only labelled RBAC objects; kcp adds the label to what it creates. The `workspace-admin` binding and other RBAC of a workspace stay out of its reach. Account and org workspaces bind the export by default, and so do provider workspaces now, for the APIExportPolicy projection. Children are found from the AccountInfo cache instead of Account and Workspace reads, which the projector has no access to. [Clients](cmd/authz.go) · [Claims](../../../apis/static-assets/kcp/01-platform-mesh-system/apiexport-authorization.platform-mesh.io.yaml)
+
+Known limits:
+
+- Writes through a virtual workspace carry a `system:kcp:admin` warrant, so RBAC escalation checks do not limit the projector. It can bind any role, `cluster-admin` included, in a labelled binding in every workspace that binds the export. The limit is what the export claims and who has `apiexports/content` on it.
+- Claims belong to the export, not to one consumer. Every identity with content access to the authorization export, iam-service today, has the same RBAC write access.
+- kcp accepts default-binding claims only when the binding is created. Workspaces that existed before the claims need their bindings patched, or `defaultAPIBindingLifecycle: Maintain` on the WorkspaceType.
+- The read-write identity has full content access to the `system` export, more than the APIExportPolicy finalizer and status writes need.
+- Scoped tokens are valid for 7 days and the operator renews them in the Secret. The projector reads them at start and needs a restart after renewal, as iam-service does.
+- The connections live in Tilt for the spike. Once the controller leaves `contrib/` they belong in `DefaultProviderConnections` (platform-mesh-operator).
+
 ## 6. Where is the code?
 
 | Code                                                                                                                            | What to look for                                                |
