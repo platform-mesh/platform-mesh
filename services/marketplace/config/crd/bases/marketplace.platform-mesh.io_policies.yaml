@@ -1,0 +1,118 @@
+# Copyright The Platform Mesh Authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.21.0
+  name: policies.marketplace.platform-mesh.io
+spec:
+  group: marketplace.platform-mesh.io
+  names:
+    kind: Policy
+    listKind: PolicyList
+    plural: policies
+    singular: policy
+  scope: Cluster
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: Policy lets an org admin allow the workspaces of the org to use
+          APIExports of providers.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: PolicySpec says which workspaces may do what with which APIExports.
+            properties:
+              rules:
+                description: Rules say what the subjects may do. As in RBAC, a rule
+                  only allows.
+                items:
+                  description: Rule allows a set of verbs on a set of APIExports.
+                  properties:
+                    exports:
+                      items:
+                        description: ExportReference names an APIExport.
+                        properties:
+                          cluster:
+                            description: Cluster is the logical cluster ID of the
+                              workspace that holds the APIExport.
+                            pattern: ^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$
+                            type: string
+                          name:
+                            description: Name is the metadata.name of the APIExport.
+                            minLength: 1
+                            type: string
+                        required:
+                        - cluster
+                        - name
+                        type: object
+                      minItems: 1
+                      type: array
+                    verbs:
+                      items:
+                        description: Verb is an action on an APIExport.
+                        enum:
+                        - bind
+                        type: string
+                      minItems: 1
+                      type: array
+                      x-kubernetes-list-type: set
+                  required:
+                  - exports
+                  - verbs
+                  type: object
+                minItems: 1
+                type: array
+              subjects:
+                description: Subjects are the workspaces the policy applies to.
+                items:
+                  description: Subject names workspaces.
+                  properties:
+                    path:
+                      description: |-
+                        Path is the path of a workspace, for example root:orgs:acme, and names that workspace.
+                        With :* at the end, root:orgs:acme:*, it also names every workspace under it.
+                      pattern: ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(:[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:\*)?$
+                      type: string
+                  required:
+                  - path
+                  type: object
+                minItems: 1
+                type: array
+            required:
+            - rules
+            - subjects
+            type: object
+        type: object
+    served: true
+    storage: true
