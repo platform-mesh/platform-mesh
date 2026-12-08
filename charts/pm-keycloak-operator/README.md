@@ -24,6 +24,7 @@ Manages the Keycloak identity provider of a Platform Mesh installation (keycloak
 | hostAliases.enabled | bool | `false` |  |
 | idp.additionalRedirectUrls | list | `[]` | Additional redirect URLs to allow for OAuth clients (e.g. for local development callbacks) |
 | idp.allowUnverifiedEmails | Development only | `false` | Allow login without email verification. Must be false in production. |
+| idp.defaultPasswordPermanent | Development only | `false` | Keep the default password: invited users are not asked to change it at first login and are active right away. Needs setDefaultPassword. Must be false in production. |
 | idp.registrationAllowed | Development only | `false` | Allow self-registration of new users via IDP. Must be false in production. |
 | idp.setDefaultPassword | Development only | `false` | Set a default password for new users. Must be false in production. |
 | idp.smtp.existingSecret.name | string | `""` | Name of a Secret with the SMTP user and password. The operator reads them as IDP_SMTP_USER and IDP_SMTP_PASSWORD. |
@@ -35,6 +36,7 @@ Manages the Keycloak identity provider of a Platform Mesh installation (keycloak
 | image.digest | string | `""` | The image digest (when set, overrides tag: registry/repository@digest) |
 | image.registry | string | `"ghcr.io"` | The image registry |
 | image.repository | string | `"platform-mesh/platform-mesh/pm-keycloak-operator"` | The image repository path (without registry) |
+| init.enabled | bool | `false` | Install what the component owns in kcp (its APIExports, schemas, bindings and webhooks in root:platform-mesh-system) in an init container running the image's `init` command, with the component's own kcp kubeconfig. Needs the platform-mesh-operator to run with `componentsInit`, which then leaves these objects to the component and makes that kubeconfig admin of the component's workspace only. The IdentityProviderConfiguration webhook is then registered when `webhooks.enabled` is true: this value, not the PlatformMesh feature toggle `feature-disable-idp-webhook`, switches it off |
 | initContainer | object | `{"clients":[{"name":"pm-keycloak-operator","secretRef":{"name":"pm-keycloak-operator-client-secret","namespace":"platform-mesh-system"}},{"name":"iam-service","secretRef":{"name":"iam-client-secret","namespace":"platform-mesh-system"}}],"enabled":true,"keycloakClientId":"admin-cli","keycloakUser":"keycloak-admin"}` | Init container configuration for bootstrapping Keycloak service account clients |
 | initContainer.clients | list | `[{"name":"pm-keycloak-operator","secretRef":{"name":"pm-keycloak-operator-client-secret","namespace":"platform-mesh-system"}},{"name":"iam-service","secretRef":{"name":"iam-client-secret","namespace":"platform-mesh-system"}}]` | Service account clients to create (beyond the default one from keycloak.client.secret) |
 | initContainer.enabled | bool | `true` | Enable the init container |

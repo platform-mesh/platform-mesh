@@ -233,7 +233,7 @@ Suites keep no copies of exports, schemas, bindings or workspace types.
   written by hand survive `task generate`.
 - Bindings are derived from the export they bind.
 - Workspace types come from the deployed kcp manifests under
-  `apis/static-assets/kcp`. References to exports and types a suite did not
+  `apis/static-assets/kcp`, composed without the optional components. References to exports and types a suite did not
   install are dropped, and a suite can add the default bindings it needs on
   top.
 

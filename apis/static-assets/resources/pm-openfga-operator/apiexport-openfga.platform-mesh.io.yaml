@@ -18,7 +18,7 @@ metadata:
   name: openfga.platform-mesh.io
 spec:
   permissionClaims:
-    # Copied from apis/static-assets/kcp/01-platform-mesh-system/apiexport-openfga.platform-mesh.io.yaml by hack/sync-export-claims.sh (task generate). Do not edit here.
+    # Copied from apis/static-assets/components/pm-openfga-operator/init/01-platform-mesh-system/apiexport-openfga.platform-mesh.io.yaml by hack/sync-export-claims.sh (task generate). Do not edit here.
     - group: tenancy.kcp.io
       identityHash: '{{ .apiExportRootTenancyKcpIoIdentityHash }}'
       resource: workspaces

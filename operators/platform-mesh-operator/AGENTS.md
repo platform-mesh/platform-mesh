@@ -17,7 +17,7 @@
 - `pkg/subroutines`: installation and bootstrap subroutines such as deployment, KCP setup, defaults, waiting, and provider secrets.
 - `pkg/kapply`, `pkg/merge`, `pkg/ocm`: supporting helpers for applying manifests, merging values, and OCM integration.
 - `config/`: operator deployment manifests, CRDs, RBAC, and local runtime config.
-- `apis/static-assets/k8s`, `apis/static-assets/kcp`, `apis/static-assets/features`: templated or curated installation assets applied by the operator. All three are embedded into the binary: an `embed.go` per directory exposes a `Resources` `embed.FS`, so a manifest change needs a rebuild. `gotemplates/` is embedded the same way through its single `gotemplates/embed.go`; the operator reads nothing from disk at runtime.
+- `apis/static-assets/k8s`, `apis/static-assets/kcp`, `apis/static-assets/components`, `apis/static-assets/features`: templated or curated installation assets applied by the operator (`components/<component>` holds what one component needs inside kcp; `kcp` the platform itself and `kcpmanifests.Tree`, which composes both). All are embedded into the binary: an `embed.go` per directory exposes a `Resources` `embed.FS`, so a manifest change needs a rebuild. `gotemplates/` is embedded the same way through its single `gotemplates/embed.go`; the operator reads nothing from disk at runtime.
 - `pkg/subroutines/testdata/default-profile.yaml`: the shipped profile the disabled-component tests render.
 - End-to-end scenarios are black-box tests in `tests/e2e/platform-mesh-operator` (repository root) against the Tilt cluster.
 
@@ -36,7 +36,7 @@ This operator is the bootstrap and installation orchestrator for Platform Mesh. 
 
 ### Domain model
 - `PlatformMesh` is the top-level installation contract. Its spec controls exposure, OCM references, KCP connections, provider secrets, extra workspaces, feature toggles, and values passed into deployed components.
-- Files under `apis/static-assets/k8s`, `apis/static-assets/kcp`, and `apis/static-assets/features` are not all “generated output”; many are maintained installation assets consumed by the operator at runtime.
+- Files under `apis/static-assets/k8s`, `apis/static-assets/kcp`, `apis/static-assets/components`, and `apis/static-assets/features` are not all “generated output”; many are maintained installation assets consumed by the operator at runtime.
 - Feature toggles and manifest selections are part of the product behavior, not just deployment details.
 
 ### Testing and local execution

@@ -81,7 +81,11 @@ type IgnoredResource struct {
 }
 
 type KcpSetupSubroutineConfig struct {
-	Enabled                       bool
+	Enabled bool
+	// ComponentsInit leaves the objects the components own in root:platform-mesh-system to the components (their
+	// init containers): the operator applies the workspaces and the wiring only and hands every component the
+	// kubeconfig of an identity that is admin of that workspace and of nothing else.
+	ComponentsInit                bool
 	DomainCertificateCASecretName string
 	DomainCertificateCASecretKey  string
 }
@@ -245,6 +249,7 @@ func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 		"A resource the operator will not apply, as path=<p>,group=<g>,version=<v>,kind=<k>,name=<n> (set at least one field; an unset field matches any value). Repeat the flag for more resources.")
 
 	fs.BoolVar(&c.Subroutines.KcpSetup.Enabled, "subroutines-kcp-setup-enabled", c.Subroutines.KcpSetup.Enabled, "Enable KCP setup subroutine")
+	fs.BoolVar(&c.Subroutines.KcpSetup.ComponentsInit, "subroutines-kcp-setup-components-init", c.Subroutines.KcpSetup.ComponentsInit, "Let the components install their own objects into kcp (their init containers): the operator then applies the workspaces and the wiring only and writes each component's <component>-kubeconfig Secret for a ServiceAccount <component>-operator that is admin of root:platform-mesh-system and of nothing else, instead of handing out kcp admin")
 	fs.StringVar(&c.Subroutines.KcpSetup.DomainCertificateCASecretName, "domain-certificate-ca-secret-name", c.Subroutines.KcpSetup.DomainCertificateCASecretName, "Domain certificate secret name")
 	fs.StringVar(&c.Subroutines.KcpSetup.DomainCertificateCASecretKey, "domain-certificate-ca-secret-key", c.Subroutines.KcpSetup.DomainCertificateCASecretKey, "Domain certificate secret key")
 

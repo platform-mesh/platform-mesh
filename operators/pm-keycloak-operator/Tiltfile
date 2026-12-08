@@ -21,9 +21,10 @@ COMPONENT = component(
     alongside=["platformmesh"],
     runtime=go_service(
         path="operators/pm-keycloak-operator",
-        # No SMTP on kind: invited users get the default password "password" (temporary,
-        # changed at first login) and may log in before verifying their e-mail.
-        overrides={"idp": {"setDefaultPassword": True, "allowUnverifiedEmails": True}},
+        # No SMTP on kind: invited users get the default password "password", keep it
+        # (no password change at first login, the account is active right away) and
+        # may log in before verifying their e-mail.
+        overrides={"idp": {"setDefaultPassword": True, "defaultPasswordPermanent": True, "allowUnverifiedEmails": True}},
         workloads=[
             "pm-keycloak-operator",
             "pm-keycloak-operator-initializer",

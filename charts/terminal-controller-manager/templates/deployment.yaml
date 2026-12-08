@@ -25,6 +25,10 @@ spec:
       {{- include "common.pod.securityContext" . | indent 6 }}
       terminationGracePeriodSeconds: {{ include "common.terminationGracePeriodSeconds" .}}
 {{ include "common.hostAliases" $ | nindent 6 }}
+      {{- if and .Values.init.enabled .Values.kcp.kubeconfigSecret }}
+      initContainers:
+      {{- include "common.initContainer" (dict "context" . "kubeconfig" "/kcp-kubeconfig/kubeconfig" "mounts" (list (dict "name" "kcp-kubeconfig" "mountPath" "/kcp-kubeconfig"))) | nindent 6 }}
+      {{- end }}
       containers:
       - {{- include "common.podBasics" . | indent 8 }}
         {{- include "common.container.securityContext" . | indent 8 }}

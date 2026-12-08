@@ -45,6 +45,8 @@ const FeatureDisableKeycloak = "feature-disable-keycloak"
 
 const FeatureDisableOpenFGA = "feature-disable-openfga"
 
+const FeatureEnableTerminalControllerManager = "feature-enable-terminal-controller-manager"
+
 // FeatureToggleConflicts lists field paths below the services that must
 // be off when a feature toggle is set.
 // When a listed disable toggle is set, explicitly enabled flags stop reconciliation.
@@ -71,6 +73,10 @@ var FeatureToggleConflicts = map[string][][]string{
 }
 
 const OpenfgaAuthzWebhookKubeconfigSecret = "pm-openfga-authz-webhook-kubeconfig"
+
+// AccessVWKubeconfigSecret is the scoped, read-only kubeconfig of the access
+// virtual workspace; the access-virtual-workspace chart mounts it (openfga.kubeconfigSecret).
+const AccessVWKubeconfigSecret = "access-virtual-workspace-kubeconfig"
 
 var DefaultProviderConnections = []pmcorev1alpha1.ProviderConnection{
 	{
@@ -102,6 +108,23 @@ var DefaultProviderConnections = []pmcorev1alpha1.ProviderConnection{
 	{
 		RawPath:   ptr.To("/services/marketplace"),
 		Secret:    "virtual-workspace-clusteraccess-kubeconfig",
+		AdminAuth: ptr.To(true),
+	},
+	{
+		// What the access virtual workspace reads kcp with (provider openfga):
+		// LogicalClusters, Workspaces, Accounts and Stores, through the virtual
+		// workspaces of the two exports, and nothing it could write.
+		Path:           "root:platform-mesh-system",
+		Secret:         AccessVWKubeconfigSecret,
+		APIExportNames: []string{"core.platform-mesh.io", "openfga.platform-mesh.io"},
+		AdminAuth:      ptr.To(false),
+		ReadOnly:       true,
+	},
+	{
+		// The access virtual workspace as the GraphQL gateway reaches it: the
+		// ClusterAccess "access" of the access-virtual-workspace chart.
+		RawPath:   ptr.To("/services/access"),
+		Secret:    "access-virtual-workspace-clusteraccess-kubeconfig",
 		AdminAuth: ptr.To(true),
 	},
 	{

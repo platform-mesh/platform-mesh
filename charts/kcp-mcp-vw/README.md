@@ -19,7 +19,7 @@ RootShard and FrontProxy must exist, and the front-proxy needs an
 workspace service.
 
 The server scopes each MCP session to the workspaces the caller can access,
-resolved through the access virtual workspace (`kcp-access-vw` chart) at
+resolved through the access virtual workspace (`access-virtual-workspace` chart) at
 `--access-url`, and performs all resource operations via impersonation, so
 kcp authorizes every request as the caller. The
 `mcp-virtual-workspace-impersonator` ClusterRole from the upstream
@@ -40,13 +40,13 @@ front-proxy does not allow — route them to the service directly.
 ## Installing on top of Platform Mesh
 
 The chart is not part of the Platform Mesh default profile; it is an optional
-add-on for a running installation, alongside `kcp-access-vw`:
+add-on for a running installation, alongside `access-virtual-workspace`:
 
 ```sh
 helm install kcp-mcp-vw oci://ghcr.io/platform-mesh/helm-charts/kcp-mcp-vw \
   -n platform-mesh-system \
-  --set external.hostname=kcp.api.portal.localhost \
-  --set external.port=8443 \
+  --set exposure.baseDomain=portal.localhost \
+  --set exposure.port=8443 \
   --set oidc.issuerURL=https://portal.localhost:8443/keycloak/realms/<realm> \
   --set oidc.clientID=<client> \
   --set oidc.caSecretName=<secret with the issuer CA>
@@ -70,9 +70,8 @@ cluster, including Keycloak client registration and RBAC seeding.
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | access.cacheTTL | string | `"30s"` | How long a caller's workspace list is cached per session. |
-| access.url | string | `""` | SCAR endpoint. Defaults to https://<external.hostname>:<external.port>/services/access. |
-| external.hostname | string | `"kcp.example.com"` | External hostname of the kcp front-proxy |
-| external.port | int | `6443` | External port of the kcp front-proxy |
+| exposure.baseDomain | string | `""` | Public hostname without protocol or port. Required. |
+| exposure.port | int | `443` | Public port. |
 | hostAliases | list | `[]` | Extra /etc/hosts entries for the pod, e.g. when the front-proxy hostname only resolves via cluster-external DNS. |
 | image.registry | string | `"ghcr.io"` | The image registry |
 | image.repository | string | `"kcp-dev/contrib-virtual-workspaces/mcp-vw"` | The image repository path (without registry) |

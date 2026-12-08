@@ -232,7 +232,7 @@ the configured Helm values or chart defaults apply.
 | `feature-enable-account-iam-ui` | Applies the ContentConfiguration resources for the IAM UI Members section at the account level |
 | `feature-disable-email-verification` | Disables email verification requirement in WorkspaceAuthenticationConfiguration |
 | `feature-disable-contentconfigurations` | Disables loading of all ContentConfiguration manifests during KCP setup |
-| `feature-disable-idp-webhook` | - Disables the IDP validating webhook. This removes important security validation for IdentityProviderConfiguration resources. Production deployments should run with this webhook enabled. |
+| `feature-disable-idp-webhook` | - Disables the IDP validating webhook. This removes important security validation for IdentityProviderConfiguration resources. Production deployments should run with this webhook enabled. With `--subroutines-kcp-setup-components-init` the pm-keycloak-operator registers the webhook itself: set `webhooks.enabled=false` on its chart instead, this toggle then has no effect. |
 | `feature-disable-openfga` | Runs Platform Mesh without OpenFGA: the `openfga`/`provider-openfga` APIExports and bindings, the `orgs` Store, the `openfga` WorkspaceType on organizations and accounts and the ReBAC authorization webhook kubeconfig are not applied. Explicitly enabled `openfga`, `pm-openfga-operator`, `pm-openfga-authz-webhook`, `iam-service`, `iam-ui` or kcp's authorization webhook cause deployment refusal. Omitted chart flags are disabled automatically. Disabling the `openfga` service removes its HelmRelease only, the CNPG `openfga` role and database keep the data. |
 | `feature-disable-keycloak` | Runs Platform Mesh without the Keycloak identity provider: the `welcome` IdentityProviderConfiguration, the `orgs-authentication` WorkspaceAuthenticationConfiguration and the IDP validating webhook are not applied. Platform Mesh then neither configures nor maintains an identity provider, users authenticate through the external IdPs configured on the instance. Explicitly enabled `pm-keycloak-operator`, `iam-service`, `iam-ui` or Keycloak instance cause deployment refusal. Omitted chart flags are disabled automatically. Disabling the instance removes the Keycloak CR only, the CNPG `keycloak` role and database keep the data. |
 
@@ -368,7 +368,7 @@ The operator uses a subroutine-based architecture (`go.platform-mesh.io/subrouti
 The subroutines run in the following order on every reconcile:
 
 1. **Deployment** — renders Go templates and applies infra/component resources (HelmReleases, ArgoCD Applications, OCM Resources)
-2. **KcpSetup** — creates KCP workspaces and applies `apis/static-assets/kcp/` (embedded in the binary) to them
+2. **KcpSetup** — creates KCP workspaces and applies the manifests of the platform (`apis/static-assets/kcp/`) and of its components (`apis/static-assets/components/`), embedded in the binary, to them
 3. **ProviderSecret** — creates workspace-scoped kubeconfig secrets for all `providerConnections`
 4. **FeatureToggles** — applies feature-gated KCP manifests
 5. **Wait** — waits for deployment resources (e.g., HelmReleases) to reach a ready state
@@ -728,7 +728,8 @@ The Deployment subroutine manages the deployment of platform-mesh components:
 The KcpSetup subroutine handles initialization of the KCP environment:
 
 - Creates workspaces based on paths in `providerConnections`
-- Applies KCP manifests (APIExports, APIResourceSchemas, ContentConfigurations, etc.) from `apis/static-assets/kcp/`, which is embedded into the binary via the `embed.go` files in that tree
+- Applies KCP manifests (APIExports, APIResourceSchemas, ContentConfigurations, etc.) from `apis/static-assets/kcp/` and, for every component the installation runs with, `apis/static-assets/components/<component>/` (all embedded into the binary; `kcpmanifests.Tree` composes them)
+- With `--subroutines-kcp-setup-components-init` (chart value `componentsInit`), leaves the `init/` part of every component to the component: the operator applies the workspaces and the wiring only, and writes each component's `<component>-kubeconfig` Secret for a ServiceAccount `<component>-operator` that is admin of the component's workspace (`root:platform-mesh-system`) and of nothing else, instead of handing out kcp admin. The component charts run their `init` command in an init container with that kubeconfig when `init.enabled` is set. The operator is then the only holder of kcp admin
 - Sets up API bindings as specified in `extraDefaultAPIBindings`
 - Creates extra workspaces specified in `spec.kcp.extraWorkspaces`
 

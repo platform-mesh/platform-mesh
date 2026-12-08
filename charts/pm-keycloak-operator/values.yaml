@@ -102,6 +102,8 @@ idp:
   allowUnverifiedEmails: false
   # -- (Development only) Set a default password for new users. Must be false in production.
   setDefaultPassword: false
+  # -- (Development only) Keep the default password: invited users are not asked to change it at first login and are active right away. Needs setDefaultPassword. Must be false in production.
+  defaultPasswordPermanent: false
 
 
 keycloak:
@@ -159,3 +161,7 @@ clusterScopedName:
   prefix: ""
   # -- Suffix for the names of cluster-scoped resources
   suffix: ""
+
+init:
+  # -- Install what the component owns in kcp (its APIExports, schemas, bindings and webhooks in root:platform-mesh-system) in an init container running the image's `init` command, with the component's own kcp kubeconfig. Needs the platform-mesh-operator to run with `componentsInit`, which then leaves these objects to the component and makes that kubeconfig admin of the component's workspace only. The IdentityProviderConfiguration webhook is then registered when `webhooks.enabled` is true: this value, not the PlatformMesh feature toggle `feature-disable-idp-webhook`, switches it off
+  enabled: false

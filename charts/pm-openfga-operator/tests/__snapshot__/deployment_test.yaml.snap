@@ -63,79 +63,6 @@ operator match the snapshot:
         name: RELEASE-NAME-pm-openfga-operator
         namespace: NAMESPACE
   3: |
-    apiVersion: v1
-    data:
-      coreModule.fga: |-
-        module core
-
-        type user
-
-        type role
-          relations
-            define assignee: [user,user:*]
-
-        type core_platform-mesh_io_account
-          relations
-            define parent: [core_platform-mesh_io_account]
-
-            define owner: [role#assignee] or owner from parent
-            define member: [role#assignee] or owner
-
-            define get: member
-            define update: member
-            define patch: member
-            define delete: owner
-
-            define create_core_platform-mesh_io_accounts: member
-            define list_core_platform-mesh_io_accounts: member
-            define watch_core_platform-mesh_io_accounts: member
-
-            # org and account specific
-            define watch: member
-
-            define create_core_platform-mesh_io_accountinfos: member
-            define list_core_platform-mesh_io_accountinfos: member
-            define watch_core_platform-mesh_io_accountinfos: member
-
-            define list_core_kcp_io_logicalclusters: member
-            define watch_core_kcp_io_logicalclusters: member
-
-            # IAM specific
-            define manage_iam_roles: owner
-            define get_iam_roles: member
-            define get_iam_users: member
-
-            # APIExport binding control
-            define bind_inherited: [apis_kcp_io_apiexport] or bind_inherited from parent
-            define bind: [apis_kcp_io_apiexport] or bind_inherited
-
-        type core_platform-mesh_io_accountinfo
-          relations
-            define parent: [core_platform-mesh_io_account]
-
-            define member: member from parent
-            define owner: owner from parent
-
-            define get: member
-            define watch: member
-
-            # IAM specific
-            define manage_iam_roles: owner
-            define get_iam_roles: member
-            define get_iam_users: member
-
-        type core_kcp_io_logicalcluster
-          relations
-            define parent: [core_platform-mesh_io_account]
-
-            define member: member from parent
-
-            define get: member
-            define watch: member
-    kind: ConfigMap
-    metadata:
-      name: RELEASE-NAME-pm-openfga-operator-core-module
-  4: |
     apiVersion: apps/v1
     kind: Deployment
     metadata:
@@ -156,7 +83,6 @@ operator match the snapshot:
           containers:
             - args:
                 - fga
-                - --core-module-path=/data/coreModule.fga
                 - --fga-target=openfga.platform-mesh-system.svc.cluster.local:8081
                 - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
                 - --leader-elect
@@ -218,8 +144,6 @@ operator match the snapshot:
                   name: domain-ca
                   readOnly: true
                   subPath: tls.crt
-                - mountPath: /data
-                  name: core-module
           securityContext:
             runAsNonRoot: true
             seccompProfile:
@@ -233,10 +157,7 @@ operator match the snapshot:
             - name: domain-ca
               secret:
                 secretName: domain-certificate
-            - configMap:
-                name: RELEASE-NAME-pm-openfga-operator-core-module
-              name: core-module
-  5: |
+  4: |
     apiVersion: apps/v1
     kind: Deployment
     metadata:
@@ -324,7 +245,7 @@ operator match the snapshot:
             - name: external-api-server
               secret:
                 secretName: kcp-kubeconfig
-  6: |
+  5: |
     apiVersion: apps/v1
     kind: Deployment
     metadata:
@@ -345,7 +266,6 @@ operator match the snapshot:
           containers:
             - args:
                 - initializer
-                - --core-module-path=/data/coreModule.fga
                 - --fga-target=openfga.platform-mesh-system.svc.cluster.local:8081
                 - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
                 - --test=myval
@@ -405,8 +325,6 @@ operator match the snapshot:
               volumeMounts:
                 - mountPath: /api-kubeconfig
                   name: external-api-server
-                - mountPath: /data
-                  name: core-module
           securityContext:
             runAsNonRoot: true
             seccompProfile:
@@ -417,10 +335,7 @@ operator match the snapshot:
             - name: external-api-server
               secret:
                 secretName: kcp-initializer-kubeconfig
-            - configMap:
-                name: RELEASE-NAME-pm-openfga-operator-core-module
-              name: core-module
-  7: |
+  6: |
     apiVersion: v1
     kind: Service
     metadata:
@@ -436,13 +351,13 @@ operator match the snapshot:
       selector:
         app: RELEASE-NAME-pm-openfga-operator
       type: ClusterIP
-  8: |
+  7: |
     apiVersion: v1
     kind: ServiceAccount
     metadata:
       name: RELEASE-NAME-pm-openfga-operator
       namespace: NAMESPACE
-  9: |
+  8: |
     apiVersion: apps/v1
     kind: Deployment
     metadata:
@@ -537,7 +452,7 @@ operator match the snapshot:
             - name: domain-ca
               secret:
                 secretName: domain-certificate
-  10: |
+  9: |
     apiVersion: apps/v1
     kind: Deployment
     metadata:
@@ -558,7 +473,6 @@ operator match the snapshot:
           containers:
             - args:
                 - terminator
-                - --core-module-path=/data/coreModule.fga
                 - --fga-target=openfga.platform-mesh-system.svc.cluster.local:8081
                 - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
                 - --leader-elect
@@ -616,8 +530,6 @@ operator match the snapshot:
               volumeMounts:
                 - mountPath: /api-kubeconfig
                   name: external-api-server
-                - mountPath: /data
-                  name: core-module
           securityContext:
             runAsNonRoot: true
             seccompProfile:
@@ -628,9 +540,6 @@ operator match the snapshot:
             - name: external-api-server
               secret:
                 secretName: kcp-terminator-kubeconfig
-            - configMap:
-                name: RELEASE-NAME-pm-openfga-operator-core-module
-              name: core-module
 operator match the snapshot w. sentry:
   1: |
     apiVersion: rbac.authorization.k8s.io/v1
@@ -696,79 +605,6 @@ operator match the snapshot w. sentry:
         name: RELEASE-NAME-pm-openfga-operator
         namespace: NAMESPACE
   3: |
-    apiVersion: v1
-    data:
-      coreModule.fga: |-
-        module core
-
-        type user
-
-        type role
-          relations
-            define assignee: [user,user:*]
-
-        type core_platform-mesh_io_account
-          relations
-            define parent: [core_platform-mesh_io_account]
-
-            define owner: [role#assignee] or owner from parent
-            define member: [role#assignee] or owner
-
-            define get: member
-            define update: member
-            define patch: member
-            define delete: owner
-
-            define create_core_platform-mesh_io_accounts: member
-            define list_core_platform-mesh_io_accounts: member
-            define watch_core_platform-mesh_io_accounts: member
-
-            # org and account specific
-            define watch: member
-
-            define create_core_platform-mesh_io_accountinfos: member
-            define list_core_platform-mesh_io_accountinfos: member
-            define watch_core_platform-mesh_io_accountinfos: member
-
-            define list_core_kcp_io_logicalclusters: member
-            define watch_core_kcp_io_logicalclusters: member
-
-            # IAM specific
-            define manage_iam_roles: owner
-            define get_iam_roles: member
-            define get_iam_users: member
-
-            # APIExport binding control
-            define bind_inherited: [apis_kcp_io_apiexport] or bind_inherited from parent
-            define bind: [apis_kcp_io_apiexport] or bind_inherited
-
-        type core_platform-mesh_io_accountinfo
-          relations
-            define parent: [core_platform-mesh_io_account]
-
-            define member: member from parent
-            define owner: owner from parent
-
-            define get: member
-            define watch: member
-
-            # IAM specific
-            define manage_iam_roles: owner
-            define get_iam_roles: member
-            define get_iam_users: member
-
-        type core_kcp_io_logicalcluster
-          relations
-            define parent: [core_platform-mesh_io_account]
-
-            define member: member from parent
-
-            define get: member
-            define watch: member
-    kind: ConfigMap
-    metadata:
-      name: RELEASE-NAME-pm-openfga-operator-core-module
-  4: |
     apiVersion: apps/v1
     kind: Deployment
     metadata:
@@ -789,7 +625,6 @@ operator match the snapshot w. sentry:
           containers:
             - args:
                 - fga
-                - --core-module-path=/data/coreModule.fga
                 - --fga-target=openfga.platform-mesh-system.svc.cluster.local:8081
                 - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
                 - --leader-elect
@@ -858,8 +693,6 @@ operator match the snapshot w. sentry:
                   name: domain-ca
                   readOnly: true
                   subPath: tls.crt
-                - mountPath: /data
-                  name: core-module
                 - mountPath: /etc/kcp-kubeconfig
                   name: kcp-kubeconfig
                   readOnly: true
@@ -876,13 +709,10 @@ operator match the snapshot w. sentry:
             - name: domain-ca
               secret:
                 secretName: domain-certificate
-            - configMap:
-                name: RELEASE-NAME-pm-openfga-operator-core-module
-              name: core-module
             - name: kcp-kubeconfig
               secret:
                 secretName: kcp-kubeconfig
-  5: |
+  4: |
     apiVersion: apps/v1
     kind: Deployment
     metadata:
@@ -983,7 +813,7 @@ operator match the snapshot w. sentry:
             - name: external-api-server
               secret:
                 secretName: pm-openfga-operator-kubeconfig
-  6: |
+  5: |
     apiVersion: apps/v1
     kind: Deployment
     metadata:
@@ -1004,7 +834,6 @@ operator match the snapshot w. sentry:
           containers:
             - args:
                 - initializer
-                - --core-module-path=/data/coreModule.fga
                 - --fga-target=openfga.platform-mesh-system.svc.cluster.local:8081
                 - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
                 - --leader-elect
@@ -1072,8 +901,6 @@ operator match the snapshot w. sentry:
                   readOnly: true
                 - mountPath: /api-kubeconfig
                   name: external-api-server
-                - mountPath: /data
-                  name: core-module
           securityContext:
             runAsNonRoot: true
             seccompProfile:
@@ -1087,10 +914,7 @@ operator match the snapshot w. sentry:
             - name: external-api-server
               secret:
                 secretName: openfga-initializer-kubeconfig
-            - configMap:
-                name: RELEASE-NAME-pm-openfga-operator-core-module
-              name: core-module
-  7: |
+  6: |
     apiVersion: v1
     kind: Service
     metadata:
@@ -1106,7 +930,7 @@ operator match the snapshot w. sentry:
       selector:
         app: RELEASE-NAME-pm-openfga-operator
       type: ClusterIP
-  8: |
+  7: |
     apiVersion: external-secrets.io/v1beta1
     kind: ExternalSecret
     metadata:
@@ -1127,13 +951,13 @@ operator match the snapshot w. sentry:
         creationPolicy: Owner
         deletionPolicy: Retain
         name: RELEASE-NAME-pm-openfga-operator-sentry
-  9: |
+  8: |
     apiVersion: v1
     kind: ServiceAccount
     metadata:
       name: RELEASE-NAME-pm-openfga-operator
       namespace: NAMESPACE
-  10: |
+  9: |
     apiVersion: apps/v1
     kind: Deployment
     metadata:
@@ -1241,7 +1065,7 @@ operator match the snapshot w. sentry:
             - name: domain-ca
               secret:
                 secretName: domain-certificate
-  11: |
+  10: |
     apiVersion: apps/v1
     kind: Deployment
     metadata:
@@ -1262,7 +1086,6 @@ operator match the snapshot w. sentry:
           containers:
             - args:
                 - terminator
-                - --core-module-path=/data/coreModule.fga
                 - --fga-target=openfga.platform-mesh-system.svc.cluster.local:8081
                 - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
                 - --leader-elect
@@ -1330,8 +1153,6 @@ operator match the snapshot w. sentry:
                   readOnly: true
                 - mountPath: /api-kubeconfig
                   name: external-api-server
-                - mountPath: /data
-                  name: core-module
           securityContext:
             runAsNonRoot: true
             seccompProfile:
@@ -1345,6 +1166,3 @@ operator match the snapshot w. sentry:
             - name: external-api-server
               secret:
                 secretName: openfga-terminator-kubeconfig
-            - configMap:
-                name: RELEASE-NAME-pm-openfga-operator-core-module
-              name: core-module

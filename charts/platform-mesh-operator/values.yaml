@@ -93,6 +93,9 @@ log:
 operator:
   leaderElect: true
 
+# -- Let the components install their own objects into kcp, in an init container. The operator then creates the workspaces and applies the wiring only, and writes each component's kubeconfig Secret for a ServiceAccount `<component>-operator` that is admin of root:platform-mesh-system and of nothing else; it stays the only holder of kcp admin. Set `services.<component>.values.init.enabled: true` alongside this option.
+componentsInit: false
+
 # JWT configuration
 jwt:
   userIdClaim: "email"
