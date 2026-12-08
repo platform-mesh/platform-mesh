@@ -19,11 +19,8 @@ package pm
 import (
 	"context"
 
-	openfgav1 "github.com/openfga/api/proto/openfga/v1"
-
 	pmcontext "go.platform-mesh.io/golang-commons/context"
 	"go.platform-mesh.io/iam-service/pkg/config"
-	"go.platform-mesh.io/iam-service/pkg/fga"
 	"go.platform-mesh.io/iam-service/pkg/graph"
 	"go.platform-mesh.io/iam-service/pkg/idm"
 	"go.platform-mesh.io/iam-service/pkg/pager"
@@ -34,36 +31,17 @@ import (
 	"go.platform-mesh.io/iam-service/pkg/roles"
 	"go.platform-mesh.io/iam-service/pkg/sorter"
 	"go.platform-mesh.io/iam-service/pkg/workspace"
-
-	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
 )
 
 var _ api.ResolverService = (*Service)(nil)
 
 const ownerRoleID = "owner"
 
-// AccessBackend stores role assignments. The fga backend writes OpenFGA
-// tuples directly; the role assignment backend writes labelled ClusterRoleBindings, which the
-// authorization controller projects into RBAC or OpenFGA.
-type AccessBackend interface {
-	GetRoles(ctx context.Context, rctx graph.ResourceContext) ([]*graph.Role, error)
-	ListUsers(ctx context.Context, rctx graph.ResourceContext, roleFilters []string) ([]*graph.UserRoles, error)
-	CountUsersForRole(ctx context.Context, rctx graph.ResourceContext, roleID string) (int, error)
-	AssignRolesToUsers(ctx context.Context, rctx graph.ResourceContext, changes []*graph.UserRoleChange, invites []*graph.InviteInput) (*graph.RoleAssignmentResult, error)
-	RemoveRole(ctx context.Context, rctx graph.ResourceContext, input graph.RemoveRoleInput) (*graph.RoleRemovalResult, error)
-}
-
-var (
-	_ AccessBackend = (*fga.Service)(nil)
-	_ AccessBackend = (*roleassignments.Service)(nil)
-)
-
 type Service struct {
-	access        AccessBackend
+	access        *roleassignments.Service
 	userDirectory idm.UserDirectory
 	userSorter    sorter.UserSorter
 	pager         pager.Pager
-	mgr           mcmanager.Manager
 	transformer   *transformer.UserTransformer
 }
 
@@ -167,26 +145,12 @@ func (s *Service) Roles(ctx context.Context, context graph.ResourceContext) ([]*
 	return s.access.GetRoles(ctx, context)
 }
 
-func NewResolverService(fgaClient openfgav1.OpenFGAServiceClient, userDirectory idm.UserDirectory, cfg *config.ServiceConfig, mgr mcmanager.Manager, rolesRetriever roles.RolesRetriever) *Service {
-	clients := workspace.NewClientFactory(mgr)
-	return NewResolverServiceWithClients(fgaClient, userDirectory, cfg, mgr, rolesRetriever, clients, clients)
-}
-
-func NewResolverServiceWithClients(fgaClient openfgav1.OpenFGAServiceClient, userDirectory idm.UserDirectory, cfg *config.ServiceConfig, mgr mcmanager.Manager, rolesRetriever roles.RolesRetriever, assignmentClients, inviteClients workspace.ClientFactory) *Service {
-	wsClientFactory := workspace.NewClientFactory(mgr)
-	var access AccessBackend
-	if cfg.AccessBackend == config.AccessBackendRoleAssignments {
-		access = roleassignments.NewWithInviteClients(assignmentClients, inviteClients, userDirectory, rolesRetriever)
-	} else {
-		access = fga.New(fgaClient, cfg, wsClientFactory, userDirectory, rolesRetriever)
-	}
-
+func NewResolverService(userDirectory idm.UserDirectory, cfg *config.ServiceConfig, rolesRetriever roles.RolesRetriever, assignmentClients, inviteClients workspace.ClientFactory) *Service {
 	return &Service{
-		access:        access,
+		access:        roleassignments.NewWithInviteClients(assignmentClients, inviteClients, userDirectory, rolesRetriever),
 		userDirectory: userDirectory,
 		userSorter:    sorter.NewUserSorterWithConfig(cfg),
 		pager:         pager.NewPager(cfg),
-		mgr:           mgr,
 		transformer:   transformer.NewUserTransformer(&cfg.JWT),
 	}
 }

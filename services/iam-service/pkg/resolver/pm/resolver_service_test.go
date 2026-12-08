@@ -20,72 +20,26 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/iam-service/pkg/config"
-	"go.platform-mesh.io/iam-service/pkg/fga"
-	"go.platform-mesh.io/iam-service/pkg/fga/mocks"
 	"go.platform-mesh.io/iam-service/pkg/graph"
+	"go.platform-mesh.io/iam-service/pkg/idm/none"
 	"go.platform-mesh.io/iam-service/pkg/keycloak"
-	"go.platform-mesh.io/iam-service/pkg/pager"
 	"go.platform-mesh.io/iam-service/pkg/resolver"
-	"go.platform-mesh.io/iam-service/pkg/roleassignments"
 	"go.platform-mesh.io/iam-service/pkg/roles"
 	"go.platform-mesh.io/iam-service/pkg/sorter"
 
 	"k8s.io/utils/ptr"
 )
 
-// Removed mockResolverService - we only mock external dependencies now
-
-// createTestResolverService creates a resolver service using real internal implementations
-// and only mocking external dependencies (OpenFGA)
-func createTestResolverService(t *testing.T) (*Service, *mocks.OpenFGAServiceClient) {
-	mockFGA := mocks.NewOpenFGAServiceClient(t)
-	keycloakService := &keycloak.Service{}
-
-	// Use real roles retriever with test data
-	testRolesFile := filepath.Join("testdata", "roles.yaml")
-	rolesRetriever, err := roles.NewFileBasedRolesRetriever(testRolesFile)
-	if err != nil {
-		t.Fatalf("Failed to create roles retriever: %v", err)
-	}
-
-	cfg := &config.ServiceConfig{
-		Sorting: config.SortingConfig{
-			DefaultField:     "LastName",
-			DefaultDirection: "ASC",
-		},
-		Pagination: config.PaginationConfig{
-			DefaultLimit: 10,
-			DefaultPage:  1,
-		},
-		Keycloak: config.KeycloakConfig{
-			Cache: config.KeycloakCacheConfig{
-				TTL:     5 * time.Minute,
-				Enabled: true,
-			},
-		},
-	}
-
-	// Create FGA service with real roles retriever
-	fgaService := fga.New(mockFGA, cfg, nil, nil, rolesRetriever)
-
-	userSorter := sorter.NewUserSorter()
-	paginator := pager.NewPager(cfg)
-
-	service := &Service{
-		access:        fgaService,
-		userDirectory: keycloakService,
-		userSorter:    userSorter,
-		pager:         paginator,
-		mgr:           nil, // nil for tests that don't use the manager
-	}
-
-	return service, mockFGA
+func createTestResolverService(t *testing.T) *Service {
+	t.Helper()
+	retriever, err := roles.NewFileBasedRolesRetriever(filepath.Join("testdata", "roles.yaml"))
+	assert.NoError(t, err)
+	return NewResolverService(none.NewFromRoleAssignments(nil, nil), config.NewServiceConfig(), retriever, nil, nil)
 }
 
 func TestService_applySorting_DefaultLastNameAsc(t *testing.T) {
@@ -293,7 +247,7 @@ func TestService_applySorting_SingleItem(t *testing.T) {
 
 // Basic resolver construction test with real service
 func TestNew(t *testing.T) {
-	realService, _ := createTestResolverService(t)
+	realService := createTestResolverService(t)
 
 	mockLogger, err := logger.New(logger.Config{})
 	assert.NoError(t, err)
@@ -313,34 +267,13 @@ func TestNew(t *testing.T) {
 }
 
 func TestNewResolverService(t *testing.T) {
-	service, mockFGA := createTestResolverService(t)
+	service := createTestResolverService(t)
 
 	assert.NotNil(t, service)
 	assert.NotNil(t, service.access)
 	assert.NotNil(t, service.userDirectory)
 	assert.NotNil(t, service.userSorter)
 	assert.NotNil(t, service.pager)
-	// mgr is nil in tests that don't require it
-	assert.NotNil(t, mockFGA) // Verify we got the mock back
-}
-
-func TestNewResolverServiceSelectsAccessBackend(t *testing.T) {
-	rolesRetriever, err := roles.NewFileBasedRolesRetriever(filepath.Join("testdata", "roles.yaml"))
-	assert.NoError(t, err)
-	for _, test := range []struct {
-		backend string
-		check   func(AccessBackend) bool
-	}{
-		{config.AccessBackendFGA, func(b AccessBackend) bool { _, ok := b.(*fga.Service); return ok }},
-		{config.AccessBackendRoleAssignments, func(b AccessBackend) bool { _, ok := b.(*roleassignments.Service); return ok }},
-	} {
-		t.Run(test.backend, func(t *testing.T) {
-			cfg := config.NewServiceConfig()
-			cfg.AccessBackend = test.backend
-			svc := NewResolverService(mocks.NewOpenFGAServiceClient(t), &keycloak.Service{}, cfg, nil, rolesRetriever)
-			assert.True(t, test.check(svc.access), "unexpected backend %T", svc.access)
-		})
-	}
 }
 
 // Removed trivial GraphQL resolver delegation tests - they're auto-generated and don't add value
@@ -348,7 +281,7 @@ func TestNewResolverServiceSelectsAccessBackend(t *testing.T) {
 
 // Test service methods - these are simple passthroughs that should be covered
 func TestService_Methods_Coverage(t *testing.T) {
-	realService, _ := createTestResolverService(t)
+	realService := createTestResolverService(t)
 
 	// Test that the methods exist and can be called (for coverage)
 	ctx := context.Background()

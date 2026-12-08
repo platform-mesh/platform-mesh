@@ -125,6 +125,9 @@ func assigns(binding *rbacv1.ClusterRoleBinding, role, user string) bool {
 
 // GetRoles returns the roles that can be assigned on the resource.
 func (s *Service) GetRoles(ctx context.Context, rctx graph.ResourceContext) ([]*graph.Role, error) {
+	if rctx.Group != "core.platform-mesh.io" || rctx.Kind != "Account" {
+		return nil, ErrUnsupportedResource
+	}
 	_, span := otel.GetTracerProvider().Tracer("").Start(ctx, "roleassignments.GetRoles")
 	defer span.End()
 	definitions, err := s.rolesRetriever.GetRoleDefinitions(rctx)

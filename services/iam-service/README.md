@@ -5,11 +5,11 @@
 
 ## Description
 
-The platform-mesh iam-service offers a graphql API for user management. The service then takes management actions to OpenFGA and the Identity Provider. Its design is prepared to allow for alternative implementations to support different Identity Providers. Initially it comes with Keycloak support.
+The Platform Mesh IAM service provides a GraphQL API for managing users and Account roles. It stores role assignments as labelled ClusterRoleBindings in kcp account workspaces. Keycloak provides directory lookup and invites when configured. Without a directory, IAM derives known users from the bindings.
 
 ## Features
 - GraphQL API for user and role management
-- Management of Tuples in OpenFGA
+- Management of owner and member bindings for Accounts
 - Multi-cluster resource coordination via kcp
 - Keycloak integration for identity provider support
 - JWT token validation against kcp

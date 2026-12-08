@@ -50,7 +50,6 @@ spec:
           {{- end }}
           - --roles-file-path=/roles/roles.yaml
           - --jwt-user-id-claim={{ .Values.jwt.userIdClaim  }}
-          - --openfga-grpc-addr={{ .Values.openfga.endpoint }}
           {{- if .Values.log.noJson }}
           - --no-json
           {{- end }}

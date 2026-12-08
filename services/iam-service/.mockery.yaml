@@ -25,18 +25,6 @@ packages:
   # External dependencies only - following the principle of only mocking external services
   # Internal service interfaces should use real implementations in tests
 
-  # OpenFGA - External service
-  github.com/openfga/api/proto/openfga/v1:
-    config:
-      dir: pkg/fga/mocks
-      include-auto-generated: true
-      pkgname: mocks
-    interfaces:
-      OpenFGAServiceClient:
-        config:
-          filename: mock_OpenFGAServiceClient.go
-          structname: OpenFGAServiceClient
-
   # kcp SDK interfaces
   github.com/kcp-dev/sdk/client/clientset/versioned:
     config:
@@ -75,17 +63,6 @@ packages:
           filename: mock_LogicalClusterInterface.go
           structname: LogicalClusterInterface
 
-  # Platform-mesh commons FGA store helper - External dependency
-  go.platform-mesh.io/golang-commons/fga/store:
-    config:
-      dir: pkg/fga/mocks
-      pkgname: mocks
-    interfaces:
-      FGAStoreHelper:
-        config:
-          filename: mock_FGAStoreHelper.go
-          structname: FGAStoreHelper
-
   # AccountInfo Retriever
   go.platform-mesh.io/iam-service/pkg/accountinfo:
     config:
@@ -97,17 +74,6 @@ packages:
           filename: mock_Retriever.go
           structname: Retriever
 
-  # IDMUserChecker - External IDM service dependency (could be Keycloak or other IDM systems)
-  go.platform-mesh.io/iam-service/pkg/fga:
-    config:
-      dir: pkg/fga/mocks
-      pkgname: mocks
-    interfaces:
-      IDMUserChecker:
-        config:
-          filename: mock_IDMUserChecker.go
-          structname: IDMUserChecker
-
   # Keycloak HTTP client - External service interface (wraps external Keycloak API)
   go.platform-mesh.io/iam-service/pkg/keycloak:
     config:
@@ -118,14 +84,3 @@ packages:
         config:
           filename: mock_KeycloakClientInterface.go
           structname: KeycloakClientInterface
-
-  # Workspace ClientFactory - External dependency for kcp workspace client creation
-  go.platform-mesh.io/iam-service/pkg/workspace:
-    config:
-      dir: pkg/fga/mocks
-      pkgname: mocks
-    interfaces:
-      ClientFactory:
-        config:
-          filename: mock_ClientFactory.go
-          structname: ClientFactory

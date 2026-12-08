@@ -138,23 +138,38 @@ func TestAssignRejectsUnknownRole(t *testing.T) {
 	require.Empty(t, list.Items)
 }
 
-func TestAssignInvitesUnknownUser(t *testing.T) {
-	ctx, svc, c := setup(t, idm{})
-	invites := []*graph.InviteInput{{Email: "new@example.com", Roles: []string{"member"}}}
-	result, err := svc.AssignRolesToUsers(ctx, account(), nil, invites)
+func TestAssignInvitesUnknownUserThroughKeycloakExport(t *testing.T) {
+	ctx, _, _ := setup(t, idm{})
+	bindingScheme := runtime.NewScheme()
+	require.NoError(t, rbacv1.AddToScheme(bindingScheme))
+	bindings := fake.NewClientBuilder().WithScheme(bindingScheme).Build()
+	inviteScheme := runtime.NewScheme()
+	require.NoError(t, pmkeycloakv1alpha1.AddToScheme(inviteScheme))
+	inviteClient := fake.NewClientBuilder().WithScheme(inviteScheme).Build()
+	retriever, err := roles.NewFileBasedRolesRetriever("../../input/roles.yaml")
+	require.NoError(t, err)
+	svc := roleassignments.NewWithInviteClients(workspaces{accountWorkspace: bindings}, workspaces{accountWorkspace: inviteClient}, idm{}, retriever)
+
+	const email = "new@example.com"
+	result, err := svc.AssignRolesToUsers(ctx, account(), nil, []*graph.InviteInput{{Email: email, Roles: []string{"member"}}})
 	require.NoError(t, err)
 	require.True(t, result.Success, result.Errors)
 	require.Equal(t, 1, result.AssignedCount)
 	var inviteList pmkeycloakv1alpha1.InviteList
-	require.NoError(t, c.List(ctx, &inviteList))
+	require.NoError(t, inviteClient.List(ctx, &inviteList))
 	require.Len(t, inviteList.Items, 1)
-	require.Equal(t, "new@example.com", inviteList.Items[0].Spec.Email)
+	require.Equal(t, email, inviteList.Items[0].Spec.Email)
+	var binding rbacv1.ClusterRoleBinding
+	require.NoError(t, bindings.Get(ctx, ctrlruntimeclient.ObjectKey{Name: roleassignments.AssignmentName("member", email)}, &binding))
+	require.Equal(t, email, binding.Subjects[0].Name)
 }
 
 func TestUnsupportedResource(t *testing.T) {
 	ctx, svc, _ := setup(t, idm{})
 	ns := graph.ResourceContext{Group: "", Kind: "Namespace", Resource: &graph.Resource{Name: "default"}, AccountPath: accountWorkspace}
 	_, err := svc.AssignRolesToUsers(ctx, ns, nil, nil)
+	require.ErrorIs(t, err, roleassignments.ErrUnsupportedResource)
+	_, err = svc.GetRoles(ctx, ns)
 	require.ErrorIs(t, err, roleassignments.ErrUnsupportedResource)
 	_, err = svc.ListUsers(ctx, ns, nil)
 	require.ErrorIs(t, err, roleassignments.ErrUnsupportedResource)

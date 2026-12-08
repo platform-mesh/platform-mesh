@@ -23,7 +23,6 @@ match the snapshots:
                 - --keycloak-client-id=iam-service
                 - --roles-file-path=/roles/roles.yaml
                 - --jwt-user-id-claim=email
-                - --openfga-grpc-addr=openfga.platform-mesh-system.svc.cluster.local:8081
                 - --no-json
                 - --test=abc
               env:
@@ -112,15 +111,6 @@ match the snapshots:
       roles.yaml: |
         roles:
         - groupResource: core.platform-mesh.io/Account
-          roles:
-          - description: Full access to all resources within the account.
-            displayName: Owner
-            id: owner
-          - description: Limited access to resources within the account. Can view and interact
-              with resources but cannot administrate them.
-            displayName: Member
-            id: member
-        - groupResource: Namespace
           roles:
           - description: Full access to all resources within the account.
             displayName: Owner

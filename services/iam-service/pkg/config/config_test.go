@@ -30,8 +30,6 @@ func TestNewServiceConfigDefaults(t *testing.T) {
 	cfg := NewServiceConfig()
 
 	require.Equal(t, 8080, cfg.Port)
-	require.Equal(t, "openfga:8081", cfg.OpenFGA.GRPCAddr)
-	require.Equal(t, 5*time.Minute, cfg.OpenFGA.StoreCacheTTL)
 	require.Equal(t, "sub", cfg.JWT.UserIDClaim)
 	require.Equal(t, []string{"welcome"}, cfg.IDM.ExcludedTenants)
 	require.Equal(t, "https://portal.dev.local:8443/keycloak", cfg.Keycloak.BaseURL)
@@ -56,8 +54,6 @@ func TestAddFlagsParsesIntoServiceConfig(t *testing.T) {
 
 	err := fs.Parse([]string{
 		"--port=9090",
-		"--openfga-grpc-addr=fga.example:9443",
-		"--openfga-store-cache-ttl=30s",
 		"--jwt-user-id-claim=user_id",
 		"--excluded-tenants=welcome,tenant-a",
 		"--keycloak-base-url=https://keycloak.example.local",
@@ -74,8 +70,6 @@ func TestAddFlagsParsesIntoServiceConfig(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Equal(t, 9090, cfg.Port)
-	require.Equal(t, "fga.example:9443", cfg.OpenFGA.GRPCAddr)
-	require.Equal(t, 30*time.Second, cfg.OpenFGA.StoreCacheTTL)
 	require.Equal(t, "user_id", cfg.JWT.UserIDClaim)
 	require.Equal(t, []string{"welcome", "tenant-a"}, cfg.IDM.ExcludedTenants)
 	require.Equal(t, "https://keycloak.example.local", cfg.Keycloak.BaseURL)

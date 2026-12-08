@@ -49,9 +49,6 @@ caSecret: "domain-certificate"
 hostAliases:
   enabled: false
 
-openfga:
-  endpoint: openfga.platform-mesh-system.svc.cluster.local:8081
-
 idm:
   # -- Identity provider integration: keycloak, or none to run without a user directory. With none the keycloak values are ignored and the client secret is not needed.
   provider: keycloak
@@ -73,14 +70,6 @@ roles:
   raw:
     roles:
     - groupResource: core.platform-mesh.io/Account
-      roles:
-        - id: owner
-          displayName: Owner
-          description: Full access to all resources within the account.
-        - id: member
-          displayName: Member
-          description: Limited access to resources within the account. Can view and interact with resources but cannot administrate them.
-    - groupResource: Namespace
       roles:
         - id: owner
           displayName: Owner

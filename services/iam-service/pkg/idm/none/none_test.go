@@ -20,15 +20,12 @@ import (
 	"context"
 	"testing"
 
-	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	appcontext "go.platform-mesh.io/iam-service/pkg/context"
-	fgamocks "go.platform-mesh.io/iam-service/pkg/fga/mocks"
 	"go.platform-mesh.io/iam-service/pkg/graph"
 
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -39,30 +36,12 @@ import (
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 )
 
-type fakeStores struct {
-	orgs []string
-	err  error
-}
-
-func (f *fakeStores) GetStoreID(_ context.Context, _ openfgav1.OpenFGAServiceClient, orgID string) (string, error) {
-	f.orgs = append(f.orgs, orgID)
-	return "store-1", f.err
-}
-
-func (f *fakeStores) GetModelID(context.Context, openfgav1.OpenFGAServiceClient, string) (string, error) {
-	return "", nil
-}
-
 func orgContext() context.Context {
 	return appcontext.SetKCPContext(context.Background(), appcontext.KCPContext{OrganizationName: "acme"})
 }
 
-func tuple(user, relation, object string) *openfgav1.Tuple {
-	return &openfgav1.Tuple{Key: &openfgav1.TupleKey{User: user, Relation: relation, Object: object}}
-}
-
 func TestUserByMail(t *testing.T) {
-	d := New(nil, nil)
+	d := NewFromRoleAssignments(nil, nil)
 
 	user, err := d.UserByMail(context.Background(), " alice@example.com ")
 	require.NoError(t, err)
@@ -73,61 +52,9 @@ func TestUserByMail(t *testing.T) {
 	assert.Nil(t, user)
 }
 
-func TestGetUsers(t *testing.T) {
-	fga := fgamocks.NewOpenFGAServiceClient(t)
-	stores := &fakeStores{}
-
-	fga.EXPECT().Read(mock.Anything, mock.MatchedBy(func(req *openfgav1.ReadRequest) bool {
-		return req.GetStoreId() == "store-1" && req.GetTupleKey() == nil && req.GetContinuationToken() == ""
-	})).Return(&openfgav1.ReadResponse{
-		Tuples: []*openfgav1.Tuple{
-			tuple("user:bob@example.com", "assignee", "role:core_platform-mesh_io_account/c1/acme/owner"),
-			tuple("role:core_platform-mesh_io_account/c1/acme/owner#assignee", "owner", "core_platform-mesh_io_account:c1/acme"),
-			tuple("user:*", "assignee", "role:core_platform-mesh_io_account/c1/acme/member"),
-		},
-		ContinuationToken: "next",
-	}, nil).Once()
-	fga.EXPECT().Read(mock.Anything, mock.MatchedBy(func(req *openfgav1.ReadRequest) bool {
-		return req.GetContinuationToken() == "next"
-	})).Return(&openfgav1.ReadResponse{
-		Tuples: []*openfgav1.Tuple{
-			tuple("user:alice@example.com", "assignee", "role:core_platform-mesh_io_account/c1/acme/member"),
-			tuple("user:bob@example.com", "assignee", "role:core_platform-mesh_io_account/c1/acme/member"),
-			tuple("user:carol@example.com", "parent", "core_namespace:c1/default"),
-		},
-	}, nil).Once()
-
-	users, err := New(fga, stores).GetUsers(orgContext())
-	require.NoError(t, err)
-	assert.Equal(t, []*graph.User{
-		{UserID: "alice@example.com", Email: "alice@example.com"},
-		{UserID: "bob@example.com", Email: "bob@example.com"},
-	}, users)
-	assert.Equal(t, []string{"acme"}, stores.orgs, "the store of the request's organization must be read")
-}
-
-func TestGetUsers_Errors(t *testing.T) {
-	t.Run("no kcp context", func(t *testing.T) {
-		_, err := New(nil, nil).GetUsers(context.Background())
-		require.Error(t, err)
-	})
-
-	t.Run("no store", func(t *testing.T) {
-		fga := fgamocks.NewOpenFGAServiceClient(t)
-		stores := &fakeStores{err: assert.AnError}
-
-		_, err := New(fga, stores).GetUsers(orgContext())
-		require.ErrorIs(t, err, assert.AnError)
-	})
-
-	t.Run("read fails", func(t *testing.T) {
-		fga := fgamocks.NewOpenFGAServiceClient(t)
-		stores := &fakeStores{}
-		fga.EXPECT().Read(mock.Anything, mock.Anything).Return(nil, assert.AnError)
-
-		_, err := New(fga, stores).GetUsers(orgContext())
-		require.ErrorIs(t, err, assert.AnError)
-	})
+func TestGetUsersRequiresKCPContext(t *testing.T) {
+	_, err := NewFromRoleAssignments(nil, nil).GetUsers(t.Context())
+	require.Error(t, err)
 }
 
 func TestEnrichUserRoles(t *testing.T) {
@@ -138,7 +65,7 @@ func TestEnrichUserRoles(t *testing.T) {
 		nil,
 	}
 
-	require.NoError(t, New(nil, nil).EnrichUserRoles(context.Background(), userRoles))
+	require.NoError(t, NewFromRoleAssignments(nil, nil).EnrichUserRoles(context.Background(), userRoles))
 	assert.Equal(t, "alice@example.com", userRoles[0].User.UserID)
 	assert.Nil(t, userRoles[0].User.FirstName)
 	assert.Equal(t, "kept", userRoles[1].User.UserID)

@@ -13,12 +13,9 @@
 # limitations under the License.
 
 load("../../contrib/tilt/lib/component.Tiltfile", "component", "go_service")
-load("../../contrib/tilt/lib/settings.Tiltfile", "WANTED")
 
 def _deploy(c, ctx):
     overrides = {}
-    if ctx.selected("authz-controller"):
-        overrides["extraArgs"] = ["--no-json", "--access-backend=roleassignments"]
     if not ctx.selected("keycloak"):
         overrides["idm"] = {"provider": "none"}
     return go_service(path="services/iam-service", overrides=overrides)(c, ctx)
@@ -29,6 +26,6 @@ COMPONENT = component(
     label="iam",
     # "gateway": the chart ships an HTTPRoute.
     needs=["platform-mesh-operator", "gateway"],
-    alongside=["platformmesh"] if "authz-controller" in WANTED else ["platformmesh", "keycloak", "openfga"],
+    alongside=["platformmesh"],
     runtime=_deploy,
 )

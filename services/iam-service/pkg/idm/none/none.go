@@ -24,15 +24,11 @@ import (
 	"sort"
 	"strings"
 
-	openfgav1 "github.com/openfga/api/proto/openfga/v1"
-	"google.golang.org/protobuf/types/known/wrapperspb"
-
 	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmcontext "go.platform-mesh.io/golang-commons/context"
 	"go.platform-mesh.io/golang-commons/errors"
 	appcontext "go.platform-mesh.io/iam-service/pkg/context"
-	"go.platform-mesh.io/iam-service/pkg/fga/store"
 	"go.platform-mesh.io/iam-service/pkg/graph"
 	"go.platform-mesh.io/iam-service/pkg/idm"
 	idmmw "go.platform-mesh.io/iam-service/pkg/middleware/idm"
@@ -45,13 +41,6 @@ import (
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 )
 
-const (
-	userPrefix       = "user:"
-	rolePrefix       = "role:"
-	assigneeRelation = "assignee"
-	readPageSize     = 100
-)
-
 var (
 	_ idm.UserDirectory        = (*Directory)(nil)
 	_ idmmw.IDMTenantRetriever = TenantRetriever{}
@@ -59,15 +48,7 @@ var (
 
 // Directory is a idm.UserDirectory that is not backed by an identity provider.
 type Directory struct {
-	fga                            openfgav1.OpenFGAServiceClient
-	stores                         store.StoreHelper
 	coreClients, assignmentClients workspace.ClientFactory
-}
-
-// New returns a Directory. The OpenFGA client and store helper are used to
-// derive the known users of an organization from its role assignments.
-func New(fga openfgav1.OpenFGAServiceClient, stores store.StoreHelper) *Directory {
-	return &Directory{fga: fga, stores: stores}
 }
 
 // NewFromRoleAssignments discovers users from role assignments in the organization and its accounts.
@@ -101,12 +82,7 @@ func (d *Directory) GetUsers(ctx context.Context) ([]*graph.User, error) {
 		emails[webToken.Mail] = struct{}{}
 	}
 
-	if d.assignmentClients != nil {
-		err = d.assignmentUsers(ctx, kctx.OrganizationName, emails)
-	} else {
-		err = d.tupleUsers(ctx, kctx.OrganizationName, emails)
-	}
-	if err != nil {
+	if err := d.assignmentUsers(ctx, kctx.OrganizationName, emails); err != nil {
 		return nil, err
 	}
 	users := make([]*graph.User, 0, len(emails))
@@ -162,40 +138,6 @@ func (d *Directory) assignmentUsers(ctx context.Context, org string, emails map[
 	return nil
 }
 
-func (d *Directory) tupleUsers(ctx context.Context, org string, emails map[string]struct{}) error {
-	storeID, err := d.stores.GetStoreID(ctx, d.fga, org)
-	if err != nil {
-		return errors.Wrap(err, "failed to get store ID for organization %s", org)
-	}
-
-	// OpenFGA cannot filter tuples by object type alone, so all tuples of the
-	// store are read and filtered here.
-	continuationToken := ""
-	for {
-		res, err := d.fga.Read(ctx, &openfgav1.ReadRequest{
-			StoreId:           storeID,
-			PageSize:          wrapperspb.Int32(readPageSize),
-			ContinuationToken: continuationToken,
-		})
-		if err != nil {
-			return errors.Wrap(err, "failed to read role assignments of organization %s", org)
-		}
-
-		for _, tuple := range res.GetTuples() {
-			if email, ok := assignee(tuple.GetKey()); ok {
-				emails[email] = struct{}{}
-			}
-		}
-
-		continuationToken = res.GetContinuationToken()
-		if continuationToken == "" {
-			break
-		}
-	}
-
-	return nil
-}
-
 // EnrichUserRoles sets the user id of every user to its email address, which
 // is the only thing known about a user. Names stay empty.
 func (d *Directory) EnrichUserRoles(_ context.Context, userRoles []*graph.UserRoles) error {
@@ -209,21 +151,6 @@ func (d *Directory) EnrichUserRoles(_ context.Context, userRoles []*graph.UserRo
 	}
 
 	return nil
-}
-
-// assignee returns the user of a role assignment tuple (user:<email> assignee
-// role:<...>). Tuples of another shape, and the wildcard user, are skipped.
-func assignee(key *openfgav1.TupleKey) (string, bool) {
-	if key.GetRelation() != assigneeRelation || !strings.HasPrefix(key.GetObject(), rolePrefix) {
-		return "", false
-	}
-
-	email, ok := strings.CutPrefix(key.GetUser(), userPrefix)
-	if !ok || email == "" || email == "*" || strings.Contains(email, "#") {
-		return "", false
-	}
-
-	return email, true
 }
 
 func newUser(email string) *graph.User {
