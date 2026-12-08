@@ -1448,36 +1448,3 @@ func expectNoLegacyModelCluster(manager *mocks.MockManager) {
 		return strings.HasPrefix(string(name), config.ProviderFgaProviderName+config.ProviderSeparator)
 	})).Return(nil, multicluster.ErrClusterNotFound).Maybe()
 }
-
-func TestRoleAssignmentModelWithoutProviderPermissionsAPI(t *testing.T) {
-	const group = "authorization.platform-mesh.io"
-	scheme := runtime.NewScheme()
-	require.NoError(t, pmcorev1alpha1.AddToScheme(scheme))
-	require.NoError(t, pmopenfgav1alpha1.AddToScheme(scheme))
-	require.NoError(t, kcpapisv1alpha1.AddToScheme(scheme))
-	require.NoError(t, kcpapisv1alpha2.AddToScheme(scheme))
-	info := &pmcorev1alpha1.AccountInfo{ObjectMeta: metav1.ObjectMeta{Name: "account"}}
-	info.Spec.Organization = pmcorev1alpha1.AccountLocation{Name: "org", OriginClusterId: "orgs"}
-	resource := &kcpapisv1alpha1.APIResourceSchema{ObjectMeta: metav1.ObjectMeta{Name: "v1.roleassignments." + group}}
-	resource.Spec.Group = group
-	resource.Spec.Scope = apiextensionsv1.ClusterScoped
-	resource.Spec.Names = apiextensionsv1.CustomResourceDefinitionNames{Plural: "roleassignments", Singular: "roleassignment"}
-	export := &kcpapisv1alpha2.APIExport{ObjectMeta: metav1.ObjectMeta{Name: group}}
-	export.Spec.Resources = []kcpapisv1alpha2.ResourceSchema{{Schema: resource.Name}}
-	client := fake.NewClientBuilder().WithScheme(scheme).WithObjects(info, resource, export, &pmopenfgav1alpha1.Store{ObjectMeta: metav1.ObjectMeta{Name: "org"}}).Build()
-	manager := mocks.NewMockManager(t)
-	cluster := mocks.NewMockCluster(t)
-	cluster.EXPECT().GetClient().Return(client)
-	manager.EXPECT().ClusterFromContext(mock.Anything).Return(cluster, nil)
-	manager.EXPECT().GetCluster(mock.Anything, mock.Anything).Return(cluster, nil)
-	processor := subroutine.NewAuthorizationModelGenerationSubroutine(manager, mocks.NewMockLister(t))
-	_, err := processor.Process(t.Context(), providerBoundBinding(group, "root:platform-mesh-system", "consumer", "system"))
-	require.NoError(t, err)
-	var model pmopenfgav1alpha1.AuthorizationModel
-	require.NoError(t, client.Get(t.Context(), types.NamespacedName{Name: "authorization-platform-mesh-io-roleassignments-org"}, &model))
-	_, err = language.TransformModuleFilesToModel([]language.ModuleFile{{Name: "core.fga", Contents: collectionPermissionsCoreModule}, {Name: "roleassignments.fga", Contents: model.Spec.Model}}, "1.2")
-	require.NoError(t, err)
-	require.Contains(t, model.Spec.Model, "define delete: owner")
-	require.Contains(t, model.Spec.Model, "define update: owner but not owner")
-	require.Contains(t, model.Spec.Model, "define patch: owner but not owner")
-}

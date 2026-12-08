@@ -24,13 +24,14 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmkeycloakv1alpha1 "go.platform-mesh.io/apis/keycloak/v1alpha1"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/iam-service/pkg/graph"
 	"go.platform-mesh.io/iam-service/pkg/roleassignments"
 	"go.platform-mesh.io/iam-service/pkg/roles"
 
+	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
@@ -63,14 +64,14 @@ func account() graph.ResourceContext {
 	return graph.ResourceContext{Group: "core.platform-mesh.io", Kind: "Account", Resource: &graph.Resource{Name: "org-a"}, AccountPath: "root:orgs"}
 }
 
-func assignment(name, user, role string) *pmauthorizationv1alpha1.RoleAssignment {
-	return &pmauthorizationv1alpha1.RoleAssignment{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: pmauthorizationv1alpha1.RoleAssignmentSpec{Subject: pmauthorizationv1alpha1.RoleAssignmentSubject{Kind: "User", Name: user}, RoleRef: role}}
+func assignment(name, user, role string) *rbacv1.ClusterRoleBinding {
+	return pmauthorization.NewBinding(name, role, user)
 }
 
 func setup(t *testing.T, known idm, objects ...ctrlruntimeclient.Object) (context.Context, *roleassignments.Service, ctrlruntimeclient.Client) {
 	t.Helper()
 	s := runtime.NewScheme()
-	require.NoError(t, pmauthorizationv1alpha1.AddToScheme(s))
+	require.NoError(t, rbacv1.AddToScheme(s))
 	require.NoError(t, pmkeycloakv1alpha1.AddToScheme(s))
 	c := fake.NewClientBuilder().WithScheme(s).WithObjects(objects...).Build()
 	retriever, err := roles.NewFileBasedRolesRetriever("../../input/roles.yaml")
@@ -89,10 +90,10 @@ func TestAssignCreatesAssignmentInAccountWorkspace(t *testing.T) {
 	require.True(t, result.Success, result.Errors)
 	require.Equal(t, 1, result.AssignedCount)
 
-	var g pmauthorizationv1alpha1.RoleAssignment
+	var g rbacv1.ClusterRoleBinding
 	require.NoError(t, c.Get(ctx, ctrlruntimeclient.ObjectKey{Name: roleassignments.AssignmentName("member", "alice@example.com")}, &g))
-	require.Equal(t, pmauthorizationv1alpha1.RoleAssignmentSubject{Kind: "User", Name: "alice@example.com"}, g.Spec.Subject)
-	require.Equal(t, "member", g.Spec.RoleRef)
+	require.Equal(t, []rbacv1.Subject{{Kind: "User", APIGroup: rbacv1.GroupName, Name: "alice@example.com"}}, g.Subjects)
+	require.Equal(t, pmauthorization.RoleName(pmauthorization.Member), g.RoleRef.Name)
 	require.Equal(t, "iam-service", g.Labels[roleassignments.ManagedByLabel])
 
 	// Assigning again is idempotent.
@@ -121,7 +122,7 @@ func TestAssignSkipsRoleHeldThroughAnotherAssignment(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, result.Success)
 	require.Zero(t, result.AssignedCount)
-	var list pmauthorizationv1alpha1.RoleAssignmentList
+	var list rbacv1.ClusterRoleBindingList
 	require.NoError(t, c.List(ctx, &list))
 	require.Len(t, list.Items, 1)
 }
@@ -132,7 +133,7 @@ func TestAssignRejectsUnknownRole(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, result.Success)
 	require.Len(t, result.Errors, 1)
-	var list pmauthorizationv1alpha1.RoleAssignmentList
+	var list rbacv1.ClusterRoleBindingList
 	require.NoError(t, c.List(ctx, &list))
 	require.Empty(t, list.Items)
 }
@@ -163,7 +164,7 @@ func TestUnsupportedResource(t *testing.T) {
 
 func TestListUsersGroupsAndFiltersRoles(t *testing.T) {
 	revoked := assignment("revoked", "carol@example.com", "member")
-	revoked.Finalizers = []string{pmauthorizationv1alpha1.RoleAssignmentFinalizer}
+	revoked.Finalizers = []string{"example.com/finalizer"}
 	revoked.DeletionTimestamp = &metav1.Time{Time: time.Now()}
 	ctx, svc, _ := setup(t, idm{},
 		assignment("creator", "alice@example.com", "owner"),
@@ -193,10 +194,10 @@ func TestRemoveRoleDeletesEveryMatchingAssignment(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, result.Success)
 	require.True(t, result.WasAssigned)
-	var list pmauthorizationv1alpha1.RoleAssignmentList
+	var list rbacv1.ClusterRoleBindingList
 	require.NoError(t, c.List(ctx, &list))
 	require.Len(t, list.Items, 1)
-	require.Equal(t, "member", list.Items[0].Spec.RoleRef)
+	require.Equal(t, pmauthorization.RoleName(pmauthorization.Member), list.Items[0].RoleRef.Name)
 
 	result, err = svc.RemoveRole(ctx, account(), graph.RemoveRoleInput{UserID: "alice@example.com", Role: "owner"})
 	require.NoError(t, err)
@@ -246,7 +247,7 @@ func TestWorkspaceUnavailable(t *testing.T) {
 
 func TestBackendFailuresAreReported(t *testing.T) {
 	s := runtime.NewScheme()
-	require.NoError(t, pmauthorizationv1alpha1.AddToScheme(s))
+	require.NoError(t, rbacv1.AddToScheme(s))
 	require.NoError(t, pmkeycloakv1alpha1.AddToScheme(s))
 	failing := errors.New("kcp unavailable")
 	for _, test := range []struct {
@@ -316,8 +317,31 @@ func TestBlankInviteDoesNotCreateAssignment(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, result.Success)
 		require.Zero(t, result.AssignedCount)
-		var list pmauthorizationv1alpha1.RoleAssignmentList
+		var list rbacv1.ClusterRoleBindingList
 		require.NoError(t, c.List(ctx, &list))
 		require.Empty(t, list.Items)
 	}
+}
+
+func TestRemoveRolePreservesOtherBindingSubjects(t *testing.T) {
+	binding := assignment("shared", "alice@example.com", "member")
+	bob := rbacv1.Subject{Kind: rbacv1.UserKind, APIGroup: rbacv1.GroupName, Name: "bob@example.com"}
+	team := rbacv1.Subject{Kind: rbacv1.GroupKind, APIGroup: rbacv1.GroupName, Name: "alice@example.com"}
+	binding.Subjects = append(binding.Subjects, bob, team)
+	inherited := assignment("inherited", "ignored@example.com", "member")
+	inherited.Labels[pmauthorization.InheritedLabel] = "true"
+	ctx, svc, c := setup(t, idm{}, binding, inherited)
+	count, err := svc.CountUsersForRole(ctx, account(), "member")
+	require.NoError(t, err)
+	require.Equal(t, 2, count)
+	result, err := svc.RemoveRole(ctx, account(), graph.RemoveRoleInput{UserID: "alice@example.com", Role: "member"})
+	require.NoError(t, err)
+	require.True(t, result.Success)
+	require.True(t, result.WasAssigned)
+	require.NoError(t, c.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(binding), binding))
+	require.Equal(t, []rbacv1.Subject{bob, team}, binding.Subjects)
+	users, err := svc.ListUsers(ctx, account(), nil)
+	require.NoError(t, err)
+	require.Len(t, users, 1)
+	require.Equal(t, bob.Name, users[0].User.Email)
 }

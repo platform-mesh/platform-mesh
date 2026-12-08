@@ -94,7 +94,7 @@ func TestBuildCatalogFollowsBindingsAndProviderPermissions(t *testing.T) {
 		binding("core.platform-mesh.io", "core.platform-mesh.io", "system-cluster", bound("core.platform-mesh.io", "accounts")),
 		binding("tenancy.kcp.io", "tenancy.kcp.io", "root-cluster", bound("tenancy.kcp.io", "workspaces")),
 		binding("httpbin", "orchestrate.platform-mesh.io", "provider-cluster", bound("orchestrate.platform-mesh.io", "httpbins")),
-		binding("assignments", "authorization.platform-mesh.io", "system-cluster", bound("authorization.platform-mesh.io", "roleassignments")),
+		binding("assignments", "authorization.platform-mesh.io", "system-cluster"),
 		binding("unbound", "pending.example.io", "elsewhere"),
 	).Build()
 	provider := fake.NewClientBuilder().WithScheme(s).WithObjects(
@@ -105,21 +105,9 @@ func TestBuildCatalogFollowsBindingsAndProviderPermissions(t *testing.T) {
 			}, AdditionalPermissions: map[string]string{"inspect": "member"}},
 		}),
 	).Build()
-	system := fake.NewClientBuilder().WithScheme(s).WithObjects(
-		resourceSchema("authorization.platform-mesh.io", "roleassignments", "roleassignment"),
-		permissions("authorization-permissions", "authorization.platform-mesh.io", map[string]pmprovidersv1alpha1.ResourcePermissions{
-			"roleassignment.authorization.platform-mesh.io": {DefaultPermissions: pmprovidersv1alpha1.DefaultPermissions{
-				Create: "owner", Update: "owner", Patch: "owner", Delete: "owner",
-			}},
-		}),
-		permissions("unrelated", "other.example.io", map[string]pmprovidersv1alpha1.ResourcePermissions{
-			"roleassignment.authorization.platform-mesh.io": {DefaultPermissions: pmprovidersv1alpha1.DefaultPermissions{Get: "owner"}},
-		}),
-	).Build()
-	// Any other workspace is an export that needs no derivation: reading it
-	// fails the catalog.
-	exports := map[string]ctrlruntimeclient.Client{"provider-cluster": provider, "system-cluster": system}
-	core := map[string]ctrlruntimeclient.Client{"account": workspace, "provider-cluster": provider, "system-cluster": system}
+	// Internal exports and an unbound export need no provider client.
+	exports := map[string]ctrlruntimeclient.Client{"provider-cluster": provider}
+	core := map[string]ctrlruntimeclient.Client{"account": workspace, "provider-cluster": provider}
 	catalog, err := BuildCatalog(ctx, Workspaces{Core: reach(core), Providers: reach(exports)}, "account")
 	require.NoError(t, err)
 	member, owner := catalog.Rules["member"], catalog.Rules["owner"]
@@ -139,16 +127,11 @@ func TestBuildCatalogFollowsBindingsAndProviderPermissions(t *testing.T) {
 		{"orchestrate.platform-mesh.io", "httpbins", "list", true, true},
 		// ProviderPermissions overrides.
 		{"orchestrate.platform-mesh.io", "httpbins", "inspect", true, true},
-		{"authorization.platform-mesh.io", "roleassignments", "patch", false, false},
-		{"authorization.platform-mesh.io", "roleassignments", "update", false, false},
 		{"orchestrate.platform-mesh.io", "httpbins", "delete", false, true},
 		{"orchestrate.platform-mesh.io", "httpbins", "get", true, true},
 		{"orchestrate.platform-mesh.io", "httpbins", "patch", false, false},
-		{"authorization.platform-mesh.io", "roleassignments", "list", true, true},
-		{"authorization.platform-mesh.io", "roleassignments", "create", false, true},
-		{"authorization.platform-mesh.io", "roleassignments", "delete", false, true},
-		// Neither role may manage RBAC or read secrets.
-		{"rbac.authorization.k8s.io", "clusterrolebindings", "create", false, false},
+		// Neither role can write ClusterRoles or read secrets.
+		{"rbac.authorization.k8s.io", "clusterroles", "create", false, false},
 		{"", "secrets", "get", false, false},
 		{"tenancy.kcp.io", "workspaces", "create", false, false},
 	} {
@@ -160,7 +143,6 @@ func TestBuildCatalogFollowsBindingsAndProviderPermissions(t *testing.T) {
 		require.NotContains(t, rule.Verbs, "*")
 		require.NotContains(t, rule.Resources, "*")
 		require.NotContains(t, rule.Verbs, "escalate")
-		require.NotContains(t, rule.Verbs, "bind")
 	}
 }
 

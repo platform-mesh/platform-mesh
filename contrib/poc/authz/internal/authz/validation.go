@@ -28,11 +28,11 @@ import (
 	"strings"
 	"time"
 
-	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -59,12 +59,10 @@ type ValidationCase struct {
 	Role           string         `json:"role,omitempty"`
 	Before         string         `json:"before,omitempty"`
 	Spec           map[string]any `json:"spec,omitempty"`
+	Object         map[string]any `json:"object,omitempty"`
 	// Action "revoke" deletes the named assignment; otherwise it is created if missing.
 	Action          string `json:"action,omitempty"`
 	ExpectedAllowed bool   `json:"expectedAllowed"`
-	// ExpectedReason "Pending" expects a revoked assignment whose projection has not
-	// yet released its finalizer.
-	ExpectedReason string `json:"expectedReason,omitempty"`
 }
 
 // ParseCases decodes a case file strictly, so a stale or misspelled field is
@@ -101,14 +99,13 @@ func ParseCases(data []byte) ([]ValidationCase, error) {
 
 // ValidationResult records observed API and access-review behavior.
 type ValidationResult struct {
-	ReviewMode     string             `json:"reviewMode,omitempty"`
-	ID             string             `json:"id"`
-	Classification string             `json:"classification"`
-	APIAllowed     bool               `json:"apiAllowed"`
-	ReviewAllowed  bool               `json:"reviewAllowed"`
-	Reason         string             `json:"reason,omitempty"`
-	Seconds        float64            `json:"seconds"`
-	Conditions     []metav1.Condition `json:"conditions,omitempty"`
+	ReviewMode     string  `json:"reviewMode,omitempty"`
+	ID             string  `json:"id"`
+	Classification string  `json:"classification"`
+	APIAllowed     bool    `json:"apiAllowed"`
+	ReviewAllowed  bool    `json:"reviewAllowed"`
+	Reason         string  `json:"reason,omitempty"`
+	Seconds        float64 `json:"seconds"`
 }
 
 // ValidationReport is the reproducible evidence bundle index.
@@ -154,7 +151,7 @@ func ValidateCases(ctx context.Context, base *rest.Config, schemeClient ClientFo
 				return err
 			}
 			target := test.Workspace
-			var assignment pmauthorizationv1alpha1.RoleAssignment
+			var assignment rbacv1.ClusterRoleBinding
 			if test.AssignmentName != "" {
 				err := source.Get(ctx, ctrlruntimeclient.ObjectKey{Name: test.AssignmentName}, &assignment)
 				switch {
@@ -169,8 +166,9 @@ func ValidateCases(ctx context.Context, base *rest.Config, schemeClient ClientFo
 						return err
 					}
 				case apierrors.IsNotFound(err):
-					assignment = pmauthorizationv1alpha1.RoleAssignment{ObjectMeta: metav1.ObjectMeta{Name: test.AssignmentName, Labels: map[string]string{"authz.platform-mesh.io/validation": "true"}}, Spec: pmauthorizationv1alpha1.RoleAssignmentSpec{Subject: pmauthorizationv1alpha1.RoleAssignmentSubject{Kind: "User", Name: test.User}, RoleRef: test.Role}}
-					if err := source.Create(ctx, &assignment); err != nil {
+					binding := pmauthorization.NewBinding(test.AssignmentName, test.Role, test.User)
+					binding.Labels["authz.platform-mesh.io/validation"] = "true"
+					if err := source.Create(ctx, binding); err != nil {
 						return err
 					}
 				case err != nil:
@@ -194,35 +192,25 @@ func ValidateCases(ctx context.Context, base *rest.Config, schemeClient ClientFo
 				ready := true
 				if test.AssignmentName != "" {
 					err := source.Get(attemptCtx, ctrlruntimeclient.ObjectKey{Name: test.AssignmentName}, &assignment)
-					switch {
-					case (test.Action == "revoke" || test.Action == "absent") && apierrors.IsNotFound(err):
-						// The projection released the assignment after revoking it.
-						result.Conditions = nil
-						ready = test.ExpectedReason == ""
-					case test.Action == "observe" && apierrors.IsNotFound(err):
-						ready = false
-					case err != nil:
+					if ctrlruntimeclient.IgnoreNotFound(err) != nil {
 						return err
-					case test.Action == "absent":
-						ready = false
-					case test.Action == "revoke":
-						// The assignment is terminating; its projection finalizer is still held.
-						result.Conditions = assignment.Status.Conditions
-						ready = test.ExpectedReason == "Pending" && !assignment.DeletionTimestamp.IsZero()
-					default:
-						if assignment.Spec.Subject.Name != test.User || assignment.Spec.RoleRef != test.Role {
-							return fmt.Errorf("assignment %s has unexpected subject or role", assignment.Name)
-						}
-						result.Conditions = assignment.Status.Conditions
-						ready = assignment.Status.ObservedGeneration == assignment.Generation && meta.IsStatusConditionTrue(assignment.Status.Conditions, "Reconciled")
-						if test.ExpectedReason != "" {
-							condition := meta.FindStatusCondition(assignment.Status.Conditions, "Reconciled")
-							ready = condition != nil && condition.ObservedGeneration == assignment.Generation && condition.Reason == test.ExpectedReason
+					}
+					if test.Action == "revoke" || test.Action == "absent" {
+						ready = apierrors.IsNotFound(err)
+					} else {
+						ready = err == nil && assignment.DeletionTimestamp.IsZero()
+						if ready {
+							role, ok := pmauthorization.RoleOf(&assignment)
+							if !ok || (test.Role != "" && role != test.Role) || !slices.ContainsFunc(assignment.Subjects, func(subject rbacv1.Subject) bool {
+								return subject.Kind == rbacv1.UserKind && subject.Name == test.User
+							}) {
+								return fmt.Errorf("binding %s has unexpected subject or role", assignment.Name)
+							}
 						}
 					}
 				}
 				var getErr error
-				object := &unstructured.Unstructured{}
+				object := (&unstructured.Unstructured{Object: test.Object}).DeepCopy()
 				gvk, err := source.RESTMapper().KindFor(schema.GroupVersionResource{Group: test.Group, Version: test.Version, Resource: test.Resource})
 				if err != nil {
 					return fmt.Errorf("discovering %s: %w", test.Resource, err)

@@ -41,7 +41,7 @@ spec:
     # virtual workspace, which only serves clusters bound to that export.
     - export: ui.platform-mesh.io
       path: root:platform-mesh-system
-    # Both authorization backends consume RoleAssignments from this workspace.
+    # The authorization export claims labelled RBAC for both backends.
     - export: authorization.platform-mesh.io
       path: root:platform-mesh-system
 {{- if not .featureDisableKeycloak }}

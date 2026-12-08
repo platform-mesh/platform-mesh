@@ -43,15 +43,14 @@
     "user": "member",
     "name": "probe-member-grant",
     "expectedAllowed": false,
-    "group": "authorization.platform-mesh.io",
-    "resource": "roleassignments",
+    "group": "rbac.authorization.k8s.io",
+    "version": "v1",
+    "resource": "clusterrolebindings",
     "verb": "create",
-    "spec": {
-      "subject": {
-        "kind": "User",
-        "name": "probe"
-      },
-      "roleRef": "member"
+    "object": {
+      "metadata": {"labels": {"authorization.platform-mesh.io/managed": "true"}},
+      "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "platform-mesh:member"},
+      "subjects": [{"apiGroup": "rbac.authorization.k8s.io", "kind": "User", "name": "probe"}]
     }
   },
   {
@@ -60,34 +59,35 @@
     "user": "owner",
     "name": "probe-owner-grant",
     "expectedAllowed": true,
-    "group": "authorization.platform-mesh.io",
-    "resource": "roleassignments",
+    "group": "rbac.authorization.k8s.io",
+    "version": "v1",
+    "resource": "clusterrolebindings",
     "verb": "create",
-    "spec": {
-      "subject": {
-        "kind": "User",
-        "name": "probe"
-      },
-      "roleRef": "member"
+    "object": {
+      "metadata": {"labels": {"authorization.platform-mesh.io/managed": "true"}},
+      "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "platform-mesh:member"},
+      "subjects": [{"apiGroup": "rbac.authorization.k8s.io", "kind": "User", "name": "probe"}]
     }
   },
   {
-    "id": "owner-cannot-update-grant-metadata",
+    "id": "owner-can-update-grant-metadata",
     "workspace": "root:orgs:org-a",
     "user": "owner",
-    "expectedAllowed": false,
-    "group": "authorization.platform-mesh.io",
-    "resource": "roleassignments",
+    "expectedAllowed": true,
+    "group": "rbac.authorization.k8s.io",
+    "version": "v1",
+    "resource": "clusterrolebindings",
     "name": "owner-one",
     "verb": "update"
   },
   {
-    "id": "owner-cannot-patch-grant-metadata",
+    "id": "owner-can-patch-grant-metadata",
     "workspace": "root:orgs:org-a",
     "user": "owner",
-    "expectedAllowed": false,
-    "group": "authorization.platform-mesh.io",
-    "resource": "roleassignments",
+    "expectedAllowed": true,
+    "group": "rbac.authorization.k8s.io",
+    "version": "v1",
+    "resource": "clusterrolebindings",
     "name": "owner-one",
     "verb": "patch"
   },

@@ -137,7 +137,7 @@ func (w *workspaceInitializer) reconcile(ctx context.Context, obj ctrlruntimecli
 		return subroutines.OK(), fmt.Errorf("building tuples for organization: %w", err)
 	}
 	if w.cfg.CreatorTuplesDisabled {
-		// Experimental: the creator's access comes from a RoleAssignment.
+		// Experimental: the creator's access comes from a labelled ClusterRoleBinding.
 		tuples = nil
 	}
 	if w.cfg.AllowMemberTuplesEnabled { // TODO: remove this flag once the feature is tested and stable

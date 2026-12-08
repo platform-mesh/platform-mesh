@@ -36,7 +36,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
-	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmkeycloakv1alpha1 "go.platform-mesh.io/apis/keycloak/v1alpha1"
 	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
@@ -62,6 +62,7 @@ import (
 	iamRouter "go.platform-mesh.io/iam-service/pkg/router"
 	"go.platform-mesh.io/iam-service/pkg/workspace"
 
+	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/client-go/rest"
@@ -121,7 +122,7 @@ type Deps struct {
 func NewScheme() *runtime.Scheme {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(pmcorev1alpha1.AddToScheme(scheme))
-	utilruntime.Must(pmauthorizationv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(rbacv1.AddToScheme(scheme))
 	utilruntime.Must(pmkeycloakv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(pmprovidersv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(kcptenancyv1alpha1.AddToScheme(scheme))
@@ -203,7 +204,7 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg Config, deps Deps) error 
 	var assignmentClients, inviteClients workspace.ClientFactory
 	var accessProviders []*pathaware.Provider
 	if serviceCfg.AccessBackend == config.AccessBackendRoleAssignments {
-		assignmentProvider, err := pathaware.New(restCfg, "authorization.platform-mesh.io", apiexport.Options{Scheme: scheme})
+		assignmentProvider, err := pathaware.New(restCfg, pmauthorization.GroupName, apiexport.Options{Scheme: scheme})
 		if err != nil {
 			return err
 		}

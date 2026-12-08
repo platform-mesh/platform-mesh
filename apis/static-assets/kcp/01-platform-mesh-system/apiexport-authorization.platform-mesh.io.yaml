@@ -33,10 +33,3 @@ spec:
     defaultSelector:
       matchLabels:
         authorization.platform-mesh.io/managed: "true"
-  resources:
-  - group: authorization.platform-mesh.io
-    name: roleassignments
-    schema: v261130-8dec5c259.roleassignments.authorization.platform-mesh.io
-    storage:
-      crd: {}
-status: {}

@@ -18,14 +18,13 @@ package authz
 
 import (
 	"context"
-	"errors"
 	"strings"
 
-	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	rbacv1 "k8s.io/api/rbac/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/cluster"
@@ -37,19 +36,14 @@ import (
 	mcreconcile "sigs.k8s.io/multicluster-runtime/pkg/reconcile"
 
 	"github.com/kcp-dev/logicalcluster/v3"
-	mcpcache "github.com/kcp-dev/multicluster-provider/pkg/cache"
 	kcpapisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 )
 
-// RoleAssignmentController watches RoleAssignments in every workspace that binds the
-// authorization.platform-mesh.io APIExport.
-type RoleAssignmentController struct {
-	Manager    mcmanager.Manager
+// Controller coalesces authorization events by logical workspace.
+type Controller struct {
 	Reconciler *Reconciler
-	// Bindings lists APIBindings through the core export across shards in RBAC
-	// mode, where workspace inputs (APIBindings, AccountInfo, ProviderPermissions)
-	// are watched too.
-	Bindings mcpcache.Lister
+	Accounts   Lister
+	Bindings   Lister
 }
 
 func fromExport(prefix string) mcbuilder.ClusterFilterFunc {
@@ -58,97 +52,79 @@ func fromExport(prefix string) mcbuilder.ClusterFilterFunc {
 	}
 }
 
-// Workspace input changes coalesce on one queue key, independent of the
-// changed object's name. Deleted bindings and permissions take the same path.
+func workspaceRequest(name string) mcreconcile.Request {
+	return mcreconcile.Request{ClusterName: multicluster.ClusterName(name)}
+}
+
 func workspaceEvent(name multicluster.ClusterName, _ cluster.Cluster) handler.TypedEventHandler[ctrlruntimeclient.Object, mcreconcile.Request] {
+	_, workspace, _ := strings.Cut(string(name), "/")
 	return handler.TypedEnqueueRequestsFromMapFunc(func(context.Context, ctrlruntimeclient.Object) []mcreconcile.Request {
-		return []mcreconcile.Request{{ClusterName: name}}
+		return []mcreconcile.Request{workspaceRequest(workspace)}
 	})
 }
 
-func (controller *RoleAssignmentController) SetupWithManager(mgr mcmanager.Manager) error {
-	builder := mcbuilder.ControllerManagedBy(mgr).Named("role-assignment").
-		For(&pmauthorizationv1alpha1.RoleAssignment{}, mcbuilder.WithClusterFilter(fromExport("assignments")))
-	if controller.Bindings != nil {
-		core := mcbuilder.WithClusterFilter(fromExport("core"))
-		builder.Watches(&kcpapisv1alpha2.APIBinding{}, workspaceEvent, core).
-			Watches(&pmcorev1alpha1.AccountInfo{}, workspaceEvent, core).
-			Watches(&pmprovidersv1alpha1.ProviderPermissions{}, workspaceEvent, mcbuilder.WithClusterFilter(fromExport("providers")), mcbuilder.WithPredicates(predicate.GenerationChangedPredicate{}))
-	}
-	return builder.Complete(controller)
-}
-
-// Refresh assignments and inherited-only access, including workspaces without a local assignment.
-func (controller *RoleAssignmentController) refresh(ctx context.Context, name string) error {
-	core, err := controller.Reconciler.Workspaces.Core(name)
-	if err != nil {
-		return err
-	}
-	var info pmcorev1alpha1.AccountInfo
-	if err := core.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "account"}, &info); err != nil {
-		return ctrlruntimeclient.IgnoreNotFound(err)
-	}
-	// Every account workspace binds the authorization export. Until the
-	// provider has engaged it, this fails and the request is retried.
-	c, err := controller.Reconciler.Workspaces.Authorization(name)
-	if err != nil {
-		return err
-	}
-	if err := controller.Reconciler.syncInherited(ctx, name); err != nil {
-		return err
-	}
-	var assignments pmauthorizationv1alpha1.RoleAssignmentList
-	if err := c.List(ctx, &assignments); err != nil {
-		return err
-	}
-	var errs []error
-	for i := range assignments.Items {
-		err := controller.Reconciler.Reconcile(ctx, c, name, &assignments.Items[i])
-		if err != nil && !apierrors.IsNotFound(err) && !errors.Is(err, ErrPermissionNotExpressible) {
-			errs = append(errs, err)
+func (c *Controller) bindingEvent(name multicluster.ClusterName, _ cluster.Cluster) handler.TypedEventHandler[ctrlruntimeclient.Object, mcreconcile.Request] {
+	_, workspace, _ := strings.Cut(string(name), "/")
+	return handler.TypedEnqueueRequestsFromMapFunc(func(ctx context.Context, obj ctrlruntimeclient.Object) []mcreconcile.Request {
+		binding := obj.(*rbacv1.ClusterRoleBinding)
+		if binding.Labels[pmauthorization.ManagedLabel] != "true" {
+			return nil
 		}
-	}
-	return errors.Join(errs...)
+		requests := []mcreconcile.Request{workspaceRequest(workspace)}
+		if role, _ := pmauthorization.RoleOf(binding); role == owner && c.Reconciler.Backend == "rbac" {
+			descendants, err := descendantClusters(ctx, c.Accounts, workspace)
+			if err != nil {
+				ctrl.LoggerFrom(ctx).Error(err, "Listing descendants", "workspace", workspace)
+			}
+			for _, name := range descendants {
+				requests = append(requests, workspaceRequest(name))
+			}
+		}
+		return requests
+	})
 }
 
-func (controller *RoleAssignmentController) refreshConsumers(ctx context.Context, provider string) error {
+func (c *Controller) permissionsEvent(name multicluster.ClusterName, _ cluster.Cluster) handler.TypedEventHandler[ctrlruntimeclient.Object, mcreconcile.Request] {
+	_, provider, _ := strings.Cut(string(name), "/")
+	return handler.TypedEnqueueRequestsFromMapFunc(func(ctx context.Context, _ ctrlruntimeclient.Object) []mcreconcile.Request {
+		requests, err := consumerRequests(ctx, c.Bindings, provider)
+		if err != nil {
+			ctrl.LoggerFrom(ctx).Error(err, "Listing consumer workspaces", "provider", provider)
+		}
+		return requests
+	})
+}
+
+func consumerRequests(ctx context.Context, lister Lister, provider string) ([]mcreconcile.Request, error) {
 	var bindings kcpapisv1alpha2.APIBindingList
-	if err := controller.Bindings.List(ctx, &bindings); err != nil {
-		return err
+	if err := lister.List(ctx, &bindings); err != nil {
+		return nil, err
 	}
 	seen := map[string]bool{}
-	var errs []error
-	for _, binding := range bindings.Items {
-		name := logicalcluster.From(&binding).String()
-		if binding.Status.APIExportClusterName == provider && !seen[name] {
+	var requests []mcreconcile.Request
+	for i := range bindings.Items {
+		binding := &bindings.Items[i]
+		name := logicalcluster.From(binding).String()
+		if binding.Status.APIExportClusterName == provider && name != "" && !seen[name] {
 			seen[name] = true
-			errs = append(errs, controller.refresh(ctx, name))
+			requests = append(requests, workspaceRequest(name))
 		}
 	}
-	return errors.Join(errs...)
+	return requests, nil
 }
 
-// Reconcile resolves the assignment's workspace and projects it.
-func (controller *RoleAssignmentController) Reconcile(ctx context.Context, req mcreconcile.Request) (ctrl.Result, error) {
-	export, name, _ := strings.Cut(string(req.ClusterName), "/")
-	switch export {
-	case "core":
-		return ctrl.Result{}, controller.refresh(ctx, name)
-	case "providers":
-		return ctrl.Result{}, controller.refreshConsumers(ctx, name)
+func (c *Controller) SetupWithManager(mgr mcmanager.Manager) error {
+	core := mcbuilder.WithClusterFilter(fromExport("core"))
+	builder := mcbuilder.ControllerManagedBy(mgr).Named("account-authorization").
+		Watches(&rbacv1.ClusterRoleBinding{}, c.bindingEvent, mcbuilder.WithClusterFilter(fromExport("assignments"))).
+		Watches(&pmcorev1alpha1.AccountInfo{}, workspaceEvent, core)
+	if c.Bindings != nil {
+		builder.Watches(&kcpapisv1alpha2.APIBinding{}, workspaceEvent, core).
+			Watches(&pmprovidersv1alpha1.ProviderPermissions{}, c.permissionsEvent, mcbuilder.WithClusterFilter(fromExport("providers")), mcbuilder.WithPredicates(predicate.GenerationChangedPredicate{}))
 	}
-	cluster, err := controller.Manager.GetCluster(ctx, req.ClusterName)
-	if err != nil {
-		return ctrl.Result{}, err
-	}
-	c := cluster.GetClient()
-	var assignment pmauthorizationv1alpha1.RoleAssignment
-	if err := c.Get(ctx, req.NamespacedName, &assignment); err != nil {
-		return ctrl.Result{}, ctrlruntimeclient.IgnoreNotFound(err)
-	}
-	err = controller.Reconciler.Reconcile(ctx, c, name, &assignment)
-	if errors.Is(err, ErrPermissionNotExpressible) {
-		return ctrl.Result{}, nil
-	}
-	return ctrl.Result{}, err
+	return builder.Complete(c)
+}
+
+func (c *Controller) Reconcile(ctx context.Context, req mcreconcile.Request) (ctrl.Result, error) {
+	return ctrl.Result{}, c.Reconciler.ReconcileWorkspace(ctx, string(req.ClusterName))
 }

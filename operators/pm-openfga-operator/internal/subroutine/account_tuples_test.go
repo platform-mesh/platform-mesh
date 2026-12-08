@@ -128,7 +128,7 @@ func TestAccountTuplesSubroutine_Process(t *testing.T) {
 }
 
 // Without creator tuples only the parent tuple is written; the creator's access
-// comes from an RoleAssignment projector (experimental).
+// comes from a binding reconciler (experimental).
 func TestAccountTuplesSubroutine_ProcessWithoutCreatorTuples(t *testing.T) {
 	storeIDGetter := mocks.NewMockStoreIDGetter(t)
 	kcpHelper := mocks.NewMockKCPClientGetter(t)

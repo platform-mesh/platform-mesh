@@ -27,7 +27,7 @@ import (
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
-	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmcontext "go.platform-mesh.io/golang-commons/context"
 	"go.platform-mesh.io/golang-commons/errors"
@@ -38,8 +38,10 @@ import (
 	idmmw "go.platform-mesh.io/iam-service/pkg/middleware/idm"
 	"go.platform-mesh.io/iam-service/pkg/workspace"
 
+	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/util/validation"
+	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 )
 
@@ -128,13 +130,19 @@ func (d *Directory) assignmentUsers(ctx context.Context, org string, emails map[
 		if err != nil {
 			return err
 		}
-		var assignments pmauthorizationv1alpha1.RoleAssignmentList
-		if err := assignmentClient.List(ctx, &assignments); err != nil {
+		var bindings rbacv1.ClusterRoleBindingList
+		if err := assignmentClient.List(ctx, &bindings, ctrlruntimeclient.MatchingLabels{pmauthorization.ManagedLabel: "true"}); err != nil {
 			return err
 		}
-		for _, assignment := range assignments.Items {
-			if assignment.DeletionTimestamp.IsZero() && assignment.Spec.Subject.Kind == "User" && assignment.Spec.Subject.Name != "" {
-				emails[assignment.Spec.Subject.Name] = struct{}{}
+		for i := range bindings.Items {
+			binding := &bindings.Items[i]
+			if _, ok := pmauthorization.RoleOf(binding); !ok || !binding.DeletionTimestamp.IsZero() {
+				continue
+			}
+			for _, subject := range binding.Subjects {
+				if subject.Kind == rbacv1.UserKind && subject.Name != "" {
+					emails[subject.Name] = struct{}{}
+				}
 			}
 		}
 		accounts, err := d.coreClients.New(ctx, path)

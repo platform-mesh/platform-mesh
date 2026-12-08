@@ -43,7 +43,7 @@ var _ api.ResolverService = (*Service)(nil)
 const ownerRoleID = "owner"
 
 // AccessBackend stores role assignments. The fga backend writes OpenFGA
-// tuples directly; the role assignment backend writes RoleAssignments, which the
+// tuples directly; the role assignment backend writes labelled ClusterRoleBindings, which the
 // authorization controller projects into RBAC or OpenFGA.
 type AccessBackend interface {
 	GetRoles(ctx context.Context, rctx graph.ResourceContext) ([]*graph.Role, error)

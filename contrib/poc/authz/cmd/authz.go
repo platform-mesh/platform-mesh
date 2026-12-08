@@ -35,6 +35,8 @@ import (
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/cluster"
+	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
@@ -55,23 +57,28 @@ type exportSource struct {
 // Clients are uncached, so CreateOrUpdate never acts on a stale read, and
 // built once per workspace.
 func exportClients(ctx context.Context, provider *pathaware.Provider) authz.ClientFor {
+	type workspaceClient struct {
+		cluster cluster.Cluster
+		client  ctrlruntimeclient.Client
+	}
 	var lock sync.Mutex
-	clients := map[string]ctrlruntimeclient.Client{}
+	clients := map[string]workspaceClient{}
 	return func(workspace string) (ctrlruntimeclient.Client, error) {
 		lock.Lock()
 		defer lock.Unlock()
-		if c, ok := clients[workspace]; ok {
-			return c, nil
+		current, err := provider.Get(ctx, multicluster.ClusterName(workspace))
+		if err != nil {
+			delete(clients, workspace)
+			return nil, err
 		}
-		cluster, err := provider.Get(ctx, multicluster.ClusterName(workspace))
+		if cached := clients[workspace]; cached.cluster == current {
+			return cached.client, nil
+		}
+		c, err := ctrlruntimeclient.New(current.GetConfig(), ctrlruntimeclient.Options{Scheme: scheme})
 		if err != nil {
 			return nil, err
 		}
-		c, err := ctrlruntimeclient.New(cluster.GetConfig(), ctrlruntimeclient.Options{Scheme: scheme})
-		if err != nil {
-			return nil, err
-		}
-		clients[workspace] = c
+		clients[workspace] = workspaceClient{cluster: current, client: c}
 		return c, nil
 	}
 }
@@ -85,13 +92,14 @@ func unavailable(export string) authz.ClientFor {
 func init() {
 	var kubeconfig, readKubeconfig, backend, fgaAddr, objectType, healthAddr, exportWorkspace, endpointSlice string
 	var interval time.Duration
-	command := &cobra.Command{Use: "authz", Short: "Experimental RoleAssignment projector", RunE: func(cmd *cobra.Command, args []string) error {
+	command := &cobra.Command{Use: "authz", Short: "Experimental account authorization controller", RunE: func(cmd *cobra.Command, args []string) error {
 		if backend != "rbac" && backend != "openfga" {
 			return fmt.Errorf("backend must be rbac or openfga")
 		}
 		if interval <= 0 {
 			return fmt.Errorf("poll interval must be positive")
 		}
+		ctrl.SetLogger(zap.New())
 		ctx := ctrl.SetupSignalHandler()
 		reconciler := &authz.Reconciler{Backend: backend}
 		serverErrors := make(chan error, 2)
@@ -130,8 +138,7 @@ func init() {
 		exportCfg := authz.WorkspaceConfig(cfg, exportWorkspace)
 		readExportCfg := authz.WorkspaceConfig(readCfg, exportWorkspace)
 		exports := []exportSource{
-			// Role assignments live in the workspaces they govern; the export
-			// also claims the labelled RBAC the projection writes.
+			// The authorization export claims labelled account RBAC.
 			{"assignments", endpointSlice, exportCfg},
 			{"core", "core.platform-mesh.io", readExportCfg},
 		}
@@ -161,7 +168,7 @@ func init() {
 		// AccountInfos expand wildcard APIExportPolicy expressions and find
 		// an account's children.
 		reconciler.Accounts = byName["core"].Lister()
-		controller := &authz.RoleAssignmentController{Reconciler: reconciler}
+		controller := &authz.Controller{Reconciler: reconciler, Accounts: reconciler.Accounts}
 		if backend == "rbac" {
 			reconciler.Workspaces.Providers = exportClients(ctx, byName["providers"])
 			reconciler.Workspaces.System = exportClients(ctx, byName["system"])
@@ -172,7 +179,6 @@ func init() {
 		if err != nil {
 			return fmt.Errorf("creating manager: %w", err)
 		}
-		controller.Manager = mgr
 		if err := controller.SetupWithManager(mgr); err != nil {
 			return err
 		}
@@ -212,7 +218,7 @@ func init() {
 	f.StringVar(&readKubeconfig, "kcp-read-kubeconfig", "", "scoped kcp kubeconfig with read-only content access to the core and providers APIExports")
 	f.StringVar(&backend, "backend", "rbac", "rbac or openfga")
 	f.StringVar(&exportWorkspace, "export-workspace", "root:platform-mesh-system", "workspace holding the APIExportEndpointSlices")
-	f.StringVar(&endpointSlice, "api-export-endpoint-slice-name", "authorization.platform-mesh.io", "APIExportEndpointSlice serving RoleAssignments")
+	f.StringVar(&endpointSlice, "api-export-endpoint-slice-name", "authorization.platform-mesh.io", "APIExportEndpointSlice claiming labelled RBAC")
 	f.DurationVar(&interval, "poll-interval", time.Second, "APIExportPolicy reconciliation interval")
 	f.StringVar(&fgaAddr, "fga-target", "localhost:8081", "OpenFGA gRPC address, the server pm-openfga-operator manages")
 	f.StringVar(&objectType, "fga-object-type", authz.DefaultObjectType, "OpenFGA type of an account, as pm-openfga-operator's --fga-object-type")

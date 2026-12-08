@@ -18,20 +18,20 @@ package authz
 
 import (
 	"context"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
-	"time"
 
 	fga "github.com/openfga/api/proto/openfga/v1"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 
-	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
-	k8stypes "k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	rbacv1 "k8s.io/api/rbac/v1"
 )
 
 func TestFGATuplesUseMainFormat(t *testing.T) {
@@ -81,11 +81,13 @@ func TestAccountFromInfo(t *testing.T) {
 // received.
 type recordingOrgStore struct {
 	fga.OpenFGAServiceClient
-	tuples   map[string]bool
+	tuples   map[string]*fga.TupleKey
 	requests []*fga.WriteRequest
 }
 
-func newRecordingOrgStore() *recordingOrgStore { return &recordingOrgStore{tuples: map[string]bool{}} }
+func newRecordingOrgStore() *recordingOrgStore {
+	return &recordingOrgStore{tuples: map[string]*fga.TupleKey{}}
+}
 
 func storeTupleID(store string, k *fga.TupleKey) string {
 	return store + "|" + k.User + "|" + k.Relation + "|" + k.Object
@@ -94,7 +96,7 @@ func storeTupleID(store string, k *fga.TupleKey) string {
 func (m *recordingOrgStore) Write(_ context.Context, req *fga.WriteRequest, _ ...grpc.CallOption) (*fga.WriteResponse, error) {
 	m.requests = append(m.requests, req)
 	for _, k := range req.GetWrites().GetTupleKeys() {
-		m.tuples[storeTupleID(req.StoreId, k)] = true
+		m.tuples[storeTupleID(req.StoreId, k)] = k
 	}
 	for _, k := range req.GetDeletes().GetTupleKeys() {
 		delete(m.tuples, storeTupleID(req.StoreId, &fga.TupleKey{User: k.User, Relation: k.Relation, Object: k.Object}))
@@ -103,58 +105,77 @@ func (m *recordingOrgStore) Write(_ context.Context, req *fga.WriteRequest, _ ..
 }
 
 func (m *recordingOrgStore) has(store, user, relation, object string) bool {
-	return m.tuples[storeTupleID(store, &fga.TupleKey{User: user, Relation: relation, Object: object})]
+	return m.tuples[storeTupleID(store, &fga.TupleKey{User: user, Relation: relation, Object: object})] != nil
 }
 
-func newRoleAssignment(name, user, role string) *pmauthorizationv1alpha1.RoleAssignment {
-	return &pmauthorizationv1alpha1.RoleAssignment{
-		ObjectMeta: metav1.ObjectMeta{Name: name, UID: k8stypes.UID("uid-" + name), Generation: 1},
-		Spec:       pmauthorizationv1alpha1.RoleAssignmentSpec{Subject: pmauthorizationv1alpha1.RoleAssignmentSubject{Kind: "User", Name: user}, RoleRef: role},
+// Read returns one tuple per page to exercise pagination.
+func (m *recordingOrgStore) Read(_ context.Context, req *fga.ReadRequest, _ ...grpc.CallOption) (*fga.ReadResponse, error) {
+	filter := req.GetTupleKey()
+	var result []*fga.Tuple
+	for _, id := range slices.Sorted(maps.Keys(m.tuples)) {
+		tuple := m.tuples[id]
+		if strings.HasPrefix(id, req.StoreId+"|") && tuple.Relation == filter.Relation && tuple.Object == filter.Object && (filter.User == "" || tuple.User == filter.User) {
+			result = append(result, &fga.Tuple{Key: tuple})
+		}
 	}
+	offset, _ := strconv.Atoi(req.ContinuationToken)
+	if offset >= len(result) {
+		return &fga.ReadResponse{}, nil
+	}
+	response := &fga.ReadResponse{Tuples: result[offset : offset+1]}
+	if offset+1 < len(result) {
+		response.ContinuationToken = strconv.Itoa(offset + 1)
+	}
+	return response, nil
 }
 
-func TestFGAApplyIsIdempotentAndKeepsTheRoleLink(t *testing.T) {
-	ctx := t.Context()
+func TestFGASyncBindingChanges(t *testing.T) {
 	a := Account{StoreID: "store", Origin: "org-cluster", Name: "team-a"}
-	m := newRecordingOrgStore()
-	b := &FGA{Client: m}
-	g := newRoleAssignment("g", "alice@example.com", pmauthorizationv1alpha1.RoleAssignmentRoleMember)
-	assignment, link := b.Tuples(a, "alice@example.com", "member")
-	scheme := runtime.NewScheme()
-	require.NoError(t, pmauthorizationv1alpha1.AddToScheme(scheme))
-	duplicate := newRoleAssignment("duplicate", g.Spec.Subject.Name, "member")
-	bob := newRoleAssignment("bob", "bob@example.com", "member")
-	for _, other := range []*pmauthorizationv1alpha1.RoleAssignment{duplicate, bob} {
-		other.Finalizers = []string{pmauthorizationv1alpha1.RoleAssignmentFinalizer}
+	store := newRecordingOrgStore()
+	backend := &FGA{Client: store}
+	alice := pmauthorization.NewBinding("alice", member, "alice")
+	multi := pmauthorization.NewBinding("multi", member, "alice")
+	multi.Subjects = append(multi.Subjects,
+		rbacv1.Subject{Kind: rbacv1.UserKind, Name: "bob"},
+		rbacv1.Subject{Kind: rbacv1.GroupKind, Name: "team"},
+		rbacv1.Subject{Kind: rbacv1.UserKind, Name: "*"},
+		rbacv1.Subject{Kind: rbacv1.UserKind, Name: "team#member"},
+	)
+	inherited := pmauthorization.NewBinding("inherited", member, "ignored")
+	inherited.Labels[pmauthorization.InheritedLabel] = "true"
+	foreign := &fga.TupleKey{User: "team:external#member", Relation: "assignee", Object: memberRole}
+	_, link := backend.Tuples(a, "", member)
+	for _, step := range []struct {
+		name       string
+		bindings   []rbacv1.ClusterRoleBinding
+		addForeign bool
+		assignees  []string
+		linked     bool
+	}{
+		{name: "multi-subject and overlap", bindings: []rbacv1.ClusterRoleBinding{*alice, *multi, *inherited}, assignees: []string{"user:alice", "user:bob"}, linked: true},
+		{name: "revoke one binding", bindings: []rbacv1.ClusterRoleBinding{*alice}, assignees: []string{"user:alice"}, linked: true},
+		{name: "preserve foreign assignee and link", addForeign: true, assignees: []string{foreign.User}, linked: true},
+		{name: "remove empty role link"},
+	} {
+		t.Run(step.name, func(t *testing.T) {
+			if step.addForeign {
+				store.tuples[storeTupleID(a.StoreID, foreign)] = foreign
+			} else {
+				delete(store.tuples, storeTupleID(a.StoreID, foreign))
+			}
+			require.NoError(t, backend.Sync(t.Context(), a, step.bindings))
+			require.Equal(t, step.linked, store.has(a.StoreID, link.User, link.Relation, link.Object))
+			for _, user := range step.assignees {
+				require.True(t, store.has(a.StoreID, user, "assignee", memberRole), user)
+			}
+			expected := len(step.assignees)
+			if step.linked {
+				expected++
+			}
+			require.Len(t, store.tuples, expected)
+			writes := len(store.requests)
+			require.NoError(t, backend.Sync(t.Context(), a, step.bindings))
+			require.Len(t, store.requests, writes)
+		})
 	}
-	pending := newRoleAssignment("pending", g.Spec.Subject.Name, "member")
-	workspace := fake.NewClientBuilder().WithScheme(scheme).WithObjects(g, duplicate, bob, pending).Build()
-
-	require.NoError(t, b.ApplyRoleAssignment(ctx, a, g, workspace))
-	require.Len(t, m.requests, 1)
-	require.Equal(t, "store", m.requests[0].StoreId)
-	require.Equal(t, "ignore", m.requests[0].Writes.OnDuplicate, "tuples iam-service or the operator wrote must not fail the write")
-	require.True(t, m.has("store", assignment.User, assignment.Relation, assignment.Object))
-	require.True(t, m.has("store", link.User, link.Relation, link.Object))
-
-	g.DeletionTimestamp = &metav1.Time{Time: time.Now()}
-	require.NoError(t, b.ApplyRoleAssignment(ctx, a, g, workspace), "shared")
-	require.Len(t, m.requests, 1, "a shared assignment is not touched")
-
-	require.NoError(t, workspace.Delete(ctx, duplicate))
-	require.NoError(t, b.ApplyRoleAssignment(ctx, a, g, workspace))
-	require.Equal(t, "ignore", m.requests[1].Deletes.OnMissing)
-	require.False(t, m.has("store", assignment.User, assignment.Relation, assignment.Object))
-	require.True(t, m.has("store", link.User, link.Relation, link.Object), "the role link is shared by every assignee")
-
-	require.NoError(t, workspace.Delete(ctx, bob))
-	require.NoError(t, b.ApplyRoleAssignment(ctx, a, g, workspace))
-	require.False(t, m.has("store", link.User, link.Relation, link.Object), "the last assignment releases the role link")
-}
-
-func TestFGAApplyRejectsInvalidIntent(t *testing.T) {
-	m := newRecordingOrgStore()
-	g := newRoleAssignment("g", "alice@example.com", "admin")
-	require.Error(t, (&FGA{Client: m}).ApplyRoleAssignment(t.Context(), Account{StoreID: "store"}, g, nil))
-	require.Empty(t, m.requests)
 }

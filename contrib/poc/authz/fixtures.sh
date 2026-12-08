@@ -101,7 +101,7 @@ done
 for workspace in root:orgs:org-a root:orgs:org-b root:orgs:org-a:account-a root:orgs:org-a:account-a:nested; do
   k "$workspace" create namespace poc --dry-run=client -o yaml | k "$workspace" apply -f -
   # Review creation must work even for a user whose resource access was revoked.
-  # This rule assignments no permission on the resource being reviewed.
+  # This rule grants no permission on the resource being reviewed.
   k "$workspace" apply -f - <<'YAML'
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole

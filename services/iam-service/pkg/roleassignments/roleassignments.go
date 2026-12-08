@@ -14,11 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package roleassignments implements role management on top of RoleAssignment
-// resources. An assignment lives in the account workspace it governs and is
-// projected into the configured authorization backend (Kubernetes RBAC or
-// OpenFGA) by the authorization controller, so iam-service no longer writes
-// to an authorization engine directly.
+// Package roleassignments implements role management on labelled ClusterRoleBindings
+// in the account workspace each binding governs.
 package roleassignments
 
 import (
@@ -30,7 +27,7 @@ import (
 
 	"go.opentelemetry.io/otel"
 
-	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	"go.platform-mesh.io/golang-commons/errors"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/iam-service/pkg/graph"
@@ -38,8 +35,9 @@ import (
 	"go.platform-mesh.io/iam-service/pkg/roles"
 	"go.platform-mesh.io/iam-service/pkg/workspace"
 
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/retry"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 )
@@ -51,7 +49,7 @@ const ManagedByLabel = "authz.platform-mesh.io/managed-by"
 // govern a whole account workspace; namespace-level roles are not modelled.
 var ErrUnsupportedResource = fmt.Errorf("the role assignment backend manages roles on core.platform-mesh.io Accounts only")
 
-// Service manages roles as RoleAssignments.
+// Service manages account roles as labelled ClusterRoleBindings.
 type Service struct {
 	clients        workspace.ClientFactory
 	rolesRetriever roles.RolesRetriever
@@ -103,14 +101,26 @@ func (s *Service) roleDefinitions(rctx graph.ResourceContext) (map[string]roles.
 }
 
 // activeAssignments lists assignments in the account workspace that are not being revoked.
-func activeAssignments(ctx context.Context, c ctrlruntimeclient.Client) ([]pmauthorizationv1alpha1.RoleAssignment, error) {
-	var list pmauthorizationv1alpha1.RoleAssignmentList
-	if err := c.List(ctx, &list); err != nil {
-		return nil, errors.Wrap(err, "failed to list RoleAssignments")
+func activeAssignments(ctx context.Context, c ctrlruntimeclient.Client) ([]rbacv1.ClusterRoleBinding, error) {
+	var list rbacv1.ClusterRoleBindingList
+	if err := c.List(ctx, &list, ctrlruntimeclient.MatchingLabels{pmauthorization.ManagedLabel: "true"}); err != nil {
+		return nil, errors.Wrap(err, "failed to list account role bindings")
 	}
-	return slices.DeleteFunc(list.Items, func(g pmauthorizationv1alpha1.RoleAssignment) bool {
-		return !g.DeletionTimestamp.IsZero() || g.Spec.Subject.Kind != "User"
+	return slices.DeleteFunc(list.Items, func(binding rbacv1.ClusterRoleBinding) bool {
+		_, ok := pmauthorization.RoleOf(&binding)
+		return !ok || !binding.DeletionTimestamp.IsZero()
 	}), nil
+}
+
+func userSubject(subject rbacv1.Subject, user string) bool {
+	return subject.Kind == rbacv1.UserKind && subject.Name == user
+}
+
+func assigns(binding *rbacv1.ClusterRoleBinding, role, user string) bool {
+	got, ok := pmauthorization.RoleOf(binding)
+	return ok && got == role && binding.DeletionTimestamp.IsZero() && slices.ContainsFunc(binding.Subjects, func(subject rbacv1.Subject) bool {
+		return userSubject(subject, user)
+	})
 }
 
 // GetRoles returns the roles that can be assigned on the resource.
@@ -150,16 +160,23 @@ func (s *Service) ListUsers(ctx context.Context, rctx graph.ResourceContext, rol
 	}
 	rolesByUser := map[string][]string{}
 	var users []string
-	for _, g := range assignments {
-		role, user := g.Spec.RoleRef, g.Spec.Subject.Name
+	for i := range assignments {
+		binding := &assignments[i]
+		role, _ := pmauthorization.RoleOf(binding)
 		if !slices.Contains(available, role) || (len(roleFilters) > 0 && !slices.Contains(roleFilters, role)) {
 			continue
 		}
-		if _, seen := rolesByUser[user]; !seen {
-			users = append(users, user)
-		}
-		if !slices.Contains(rolesByUser[user], role) {
-			rolesByUser[user] = append(rolesByUser[user], role)
+		for _, subject := range binding.Subjects {
+			if subject.Kind != rbacv1.UserKind {
+				continue
+			}
+			user := subject.Name
+			if _, seen := rolesByUser[user]; !seen {
+				users = append(users, user)
+			}
+			if !slices.Contains(rolesByUser[user], role) {
+				rolesByUser[user] = append(rolesByUser[user], role)
+			}
 		}
 	}
 	slices.Sort(users)
@@ -230,32 +247,27 @@ func (s *Service) AssignRolesToUsers(ctx context.Context, rctx graph.ResourceCon
 
 	assigned := 0
 	for _, a := range wanted {
-		if !slices.Contains(available, a.role) {
+		if (a.role != pmauthorization.Owner && a.role != pmauthorization.Member) || !slices.Contains(available, a.role) {
 			errs = append(errs, fmt.Sprintf("role '%s' is not allowed for user '%s'. Only roles %v are permitted", a.role, sanitizeUserID(a.user), available))
 			continue
 		}
-		if slices.ContainsFunc(existing, func(g pmauthorizationv1alpha1.RoleAssignment) bool {
-			return g.Spec.Subject.Name == a.user && g.Spec.RoleRef == a.role
+		if slices.ContainsFunc(existing, func(binding rbacv1.ClusterRoleBinding) bool {
+			return assigns(&binding, a.role, a.user)
 		}) {
 			log.Info().Str("role", a.role).Msg("Role already granted, skipping")
 			continue
 		}
-		assignment := &pmauthorizationv1alpha1.RoleAssignment{
-			ObjectMeta: metav1.ObjectMeta{Name: AssignmentName(a.role, a.user), Labels: map[string]string{ManagedByLabel: "iam-service"}},
-			Spec: pmauthorizationv1alpha1.RoleAssignmentSpec{
-				Subject: pmauthorizationv1alpha1.RoleAssignmentSubject{Kind: "User", Name: a.user},
-				RoleRef: a.role,
-			},
-		}
+		assignment := pmauthorization.NewBinding(AssignmentName(a.role, a.user), a.role, a.user)
+		assignment.Labels[ManagedByLabel] = "iam-service"
 		if err := c.Create(ctx, assignment); err != nil {
 			if apierrors.IsAlreadyExists(err) {
-				var current pmauthorizationv1alpha1.RoleAssignment
-				if getErr := c.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(assignment), &current); getErr == nil && current.DeletionTimestamp.IsZero() && current.Spec == assignment.Spec {
+				var current rbacv1.ClusterRoleBinding
+				if getErr := c.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(assignment), &current); getErr == nil && assigns(&current, a.role, a.user) {
 					continue
 				}
 			}
 			errs = append(errs, fmt.Sprintf("failed to assign role '%s' to user '%s': %v", a.role, sanitizeUserID(a.user), err))
-			log.Error().Err(err).Str("role", a.role).Msg("Failed to create RoleAssignment")
+			log.Error().Err(err).Str("role", a.role).Msg("Failed to create account role binding")
 			continue
 		}
 		existing = append(existing, *assignment)
@@ -293,18 +305,41 @@ func (s *Service) RemoveRole(ctx context.Context, rctx graph.ResourceContext, in
 	}
 	wasAssigned := false
 	for i := range assignments {
-		g := &assignments[i]
-		if g.Spec.Subject.Name != input.UserID || g.Spec.RoleRef != input.Role {
+		binding := &assignments[i]
+		if !assigns(binding, input.Role, input.UserID) {
 			continue
 		}
 		wasAssigned = true
-		if err := c.Delete(ctx, g, ctrlruntimeclient.Preconditions{UID: &g.UID}); ctrlruntimeclient.IgnoreNotFound(err) != nil {
+		if err := removeSubject(ctx, c, binding, input); err != nil {
 			msg := fmt.Sprintf("failed to remove role '%s' from user '%s': %v", input.Role, sanitizeUserID(input.UserID), err)
 			return &graph.RoleRemovalResult{Success: false, Error: &msg, WasAssigned: true}, nil
 		}
 	}
 	log.Info().Str("role", input.Role).Bool("wasAssigned", wasAssigned).Msg("Processed role removal")
 	return &graph.RoleRemovalResult{Success: true, WasAssigned: wasAssigned}, nil
+}
+
+// Re-read on conflict so another writer's subjects are preserved. The UID
+// precondition keeps a newly created binding with the same name out of this removal.
+func removeSubject(ctx context.Context, c ctrlruntimeclient.Client, binding *rbacv1.ClusterRoleBinding, input graph.RemoveRoleInput) error {
+	uid := binding.UID
+	key := ctrlruntimeclient.ObjectKeyFromObject(binding)
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var current rbacv1.ClusterRoleBinding
+		if err := c.Get(ctx, key, &current); err != nil {
+			return ctrlruntimeclient.IgnoreNotFound(err)
+		}
+		if current.UID != uid || !assigns(&current, input.Role, input.UserID) {
+			return nil
+		}
+		current.Subjects = slices.DeleteFunc(current.Subjects, func(subject rbacv1.Subject) bool {
+			return userSubject(subject, input.UserID)
+		})
+		if len(current.Subjects) == 0 {
+			return ctrlruntimeclient.IgnoreNotFound(c.Delete(ctx, &current, ctrlruntimeclient.Preconditions{UID: &current.UID, ResourceVersion: &current.ResourceVersion}))
+		}
+		return ctrlruntimeclient.IgnoreNotFound(c.Update(ctx, &current))
+	})
 }
 
 func sanitizeUserID(userID string) string {

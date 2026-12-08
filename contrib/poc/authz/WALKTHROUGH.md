@@ -4,43 +4,37 @@ Can the account operator and IAM describe the access they need without knowing w
 
 ## 1. The main change
 
-Alice creates the `payments` account under `acme`. The Account object lives in `acme`. Her owner assignment lives **inside `payments`**, the workspace it governs. The account operator, IAM and account owners can all express access through the same resource. The projector translates it into the permissions each backend understands.
+Alice creates the `payments` account under `acme`. The Account object lives in `acme`. Her owner assignment lives **inside `payments`**, the workspace it governs. The account operator, IAM and account owners can all express access through the same resource. kcp enforces the binding in RBAC mode. In OpenFGA mode the controller watches the binding and synchronizes the organization store.
 
 ```mermaid
 flowchart LR
-    Producer["Account operator, IAM or account owner"] --> Assignment["RoleAssignment in payments"]
-    Assignment --> Projector["authz-controller"]
-    Projector --> RBAC["kcp roles and bindings"]
-    Projector --> OpenFGA["Organization-store tuples"]
-    Projector --> Status["RoleAssignment status"]
+    Producer["Account operator, IAM or account owner"] --> Assignment["Labelled ClusterRoleBinding in payments"]
+    Assignment --> RBAC["kcp enforces the binding in RBAC mode"]
+    Assignment --> Controller["authz-controller"]
+    Controller --> Roles["RBAC role rules, inheritance and parent Account rights"]
+    Controller --> OpenFGA["OpenFGA organization-store tuples"]
 ```
 
-Each deployment selects one backend. The two implementations let us run the same tests against either of them. **Projection** is the translation shown in the diagram. **Reconciliation** keeps the backend in sync when assignments change or a write needs to be retried.
+Each deployment selects one backend and runs the same shared access suite.
 
 ## 2. Where are the boundaries?
 
 | Interaction                             | What crosses the boundary                                                      |
 | --------------------------------------- | ------------------------------------------------------------------------------ |
-| Account operator or IAM → authorization | A `RoleAssignment` and its reconciliation status.                              |
+| Account operator or IAM → authorization | A labelled `ClusterRoleBinding` in the account workspace.                              |
 | User → kcp                              | A normal API request. kcp evaluates RBAC or calls the product OpenFGA webhook. |
 | IAM → kcp                               | A self-access review with the IAM operation, such as `manage_iam_roles`.       |
 | Provider → API consumer                 | An `APIExportPolicy` that describes which workspaces may bind the API.         |
 
-The authorization export is published from `root:platform-mesh-system`. Account and organization workspaces bind it by default. Its virtual workspace gives the projector a way to watch assignments across bound workspaces. Each assignment is still stored in the workspace that owns it. [API export](../../../apis/static-assets/kcp/01-platform-mesh-system/apiexport-authorization.platform-mesh.io.yaml) · [Endpoint slice](../../../apis/static-assets/kcp/01-platform-mesh-system/apiexportendpointslice-authorization.platform-mesh.io.yaml)
+The authorization export is published from `root:platform-mesh-system`. Account and organization workspaces bind it by default. The claims-only export serves labelled ClusterRoles and ClusterRoleBindings through its virtual workspace. Each assignment is still stored in the workspace that owns it. [API export](../../../apis/static-assets/kcp/01-platform-mesh-system/apiexport-authorization.platform-mesh.io.yaml) · [Endpoint slice](../../../apis/static-assets/kcp/01-platform-mesh-system/apiexportendpointslice-authorization.platform-mesh.io.yaml)
 
 ## 3. What do the resources mean?
 
-### RoleAssignment
+### Account role binding
 
-When Alice assigns Bob the `member` role, IAM writes a `RoleAssignment` in `payments`. The [example in the README](README.md#contract-used-for-the-poc) shows the whole spec.
+When Alice assigns Bob the `member` role, IAM writes a binding in `payments` with `roleRef.name: platform-mesh:member` and Bob as a User subject. The [binding example](README.md#contract-used-for-the-poc) shows the required labels and fields. One binding can name multiple subjects. kcp treats the role reference as immutable.
 
-| Field     | Meaning                                                                                    |
-| --------- | ------------------------------------------------------------------------------------------ |
-| `subject` | A kcp username, usually an email address in the fixture. The PoC accepts individual users. |
-| `roleRef` | The built-in `owner` or `member` role.                                                     |
-| `status`  | The projector's observed generation and `Reconciled` condition.                            |
-
-The assignment lives with the workspace, so a recreated account starts with a new set of assignments. Deleting Bob's assignment requests revocation. When the backend update completes, the projector releases the finalizer and kcp can finish the deletion. Assignments awaiting `AccountInfo` report `AccountInfoPending` before projection.
+The assignment lives with the workspace, so a recreated account starts with a new set of assignments. Deleting Bob's binding removes direct RBAC access immediately once the role exists. OpenFGA access follows when the controller sees that no binding lists him for that role.
 
 ### APIExportPolicy
 
@@ -51,22 +45,23 @@ In RBAC mode the experiment accepts the two forms OpenFGA accepts: an exact acco
 ## 4. Follow the account through the system
 
 1. **Alice creates `payments`.** Platform Mesh provisions its workspace and `AccountInfo`.
-2. **The account operator assigns the creator.** With `--authorization-intent-enabled`, it creates an owner assignment named `creator` in `payments`.
-3. **The projector applies it.** It installs a finalizer before writing backend permissions. Once the assignment is reconciled, the account operator records bootstrap completion on the parent Account and can finish making the Account ready.
-4. **Alice adds Bob.** IAM creates Bob's member assignment in `payments`. With Dex and `--idm-provider=none`, IAM derives the known-user list from assignment subjects in the organization and its ready child accounts. The IAM role list shows explicit assignments.
-5. **Another owner removes Alice's creator assignment.** The projector withdraws the direct access. The bootstrap marker survives the deletion, and Account validation prevents it from being reset. Both product OpenFGA creator-tuple writers are disabled when Tilt runs the PoC, so neither restores Alice's direct access.
-6. **Access through another assignment still applies.** If Alice also owns `acme`, she keeps inherited access to `payments`. During account deletion, the account operator waits for assignment cleanup before the workspace disappears.
+2. **The account operator assigns the creator.** With `--authorization-intent-enabled`, it creates the `creator` owner binding inside `payments` and records bootstrap completion on the parent Account.
+3. **The controller reconciles the workspace.** Binding and AccountInfo events share a single queue key per workspace. The controller reads the current bindings on each pass. Startup AccountInfo events also reconcile workspaces whose last binding was deleted while the controller was down.
+4. **Alice adds Bob.** IAM creates a member binding in `payments`. IAM lists explicit User subjects for each role and counts each user once. With Dex and `--idm-provider=none`, known users come from bindings in the organization and its ready child accounts.
+5. **Another owner removes Alice's creator grant.** IAM deletes a binding when its last subject is removed, or updates its subjects when others remain. The bootstrap marker survives deletion and prevents a later Account reconcile from restoring the binding.
+6. **Access through another binding still applies.** If Alice also owns `acme`, she keeps inherited access to `payments`. Account deletion removes the workspace and its bindings. The OpenFGA account terminator cleans up that account's tuples.
 
 ## 5. What does each backend do?
 
-|                   | Native RBAC                                                                                                                                                                    | OpenFGA                                                                                                |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| Stored projection | Shared `ClusterRole` per assigned role and a `ClusterRoleBinding` per assignment UID. A child assignment can also add a name-scoped rule for the Account object in the parent. | A user-to-role tuple and a role-to-account link in the organization store identified by `AccountInfo`. |
-| Provider rules    | Derived from APIBindings, bound schemas and provider permissions.                                                                                                              | The product operator generates the model from the bound exports and provider permissions.              |
-| Overlap           | Each assignment has its own binding.                                                                                                                                           | Active assignments with finalizers can share a role link and, for the same user, a user-to-role tuple. |
-| Owner inheritance | One inherited-owner binding per descendant workspace. The projector walks ancestor assignments to determine its subjects.                                                      | The product model follows parent tuples written by the operator.                                       |
+| | Native RBAC | OpenFGA |
+| --- | --- | --- |
+| Local access | kcp evaluates the binding against the two account ClusterRoles. | The kcp webhook checks the organization store. The account ClusterRoles are absent. |
+| Provider rules | The controller derives the rules from APIBindings, bound schemas and ProviderPermissions. | The product operator generates the model from the bound exports and ProviderPermissions. |
+| Overlap | kcp grants access while any binding supplies it. | The controller reads each role's assignee tuples in pages and writes the difference from all current User subjects. A role link remains while any assignee exists. |
+| Owner inheritance | The controller enqueues descendants for owner binding changes and writes one inherited-owner binding per descendant. | The product model follows parent tuples written by the operator. |
+| Parent Account object | The controller writes a role and binding per account role. An owner reference lets kcp remove them when the Account is deleted. | The account relations in the product model govern the Account object. |
 
-For example, once `payments` binds a Widgets API, the default rules let Alice create widgets and let Bob update existing ones. A provider can set `create: member` so Bob can create widgets too. RBAC can apply direct role expressions and provider-defined verbs. It withholds verbs it cannot translate and reports `PermissionNotExpressible`. Self-bound exports use model defaults.
+For example, the default rules let Alice create widgets and let Bob update existing ones. A provider can set `create: member` so Bob can create widgets too. Native RBAC supports direct role expressions and provider-defined verbs. It withholds verbs it cannot translate and lists them in the ClusterRole annotation `authorization.platform-mesh.io/not-expressible`. Self-bound exports use model defaults.
 
 ### Running without kcp admin
 
@@ -74,12 +69,12 @@ The projector holds no kcp admin credentials. It reaches workspaces only through
 
 | Identity                           | Exports, access                                                         | Used for                                                                   |
 | ---------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `authz-controller-kubeconfig`      | `authorization.platform-mesh.io`, `system.platform-mesh.io`; read-write | RoleAssignments, all projected RBAC, APIExportPolicy finalizer and status. |
-| `authz-controller-read-kubeconfig` | `core.platform-mesh.io`, `providers.platform-mesh.io`; read-only        | AccountInfo, APIBindings, APIResourceSchemas, ProviderPermissions.         |
+| `authz-controller-kubeconfig`      | `authorization.platform-mesh.io`, `system.platform-mesh.io`; read-write | Account role bindings, projected RBAC and APIExportPolicy reconciliation. |
+| `authz-controller-read-kubeconfig` | `core.platform-mesh.io`, `providers.platform-mesh.io`; read-only        | Accounts, AccountInfos, APIBindings, APIResourceSchemas and ProviderPermissions.         |
 
-The authorization export claims `clusterroles` and `clusterrolebindings` with the selector `authorization.platform-mesh.io/managed: "true"`. Every projected object carries that label. Through the virtual workspace the projector sees and changes only labelled RBAC objects; kcp adds the label to what it creates. The `workspace-admin` binding and other RBAC of a workspace stay out of its reach. Account and org workspaces bind the export by default, and so do provider workspaces now, for the APIExportPolicy projection. Children are found from the AccountInfo cache instead of Account and Workspace reads, which the projector has no access to. [Clients](cmd/authz.go) · [Claims](../../../apis/static-assets/kcp/01-platform-mesh-system/apiexport-authorization.platform-mesh.io.yaml)
+The authorization export claims `clusterroles` and `clusterrolebindings` with the selector `authorization.platform-mesh.io/managed: "true"`. Every projected object carries that label. Through the virtual workspace the projector sees and changes only labelled RBAC objects; kcp adds the label to what it creates. The `workspace-admin` binding and other RBAC of a workspace stay out of its reach. Account and org workspaces bind the export by default, and so do provider workspaces now, for the APIExportPolicy projection. The controller finds descendants from the AccountInfo cache and reads the parent Account UID through the core export. [Clients](cmd/authz.go) · [Claims](../../../apis/static-assets/kcp/01-platform-mesh-system/apiexport-authorization.platform-mesh.io.yaml)
 
-Known limits:
+See the [backend limits](README.md#known-limits) for deployment and subject semantics. The scoped connections have these constraints.
 
 - Writes through a virtual workspace carry a `system:kcp:admin` warrant, so RBAC escalation checks do not limit the projector. It can bind any role, `cluster-admin` included, in a labelled binding in every workspace that binds the export. The limit is what the export claims and who has `apiexports/content` on it.
 - Claims belong to the export, not to one consumer. Every identity with content access to the authorization export, iam-service today, has the same RBAC write access.
@@ -92,10 +87,10 @@ Known limits:
 
 | Code                                                                                                                            | What to look for                                                |
 | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| [RoleAssignment API](../../../apis/authorization/v1alpha1/roleassignment_types.go)                                              | Workspace scope, immutable subject and role, projection status. |
-| [Creator initialization](../../../operators/account-operator/pkg/subroutines/authorizationintent/authorization_intent.go)       | Initial owner assignment, readiness and finalization.           |
+| [Binding contract](../../../apis/authorization/authorization.go)                                              | Labels, account role names and binding construction. |
+| [Creator initialization](../../../operators/account-operator/pkg/subroutines/authorizationintent/authorization_intent.go)       | Initial owner binding and bootstrap marker.           |
 | [Projector controller](internal/authz/controller.go) and [reconciler](internal/authz/reconcile.go)                              | Assignment watches, permission refresh and the backend switch.  |
-| [RBAC catalog](internal/authz/catalog.go), [inheritance](internal/authz/inherit.go) and [OpenFGA tuples](internal/authz/fga.go) | Two ways to apply the same assignment.                          |
+| [RBAC catalog](internal/authz/catalog.go), [inheritance](internal/authz/inherit.go) and [OpenFGA tuples](internal/authz/fga.go) | Role rules, inheritance and tuple synchronization.                          |
 | [IAM backend](../../../services/iam-service/pkg/roleassignments/roleassignments.go)                                             | GraphQL role operations backed by workspace assignments.        |
 | [Tilt component](../../tilt/components/authz-poc/Tiltfile) and [validation runner](validate.sh)                                 | Backend selection and evidence collection.                      |
 
@@ -103,7 +98,7 @@ Known limits:
 
 The [shared suite](cases.json) runs the same 35 expectations on both backends. It checks which operations a member or owner can perform, sibling isolation, overlap, inheritance and revocation. It also binds a second provider API, applies a permission override, and exercises IAM over its deployed GraphQL route.
 
-The runner sends an actual API request and an access review for the same user, workspace, resource and verb. Probe writes use server-side dry run. The runner creates and deletes assignments during the test. It normally uses a self-access review. If the user cannot submit it, the administrator submits an exact-subject review in that workspace and the report records the fallback.
+The runner sends an actual API request and an access review for the same user, workspace, resource and verb. Probe writes use server-side dry run. The runner creates and deletes bindings as administrator, then checks API requests and access reviews for convergence. It normally uses a self-access review. If the user cannot submit it, the administrator submits an exact-subject review in that workspace and the report records the fallback.
 
 Results go under `results/openfga` or `results/rbac`. They include JSON, Markdown, JUnit, deployed component details and both shards' authorization configuration. The OpenFGA run also records product webhook calls and reads two tuple keys from the organization store. The runner allows up to six minutes for API and review outcomes to converge.
 
@@ -116,3 +111,5 @@ task authz-poc:validate -- baseline
 ```
 
 After provisioning fixtures on a PoC cluster, the [experiment runner](experiments.sh) can also exercise outages, projector restarts, disposable-account recreation and wildcard binding eligibility. Run `task authz-poc:experiment EXPERIMENT=outage` on OpenFGA, use `EXPERIMENT=restart` or `EXPERIMENT=recreate` on either backend, or `EXPERIMENT=eligibility` on RBAC.
+
+The restart experiment verifies that kube grants and revokes direct workspace access while the controller is stopped. In OpenFGA mode, both changes converge after the controller returns.

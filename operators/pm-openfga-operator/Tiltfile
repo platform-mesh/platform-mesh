@@ -26,7 +26,7 @@ _WORKLOADS = [
 def _deploy(c, ctx):
     overrides = {}
     if ctx.selected("authz-controller"):
-        # authZ PoC: the creator's access comes from its RoleAssignment, so
+        # authZ PoC: the creator's access comes from its labelled ClusterRoleBinding, so
         # that deleting the assignment revokes it. Both the account reconciler and
         # the org initializer write creator tuples.
         args = ["--creator-tuples-disabled"]

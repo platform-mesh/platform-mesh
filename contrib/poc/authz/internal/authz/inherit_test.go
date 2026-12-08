@@ -23,7 +23,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -31,8 +31,13 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/util/workqueue"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	mcreconcile "sigs.k8s.io/multicluster-runtime/pkg/reconcile"
+
+	kcpapisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 )
 
 // aggregate lists across workspaces, as an export's aggregate cache does.
@@ -62,78 +67,94 @@ func (a *aggregate) List(ctx context.Context, list ctrlruntimeclient.ObjectList,
 // in cluster, a child of parent unless parent is empty.
 func accountWorkspace(s *runtime.Scheme, cluster, parent string, objects ...ctrlruntimeclient.Object) ctrlruntimeclient.Client {
 	info := &pmcorev1alpha1.AccountInfo{ObjectMeta: metav1.ObjectMeta{Name: "account"}}
-	info.Spec.Account = pmcorev1alpha1.AccountLocation{Name: cluster, GeneratedClusterId: cluster}
+	info.Spec.Account = pmcorev1alpha1.AccountLocation{Name: cluster, GeneratedClusterId: cluster, OriginClusterId: parent}
 	if parent != "" {
 		info.Spec.ParentAccount = &pmcorev1alpha1.AccountLocation{GeneratedClusterId: parent}
 	}
 	objects = append(objects, info)
-	return fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&pmauthorizationv1alpha1.RoleAssignment{}).WithObjects(objects...).Build()
+	return fake.NewClientBuilder().WithScheme(s).WithObjects(objects...).Build()
 }
 
-func TestDescendantsInheritOnlyFinalizedOwnerAssignments(t *testing.T) {
+func TestDescendantInheritanceAndBindingEvents(t *testing.T) {
 	ctx := t.Context()
-	scheme := catalogScheme(t)
-	require.NoError(t, pmauthorizationv1alpha1.AddToScheme(scheme))
-	require.NoError(t, pmcorev1alpha1.AddToScheme(scheme))
-	require.NoError(t, rbacv1.AddToScheme(scheme))
-	alice := newRoleAssignment("alice", "alice", owner)
-	bob := newRoleAssignment("bob", "bob", member)
-	bob.Finalizers = []string{pmauthorizationv1alpha1.RoleAssignmentFinalizer}
-	org := accountWorkspace(scheme, "org", "", alice, bob)
-	payments := accountWorkspace(scheme, "payments", "org")
-	sandbox := accountWorkspace(scheme, "sandbox", "payments")
-	r := Reconciler{
-		Workspaces: AllFrom(reach(map[string]ctrlruntimeclient.Client{"org": org, "payments": payments, "sandbox": sandbox})),
-		Accounts:   &aggregate{[]ctrlruntimeclient.Client{org, payments, sandbox}},
-	}
-	check := func(inherit bool) {
-		t.Helper()
-		require.NoError(t, r.SyncInheritance(ctx, "org"))
-		for _, c := range []ctrlruntimeclient.Client{payments, sandbox} {
-			var binding rbacv1.ClusterRoleBinding
-			err := c.Get(ctx, ctrlruntimeclient.ObjectKey{Name: InheritedOwnersBinding}, &binding)
-			if !inherit {
-				require.True(t, apierrors.IsNotFound(err))
-				continue
-			}
-			require.NoError(t, err)
-			require.Equal(t, RoleName(owner), binding.RoleRef.Name)
-			require.Equal(t, "true", binding.Labels[ManagedLabel])
-			require.Equal(t, []rbacv1.Subject{{Kind: "User", APIGroup: rbacv1.GroupName, Name: "alice"}}, binding.Subjects)
-		}
-	}
-	check(false)
-	require.NoError(t, org.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(alice), alice))
-	alice.Finalizers = []string{pmauthorizationv1alpha1.RoleAssignmentFinalizer}
-	require.NoError(t, org.Update(ctx, alice))
-	check(true)
-	require.NoError(t, org.Delete(ctx, alice))
-	check(false)
-}
-
-func TestChildClustersFromAccountInfos(t *testing.T) {
 	s := testScheme(t)
-	org := accountWorkspace(s, "org", "")
-	a := accountWorkspace(s, "a", "org")
-	b := accountWorkspace(s, "b", "org")
-	grandchild := accountWorkspace(s, "a-1", "a")
+	alice := pmauthorization.NewBinding("alice", owner, "alice")
+	alice.Subjects = append(alice.Subjects, rbacv1.Subject{Kind: rbacv1.GroupKind, APIGroup: rbacv1.GroupName, Name: "team"})
+	inherited := pmauthorization.NewBinding(InheritedOwnersBinding, owner, "unrelated")
+	inherited.Labels[pmauthorization.InheritedLabel] = "true"
+	bob := pmauthorization.NewBinding("bob", member, "bob")
+	childAccount := &pmcorev1alpha1.Account{ObjectMeta: metav1.ObjectMeta{Name: "child", UID: "child-id"}}
+	grandchildAccount := &pmcorev1alpha1.Account{ObjectMeta: metav1.ObjectMeta{Name: "grandchild", UID: "grandchild-id"}}
+	org := accountWorkspace(s, "org", "", alice, bob, inherited, childAccount)
+	child := accountWorkspace(s, "child", "org", grandchildAccount)
+	grandchild := accountWorkspace(s, "grandchild", "child")
 	other := accountWorkspace(s, "other", "")
-	r := Reconciler{Accounts: &aggregate{[]ctrlruntimeclient.Client{org, b, a, grandchild, other}}}
-	for _, test := range []struct {
-		cluster string
-		want    []string
+	r := &Reconciler{Backend: "rbac", Workspaces: AllFrom(reach(map[string]ctrlruntimeclient.Client{"org": org, "child": child, "grandchild": grandchild, "other": other}))}
+	controller := &Controller{Reconciler: r, Accounts: &aggregate{[]ctrlruntimeclient.Client{org, child, grandchild, other}}}
+	handler := controller.bindingEvent("assignments/org", nil)
+	for _, step := range []struct {
+		name    string
+		binding *rbacv1.ClusterRoleBinding
+		revoke  bool
+		want    []mcreconcile.Request
 	}{
-		{"org", []string{"a", "b"}},
-		{"a", []string{"a-1"}},
-		{"a-1", nil},
-		{"unknown", nil},
+		{name: "member only enqueues its workspace", binding: bob, want: []mcreconcile.Request{workspaceRequest("org")}},
+		{name: "inherited binding is never inherited again", binding: inherited, want: []mcreconcile.Request{workspaceRequest("org")}},
+		{name: "owner enqueues descendants", binding: alice, want: []mcreconcile.Request{workspaceRequest("org"), workspaceRequest("child"), workspaceRequest("grandchild")}},
+		{name: "deleting an owner enqueues descendants", binding: alice, revoke: true, want: []mcreconcile.Request{workspaceRequest("org"), workspaceRequest("child"), workspaceRequest("grandchild")}},
 	} {
-		t.Run(test.cluster, func(t *testing.T) {
-			got, err := r.childClusters(t.Context(), test.cluster)
-			require.NoError(t, err)
-			require.Equal(t, test.want, got)
+		t.Run(step.name, func(t *testing.T) {
+			q := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[mcreconcile.Request]())
+			defer q.ShutDown()
+			if step.revoke {
+				require.NoError(t, org.Delete(ctx, step.binding))
+				handler.Delete(ctx, event.TypedDeleteEvent[ctrlruntimeclient.Object]{Object: step.binding}, q)
+			} else {
+				handler.Create(ctx, event.TypedCreateEvent[ctrlruntimeclient.Object]{Object: step.binding}, q)
+			}
+			var requests []mcreconcile.Request
+			for q.Len() > 0 {
+				request, _ := q.Get()
+				requests = append(requests, request)
+				q.Done(request)
+			}
+			require.ElementsMatch(t, step.want, requests)
+			if step.binding != alice {
+				return
+			}
+			for _, name := range []string{"child", "grandchild"} {
+				ws, err := r.Workspaces.Authorization(name)
+				require.NoError(t, err)
+				require.NoError(t, r.ReconcileWorkspace(ctx, name))
+				var got rbacv1.ClusterRoleBinding
+				err = ws.Get(ctx, ctrlruntimeclient.ObjectKey{Name: InheritedOwnersBinding}, &got)
+				if step.revoke {
+					require.True(t, apierrors.IsNotFound(err))
+				} else {
+					require.NoError(t, err)
+					require.ElementsMatch(t, alice.Subjects, got.Subjects)
+					_, ok := pmauthorization.RoleOf(&got)
+					require.False(t, ok)
+				}
+			}
 		})
 	}
-	_, err := (&Reconciler{}).childClusters(t.Context(), "org")
-	require.Error(t, err, "without an account listing descendants would be skipped silently")
+}
+
+func TestConsumerRequests(t *testing.T) {
+	s := testScheme(t)
+	makeBinding := func(name, consumer, provider string) *kcpapisv1alpha2.APIBinding {
+		b := binding(name, name, provider)
+		b.Annotations = map[string]string{"kcp.io/cluster": consumer}
+		return b
+	}
+	c := fake.NewClientBuilder().WithScheme(s).WithObjects(
+		makeBinding("one", "a", "provider"),
+		makeBinding("two", "a", "provider"),
+		makeBinding("three", "b", "provider"),
+		makeBinding("four", "c", "other"),
+	).Build()
+	requests, err := consumerRequests(t.Context(), c, "provider")
+	require.NoError(t, err)
+	require.ElementsMatch(t, []mcreconcile.Request{workspaceRequest("a"), workspaceRequest("b")}, requests)
 }

@@ -25,12 +25,13 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	appcontext "go.platform-mesh.io/iam-service/pkg/context"
 	fgamocks "go.platform-mesh.io/iam-service/pkg/fga/mocks"
 	"go.platform-mesh.io/iam-service/pkg/graph"
 
+	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
@@ -161,10 +162,14 @@ func (w testWorkspaces) New(_ context.Context, name multicluster.ClusterName) (c
 func TestRoleAssignmentDirectoryUsesOnlyActiveSubjectsInRequestOrganization(t *testing.T) {
 	s := runtime.NewScheme()
 	require.NoError(t, pmcorev1alpha1.AddToScheme(s))
-	require.NoError(t, pmauthorizationv1alpha1.AddToScheme(s))
-	assignment := func(name, subject string) *pmauthorizationv1alpha1.RoleAssignment {
-		return &pmauthorizationv1alpha1.RoleAssignment{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: pmauthorizationv1alpha1.RoleAssignmentSpec{RoleRef: "member", Subject: pmauthorizationv1alpha1.RoleAssignmentSubject{Kind: "User", Name: subject}}}
+	require.NoError(t, rbacv1.AddToScheme(s))
+	assignment := func(name, subject string) *rbacv1.ClusterRoleBinding {
+		return pmauthorization.NewBinding(name, pmauthorization.Member, subject)
 	}
+	inherited := assignment("inherited", "ignored@example.com")
+	inherited.Labels[pmauthorization.InheritedLabel] = "true"
+	bob := assignment("bob", "bob@example.com")
+	bob.Subjects = append(bob.Subjects, rbacv1.Subject{Kind: rbacv1.GroupKind, Name: "group@example.com"})
 	revoked := assignment("revoked", "revoked@example.com")
 	now := metav1.Now()
 	revoked.Finalizers = []string{"projection"}
@@ -174,7 +179,7 @@ func TestRoleAssignmentDirectoryUsesOnlyActiveSubjectsInRequestOrganization(t *t
 	}
 	ws := testWorkspaces{
 		"root:orgs:acme":       client(assignment("alice", "alice@example.com"), &pmcorev1alpha1.Account{ObjectMeta: metav1.ObjectMeta{Name: "child"}, Status: pmcorev1alpha1.AccountStatus{Conditions: []metav1.Condition{{Type: "Ready", Status: metav1.ConditionTrue}}}}, &pmcorev1alpha1.Account{ObjectMeta: metav1.ObjectMeta{Name: "pending"}}),
-		"root:orgs:acme:child": client(assignment("also-alice", "alice@example.com"), assignment("bob", "bob@example.com"), revoked),
+		"root:orgs:acme:child": client(assignment("also-alice", "alice@example.com"), bob, inherited, revoked),
 		"root:orgs:other":      client(assignment("other", "other@example.com")),
 	}
 	result, err := NewFromRoleAssignments(ws, ws).GetUsers(orgContext())

@@ -18,12 +18,10 @@ set -euo pipefail
 : "${KUBECONFIG:?PoC administrator kubeconfig required}"
 server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
 base=${server%%/clusters/*}
-# Only runner-created assignments are removed. Creator and administrator assignments have
-# independent lifetimes. Assignments live in the account workspaces they govern.
-# Projection finalizers must finish before a new run.
+# Remove the managed bindings created by the validation runner.
 for workspace in root:orgs:org-a root:orgs:org-b root:orgs:org-a:account-a; do
-  kubectl --server="$base/clusters/$workspace" delete roleassignments \
-    -l authz.platform-mesh.io/validation=true --wait=true --timeout=180s
+  kubectl --server="$base/clusters/$workspace" delete clusterrolebindings \
+    -l authorization.platform-mesh.io/managed=true,authz.platform-mesh.io/validation=true --wait=true --timeout=180s
 done
 
 # Reset the two named fixture inputs before testing their introduction.

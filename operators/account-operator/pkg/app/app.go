@@ -32,12 +32,12 @@ import (
 
 	"go.platform-mesh.io/account-operator/internal/controller"
 	"go.platform-mesh.io/account-operator/pkg/config"
-	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	platformmeshconfig "go.platform-mesh.io/golang-commons/config"
 	"go.platform-mesh.io/golang-commons/kcpconfig"
 	"go.platform-mesh.io/golang-commons/logger"
 
+	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -76,7 +76,7 @@ func (d Deps) common() *platformmeshconfig.CommonServiceConfig {
 func AddToScheme(s *runtime.Scheme) error {
 	for _, add := range []func(*runtime.Scheme) error{
 		pmcorev1alpha1.AddToScheme,
-		pmauthorizationv1alpha1.AddToScheme,
+		rbacv1.AddToScheme,
 		kcpapisv1alpha1.AddToScheme,
 		kcpcorev1alpha1.AddToScheme,
 		kcptenancyv1alpha1.AddToScheme,

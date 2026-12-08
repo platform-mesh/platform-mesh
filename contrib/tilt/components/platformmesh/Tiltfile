@@ -35,7 +35,7 @@ _DISABLE = {
 
 # Scoped identities of the authorization projector (components/authz-poc). They
 # reach workspaces only through the virtual workspaces of the listed exports:
-# read-write for RoleAssignments, the export's claimed RBAC and APIExportPolicy;
+# read-write for labelled RBAC and APIExportPolicy;
 # read-only for core and providers, whose claims (workspaces, APIBindings,
 # secrets, ...) would be near admin with write access.
 _AUTHZ_CONNECTIONS = [

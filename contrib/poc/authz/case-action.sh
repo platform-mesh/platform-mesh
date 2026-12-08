@@ -56,6 +56,7 @@ YAML
     python3 "$(dirname "$0")/iam_probe.py" "$action" "$workspace" "$user" "$role"
     ;;
   reconcile-creator)
+    # Trigger another Account reconciliation after deleting its creator binding.
     parent=${workspace%:*}
     account=${workspace##*:}
     generation=$(k "$parent" patch account "$account" --type=merge \

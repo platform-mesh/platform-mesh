@@ -19,18 +19,17 @@ package authorizationintent_test
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"go.platform-mesh.io/account-operator/pkg/subroutines/authorizationintent"
 	"go.platform-mesh.io/account-operator/pkg/subroutines/mocks"
-	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
@@ -57,7 +56,7 @@ func newFixture(t *testing.T, phase kcpcorev1alpha1.LogicalClusterPhaseType, wit
 	t.Helper()
 	s := runtime.NewScheme()
 	require.NoError(t, pmcorev1alpha1.AddToScheme(s))
-	require.NoError(t, pmauthorizationv1alpha1.AddToScheme(s))
+	require.NoError(t, rbacv1.AddToScheme(s))
 	require.NoError(t, kcptenancyv1alpha1.AddToScheme(s))
 	creator := "creator@example.com"
 	account := &pmcorev1alpha1.Account{ObjectMeta: metav1.ObjectMeta{Name: "a", UID: "account"}, Spec: pmcorev1alpha1.AccountSpec{Creator: &creator}}
@@ -67,7 +66,7 @@ func newFixture(t *testing.T, phase kcpcorev1alpha1.LogicalClusterPhaseType, wit
 		parentBuilder = parentBuilder.WithObjects(ws)
 	}
 	parent := parentBuilder.Build()
-	child := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&pmauthorizationv1alpha1.RoleAssignment{}).WithObjects(assignments...).Build()
+	child := fake.NewClientBuilder().WithScheme(s).WithObjects(assignments...).Build()
 
 	parentCluster := mocks.NewCluster(t)
 	parentCluster.EXPECT().GetClient().Return(parent).Maybe()
@@ -85,85 +84,41 @@ func newFixture(t *testing.T, phase kcpcorev1alpha1.LogicalClusterPhaseType, wit
 	}
 }
 
-func TestProcessGrantsCreatorOwnerInAccountWorkspace(t *testing.T) {
-	f := newFixture(t, kcpcorev1alpha1.LogicalClusterPhaseReady, true)
-	res, err := f.sub.Process(f.ctx, f.account)
-	require.NoError(t, err)
-	require.True(t, res.IsStopWithRequeue(), "Account must wait for the projection")
-
-	var g pmauthorizationv1alpha1.RoleAssignment
-	require.NoError(t, f.child.Get(f.ctx, ctrlruntimeclient.ObjectKey{Name: authorizationintent.CreatorAssignmentName}, &g))
-	require.Equal(t, pmauthorizationv1alpha1.RoleAssignmentRoleOwner, g.Spec.RoleRef)
-	require.Equal(t, pmauthorizationv1alpha1.RoleAssignmentSubject{Kind: "User", Name: "creator@example.com"}, g.Spec.Subject)
-	require.Empty(t, f.account.Annotations[authorizationintent.CreatedAnnotation])
-
-	meta.SetStatusCondition(&g.Status.Conditions, metav1.Condition{Type: "Reconciled", Status: metav1.ConditionTrue, Reason: "Reconciled", ObservedGeneration: g.Generation})
-	g.Status.ObservedGeneration = g.Generation
-	require.NoError(t, f.child.Status().Update(f.ctx, &g))
-	res, err = f.sub.Process(f.ctx, f.account)
-	require.NoError(t, err)
-	require.True(t, res.IsContinue())
-	require.Equal(t, "true", f.account.Annotations[authorizationintent.CreatedAnnotation])
-}
-
-func TestProcessDoesNotRestoreDeletedCreatorAssignment(t *testing.T) {
-	f := newFixture(t, kcpcorev1alpha1.LogicalClusterPhaseReady, true)
-	f.account.Annotations = map[string]string{authorizationintent.CreatedAnnotation: "true"}
-	res, err := f.sub.Process(f.ctx, f.account)
-	require.NoError(t, err)
-	require.True(t, res.IsContinue())
-	var g pmauthorizationv1alpha1.RoleAssignment
-	require.True(t, apierrors.IsNotFound(f.child.Get(f.ctx, ctrlruntimeclient.ObjectKey{Name: authorizationintent.CreatorAssignmentName}, &g)), "creator access resurrected")
-}
-
-func TestProcessWaitsForAccountWorkspace(t *testing.T) {
-	for _, test := range []struct {
-		name          string
-		phase         kcpcorev1alpha1.LogicalClusterPhaseType
-		withWorkspace bool
+func TestCreatorBinding(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		workspace bool
+		phase     kcpcorev1alpha1.LogicalClusterPhaseType
+		previous  bool
+		pending   bool
 	}{
-		{name: "not created", withWorkspace: false},
-		{name: "scheduling", phase: kcpcorev1alpha1.LogicalClusterPhaseScheduling, withWorkspace: true},
+		{name: "missing workspace", pending: true},
+		{name: "scheduling", workspace: true, phase: kcpcorev1alpha1.LogicalClusterPhaseScheduling, pending: true},
+		{name: "initializing", workspace: true, phase: kcpcorev1alpha1.LogicalClusterPhaseInitializing},
+		{name: "ready", workspace: true, phase: kcpcorev1alpha1.LogicalClusterPhaseReady},
+		{name: "deleted creator binding stays deleted", workspace: true, phase: kcpcorev1alpha1.LogicalClusterPhaseReady, previous: true},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			f := newFixture(t, test.phase, test.withWorkspace)
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t, tc.phase, tc.workspace)
+			if tc.previous {
+				f.account.Annotations = map[string]string{authorizationintent.CreatedAnnotation: "true"}
+			}
 			res, err := f.sub.Process(f.ctx, f.account)
 			require.NoError(t, err)
-			require.True(t, res.IsStopWithRequeue())
+			require.Equal(t, tc.pending, res.IsStopWithRequeue())
+			var binding rbacv1.ClusterRoleBinding
+			err = f.child.Get(f.ctx, ctrlruntimeclient.ObjectKey{Name: authorizationintent.CreatorAssignmentName}, &binding)
+			if tc.pending || tc.previous {
+				require.True(t, apierrors.IsNotFound(err))
+				return
+			}
+			require.NoError(t, err)
+			role, ok := pmauthorization.RoleOf(&binding)
+			require.True(t, ok)
+			require.Equal(t, pmauthorization.Owner, role)
+			require.Equal(t, []rbacv1.Subject{{Kind: rbacv1.UserKind, APIGroup: rbacv1.GroupName, Name: "creator@example.com"}}, binding.Subjects)
+			require.Equal(t, "true", binding.Labels["authz.platform-mesh.io/bootstrap"])
+			require.Equal(t, "true", f.account.Annotations[authorizationintent.CreatedAnnotation])
 		})
 	}
-}
-
-func TestFinalizeRevokesEveryAssignmentInAccountWorkspace(t *testing.T) {
-	assignment := func(name string) *pmauthorizationv1alpha1.RoleAssignment {
-		return &pmauthorizationv1alpha1.RoleAssignment{ObjectMeta: metav1.ObjectMeta{Name: name, Finalizers: []string{pmauthorizationv1alpha1.RoleAssignmentFinalizer}}}
-	}
-	// Cleanup must not depend on the workspace still being ready.
-	f := newFixture(t, kcpcorev1alpha1.LogicalClusterPhaseUnavailable, true, assignment("creator"), assignment("member"))
-	res, err := f.sub.Finalize(f.ctx, f.account)
-	require.NoError(t, err)
-	require.True(t, res.IsStopWithRequeue())
-	var assignments pmauthorizationv1alpha1.RoleAssignmentList
-	require.NoError(t, f.child.List(f.ctx, &assignments))
-	require.Len(t, assignments.Items, 2)
-	for i := range assignments.Items {
-		require.False(t, assignments.Items[i].DeletionTimestamp.IsZero())
-	}
-
-	// The projector has removed the backend permissions and released the assignments.
-	for i := range assignments.Items {
-		assignments.Items[i].Finalizers = nil
-		require.NoError(t, f.child.Update(f.ctx, &assignments.Items[i]))
-	}
-	res, err = f.sub.Finalize(f.ctx, f.account)
-	require.NoError(t, err)
-	require.True(t, res.IsContinue())
-}
-
-func TestFinalizeWithoutWorkspace(t *testing.T) {
-	f := newFixture(t, "", false)
-	f.account.DeletionTimestamp = &metav1.Time{Time: time.Now()}
-	res, err := f.sub.Finalize(f.ctx, f.account)
-	require.NoError(t, err)
-	require.True(t, res.IsContinue())
 }

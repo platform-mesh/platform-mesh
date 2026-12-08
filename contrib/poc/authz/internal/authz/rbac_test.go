@@ -17,21 +17,18 @@ limitations under the License.
 package authz
 
 import (
-	"context"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
-	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
+	pmauthorization "go.platform-mesh.io/apis/authorization"
+	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
 	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 func allows(rules []rbacv1.PolicyRule, group, resource, verb string) bool {
@@ -43,82 +40,65 @@ func allows(rules []rbacv1.PolicyRule, group, resource, verb string) bool {
 	return false
 }
 
-func coreCatalog() Catalog { return Catalog{Rules: coreRules()} }
-
-func TestRBACRoleAssignmentOwnershipAndRevocation(t *testing.T) {
-	s := runtime.NewScheme()
-	_ = rbacv1.AddToScheme(s)
-	c := fake.NewClientBuilder().WithScheme(s).Build()
-	b := RBAC{Client: c}
-	ctx := context.Background()
-	a := pmauthorizationv1alpha1.RoleAssignment{ObjectMeta: metav1.ObjectMeta{UID: types.UID("a")}, Spec: pmauthorizationv1alpha1.RoleAssignmentSpec{Subject: pmauthorizationv1alpha1.RoleAssignmentSubject{Kind: "User", Name: "alice"}, RoleRef: pmauthorizationv1alpha1.RoleAssignmentRoleMember}}
-	z := *a.DeepCopy()
-	z.UID = "b"
-	for _, g := range []*pmauthorizationv1alpha1.RoleAssignment{&a, &z} {
-		require.NoError(t, b.ApplyRoleAssignment(ctx, g, coreCatalog()))
+func TestAccountRolesHaveBoundedBindRules(t *testing.T) {
+	s := testScheme(t)
+	ws := accountWorkspace(s, "org", "")
+	r := Reconciler{Backend: "rbac", Workspaces: AllFrom(reach(map[string]ctrlruntimeclient.Client{"org": ws}))}
+	require.NoError(t, r.ReconcileWorkspace(t.Context(), "org"))
+	for _, role := range []string{owner, member} {
+		t.Run(role, func(t *testing.T) {
+			var clusterRole rbacv1.ClusterRole
+			require.NoError(t, ws.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: pmauthorization.RoleName(role)}, &clusterRole))
+			require.Equal(t, "true", clusterRole.Labels[pmauthorization.ManagedLabel])
+			for _, verb := range []string{"get", "list", "watch", "create", "update", "patch", "delete"} {
+				read := slices.Contains([]string{"get", "list", "watch"}, verb)
+				require.Equal(t, read || role == owner, allows(clusterRole.Rules, rbacv1.GroupName, "clusterrolebindings", verb), verb)
+			}
+			var bindRules []rbacv1.PolicyRule
+			for _, rule := range clusterRole.Rules {
+				if slices.Contains(rule.Verbs, "bind") {
+					bindRules = append(bindRules, rule)
+				}
+			}
+			if role == owner {
+				require.Equal(t, []rbacv1.PolicyRule{{APIGroups: []string{rbacv1.GroupName}, Resources: []string{"clusterroles"}, ResourceNames: []string{pmauthorization.RoleName(owner), pmauthorization.RoleName(member)}, Verbs: []string{"bind"}}}, bindRules)
+			} else {
+				require.Empty(t, bindRules)
+			}
+		})
 	}
-	var role rbacv1.ClusterRole
-	require.NoError(t, c.Get(ctx, ctrlruntimeclient.ObjectKey{Name: RoleName("member")}, &role))
-	require.Equal(t, coreRules()["member"], role.Rules)
-
-	a.DeletionTimestamp = &metav1.Time{Time: time.Now()}
-	require.NoError(t, b.ApplyRoleAssignment(ctx, &a, Catalog{}))
-	var bindings rbacv1.ClusterRoleBindingList
-	require.NoError(t, c.List(ctx, &bindings))
-	require.Len(t, bindings.Items, 1, "surviving assignment lost")
-	require.Equal(t, "alice", bindings.Items[0].Subjects[0].Name)
-	require.Equal(t, RoleName("member"), bindings.Items[0].RoleRef.Name)
-	z.DeletionTimestamp = &metav1.Time{Time: time.Now()}
-	require.NoError(t, b.ApplyRoleAssignment(ctx, &z, Catalog{}))
-	require.NoError(t, c.List(ctx, &bindings))
-	require.Empty(t, bindings.Items, "revocation left access")
-}
-
-func TestRBACRejectsUnknownAssignmentRoleBeforeWriting(t *testing.T) {
-	s := runtime.NewScheme()
-	_ = rbacv1.AddToScheme(s)
-	c := fake.NewClientBuilder().WithScheme(s).Build()
-	g := pmauthorizationv1alpha1.RoleAssignment{ObjectMeta: metav1.ObjectMeta{UID: "x"}, Spec: pmauthorizationv1alpha1.RoleAssignmentSpec{Subject: pmauthorizationv1alpha1.RoleAssignmentSubject{Kind: "User", Name: "alice"}, RoleRef: "admin"}}
-	require.Error(t, (&RBAC{Client: c}).ApplyRoleAssignment(context.Background(), &g, coreCatalog()))
-	var list rbacv1.ClusterRoleBindingList
-	_ = c.List(context.Background(), &list)
-	require.Empty(t, list.Items, "partial projection")
 }
 
 func TestParentAccountProjection(t *testing.T) {
-	for _, tc := range []struct {
-		role  string
-		verbs []string
-	}{
-		{member, []string{"get", "update", "patch"}},
-		{owner, []string{"get", "update", "patch", "delete"}},
-	} {
-		t.Run(tc.role, func(t *testing.T) {
+	for _, role := range []string{owner, member} {
+		t.Run(role, func(t *testing.T) {
 			ctx := t.Context()
-			scheme := runtime.NewScheme()
-			require.NoError(t, rbacv1.AddToScheme(scheme))
-			parent := fake.NewClientBuilder().WithScheme(scheme).Build()
-			backend := &RBAC{Client: parent}
-			alice := newRoleAssignment("alice-assignment", "alice", tc.role)
-			bob := newRoleAssignment("bob-assignment", "bob", tc.role)
-			for _, a := range []*pmauthorizationv1alpha1.RoleAssignment{alice, bob} {
-				require.NoError(t, backend.ApplyAccount(ctx, a, "payments"))
-			}
-			var roles rbacv1.ClusterRoleList
-			require.NoError(t, parent.List(ctx, &roles))
-			require.Len(t, roles.Items, 1)
-			require.ElementsMatch(t, []rbacv1.PolicyRule{
-				{NonResourceURLs: []string{"/"}, Verbs: []string{"access"}},
-				{APIGroups: []string{"core.platform-mesh.io"}, Resources: []string{"accounts"}, ResourceNames: []string{"payments"}, Verbs: tc.verbs},
-			}, roles.Items[0].Rules)
-			now := metav1.Now()
-			alice.DeletionTimestamp = &now
-			require.NoError(t, backend.ApplyAccount(ctx, alice, ""))
-			var bindings rbacv1.ClusterRoleBindingList
-			require.NoError(t, parent.List(ctx, &bindings))
-			require.Len(t, bindings.Items, 1)
-			require.Equal(t, roles.Items[0].Name, bindings.Items[0].RoleRef.Name)
-			require.Equal(t, []rbacv1.Subject{{Kind: "User", APIGroup: rbacv1.GroupName, Name: "bob"}}, bindings.Items[0].Subjects)
+			s := testScheme(t)
+			account := &pmcorev1alpha1.Account{ObjectMeta: metav1.ObjectMeta{Name: "child", UID: "account-uid"}}
+			binding := pmauthorization.NewBinding("local", role, "alice")
+			team := rbacv1.Subject{Kind: rbacv1.GroupKind, APIGroup: rbacv1.GroupName, Name: "team"}
+			binding.Subjects = append(binding.Subjects, team, rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "skipped", Namespace: "default"})
+			parent := accountWorkspace(s, "org", "", account)
+			child := accountWorkspace(s, "child", "org", binding)
+			r := Reconciler{Backend: "rbac", Workspaces: AllFrom(reach(map[string]ctrlruntimeclient.Client{"org": parent, "child": child}))}
+			require.NoError(t, r.ReconcileWorkspace(ctx, "child"))
+			name := "platform-mesh:account:child:" + role
+			var parentBinding rbacv1.ClusterRoleBinding
+			var rules rbacv1.ClusterRole
+			key := ctrlruntimeclient.ObjectKey{Name: name}
+			require.NoError(t, parent.Get(ctx, key, &parentBinding))
+			require.NoError(t, parent.Get(ctx, key, &rules))
+			require.Equal(t, name, parentBinding.RoleRef.Name)
+			require.ElementsMatch(t, []rbacv1.Subject{binding.Subjects[0], team}, parentBinding.Subjects)
+			ref := metav1.OwnerReference{APIVersion: pmcorev1alpha1.SchemeGroupVersion.String(), Kind: "Account", Name: account.Name, UID: account.UID}
+			require.Equal(t, []metav1.OwnerReference{ref}, parentBinding.OwnerReferences)
+			require.Equal(t, []metav1.OwnerReference{ref}, rules.OwnerReferences)
+			require.Equal(t, []string{account.Name}, rules.Rules[1].ResourceNames)
+			require.Equal(t, role == owner, allows(rules.Rules, pmcorev1alpha1.GroupName, "accounts", "delete"))
+			require.NoError(t, child.Delete(ctx, binding))
+			require.NoError(t, r.ReconcileWorkspace(ctx, "child"))
+			require.True(t, apierrors.IsNotFound(parent.Get(ctx, key, &parentBinding)))
+			require.True(t, apierrors.IsNotFound(parent.Get(ctx, key, &rules)))
 		})
 	}
 }

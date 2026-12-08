@@ -25,30 +25,31 @@ server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}
 base=${server%%/clusters/*}
 runtime() { env -u KUBECONFIG kubectl --context "$context" -n platform-mesh-system "$@"; }
 kcp() { local scope=$1; shift; kubectl --server="$base/clusters/$scope" "$@"; }
-# probe <id> <assignment|revoke> <expected allowed> [expected reason]
+# probe <id> <assignment|revoke> <expected allowed> [user and binding name]
 probe() {
-  local id=$1 step=$2 allowed=$3 reason=${4:-} action=""
+  local id=$1 step=$2 allowed=$3 user=${4:-experiment-member} action=""
   local workspace=${probe_workspace:-root:orgs:org-a}
   [ "$step" = revoke ] && action=revoke
   mkdir -p "$out/$id"
   cat > "$out/$id/cases.json" <<JSON
-[{"id":"$id","workspace":"$workspace","user":"experiment-member","assignmentName":"experiment-member","role":"member","action":"$action","expectedAllowed":$allowed,"expectedReason":"$reason"}]
+[{"id":"$id","workspace":"$workspace","user":"$user","assignmentName":"$user","role":"member","action":"$action","expectedAllowed":$allowed}]
 JSON
   go run ./contrib/poc/authz/cmd authz-validate --backend="$backend" --revision="$revision" \
     --kcp-kubeconfig="$KUBECONFIG" --cases="$out/$id/cases.json" --output="$out/$id"
 }
-# Creates the disposable account under $probe_parent as an ordinary user.
+# Creates the named disposable account under $probe_parent as an ordinary user.
 create() {
-  kcp "$probe_parent" --as=fixture-builder --as-group=system:authenticated create -f - <<'YAML'
+  local name=$1
+  kcp "$probe_parent" --as=fixture-builder --as-group=system:authenticated create -f - <<YAML
 apiVersion: core.platform-mesh.io/v1alpha1
 kind: Account
 metadata:
-  name: disposable
+  name: $name
 spec:
   type: account
-  displayName: disposable
+  displayName: $name
 YAML
-  kcp "$probe_parent" wait account/disposable --for=condition=Ready --timeout=180s
+  kcp "$probe_parent" wait "account/$name" --for=condition=Ready --timeout=180s
 }
 provider=root:providers:httpbin-provider
 # grant_probe <workspace>: lets the probe user enter the workspace and create APIBindings.
@@ -121,23 +122,33 @@ case "$experiment" in
     ;;
   restart)
     probe healthy assignment true
+    probe clear-restart-grant revoke false experiment-restart-grant
     restore() { runtime scale deployment/authz-controller --replicas=1 >/dev/null; }
     runtime scale deployment/authz-controller --replicas=0
     runtime rollout status deployment/authz-controller --timeout=180s
-    probe projection-pending revoke true Pending
+    if [ "$backend" = rbac ]; then
+      probe grant-while-stopped assignment true experiment-restart-grant
+      probe revoke-while-stopped revoke false
+    else
+      probe grant-pending assignment false experiment-restart-grant
+      probe revoke-pending revoke true
+    fi
     restore
     runtime rollout status deployment/authz-controller --timeout=180s
-    probe projection-recovered revoke false
+    probe grant-after-restart assignment true experiment-restart-grant
+    probe revoke-after-restart revoke false
     ;;
   recreate)
     probe_parent=root:orgs:org-a
-    probe_workspace=$probe_parent:disposable
-    create
-    kcp "$probe_parent" get account disposable -o jsonpath='{.metadata.uid}' > "$out/original-uid.txt"
+    recreated=authz-recreate
+    probe_workspace=$probe_parent:$recreated
+    restore() { kcp "$probe_parent" delete account "$recreated" --ignore-not-found --wait --timeout=180s >/dev/null; }
+    create "$recreated"
+    kcp "$probe_parent" get account "$recreated" -o jsonpath='{.metadata.uid}' > "$out/original-uid.txt"
     probe original-account assignment true
-    kcp "$probe_parent" delete account disposable --wait=true --timeout=180s
-    create
-    kcp "$probe_parent" get account disposable -o jsonpath='{.metadata.uid}' > "$out/recreated-uid.txt"
+    kcp "$probe_parent" delete account "$recreated" --wait=true --timeout=180s
+    create "$recreated"
+    kcp "$probe_parent" get account "$recreated" -o jsonpath='{.metadata.uid}' > "$out/recreated-uid.txt"
     if cmp -s "$out/original-uid.txt" "$out/recreated-uid.txt"; then echo 'account UID did not change' >&2; exit 1; fi
     # The recreated account has a new workspace without the old assignment, so the
     # previous user's permission must not return.
@@ -182,7 +193,7 @@ YAML
     # Allowed first: a denial before the projection ran proves nothing.
     expect_bind org-a-eligible "$org_a" true
     expect_bind org-b-not-eligible "$org_b" false
-    create
+    create disposable
     grant_probe "$disposable"
     expect_bind new-descendant-eligible "$disposable" true
     kcp root:orgs delete apiexportpolicy "$policy" --wait --timeout=180s

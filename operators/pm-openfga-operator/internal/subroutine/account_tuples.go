@@ -50,12 +50,12 @@ type AccountTuplesSubroutine struct {
 	creatorRelation string
 	kcpClientGetter iclient.KCPClientGetter
 	// withoutCreator leaves the creator's owner tuples to a
-	// RoleAssignment projector (experimental).
+	// binding reconciler (experimental).
 	withoutCreator bool
 }
 
 // WithoutCreatorTuples makes the subroutine write only the parent tuple; the
-// creator's access then comes from a RoleAssignment (experimental).
+// creator's access then comes from a labelled ClusterRoleBinding (experimental).
 func (s *AccountTuplesSubroutine) WithoutCreatorTuples(without bool) *AccountTuplesSubroutine {
 	s.withoutCreator = without
 	return s

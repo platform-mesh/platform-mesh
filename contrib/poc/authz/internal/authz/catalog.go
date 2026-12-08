@@ -25,7 +25,7 @@ import (
 	"sort"
 	"strings"
 
-	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
 
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -39,8 +39,8 @@ import (
 )
 
 const (
-	owner  = pmauthorizationv1alpha1.RoleAssignmentRoleOwner
-	member = pmauthorizationv1alpha1.RoleAssignmentRoleMember
+	owner  = pmauthorization.Owner
+	member = pmauthorization.Member
 )
 
 // internalExports carry no user resources of their own, or resources the core
@@ -49,7 +49,7 @@ const (
 // derive permissions from the same exports.
 var internalExports = []string{
 	"core.platform-mesh.io", "system.platform-mesh.io", "providers.platform-mesh.io",
-	"ui.platform-mesh.io", "fga.platform-mesh.io", "provider-fga.platform-mesh.io",
+	pmauthorization.GroupName, "ui.platform-mesh.io", "fga.platform-mesh.io", "provider-fga.platform-mesh.io",
 	"keycloak.platform-mesh.io", "openfga.platform-mesh.io", "provider-openfga.platform-mesh.io",
 }
 
@@ -78,10 +78,13 @@ func coreRules() map[string][]rbacv1.PolicyRule {
 		{APIGroups: []string{"core.platform-mesh.io"}, Resources: []string{"accounts"}, Verbs: []string{"create", "list", "watch"}},
 		{APIGroups: []string{"core.platform-mesh.io"}, Resources: []string{"accountinfos"}, Verbs: []string{"get", "list", "watch", "create"}},
 		{APIGroups: []string{"core.kcp.io"}, Resources: []string{"logicalclusters"}, Verbs: read},
+		{APIGroups: []string{rbacv1.GroupName}, Resources: []string{"clusterrolebindings"}, Verbs: read},
 		// iam-service authorizes its GraphQL operations with these custom verbs.
 		{APIGroups: []string{"core.platform-mesh.io"}, Resources: []string{"accounts"}, Verbs: []string{"get_iam_roles", "get_iam_users"}},
 	}
 	ownerRules := append(slices.Clone(memberRules),
+		rbacv1.PolicyRule{APIGroups: []string{rbacv1.GroupName}, Resources: []string{"clusterrolebindings"}, Verbs: []string{"create", "update", "patch", "delete"}},
+		rbacv1.PolicyRule{APIGroups: []string{rbacv1.GroupName}, Resources: []string{"clusterroles"}, ResourceNames: []string{pmauthorization.RoleName(owner), pmauthorization.RoleName(member)}, Verbs: []string{"bind"}},
 		rbacv1.PolicyRule{APIGroups: []string{"core.platform-mesh.io"}, Resources: []string{"accounts"}, Verbs: []string{"get", "update", "patch", "delete"}},
 		rbacv1.PolicyRule{APIGroups: []string{"core.platform-mesh.io"}, Resources: []string{"accounts"}, Verbs: []string{"manage_iam_roles"}},
 	)
@@ -145,7 +148,7 @@ func BuildCatalog(ctx context.Context, workspaces Workspaces, cluster string) (C
 			return Catalog{}, err
 		}
 		var permissions *pmprovidersv1alpha1.ProviderPermissions
-		if export.Name != pmauthorizationv1alpha1.GroupName && b.Status.APIExportClusterName != logicalcluster.From(b).String() {
+		if b.Status.APIExportClusterName != logicalcluster.From(b).String() {
 			permissions, err = providerPermissions(ctx, workspaces.Providers, b.Status.APIExportClusterName, export.Name)
 			if err != nil {
 				return Catalog{}, err
@@ -177,12 +180,6 @@ func BuildCatalog(ctx context.Context, workspaces Workspaces, cluster string) (C
 					delete(expressions, verb)
 					catalog.NotExpressible = append(catalog.NotExpressible, fmt.Sprintf("invalid custom verb %q on %s", verb, key))
 				}
-			}
-			if schema.Spec.Group == pmauthorizationv1alpha1.GroupName && schema.Spec.Names.Plural == "roleassignments" {
-				delete(expressions, "update")
-				delete(expressions, "patch")
-				expressions["delete"] = owner
-				expressions["create"] = owner
 			}
 			verbs := map[string][]string{}
 			for _, verb := range slices.Sorted(maps.Keys(expressions)) {

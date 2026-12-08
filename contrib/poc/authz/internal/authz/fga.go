@@ -20,18 +20,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	fga "github.com/openfga/api/proto/openfga/v1"
 
-	pmauthorizationv1alpha1 "go.platform-mesh.io/apis/authorization/v1alpha1"
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
-	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
+	rbacv1 "k8s.io/api/rbac/v1"
+	ctrl "sigs.k8s.io/controller-runtime"
 )
 
-// FGA projects RoleAssignments into each organization's OpenFGA store.
+// FGA synchronizes account bindings into each organization's OpenFGA store.
 type FGA struct {
 	Client     fga.OpenFGAServiceClient
 	ObjectType string
@@ -88,67 +90,102 @@ func (b *FGA) Tuples(a Account, subject, role string) (assignment, link *fga.Tup
 		&fga.TupleKey{User: roleObject + "#assignee", Relation: role, Object: object}
 }
 
-func validateRoleAssignment(g *pmauthorizationv1alpha1.RoleAssignment) error {
-	if g.UID == "" {
-		return fmt.Errorf("assignment must be persisted before projection")
+// Sync reconciles both roles from a fresh workspace snapshot. Account lifecycle owns
+// the account and parent tuples, while bindings own direct user assignees.
+func (b *FGA) Sync(ctx context.Context, account Account, assignments []rbacv1.ClusterRoleBinding) error {
+	desired := map[string]map[string]*fga.TupleKey{owner: {}, member: {}}
+	for i := range assignments {
+		binding := &assignments[i]
+		role, ok := pmauthorization.RoleOf(binding)
+		if !ok || !binding.DeletionTimestamp.IsZero() {
+			continue
+		}
+		for _, subject := range binding.Subjects {
+			if subject.Kind != rbacv1.UserKind || subject.Name == "" || subject.Name == "*" || strings.Contains(subject.Name, "#") {
+				ctrl.LoggerFrom(ctx).Info("Skipping unsupported binding subject", "binding", binding.Name, "kind", subject.Kind)
+				continue
+			}
+			tuple, _ := b.Tuples(account, subject.Name, role)
+			desired[role][tuple.User] = tuple
+		}
 	}
-	if g.Spec.Subject.Kind != "User" || g.Spec.Subject.Name == "" || g.Spec.Subject.Name == "*" || strings.Contains(g.Spec.Subject.Name, "#") {
-		return fmt.Errorf("only a non-empty canonical User is supported")
-	}
-	if g.Spec.RoleRef != pmauthorizationv1alpha1.RoleAssignmentRoleOwner && g.Spec.RoleRef != pmauthorizationv1alpha1.RoleAssignmentRoleMember {
-		return fmt.Errorf("unsupported role %q", g.Spec.RoleRef)
+	for _, role := range []string{owner, member} {
+		if err := b.syncRole(ctx, account, role, desired[role]); err != nil {
+			return fmt.Errorf("syncing %s role: %w", role, err)
+		}
 	}
 	return nil
 }
 
-// sharedRoleAssignmentTuples records which tuples another RoleAssignment still needs.
-type sharedRoleAssignmentTuples struct {
-	Assignment bool
-	RoleLink   bool
-}
-
-// An active RoleAssignment with the projection finalizer keeps the role link.
-// If the subject also matches, it keeps the user assignment tuple.
-func sharedTuples(ctx context.Context, c ctrlruntimeclient.Reader, g *pmauthorizationv1alpha1.RoleAssignment) (sharedRoleAssignmentTuples, error) {
-	var shared sharedRoleAssignmentTuples
-	var assignments pmauthorizationv1alpha1.RoleAssignmentList
-	if err := c.List(ctx, &assignments); err != nil {
-		return shared, err
-	}
-	for _, other := range assignments.Items {
-		if other.UID == g.UID || !slices.Contains(other.Finalizers, pmauthorizationv1alpha1.RoleAssignmentFinalizer) || !other.DeletionTimestamp.IsZero() || other.Spec.RoleRef != g.Spec.RoleRef {
-			continue
-		}
-		shared.RoleLink = true
-		if other.Spec.Subject == g.Spec.Subject {
-			shared.Assignment = true
-		}
-	}
-	return shared, nil
-}
-
-func (b *FGA) ApplyRoleAssignment(ctx context.Context, a Account, g *pmauthorizationv1alpha1.RoleAssignment, workspace ctrlruntimeclient.Reader) error {
-	if err := validateRoleAssignment(g); err != nil {
+func (b *FGA) syncRole(ctx context.Context, account Account, role string, desired map[string]*fga.TupleKey) error {
+	assignee, link := b.Tuples(account, "", role)
+	existing, err := b.readTuples(ctx, account.StoreID, &fga.ReadRequestTupleKey{Object: assignee.Object, Relation: assignee.Relation})
+	if err != nil {
 		return err
 	}
-	assignment, link := b.Tuples(a, g.Spec.Subject.Name, g.Spec.RoleRef)
-	req := &fga.WriteRequest{StoreId: a.StoreID}
-	if g.DeletionTimestamp.IsZero() {
-		req.Writes = &fga.WriteRequestWrites{TupleKeys: []*fga.TupleKey{link, assignment}, OnDuplicate: "ignore"}
-	} else {
-		shared, err := sharedTuples(ctx, workspace, g)
-		if err != nil {
-			return fmt.Errorf("listing workspace role assignments: %w", err)
+	keepLink := len(desired) > 0
+	var deletes []*fga.TupleKeyWithoutCondition
+	for _, tuple := range existing {
+		user := tuple.GetUser()
+		if !strings.HasPrefix(user, "user:") {
+			keepLink = true
+			continue
 		}
-		if shared.Assignment {
-			return nil
+		if _, keep := desired[user]; keep {
+			delete(desired, user)
+		} else {
+			deletes = append(deletes, &fga.TupleKeyWithoutCondition{User: user, Relation: assignee.Relation, Object: assignee.Object})
 		}
-		deletes := []*fga.TupleKeyWithoutCondition{{User: assignment.User, Relation: assignment.Relation, Object: assignment.Object}}
-		if !shared.RoleLink {
-			deletes = append(deletes, &fga.TupleKeyWithoutCondition{User: link.User, Relation: link.Relation, Object: link.Object})
-		}
-		req.Deletes = &fga.WriteRequestDeletes{TupleKeys: deletes, OnMissing: "ignore"}
 	}
-	_, err := b.Client.Write(ctx, req)
-	return err
+	links, err := b.readTuples(ctx, account.StoreID, &fga.ReadRequestTupleKey{User: link.User, Relation: link.Relation, Object: link.Object})
+	if err != nil {
+		return err
+	}
+	writes := slices.Collect(maps.Values(desired))
+	if keepLink && len(links) == 0 {
+		writes = append(writes, link)
+	}
+	if !keepLink && len(links) > 0 {
+		deletes = append(deletes, &fga.TupleKeyWithoutCondition{User: link.User, Relation: link.Relation, Object: link.Object})
+	}
+	return b.writeChanges(ctx, account.StoreID, deletes, writes)
+}
+
+func (b *FGA) readTuples(ctx context.Context, store string, key *fga.ReadRequestTupleKey) ([]*fga.TupleKey, error) {
+	req := &fga.ReadRequest{StoreId: store, TupleKey: key, Consistency: fga.ConsistencyPreference_HIGHER_CONSISTENCY}
+	var tuples []*fga.TupleKey
+	for {
+		response, err := b.Client.Read(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		for _, tuple := range response.GetTuples() {
+			tuples = append(tuples, tuple.GetKey())
+		}
+		req.ContinuationToken = response.GetContinuationToken()
+		if req.ContinuationToken == "" {
+			return tuples, nil
+		}
+	}
+}
+
+// The default OpenFGA write limit is 100 combined additions and deletions.
+func (b *FGA) writeChanges(ctx context.Context, store string, deletes []*fga.TupleKeyWithoutCondition, writes []*fga.TupleKey) error {
+	const batchSize = 100
+	for len(deletes)+len(writes) > 0 {
+		req := &fga.WriteRequest{StoreId: store}
+		remove := min(batchSize, len(deletes))
+		add := min(batchSize-remove, len(writes))
+		if remove > 0 {
+			req.Deletes = &fga.WriteRequestDeletes{TupleKeys: deletes[:remove], OnMissing: "ignore"}
+		}
+		if add > 0 {
+			req.Writes = &fga.WriteRequestWrites{TupleKeys: writes[:add], OnDuplicate: "ignore"}
+		}
+		if _, err := b.Client.Write(ctx, req); err != nil {
+			return err
+		}
+		deletes, writes = deletes[remove:], writes[add:]
+	}
+	return nil
 }
