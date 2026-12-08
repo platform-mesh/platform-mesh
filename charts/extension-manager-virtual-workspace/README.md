@@ -26,8 +26,8 @@ A Helm chart to deploy the Platform Mesh contentconfigurations virtual workspace
 | deployment.contentForLabel | string | `"ui.platform-mesh.io/content-for"` |  |
 | deployment.entityLabel | string | `"ui.platform-mesh.io/entity"` |  |
 | deployment.mainEntityName | string | `"main"` |  |
-| deployment.resourceSchemaName | string | `"v250704-6d57f16.contentconfigurations.ui.platform-mesh.io"` |  |
-| deployment.resourceSchemaWorkspace | string | `"root:platform-mesh-system"` |  |
+| deployment.resourceSchemaName | string | `""` | Name of the APIResourceSchema of ContentConfigurations. Empty uses the one the extension-manager-operator of this release installs; images older than this chart need it set |
+| deployment.resourceSchemaWorkspace | string | `""` | Workspace of that APIResourceSchema. Empty uses root:platform-mesh-system (older images default to root:openmfp-system) |
 | hostAliases.enabled | bool | `false` |  |
 | image.digest | string | `""` | The image digest (when set, overrides tag: registry/repository@digest) |
 | image.registry | string | `"ghcr.io"` | The image registry |

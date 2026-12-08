@@ -25,11 +25,6 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
-	"path"
-	"regexp"
-	"strings"
-	"text/template"
-	"time"
 
 	certmanager "github.com/cert-manager/cert-manager/pkg/apis/certmanager/v1"
 	fluxcdv2 "github.com/fluxcd/helm-controller/api/v2"
@@ -39,6 +34,7 @@ import (
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmkeycloakv1alpha1 "go.platform-mesh.io/apis/keycloak/v1alpha1"
 	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
+	pmbootstrap "go.platform-mesh.io/golang-commons/bootstrap"
 	pmconfig "go.platform-mesh.io/golang-commons/config"
 	"go.platform-mesh.io/golang-commons/errors"
 	"go.platform-mesh.io/golang-commons/logger"
@@ -56,7 +52,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
-	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
@@ -271,36 +266,18 @@ func appendPEMCertsDedupe(bundle, extra []byte) []byte {
 }
 
 func ReplaceTemplate(templateData map[string]any, templateBytes []byte) ([]byte, error) {
-	funcMap := template.FuncMap{
-		"indent": func(spaces int, s string) string {
-			pad := strings.Repeat(" ", spaces)
-			lines := strings.Split(s, "\n")
-			for i, line := range lines {
-				if line != "" {
-					lines[i] = pad + line
-				}
-			}
-			return strings.Join(lines, "\n")
-		},
-	}
-
-	tmpl, err := template.New("manifest").Funcs(funcMap).Parse(string(templateBytes))
-	if err != nil {
-		return []byte{}, errors.Wrap(err, "Failed to parse template")
-	}
-	var result bytes.Buffer
-	err = tmpl.Execute(&result, templateData)
+	result, err := pmbootstrap.Render(templateBytes, templateData)
 	if err != nil {
 		keys := make([]string, 0, len(templateData))
 		for k := range templateData {
 			keys = append(keys, k)
 		}
-		return []byte{}, errors.Wrap(err, "Failed to execute template with keys %v", keys)
+		return []byte{}, errors.Wrap(err, "Failed to render template with keys %v", keys)
 	}
-	if result.Len() == 0 {
+	if len(result) == 0 {
 		return []byte{}, nil
 	}
-	return result.Bytes(), nil
+	return result, nil
 }
 
 func ConvertToUnstructured(webhook admissionregistrationv1.MutatingWebhookConfiguration) (*unstructured.Unstructured, error) {
@@ -320,54 +297,25 @@ func ConvertToUnstructured(webhook admissionregistrationv1.MutatingWebhookConfig
 // GetWorkspaceDirs returns the workspace subdirectories of dir in fsys, i.e.
 // the ones named "NN-name" (e.g. "01-platform-mesh-system").
 func GetWorkspaceDirs(fsys fs.FS, dir string) []string {
-	workspaces := []string{}
-	dirs, err := fs.ReadDir(fsys, dir)
-	if err != nil {
-		// TODO: print error
-		return workspaces
+	if dirs := pmbootstrap.WorkspaceDirs(fsys, dir); dirs != nil {
+		return dirs
 	}
-	for _, d := range dirs {
-		// check if d.Name() match the regex ^[0-9]{2}-[a-zA-Z0-9-]+$
-		if d.IsDir() {
-			if IsWorkspace(d.Name()) {
-				workspaces = append(workspaces, d.Name())
-			}
-		}
-	}
-	return workspaces
+	return []string{}
 }
 
 func GetWorkspaceName(dir string) (string, error) {
-	validWorkspaceName := regexp.MustCompile(`.*[0-9]{2}-([a-zA-Z0-9-]+)$`)
-	matches := validWorkspaceName.FindAllSubmatch([]byte(dir), -1)
-	if matches == nil {
-		return "", fmt.Errorf("invalid workspace name: %s", dir)
-	}
-	last := matches[len(matches)-1]
-	return string(last[1]), nil
+	return pmbootstrap.WorkspaceName(dir)
 }
 
 func IsWorkspace(dir string) bool {
-	pattern := `^[0-9]{2}-[a-zA-Z0-9-]+$`
-	match, err := regexp.Match(pattern, []byte(dir))
-	if err != nil {
-		return false
-	}
-	return match
+	return pmbootstrap.IsWorkspaceDir(dir)
 }
 
 // ListFiles returns the names of the regular files directly in dir of fsys.
 func ListFiles(fsys fs.FS, dir string) ([]string, error) {
-	files := []string{}
-	dirs, err := fs.ReadDir(fsys, dir)
+	files, err := pmbootstrap.Files(fsys, dir)
 	if err != nil {
-		return files, errors.Wrap(err, "Failed to read directory")
-	}
-	for _, d := range dirs {
-		if d.IsDir() {
-			continue
-		}
-		files = append(files, d.Name())
+		return []string{}, errors.Wrap(err, "Failed to read directory")
 	}
 	return files, nil
 }
@@ -526,27 +474,86 @@ func WaitForWorkspace(
 	config *rest.Config, name string, log *logger.Logger,
 	kcpHelper KcpHelper,
 ) error {
-	client, err := kcpHelper.NewKcpClient(config, "root")
-	if err != nil {
-		return err
-	}
+	return pmbootstrap.WaitForWorkspace(ctx, pmbootstrap.RootWorkspace, name, pmbootstrap.ApplyOptions{
+		ClientFor: func(wsPath string) (ctrlruntimeclient.Client, error) { return kcpHelper.NewKcpClient(config, wsPath) },
+		Log:       log.Logr(),
+	})
+}
 
-	err = wait.PollUntilContextTimeout(
-		ctx, time.Second, time.Second*15, true,
-		func(ctx context.Context) (bool, error) {
-			ws := &kcptenancyv1alpha1.Workspace{}
-			if err := client.Get(ctx, types.NamespacedName{Name: name}, ws); err != nil {
-				return false, nil //nolint:nilerr
+// applyOptions are the pmbootstrap.ApplyOptions of this operator: it applies
+// as "platform-mesh-operator", leaves out what the PlatformMesh or the
+// configuration switch off, and adds the PlatformMesh's extra default
+// bindings to the WorkspaceTypes.
+func applyOptions(
+	ctx context.Context,
+	config *rest.Config,
+	templateData map[string]any,
+	inst *pmcorev1alpha1.PlatformMesh,
+	kcpHelper KcpHelper,
+	ignoredResources []config.IgnoredResource,
+) pmbootstrap.ApplyOptions {
+	log := logger.LoadLoggerFromContext(ctx)
+	return pmbootstrap.ApplyOptions{
+		ClientFor: func(wsPath string) (ctrlruntimeclient.Client, error) {
+			if kcpHelper == nil {
+				return nil, errors.New("no kcp client for workspace %s", wsPath)
 			}
-			ready := ws.Status.Phase == "Ready"
-			log.Info().Str("workspace", name).Bool("ready", ready).Msg("waiting for workspace to be ready")
-			return ready, nil
-		})
-
-	if err != nil {
-		return fmt.Errorf("workspace %s did not become ready: %w", name, err)
+			return kcpHelper.NewKcpClient(config, wsPath)
+		},
+		Data:       templateData,
+		FieldOwner: "platform-mesh-operator",
+		Log:        log.Logr(),
+		Prepare: func(wsPath string, obj *unstructured.Unstructured) (bool, error) {
+			if isIgnored(*obj, wsPath, ignoredResources) {
+				return false, nil
+			}
+			if obj.GetKind() == "ContentConfiguration" && obj.GetAPIVersion() == "ui.platform-mesh.io/v1alpha1" {
+				if disabled, _ := templateData["featureDisableContentConfigurations"].(bool); disabled {
+					return false, nil
+				}
+			}
+			if obj.GetKind() == "WorkspaceType" && obj.GetAPIVersion() == "tenancy.kcp.io/v1alpha1" {
+				if err := addExtraDefaultAPIBindings(obj, wsPath, inst); err != nil {
+					return false, err
+				}
+			}
+			return true, nil
+		},
+		Tolerate: func(obj *unstructured.Unstructured, err error) bool {
+			if obj.GetKind() == "IdentityProviderConfiguration" && obj.GetAPIVersion() == pmkeycloakv1alpha1.SchemeGroupVersion.String() {
+				log.Warn().Err(err).Str("kind", obj.GetKind()).Str("name", obj.GetName()).
+					Msg("Failed to apply IdentityProviderConfiguration (webhook may not be ready yet), will retry on next reconciliation")
+				return true
+			}
+			return false
+		},
 	}
-	return err
+}
+
+// addExtraDefaultAPIBindings appends the PlatformMesh's extra default
+// bindings of the WorkspaceType obj in wsPath to its defaultAPIBindings.
+func addExtraDefaultAPIBindings(obj *unstructured.Unstructured, wsPath string, inst *pmcorev1alpha1.PlatformMesh) error {
+	extraDefaultApiBindings := getExtraDefaultApiBindings(*obj, wsPath, inst)
+	currentDefAPiBindings, found, err := unstructured.NestedSlice(obj.Object, "spec", "defaultAPIBindings")
+	if err != nil || !found {
+		currentDefAPiBindings = []any{}
+	}
+	for _, v := range extraDefaultApiBindings {
+		newExport := kcptenancyv1alpha1.APIExportReference{Path: v.Path, Export: v.Export}
+		var m map[string]any
+		b, marshalErr := yaml.Marshal(newExport)
+		if marshalErr != nil {
+			return errors.Wrap(marshalErr, "Failed to marshal APIExportReference")
+		}
+		if unmarshalErr := yaml.Unmarshal(b, &m); unmarshalErr != nil {
+			return errors.Wrap(unmarshalErr, "Failed to unmarshal APIExportReference")
+		}
+		currentDefAPiBindings = append(currentDefAPiBindings, m)
+	}
+	if err := unstructured.SetNestedSlice(obj.Object, currentDefAPiBindings, "spec", "defaultAPIBindings"); err != nil {
+		return errors.Wrap(err, "Failed to set defaultAPIBindings")
+	}
+	return nil
 }
 
 // ApplyManifestFromFile renders the manifest at path in fsys with templateData
@@ -556,72 +563,17 @@ func ApplyManifestFromFile(
 	fsys fs.FS, path string, k8sClient ctrlruntimeclient.Client, templateData map[string]any, wsPath string, inst *pmcorev1alpha1.PlatformMesh,
 	ignoredResources []config.IgnoredResource,
 ) error {
-	log := logger.LoadLoggerFromContext(ctx)
-
-	obj, err := unstructuredFromFS(fsys, path, templateData, log)
+	err := pmbootstrap.ApplyFile(ctx, fsys, path, wsPath, k8sClient, applyOptions(ctx, nil, templateData, inst, nil, ignoredResources))
 	if err != nil {
-		return err
+		return errors.Wrap(err, "Failed to apply manifest file: %s", path)
 	}
-	if obj.Object == nil {
-		return nil
-	}
-
-	if isIgnored(obj, wsPath, ignoredResources) {
-		log.Debug().Str("file", path).Str("kind", obj.GetKind()).Str("name", obj.GetName()).
-			Msg("Skipping ignored resource")
-		return nil
-	}
-
-	if obj.GetKind() == "ContentConfiguration" && obj.GetAPIVersion() == "ui.platform-mesh.io/v1alpha1" {
-		if disabled, _ := templateData["featureDisableContentConfigurations"].(bool); disabled {
-			log.Debug().Str("file", path).Str("kind", obj.GetKind()).Str("name", obj.GetName()).
-				Msg("Skipping ContentConfiguration due to feature-disable-contentconfigurations toggle")
-			return nil
-		}
-	}
-
-	if obj.GetKind() == "WorkspaceType" && obj.GetAPIVersion() == "tenancy.kcp.io/v1alpha1" {
-		extraDefaultApiBindings := getExtraDefaultApiBindings(obj, wsPath, inst)
-		currentDefAPiBindings, found, err := unstructured.NestedSlice(obj.Object, "spec", "defaultAPIBindings")
-		if err != nil || !found {
-			currentDefAPiBindings = []any{}
-		}
-		for _, v := range extraDefaultApiBindings {
-			newExport := kcptenancyv1alpha1.APIExportReference{Path: v.Path, Export: v.Export}
-			var m map[string]any
-			b, marshalErr := yaml.Marshal(newExport)
-			if marshalErr != nil {
-				return errors.Wrap(marshalErr, "Failed to marshal APIExportReference")
-			}
-			if unmarshalErr := yaml.Unmarshal(b, &m); unmarshalErr != nil {
-				return errors.Wrap(unmarshalErr, "Failed to unmarshal APIExportReference")
-			}
-			currentDefAPiBindings = append(currentDefAPiBindings, m)
-		}
-		err = unstructured.SetNestedSlice(obj.Object, currentDefAPiBindings, "spec", "defaultAPIBindings")
-		if err != nil {
-			return errors.Wrap(err, "Failed to set defaultAPIBindings")
-		}
-	}
-
-	err = k8sClient.Apply(ctx, ctrlruntimeclient.ApplyConfigurationFromUnstructured(&obj),
-		ctrlruntimeclient.FieldOwner("platform-mesh-operator"), ctrlruntimeclient.ForceOwnership)
-	if err != nil {
-		if obj.GetKind() == "IdentityProviderConfiguration" && obj.GetAPIVersion() == pmkeycloakv1alpha1.SchemeGroupVersion.String() {
-			log.Warn().Err(err).Str("file", path).Str("kind", obj.GetKind()).Str("name", obj.GetName()).
-				Msg("Failed to apply IdentityProviderConfiguration (webhook may not be ready yet), will retry on next reconciliation")
-			return nil
-		}
-		return errors.Wrap(err, "Failed to apply manifest file: %s (%s/%s)", path, obj.GetKind(), obj.GetName())
-	}
-	log.Info().Str("file", path).Str("kind", obj.GetKind()).Str("name", obj.GetName()).Msg("Applied manifest file")
 	return nil
 }
 
 // ApplyDirStructure applies the manifests in dir of fsys to the kcpPath
 // workspace, then recurses into every "NN-name" subdirectory, applying it to
 // the child workspace "name" once that workspace is ready. dir is an fs path
-// ("." for the root of fsys).
+// ("." for the root of fsys). See pmbootstrap.ApplyTree, which does the work.
 func ApplyDirStructure(
 	ctx context.Context,
 	fsys fs.FS,
@@ -633,57 +585,7 @@ func ApplyDirStructure(
 	kcpHelper KcpHelper,
 	ignoredResources []config.IgnoredResource,
 ) error {
-	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", "")
-
-	k8sClient, err := kcpHelper.NewKcpClient(config, kcpPath)
-	if err != nil {
-		return err
-	}
-
-	// apply all manifest files in the current directory first
-	files, err := ListFiles(fsys, dir)
-	if err != nil {
-		return errors.Wrap(err, "Failed to list files in workspace")
-	}
-	var errApplyManifests error
-	for _, file := range files {
-		log.Debug().Str("file", file).Msg("Applying file")
-		filePath := path.Join(dir, file)
-		err := ApplyManifestFromFile(ctx, fsys, filePath, k8sClient, templateData, kcpPath, inst, ignoredResources)
-		if err != nil {
-			log.Warn().Err(err).Str("file", filePath).Msg("Failed to apply manifest file, continuing to next file in directory")
-			errApplyManifests = err
-		}
-	}
-	if errApplyManifests != nil {
-		return errApplyManifests
-	}
-
-	for _, wsDir := range GetWorkspaceDirs(fsys, dir) {
-		wsName, err := GetWorkspaceName(wsDir)
-		if err != nil {
-			log.Warn().Err(err).Str("Directory", dir).Str("wsName", wsName).Msg("Failed to get workspace path, skipping")
-			continue
-		}
-		wsPath := fmt.Sprintf("%s:%s", kcpPath, wsName)
-		if wsName == kcpPath {
-			// the directory targets the current workspace itself (e.g. "02-root"
-			// while already at "root"), so there is no child workspace to wait for.
-			wsPath = kcpPath
-		} else {
-			err = WaitForWorkspace(ctx, config, wsName, log, kcpHelper)
-			if err != nil {
-				return err
-			}
-		}
-
-		err = ApplyDirStructure(ctx, fsys, path.Join(dir, wsDir), wsPath, config, templateData, inst, kcpHelper, ignoredResources)
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return pmbootstrap.ApplyTree(ctx, fsys, dir, kcpPath, applyOptions(ctx, config, templateData, inst, kcpHelper, ignoredResources))
 }
 
 func matchesConditionWithStatus(resource *unstructured.Unstructured, conditionType string, conditionStatus string) bool {

@@ -24,6 +24,7 @@ A Helm chart to deploy platform-mesh Terminal Controller Manager
 | image.digest | string | `""` | The image digest (when set, overrides tag: registry/repository@digest) |
 | image.registry | string | `"ghcr.io"` | The image registry |
 | image.repository | string | `"platform-mesh/platform-mesh/terminal-controller-manager"` | The image repository path (without registry) |
+| init.enabled | bool | `false` | Install what the component owns in kcp (its APIExports, schemas, bindings and webhooks in root:platform-mesh-system) in an init container running the image's `init` command, with the component's own kcp kubeconfig. Needs the platform-mesh-operator to run with `componentsInit`, which then leaves these objects to the component and makes that kubeconfig admin of the component's workspace only |
 | istio.enabled | bool | `false` |  |
 | kcp | object | `{"apiExportEndpointSliceName":"terminal.platform-mesh.io","kubeconfigSecret":"terminal-controller-manager-kubeconfig"}` | The kcp configuration |
 | kcp.apiExportEndpointSliceName | string | `"terminal.platform-mesh.io"` | kcp APIExportEndpointSliceName |

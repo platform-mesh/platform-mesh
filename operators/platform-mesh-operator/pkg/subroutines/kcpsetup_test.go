@@ -46,7 +46,7 @@ import (
 
 // ManifestStructureTest is the kcp manifest tree the kcpsetup tests apply: the
 // embedded manifests/kcp, i.e. what the operator applies at runtime.
-var ManifestStructureTest = kcpmanifests.Resources
+var ManifestStructureTest ManifestTree = kcpmanifests.Tree
 
 func defaultTestOperatorConfig() *config.OperatorConfig {
 	cfg := &config.OperatorConfig{}
@@ -1269,65 +1269,61 @@ func (s *KcpsetupTestSuite) Test_idpWebhookDisabled() {
 	}
 }
 
-// Test_ApplyManifestFromFile_FeatureDisableKeycloak locks in that the
-// Keycloak-backed manifests render to nothing (and are not applied) when the
-// toggle is "true", and are applied for "false" and for a missing key.
-func (s *KcpsetupTestSuite) Test_ApplyManifestFromFile_FeatureDisableKeycloak() {
-	manifests := []string{
+// manifestTree returns the kcp manifest tree of a PlatformMesh with toggles,
+// and the names of its files.
+func (s *KcpsetupTestSuite) manifestTree(toggles ...string) (fs.FS, []string) {
+	inst := &pmcorev1alpha1.PlatformMesh{}
+	for _, toggle := range toggles {
+		inst.Spec.FeatureToggles = append(inst.Spec.FeatureToggles, pmcorev1alpha1.FeatureToggle{Name: toggle})
+	}
+	tree, err := kcpmanifests.Tree(func(component string) bool { return ComponentEnabled(inst, component) })
+	s.Require().NoError(err)
+	var files []string
+	s.Require().NoError(fs.WalkDir(tree, ".", func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			files = append(files, p)
+		}
+		return err
+	}))
+	return tree, files
+}
+
+// Test_KeycloakManifests_FeatureDisableKeycloak locks in that the tree of an
+// installation without Keycloak holds none of the manifests that need the
+// pm-keycloak-operator to run, and still holds its APIs.
+func (s *KcpsetupTestSuite) Test_KeycloakManifests_FeatureDisableKeycloak() {
+	_, with := s.manifestTree()
+	_, without := s.manifestTree(FeatureDisableKeycloak)
+	for _, file := range []string{
 		"03-platform-mesh-system/welcome-ipc.yaml",
 		"03-platform-mesh-system/welcome-ipc-legacy.yaml",
 		"workspace-authentication-configuration.yaml",
+		"03-orgs/apibinding-keycloak.platform-mesh.io.yaml",
+		"04-platform-mesh-system/idpvalidatingwebhookconfiguration-admissionregistration.k8s.io.yaml",
+	} {
+		s.Assert().Contains(with, file)
+		s.Assert().NotContains(without, file)
 	}
-	tests := []struct {
-		name          string
-		templateData  map[string]any
-		expectSkipped bool
-	}{
-		{name: "skipped when disabled", templateData: map[string]any{"featureDisableKeycloak": true}, expectSkipped: true},
-		{name: "applied when enabled", templateData: map[string]any{"featureDisableKeycloak": false}},
-		{name: "applied when key missing", templateData: map[string]any{}},
-	}
-
-	for _, manifest := range manifests {
-		for _, tc := range tests {
-			s.Run(manifest+" "+tc.name, func() {
-				ctx := context.WithValue(context.Background(), keys.LoggerCtxKey, s.log)
-				kcpClientMock := new(mocks.Client)
-				templateData := map[string]any{
-					"baseDomainPort":                  "example.com:443",
-					"registrationAllowed":             false,
-					"welcomeAudiences":                []string{},
-					"featureDisableEmailVerification": false,
-					"userClaim":                       "email",
-				}
-				for k, v := range tc.templateData {
-					templateData[k] = v
-				}
-				if !tc.expectSkipped {
-					kcpClientMock.EXPECT().Apply(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
-				}
-
-				err := ApplyManifestFromFile(ctx, kcpmanifests.Resources, manifest, kcpClientMock, templateData, "root", &pmcorev1alpha1.PlatformMesh{}, nil)
-
-				s.Require().NoError(err)
-				if tc.expectSkipped {
-					kcpClientMock.AssertNotCalled(s.T(), "Apply", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-				}
-			})
-		}
+	for _, file := range []string{
+		"workspace-type-keycloak.yaml",
+		"01-platform-mesh-system/apiexport-keycloak.platform-mesh.io.yaml",
+		"01-platform-mesh-system/apibinding-keycloak.platform-mesh.io.yaml",
+	} {
+		s.Assert().Contains(with, file)
+		s.Assert().Contains(without, file)
 	}
 }
 
-func (s *KcpsetupTestSuite) Test_OrgsWorkspaceTypeTemplate_FeatureDisableKeycloak() {
-	templateBytes, err := fs.ReadFile(kcpmanifests.Resources, "02-root/01-workspace-type-orgs.yaml")
-	s.Require().NoError(err)
-
-	disabled, err := ReplaceTemplate(map[string]any{"featureDisableKeycloak": true}, templateBytes)
+func (s *KcpsetupTestSuite) Test_OrgsWorkspaceType_FeatureDisableKeycloak() {
+	const file = "02-root/01-workspace-type-orgs.yaml"
+	tree, _ := s.manifestTree(FeatureDisableKeycloak)
+	disabled, err := fs.ReadFile(tree, file)
 	s.Require().NoError(err)
 	s.Assert().NotContains(string(disabled), "authenticationConfigurations")
 	s.Assert().Contains(string(disabled), "kind: WorkspaceType")
 
-	enabled, err := ReplaceTemplate(map[string]any{"featureDisableKeycloak": false}, templateBytes)
+	tree, _ = s.manifestTree()
+	enabled, err := fs.ReadFile(tree, file)
 	s.Require().NoError(err)
 	s.Assert().Contains(string(enabled), "orgs-authentication")
 }
@@ -1349,24 +1345,12 @@ func (s *KcpsetupTestSuite) Test_IDPWebhookTemplate_FeatureDisableIDPWebhook() {
 	s.Assert().NotContains(string(disabled), "kind: ValidatingWebhookConfiguration")
 }
 
-// Test_OpenFGAManifests_FeatureDisableOpenFGA locks in that every OpenFGA-backed
-// manifest renders to nothing (or without its OpenFGA parts) when the toggle is
-// "true", and stays complete otherwise.
+// Test_OpenFGAManifests_FeatureDisableOpenFGA locks in that the tree of an
+// installation without OpenFGA holds none of the OpenFGA-backed manifests
+// and none of its additions to the WorkspaceTypes.
 func (s *KcpsetupTestSuite) Test_OpenFGAManifests_FeatureDisableOpenFGA() {
-	render := func(file string, toggle bool) map[string]any {
-		templateBytes, err := fs.ReadFile(kcpmanifests.Resources, file)
-		s.Require().NoError(err, file)
-		out, err := ReplaceTemplate(map[string]any{
-			"featureDisableOpenFGA":                  toggle,
-			"featureDisableKeycloak":                 false,
-			"featureEnableTerminalControllerManager": false,
-			"apiExportRootTenancyKcpIoIdentityHash":  "hash",
-		}, templateBytes)
-		s.Require().NoError(err, file)
-		var obj map[string]any
-		s.Require().NoError(yaml.Unmarshal(out, &obj), "%s renders invalid YAML:\n%s", file, out)
-		return obj
-	}
+	withTree, with := s.manifestTree()
+	withoutTree, without := s.manifestTree(FeatureDisableOpenFGA)
 
 	for _, file := range []string{
 		"01-platform-mesh-system/apiexport-fga.platform-mesh.io.yaml",
@@ -1382,11 +1366,15 @@ func (s *KcpsetupTestSuite) Test_OpenFGAManifests_FeatureDisableOpenFGA() {
 		"03-orgs/apibinding-openfga.platform-mesh.io.yaml",
 		"03-orgs/store.yaml",
 	} {
-		s.Assert().Nil(render(file, true), "%s must render to nothing without OpenFGA", file)
-		s.Assert().NotNil(render(file, false), "%s must render with OpenFGA", file)
+		s.Assert().NotContains(without, file, "%s must not be installed without OpenFGA", file)
+		s.Assert().Contains(with, file, "%s must be installed with OpenFGA", file)
 	}
 
-	names := func(obj map[string]any, path ...string) []string {
+	names := func(tree fs.FS, file string, path ...string) []string {
+		raw, err := fs.ReadFile(tree, file)
+		s.Require().NoError(err, file)
+		var obj map[string]any
+		s.Require().NoError(yaml.Unmarshal(raw, &obj), "%s is invalid YAML:\n%s", file, raw)
 		items, _, _ := unstructured.NestedSlice(obj, path...)
 		var out []string
 		for _, item := range items {
@@ -1401,26 +1389,20 @@ func (s *KcpsetupTestSuite) Test_OpenFGAManifests_FeatureDisableOpenFGA() {
 		return out
 	}
 	for _, file := range []string{"02-root/workspace-type-org.yaml", "02-root/workspace-type-account.yaml"} {
-		s.Assert().NotContains(names(render(file, true), "spec", "extend", "with"), "openfga", file)
-		s.Assert().Contains(names(render(file, false), "spec", "extend", "with"), "openfga", file)
+		s.Assert().NotContains(names(withoutTree, file, "spec", "extend", "with"), "openfga", file)
+		s.Assert().Contains(names(withTree, file, "spec", "extend", "with"), "openfga", file)
 	}
 	for _, export := range []string{"provider-fga.platform-mesh.io", "provider-openfga.platform-mesh.io"} {
-		s.Assert().NotContains(names(render("02-root/workspace-type-provider.yaml", true), "spec", "defaultAPIBindings"), export)
-		s.Assert().Contains(names(render("02-root/workspace-type-provider.yaml", false), "spec", "defaultAPIBindings"), export)
+		s.Assert().NotContains(names(withoutTree, "02-root/workspace-type-provider.yaml", "spec", "defaultAPIBindings"), export)
+		s.Assert().Contains(names(withTree, "02-root/workspace-type-provider.yaml", "spec", "defaultAPIBindings"), export)
 	}
 }
 
-// Test_OrgWorkspaceType_NoExtensions locks in that `org` renders without an
+// Test_OrgWorkspaceType_NoExtensions locks in that `org` comes without an
 // empty extend.with (kcp rejects null) when both Keycloak and OpenFGA are off.
 func (s *KcpsetupTestSuite) Test_OrgWorkspaceType_NoExtensions() {
-	templateBytes, err := fs.ReadFile(kcpmanifests.Resources, "02-root/workspace-type-org.yaml")
-	s.Require().NoError(err)
-
-	out, err := ReplaceTemplate(map[string]any{
-		"featureDisableOpenFGA":                  true,
-		"featureDisableKeycloak":                 true,
-		"featureEnableTerminalControllerManager": false,
-	}, templateBytes)
+	tree, _ := s.manifestTree(FeatureDisableOpenFGA, FeatureDisableKeycloak)
+	out, err := fs.ReadFile(tree, "02-root/workspace-type-org.yaml")
 	s.Require().NoError(err)
 
 	var obj map[string]any

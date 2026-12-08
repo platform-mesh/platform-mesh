@@ -22,6 +22,7 @@ A Helm chart for extension-manager-operator which manages resources like Content
 | image.digest | string | `""` | The image digest (when set, overrides tag: registry/repository@digest) |
 | image.registry | string | `"ghcr.io"` | The image registry |
 | image.repository | string | `"platform-mesh/platform-mesh/extension-manager-operator"` | The image repository path (without registry) |
+| init.enabled | bool | `false` | Install what the component owns in kcp (its APIExports, schemas, bindings and webhooks in root:platform-mesh-system) in an init container running the image's `init` command, with the component's own kcp kubeconfig. Needs the platform-mesh-operator to run with `componentsInit`, which then leaves these objects to the component and makes that kubeconfig admin of the component's workspace only |
 | istio.enabled | bool | `false` | enable Istio VirtualService |
 | kcp.apiExportEndpointSliceName | string | `"ui.platform-mesh.io"` |  |
 | kcp.kubeconfig.secret | string | `"extension-manager-operator-kubeconfig"` |  |

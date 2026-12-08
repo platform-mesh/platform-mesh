@@ -18,8 +18,20 @@ spec:
       {{- include "common.pod.securityContext" . | indent 6 }}
       terminationGracePeriodSeconds: {{ include "common.terminationGracePeriodSeconds" .}}
       {{ include "common.hostAliases" $ | nindent 6 }}
-      {{- if .Values.initContainer.enabled }}
+      {{- $kcpInit := and .Values.init.enabled .Values.kubeconfigSecret }}
+      {{- if or .Values.initContainer.enabled $kcpInit }}
       initContainers:
+      {{- end }}
+      {{- if $kcpInit }}
+      {{- $initMounts := list (dict "name" "external-api-server" "mountPath" "/api-kubeconfig") }}
+      {{- $initArgs := list (printf "--webhooks-enabled=%t" .Values.webhooks.enabled) }}
+      {{- if .Values.webhooks.enabled }}
+      {{- $initMounts = append $initMounts (dict "name" "webhook-certs" "mountPath" "/webhook-certs") }}
+      {{- $initArgs = append $initArgs "--webhooks-cert-dir=/webhook-certs" }}
+      {{- end }}
+      {{- include "common.initContainer" (dict "context" . "kubeconfig" "/api-kubeconfig/kubeconfig" "args" $initArgs "mounts" $initMounts) | nindent 6 }}
+      {{- end }}
+      {{- if .Values.initContainer.enabled }}
       - name: bootstrap-keycloak-clients
         image: {{ include "common.image" . }}
         imagePullPolicy: IfNotPresent

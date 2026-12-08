@@ -55,6 +55,7 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	github.com/stretchr/testify v1.12.1
+	go.platform-mesh.io/golang-commons v0.20.0
 	go.platform-mesh.io/golang-commons/virtual-workspaces v0.0.0-00010101000000-000000000000
 	k8s.io/apimachinery v0.36.4
 	k8s.io/apiserver v0.36.4
@@ -144,6 +145,7 @@ require (
 	go.opentelemetry.io/otel/sdk v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.1 // indirect
+	go.platform-mesh.io/apis v0.1.0
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.28.0 // indirect
 	go.yaml.in/yaml/v2 v2.4.4 // indirect

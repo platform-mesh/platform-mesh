@@ -62,8 +62,6 @@ extension-manager-virtual-workspace match the snapshot:
                 - --entity-label=ui.platform-mesh.io/entity
                 - --content-for-label=ui.platform-mesh.io/content-for
                 - --server-url=https://frontproxy-front-proxy.platform-mesh-system:8443
-                - --resource-schema-name=v250704-6d57f16.contentconfigurations.ui.platform-mesh.io
-                - --resource-schema-workspace=root:platform-mesh-system
                 - --main-entity-name=main
                 - --account-entity-name=core_platform-mesh_io_account
               image: ghcr.io/platform-mesh/platform-mesh/extension-manager-virtual-workspace:0.0.0
