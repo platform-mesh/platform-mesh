@@ -34,7 +34,7 @@ probe() {
   cat > "$out/$id/cases.json" <<JSON
 [{"id":"$id","workspace":"$workspace","user":"$user","assignmentName":"$user","role":"member","action":"$action","expectedAllowed":$allowed}]
 JSON
-  go run ./contrib/poc/authz/cmd authz-validate --backend="$backend" --revision="$revision" \
+  go run ./contrib/poc/authz/cmd/authz-validate --backend="$backend" --revision="$revision" \
     --kcp-kubeconfig="$KUBECONFIG" --cases="$out/$id/cases.json" --output="$out/$id"
 }
 # Creates the named disposable account under $probe_parent as an ordinary user.
@@ -154,7 +154,7 @@ case "$experiment" in
     # previous user's permission must not return.
     mkdir -p "$out/recreated"
     echo "[{\"id\":\"recreated-account-isolation\",\"workspace\":\"$probe_workspace\",\"user\":\"experiment-member\",\"expectedAllowed\":false}]" > "$out/recreated/cases.json"
-    go run ./contrib/poc/authz/cmd authz-validate --backend="$backend" --revision="$revision" --kcp-kubeconfig="$KUBECONFIG" --cases="$out/recreated/cases.json" --output="$out/recreated"
+    go run ./contrib/poc/authz/cmd/authz-validate --backend="$backend" --revision="$revision" --kcp-kubeconfig="$KUBECONFIG" --cases="$out/recreated/cases.json" --output="$out/recreated"
     ;;
   eligibility)
     # Wildcard binding eligibility: an APIExportPolicy with a trailing :* reaches

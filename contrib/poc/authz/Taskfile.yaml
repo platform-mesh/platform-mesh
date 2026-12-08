@@ -61,6 +61,7 @@ tasks:
   test:
     desc: Run focused PoC contract/projection checks.
     cmds:
+      - go build ./contrib/poc/authz/cmd/...
       - go test ./contrib/poc/authz/...
       - go -C apis test ./authorization/... ./core/v1alpha1
       - go -C operators/account-operator test ./pkg/subroutines/authorizationintent

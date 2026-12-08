@@ -19,7 +19,6 @@ spec:
       containers:
         - {{- include "common.podBasics" . | indent 10 }}
           args:
-            - authz
             - --authorization-backend={{ $backend }}
             {{- if eq $backend "openfga" }}
             - {{ printf "--fga-target=%s" (required "openfga.endpoint is required" .Values.openfga.endpoint) | quote }}

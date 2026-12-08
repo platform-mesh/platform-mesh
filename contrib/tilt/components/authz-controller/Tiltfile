@@ -21,7 +21,7 @@ _OPENFGA_COMPONENTS = ["pm-openfga-operator", "pm-openfga-authz-webhook"] if AUT
 
 
 def _deploy(c, ctx):
-    component_binary("authz-controller", "contrib/poc/authz/cmd", ["contrib/poc/authz/internal", "apis", "go.mod", "go.sum"], _IMAGE, labels=[c.label])
+    component_binary("authz-controller", "contrib/poc/authz/cmd/authz-controller", ["contrib/poc/authz/internal/authz", "contrib/poc/authz/internal/kcpconfig", "apis", "go.mod", "go.sum"], _IMAGE, labels=[c.label])
     k8s_yaml(chart(c.name, NAMESPACE, set=[
         "image.tag=dev",
         "authorization.backend=" + AUTHORIZATION_BACKEND,
@@ -30,5 +30,5 @@ def _deploy(c, ctx):
 
 
 COMPONENTS = [
-    component(name="authz-controller", label="authz-poc", needs=["platformmesh"], alongside=_OPENFGA_COMPONENTS, runtime=_deploy),
+    component(name="authz-controller", label="authz", needs=["platformmesh"], alongside=_OPENFGA_COMPONENTS, runtime=_deploy),
 ]

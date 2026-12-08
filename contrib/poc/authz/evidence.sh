@@ -29,7 +29,7 @@ case "$backend" in
   *) echo "Unexpected PlatformMesh authorization backend: $backend" >&2; exit 1 ;;
 esac
 args=$(k get deploy authz-controller -o jsonpath='{.spec.template.spec.containers[0].args[*]}')
-[[ " $args " == *" --authorization-backend=$backend "* ]] || {
+[[ "$args " == "--authorization-backend=$backend "* ]] || {
   echo "Controller disagrees with PlatformMesh authorization backend ($backend)" >&2; exit 1;
 }
 secrets=$(k get deploy authz-controller -o jsonpath='{.spec.template.spec.volumes[*].secret.secretName}')

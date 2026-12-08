@@ -74,7 +74,7 @@ The projector holds no kcp admin credentials. It reaches workspaces only through
 | `authz-controller-kubeconfig`      | `authorization.platform-mesh.io`, `system.platform-mesh.io`; read-write | Account role bindings, projected RBAC and APIExportPolicy reconciliation. |
 | `authz-controller-read-kubeconfig` | `core.platform-mesh.io`, `providers.platform-mesh.io`; read-only        | Accounts, AccountInfos, APIBindings, APIResourceSchemas and ProviderPermissions.         |
 
-The authorization export claims `clusterroles` and `clusterrolebindings` with the selector `authorization.platform-mesh.io/managed: "true"`. Every projected object carries that label. Through the virtual workspace the projector sees and changes only labelled RBAC objects; kcp adds the label to what it creates. The `workspace-admin` binding and other RBAC of a workspace stay out of its reach. Account and org workspaces bind the export by default, and so do provider workspaces now, for the APIExportPolicy projection. The controller finds descendants from the AccountInfo cache and reads the parent Account UID through the core export. [Clients](cmd/authz.go) · [Claims](../../../apis/static-assets/kcp/01-platform-mesh-system/apiexport-authorization.platform-mesh.io.yaml)
+The authorization export claims `clusterroles` and `clusterrolebindings` with the selector `authorization.platform-mesh.io/managed: "true"`. Every projected object carries that label. Through the virtual workspace the projector sees and changes only labelled RBAC objects; kcp adds the label to what it creates. The `workspace-admin` binding and other RBAC of a workspace stay out of its reach. Account and org workspaces bind the export by default, and so do provider workspaces now, for the APIExportPolicy projection. The controller finds descendants from the AccountInfo cache and reads the parent Account UID through the core export. [Clients](cmd/authz-controller/main.go) · [Claims](../../../apis/static-assets/kcp/01-platform-mesh-system/apiexport-authorization.platform-mesh.io.yaml)
 
 See the [backend limits](README.md#known-limits) for deployment and subject semantics. The scoped connections have these constraints.
 
@@ -93,7 +93,7 @@ See the [backend limits](README.md#known-limits) for deployment and subject sema
 | [Projector controller](internal/authz/controller.go) and [reconciler](internal/authz/reconcile.go)                              | Assignment watches, permission refresh and the backend switch.  |
 | [RBAC catalog](internal/authz/catalog.go), [inheritance](internal/authz/inherit.go) and [OpenFGA tuples](internal/authz/fga.go) | Role rules, inheritance and tuple synchronization.                          |
 | [IAM backend](../../../services/iam-service/pkg/roleassignments/roleassignments.go)                                             | GraphQL role operations backed by workspace assignments.        |
-| [Tilt component](../../tilt/components/authz-poc/Tiltfile) and [validation runner](validate.sh)                                 | Backend selection and evidence collection.                      |
+| [Tilt component](../../tilt/components/authz-controller/Tiltfile) and [validation runner](validate.sh)                                 | Backend selection and evidence collection.                      |
 
 ## 7. What do we test and compare?
 

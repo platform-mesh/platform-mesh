@@ -23,7 +23,7 @@ echo "in progress ($revision)" > "$out/run-status.txt"
 trap 'echo "failed ($revision)" > "$out/run-status.txt"' ERR
 bash "$here/reset.sh"
 start=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-go run ./contrib/poc/authz/cmd authz-validate --backend="$backend" --revision="$revision" \
+go run ./contrib/poc/authz/cmd/authz-validate --backend="$backend" --revision="$revision" \
   --kcp-kubeconfig="$KUBECONFIG" --cases="$here/cases.json" --fixture-script="$here/case-action.sh" --output="$out"
 
 if [[ $backend == openfga ]]; then

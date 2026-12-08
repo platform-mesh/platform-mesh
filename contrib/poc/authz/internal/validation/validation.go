@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package authz
+package validation
 
 import (
 	"bytes"
@@ -29,6 +29,7 @@ import (
 	"time"
 
 	pmauthorization "go.platform-mesh.io/apis/authorization"
+	"go.platform-mesh.io/platform-mesh/contrib/poc/authz/internal/kcpconfig"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -118,7 +119,7 @@ type ValidationReport struct {
 }
 
 // ValidateCases mutates assignments as administrator and probes each resource as the case user.
-func ValidateCases(ctx context.Context, base *rest.Config, schemeClient ClientFor, cases []ValidationCase, before func(context.Context, ValidationCase) error) ([]ValidationResult, error) {
+func ValidateCases(ctx context.Context, base *rest.Config, schemeClient func(string) (ctrlruntimeclient.Client, error), cases []ValidationCase, before func(context.Context, ValidationCase) error) ([]ValidationResult, error) {
 	results := make([]ValidationResult, 0, len(cases))
 	for _, test := range cases {
 		if test.Resource == "" {
@@ -175,7 +176,7 @@ func ValidateCases(ctx context.Context, base *rest.Config, schemeClient ClientFo
 					return err
 				}
 			}
-			cfg := WorkspaceConfig(base, target)
+			cfg := kcpconfig.ForWorkspace(base, target)
 			cfg.Impersonate = rest.ImpersonationConfig{UserName: test.User, Groups: []string{"system:authenticated"}}
 			// Resolve resource types with the administrator mapper even after workspace access is revoked.
 			measured, err := ctrlruntimeclient.New(cfg, ctrlruntimeclient.Options{Scheme: source.Scheme(), Mapper: source.RESTMapper()})
@@ -249,7 +250,7 @@ func ValidateCases(ctx context.Context, base *rest.Config, schemeClient ClientFo
 					// A revoked identity may lack permission even to create an
 					// SSAR. Submit an exact-subject SAR through the same target
 					// kcp chain, retaining this distinction in the evidence.
-					admin, adminErr := kubernetes.NewForConfig(WorkspaceConfig(base, target))
+					admin, adminErr := kubernetes.NewForConfig(kcpconfig.ForWorkspace(base, target))
 					if adminErr != nil {
 						return adminErr
 					}
@@ -286,13 +287,6 @@ func ValidateCases(ctx context.Context, base *rest.Config, schemeClient ClientFo
 		results = append(results, result)
 	}
 	return results, nil
-}
-
-// WorkspaceConfig copies credentials and selects a target kcp workspace.
-func WorkspaceConfig(base *rest.Config, workspace string) *rest.Config {
-	cfg := rest.CopyConfig(base)
-	cfg.Host = strings.Split(cfg.Host, "/clusters/")[0] + "/clusters/" + workspace
-	return cfg
 }
 
 // WriteReport writes JSON, Markdown and JUnit without hiding scenario failures.

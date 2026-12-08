@@ -4,15 +4,8 @@ templates:
 tests:
   - it: defaults to OpenFGA with scoped credentials and working probes
     asserts:
-      - contains:
+      - matchSnapshot:
           path: spec.template.spec.containers[0].args
-          content: --authorization-backend=openfga
-      - contains:
-          path: spec.template.spec.containers[0].args
-          content: --fga-target=openfga.platform-mesh-system.svc.cluster.local:8081
-      - contains:
-          path: spec.template.spec.containers[0].args
-          content: --health-probe-bind-address=:8090
       - equal:
           path: spec.template.spec.containers[0].startupProbe.httpGet
           value: {path: /healthz, port: 8090}
@@ -43,7 +36,6 @@ tests:
       - equal:
           path: spec.template.spec.containers[0].args
           value:
-            - authz
             - --authorization-backend=kube
             - --kcp-kubeconfig=/kcp/rw/kubeconfig
             - --kcp-read-kubeconfig=/kcp/ro/kubeconfig

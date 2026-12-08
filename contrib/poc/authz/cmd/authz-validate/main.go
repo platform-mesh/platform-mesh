@@ -26,12 +26,19 @@ import (
 	"github.com/spf13/cobra"
 
 	pmauthorization "go.platform-mesh.io/apis/authorization"
-	"go.platform-mesh.io/platform-mesh/contrib/poc/authz/internal/authz"
+	"go.platform-mesh.io/platform-mesh/contrib/poc/authz/internal/kcpconfig"
+	"go.platform-mesh.io/platform-mesh/contrib/poc/authz/internal/validation"
 
+	rbacv1 "k8s.io/api/rbac/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	"k8s.io/client-go/tools/clientcmd"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-func init() {
+func main() {
+	scheme := runtime.NewScheme()
+	utilruntime.Must(rbacv1.AddToScheme(scheme))
 	var kubeconfig, casesPath, output, backend, revision, fixtureScript string
 	command := &cobra.Command{Use: "authz-validate", SilenceUsage: true, Short: "Run headless API and access-review scenarios and write presentation evidence", RunE: func(cmd *cobra.Command, args []string) error {
 		if _, err := pmauthorization.ParseBackend(backend); err != nil {
@@ -40,7 +47,10 @@ func init() {
 		if revision == "" {
 			return fmt.Errorf("--revision is required for reproducible evidence")
 		}
-		cfg, err := getKubeconfigFromPath(kubeconfig)
+		if kubeconfig == "" {
+			return fmt.Errorf("--kcp-kubeconfig is required")
+		}
+		cfg, err := clientcmd.BuildConfigFromFlags("", kubeconfig)
 		if err != nil {
 			return err
 		}
@@ -48,16 +58,15 @@ func init() {
 		if err != nil {
 			return err
 		}
-		cases, err := authz.ParseCases(data)
-
+		cases, err := validation.ParseCases(data)
 		if err != nil {
 			return err
 		}
-		report := authz.ValidationReport{Profile: backend, Revision: revision, Started: time.Now().UTC(), IdentityMode: "ordinary impersonated API probes"}
+		report := validation.ValidationReport{Profile: backend, Revision: revision, Started: time.Now().UTC(), IdentityMode: "ordinary impersonated API probes"}
 		factory := func(workspace string) (ctrlruntimeclient.Client, error) {
-			return ctrlruntimeclient.New(authz.WorkspaceConfig(cfg, workspace), ctrlruntimeclient.Options{Scheme: scheme})
+			return ctrlruntimeclient.New(kcpconfig.ForWorkspace(cfg, workspace), ctrlruntimeclient.Options{Scheme: scheme})
 		}
-		report.Results, err = authz.ValidateCases(cmd.Context(), cfg, factory, cases, func(ctx context.Context, c authz.ValidationCase) error {
+		report.Results, err = validation.ValidateCases(cmd.Context(), cfg, factory, cases, func(ctx context.Context, c validation.ValidationCase) error {
 			if fixtureScript == "" {
 				return fmt.Errorf("--fixture-script is required for %s", c.Before)
 			}
@@ -69,7 +78,7 @@ func init() {
 		if err != nil {
 			return err
 		}
-		if err := authz.WriteReport(output, report); err != nil {
+		if err := validation.WriteReport(output, report); err != nil {
 			return err
 		}
 		failed := 0
@@ -91,5 +100,5 @@ func init() {
 	f.StringVar(&backend, "backend", "", "observed authorization backend (openfga or kube)")
 	f.StringVar(&fixtureScript, "fixture-script", "", "script implementing the shipped fixture operations")
 	f.StringVar(&revision, "revision", "", "source revision including dirty marker when applicable")
-	rootCmd.AddCommand(command)
+	cobra.CheckErr(command.Execute())
 }
