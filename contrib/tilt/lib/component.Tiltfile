@@ -39,7 +39,7 @@
 #              that are deployed along and turns into resource_deps on their
 #              ready resources. No component names a foreign resource.
 
-load("./helpers.py", "TILT_DIR", "chart", "profile_values_file", "remote_chart", "select_objects", "service", "write_values")
+load("./helpers.py", "TILT_DIR", "chart", "service_values_file", "remote_chart", "select_objects", "service", "write_values")
 load("./settings.Tiltfile", "CONTEXT", "GO_DEPS", "KUBECTL", "NAMESPACE", "TEMPLATE_VARS", "third_party_version")
 
 
@@ -100,11 +100,11 @@ def gate(name, cmds, resource_deps, label):
 def go_service(path, workloads=[], overrides={}, deps=GO_DEPS, exclude=None):
     """A Go component of this repository: compiled on the host, hot-reloaded
     into the thin runtime image and deployed from charts/<name> with its
-    kind-profile values.
+    kind values.
 
     path:      module directory relative to the repo root
     workloads: Tilt's names for the chart's workloads if not [<name>]
-    overrides: Tilt-only values merged over the profile's
+    overrides: Tilt-only values merged over the service's kind values
     deps:      extra repo-root-relative source dirs that trigger a rebuild
     exclude:   predicate for objects of the chart another component deploys
     """
@@ -127,7 +127,7 @@ def go_service(path, workloads=[], overrides={}, deps=GO_DEPS, exclude=None):
 
 
 def chart_service(workloads=[], overrides={}):
-    """charts/<name> with its kind-profile values, running the released image (UIs)."""
+    """charts/<name> with its kind values, running the released image (UIs)."""
 
     def run(c, ctx):
         service(
@@ -146,7 +146,7 @@ def chart_service(workloads=[], overrides={}):
 def chart_objects(values={}):
     """charts/<name> for charts without workloads of their own (CRDs, objects an operator acts on).
 
-    values: Helm values over the chart's defaults; these charts are not in the kind-profile
+    values: Helm values over the chart's defaults; these charts are not configured by the operator chart
     """
 
     def run(c, ctx):
@@ -162,11 +162,11 @@ def chart_objects(values={}):
     return run
 
 
-def remote_chart_service(repo, profile_values=False):
+def remote_chart_service(repo, service_values=False):
     """A third-party chart at the version third_party/<name> pins.
 
     repo:           oci:// or https:// chart repository
-    profile_values: render with the kind-profile values of <name>
+    service_values: render with the kind values of <name>
     """
 
     def run(c, ctx):
@@ -175,7 +175,7 @@ def remote_chart_service(repo, profile_values=False):
             repo,
             third_party_version(c.name, "chart"),
             NAMESPACE,
-            values=[profile_values_file(c.name, TEMPLATE_VARS, inject_runtime_values=False)] if profile_values else [],
+            values=[service_values_file(c.name, TEMPLATE_VARS, inject_runtime_values=False)] if service_values else [],
         )
         k8s_yaml(blob)
         k8s_resource(c.name, objects=select_objects(blob, lambda o: True), resource_deps=ctx.deps, labels=[c.label])

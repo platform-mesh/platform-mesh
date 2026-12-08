@@ -1,0 +1,151 @@
+# Kind overrides for the platform-mesh-operator chart.
+# Apply with -f installation/kind/values.yaml in addition to your installation settings.
+# Shared production settings come from the operator chart defaults.
+services:
+  account-operator:
+    values:
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}
+  extension-manager-operator:
+    values:
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}
+  infra:
+    values:
+      keycloak:
+        operator:
+          resources:
+            requests:
+              memory: 1Gi
+            limits:
+              memory: 2Gi
+      kcp:
+        etcd:
+          resources:
+            requests:
+              memory: 128Mi
+          backup:
+            resources:
+              requests:
+                memory: 64Mi
+        proxy:
+          replicas: 1
+        cacheServer:
+          replicas: 1
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+        rootShard:
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 2Gi
+        shards: []
+  iam-service:
+    values:
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}
+  kubernetes-graphql-gateway:
+    values:
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}
+      gateway:
+        playground: true
+        logLevel: trace
+        resources:
+          requests:
+            cpu: 50m
+      listener:
+        resources:
+          requests:
+            cpu: 50m
+  pm-openfga-authz-webhook:
+    values:
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}
+  pm-keycloak-operator:
+    values:
+      idp:
+        allowUnverifiedEmails: false
+        setDefaultPassword: false
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}
+      deployment:
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+  pm-openfga-operator:
+    values:
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}
+      deployment:
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+  extension-manager-virtual-workspace:
+    values:
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}
+  marketplace:
+    values:
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}

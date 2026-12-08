@@ -184,7 +184,7 @@ all generated files are committed.
 
 ## Step 5: Profile / PlatformMesh Resource Configuration
 
-Add your service to the installation profiles the operator chart ships:
+Add deployment metadata for your service to the installation profiles the operator chart ships:
 `charts/platform-mesh-operator/files/kind-profile.yaml` and
 `charts/platform-mesh-operator/files/production-profile.yaml`.
 
@@ -201,10 +201,6 @@ my-service:
         for: my-service
   syncWave: 4
   enabled: true
-  values:
-    # Service-specific Helm values overrides
-    hostAliases:
-      enabled: true
 ```
 
 ### Configuration Fields
@@ -214,7 +210,6 @@ my-service:
 | `enabled` | Enable/disable the service |
 | `syncWave` | Deployment order (1=first, 4=last). Use lower waves for dependencies |
 | `imageResources` | OCM image resources to track for image tag injection |
-| `values` | Helm values overrides passed to the chart |
 | `external` | `true` if the component lives outside this repo's OCM hierarchy |
 | `helmRepo` | `true` if deployed from an external Helm repository (not OCM) |
 | `targetNamespace` | Override the deployment namespace |
@@ -247,17 +242,25 @@ my-service:
   # ...
 ```
 
+### Service Helm Values
+
+Add your service to the operator chart's `services` map with its enablement flag and chart values in `charts/platform-mesh-operator/values.yaml`:
+
+```yaml
+services:
+  my-service:
+    enabled: true
+    values:
+      replicaCount: 1
+```
+
+Helm serializes `services.my-service.values` into the `values-my-service` Secret's `values.yaml` key. Only enablement is copied into `PlatformMesh.spec.services`. The operator reads that Secret, merges OIDC defaults and `PlatformMesh.spec.values` overrides, injects its exposure/KCP settings and writes the result into the HelmRelease or Application.
+
+Production settings belong in chart defaults. Put kind-specific overrides in `installation/kind/values.yaml`, passed to the operator chart with `--values`. Tilt reads the same defaults and kind overrides when it renders service charts directly.
+
 ### Templating & Value Substitution
 
-The profile is the single place where values are pushed down into each child chart. Understanding
-where each value comes from — and *when* it is substituted — avoids duplicating configuration.
-
-#### Per-service `values:` are merged into the child chart
-
-Everything under a service's `values:` block is deep-merged into that service's Helm chart values by
-the platform-mesh-operator. To override a child chart value, set it here rather than editing the
-chart — for example, to change the portal's cookie domain you set `portal.values.cookieDomain`, not
-a chart default.
+Service values are serialized without Helm template evaluation. The operator resolves supported placeholders when it reconciles the values Secret.
 
 #### `{{ .baseDomain }}` / `{{ .baseDomainPort }}` — rendered by the operator
 
@@ -278,24 +281,19 @@ spec:
 | `{{ .baseDomain }}` | `portal.localhost` | `spec.exposure.baseDomain` |
 | `{{ .baseDomainPort }}` | `portal.localhost:8443` | `baseDomain` + `:` + `port` |
 
-These are the **only two** template variables the operator exposes. Prefer them over hardcoding the
-domain so the base domain is configured once in `spec.exposure` and flows to every service. Values
-that are not just the base domain — the `hostAliases` IP (`10.96.188.4`), dev-server ports such as
-`localhost:4200`, wildcard hosts (`*.portal.localhost`), and SMTP addresses — have no template
-variable and must stay concrete.
+Other supported variables include `port`, `protocol`, `internalFrontProxyUrl` and `gatewayServiceClusterIP`. Kind host aliases use `{{ .gatewayServiceClusterIP }}`, derived from the operator chart's `gateway.clusterIP` value. The `{{ .Values.baseDomain }}` form is supported too. Prefer these placeholders so shared exposure settings are configured once.
 
 #### `${org-name}` / `${org-subdomain}` — resolved by the portal at runtime
 
 These are **not** substituted at build time. They pass through the operator's render and Helm
 untouched and are resolved by the portal per organization at request time. Leave them as literal
-`${...}` in the profile.
+`${...}` in the service values.
 
 ## Step 6: Testing
 
 Install Platform Mesh on kind as described in the [installation guide](https://platform-mesh.github.io/main/how-to-guides/install-platform-mesh),
 with the `platform-mesh-operator` chart from your working tree
-(`helm upgrade --install platform-mesh-operator charts/platform-mesh-operator ...`) so the profile
-change is picked up, and `ocm.version` set to a published version that contains your chart — a
+(`helm upgrade --install platform-mesh-operator charts/platform-mesh-operator --values installation/kind/values.yaml ...`) so service values Secrets are updated, and `ocm.version` set to a published version that contains your chart — a
 prerelease from your branch (`docs/release/process.md`, "Prereleases") until the chart is part of a
 release. Then:
 
@@ -310,5 +308,5 @@ kubectl get pods -n platform-mesh-system | grep my-service
 - [ ] **Component registered** in `ocm/components.yaml` (if built here), or **`appVersion`** pointing at an existing `github.com/platform-mesh/images/my-service` version (if built elsewhere)
 - [ ] **Aggregate reference** added to `component-constructor.yaml`
 - [ ] **`charts/my-service/component-constructor.yaml`** with the component versions the chart publishes (no file for a chart that publishes none)
-- [ ] **Profile entry** in the PlatformMesh default profile with the matching `referencePath`
+- [ ] **Profile metadata** with the matching `referencePath`, plus operator chart `services` registration and a `services.<service>.values` map
 - [ ] **Tested locally** (see the [installation guide](https://platform-mesh.github.io/main/how-to-guides/install-platform-mesh) for the kind setup)

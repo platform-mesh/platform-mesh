@@ -1,56 +1,79 @@
-suite: Installation profile resource budgets
+suite: Service configuration resource budgets
 templates:
+  - service-values.yaml
   - installation-profile.yaml
 set:
   ocm.enabled: true
   gateway.baseDomain: portal.localhost
   gateway.clusterIP: 10.96.188.4
 tests:
-  - it: reduces Kind backend requests without disabling frontend components
+  - it: retains kind backend requests and the single-shard topology
+    template: service-values.yaml
+    values:
+      - ../../../installation/kind/values.yaml
+    set:
+      ocm.profile: kind
+    documentSelector:
+      path: metadata.name
+      value: values-infra
+    asserts:
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)cacheServer:\s+replicas: 1\s+resources:\s+requests:\s+cpu: 50m\s+memory: 256Mi'
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)proxy:\s+replicas: 1'
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)rootShard:\s+resources:\s+limits:\s+memory: 2Gi\s+requests:\s+cpu: 100m\s+memory: 512Mi'
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)keycloak:\s+operator:\s+enabled: true\s+resources:\s+limits:\s+memory: 2Gi\s+requests:\s+memory: 1Gi'
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)etcd:\s+backup:\s+resources:\s+requests:\s+memory: 64Mi\s+resources:\s+requests:\s+memory: 128Mi'
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: 'shards: \[\]'
+  - it: keeps small kind operator requests
+    template: service-values.yaml
+    values:
+      - ../../../installation/kind/values.yaml
+    documentSelector:
+      path: metadata.name
+      value: values-pm-keycloak-operator
+    asserts:
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)deployment:\s+resources:\s+requests:\s+cpu: 50m\s+memory: 64Mi'
+  - it: retains production defaults and the multi-shard topology
+    template: service-values.yaml
+    documentSelector:
+      path: metadata.name
+      value: values-infra
+    asserts:
+      - notMatchRegex:
+          path: stringData["values.yaml"]
+          pattern: 'resources:|cacheServer:|proxy:'
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)shards:\s+- name: nereus\s+- name: triton'
+  - it: retains kind dependencies and target namespaces without chart values
+    template: installation-profile.yaml
     set:
       ocm.profile: kind
     asserts:
       - matchRegex:
           path: data["profile.yaml"]
-          pattern: '(?m)^    infra:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        kcp:\n(?: {10,}.*\n)*?          cacheServer:\n            replicas: 1\n            resources:\n              requests:\n                cpu: 50m\n                memory: 256Mi$'
+          pattern: '(?s)infra:\s+dependsOn:\s+- name: kcp-operator'
       - matchRegex:
           path: data["profile.yaml"]
-          pattern: '(?m)^    infra:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        kcp:\n(?: {10,}.*\n)*?          proxy:\n            replicas: 1$'
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?m)^    infra:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        kcp:\n(?: {10,}.*\n)*?          rootShard:\n(?: {12,}.*\n)*?            resources:\n              requests:\n                cpu: 100m\n                memory: 512Mi\n              limits:\n                memory: 2Gi$'
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?m)^    infra:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        keycloak:\n          operator:\n(?: {12,}.*\n)*?            resources:\n              requests:\n                memory: 1Gi\n              limits:\n                memory: 2Gi$'
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?m)^    infra:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        kcp:\n(?: {10,}.*\n)*?          etcd:\n            resources:\n              requests:\n                memory: 128Mi\n            backup:\n              resources:\n                requests:\n                  memory: 64Mi$'
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?m)^    pm-keycloak-operator:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        deployment:\n          resources:\n            requests:\n              cpu: 50m\n              memory: 64Mi$'
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?m)^    pm-openfga-operator:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        deployment:\n          resources:\n            requests:\n              cpu: 50m\n              memory: 64Mi$'
+          pattern: '(?s)observability:\s+targetNamespace: observability'
       - notMatchRegex:
           path: data["profile.yaml"]
-          pattern: '(?m)^    portal:\n(?:      .*\n)*      enabled: false$'
-      - notMatchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?m)^    kubernetes-graphql-gateway:\n(?:      .*\n)*      enabled: false$'
-  - it: retains production resource defaults and the multi-shard topology
-    set:
-      ocm.profile: production
-    asserts:
-      - notMatchRegex:
-          path: data["profile.yaml"]
-          pattern: 'resources:|cacheServer:|(?m)^              proxy:'
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?m)^    infra:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        kcp:\n(?: {10,}.*\n)*?          shards:\n            - name: nereus\n            - name: triton$'
-      - notMatchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?m)^    portal:\n(?:      .*\n)*      enabled: false$'
+          pattern: 'values:|hostAliasesEntries:'
   - it: rejects the removed headless profile
+    template: installation-profile.yaml
     set:
       ocm.profile: kind-headless
     asserts:

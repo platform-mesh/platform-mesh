@@ -1,0 +1,15 @@
+{{- range $service, $config := .Values.services }}
+{{- $values := dig "values" (dict) $config }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ printf "values-%s" $service }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    platform-mesh.io/service-values: "true"
+type: Opaque
+stringData:
+  values.yaml: |
+    {{- toYaml $values | nindent 4 }}
+{{- end }}

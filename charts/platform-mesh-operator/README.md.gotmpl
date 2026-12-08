@@ -1,26 +1,33 @@
-## Service selection
+## Service configuration
 
-Set `services.<service-name>.enabled` to enable or disable a service:
+Set `services.<service-name>.enabled` to `true` to enable a service or `false` to disable it.
+Put its chart settings under `services.<service-name>.values` in your values file, for example `my-values.yaml`:
+
+```yaml
+services:
+  openfga:
+    enabled: true
+    values:
+      replicaCount: 2
+```
+
+Apply the file with:
 
 ```shell
 helm upgrade platform-mesh-operator ./charts/platform-mesh-operator \
   --namespace platform-mesh-system --reuse-values \
-  --set services.marketplace.enabled=false \
-  --set services.terminal-controller-manager.enabled=true
+  --values my-values.yaml
 ```
-
-## Installation profiles
-
-`production` uses public DNS and the production topology. `kind` uses smaller
-backend resource requests and one cache/proxy replica for local development.
-Both include frontend components.
 
 ## Profile lifecycle
 
 With `ocm.enabled=true`, Helm creates `platform-mesh-profile` once during install,
 if the ConfigMap does not already exist. Upgrades do not create or update it, even
 when `ocm.profile`, gateway values, or the bundled profile contents change. Maintain
-the profile explicitly in your own configuration or GitOps source after installation.
+the deployment metadata explicitly in your own configuration or GitOps source after
+installation. Service values in an existing profile are ignored; move customized
+`components.services.<service>.values` into `services.<service>.values` Helm overrides before
+upgrading the chart and operator together.
 
 The profile has `helm.sh/resource-policy: keep`, so it survives Helm upgrades and
 uninstall. Remove it explicitly when decommissioning the installation. Keep

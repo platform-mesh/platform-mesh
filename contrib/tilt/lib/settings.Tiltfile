@@ -107,7 +107,7 @@ KCP_URL = "https://kcp.api." + BASE_DOMAIN_PORT
 KCP_FRONT_PROXY_URL = "https://frontproxy-front-proxy.{}:{}".format(NAMESPACE, PORT)
 
 # Runtime inputs for the shared chart contract and the remaining static-asset
-# templates. Tilt disables the kind profile's retained host aliases.
+# templates. Tilt disables the kind values' host aliases.
 TEMPLATE_VARS = {
     "baseDomain": BASE_DOMAIN,
     "baseDomainPort": BASE_DOMAIN_PORT,

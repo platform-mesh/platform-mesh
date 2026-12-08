@@ -13,7 +13,7 @@
 # limitations under the License.
 
 load("../../contrib/tilt/lib/component.Tiltfile", "component")
-load("../../contrib/tilt/lib/helpers.py", "IMAGE_PREFIX", "chart", "component_binary", "select_objects", "writable_rootfs", "write_values")
+load("../../contrib/tilt/lib/helpers.py", "IMAGE_PREFIX", "KIND_VALUES", "chart", "component_binary", "select_objects", "writable_rootfs", "write_values")
 load("../../contrib/tilt/lib/settings.Tiltfile", "GO_DEPS", "KCP_FRONT_PROXY_URL", "NAMESPACE", "PORT")
 
 
@@ -21,17 +21,30 @@ def _deploy(c, ctx):
     image = IMAGE_PREFIX + c.name
     component_binary(c.name, "operators/platform-mesh-operator", deps=GO_DEPS, image=image, labels=[c.label])
 
-    # ocm.enabled=false renders only the operator (no OCM/Flux objects,
-    # PlatformMesh or profile) and drops the kcp flags and CA mount, which
-    # are added back here.
+    # OCM is off: Tilt deploys the charts, and the operator chart supplies the
+    # service configuration Secrets. The kcp flags and CA mount are added here.
     blob = chart(
         c.name,
         NAMESPACE,
         values=[
+            KIND_VALUES,
             write_values(
                 c.name,
                 {
                     "ocm": {"enabled": False},
+                    # PMO provisions credentials even though Tilt deploys infra.
+                    # Keep these inputs aligned with the selected backends.
+                    "services": {
+                        "infra": {
+                            "values": {
+                                "cnpg": {"enabled": ctx.selected("postgres")},
+                                "keycloak": {"operator": {"enabled": ctx.selected("keycloak")}},
+                            },
+                        },
+                        "pm-keycloak-operator": {
+                            "values": {"idp": {"setDefaultPassword": True, "allowUnverifiedEmails": True}},
+                        },
+                    },
                     "log": {"level": "debug"},
                     "extraArgs": [
                         "--subroutines-feature-toggles-enabled=true",

@@ -31,6 +31,9 @@ spec:
           - operator
           - --deployment-technology={{ .Values.infra.deploymentTechnology }}
           - --gateway-class-name={{ .Values.gateway.className | default "traefik" }}
+          {{- with .Values.gateway.clusterIP }}
+          - --gateway-service-cluster-ip={{ . }}
+          {{- end }}
           {{- include "common.commonOperatorArgs" . | indent 8 }}
           {{- if .Values.ocm.enabled }}
           - --kcp-front-proxy-port={{ .Values.kcp.frontProxyPort | default .Values.gateway.port }}

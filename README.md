@@ -113,7 +113,8 @@ task tilt:help                      # all groups and options
 
 Every component declares itself in its own `Tiltfile`: next to its code (`operators/<name>/Tiltfile`, `services/<name>/Tiltfile`), or under [`contrib/tilt/components/`](contrib/tilt/components) when it has no source here. A declaration names what the component needs, how it runs and when it is ready; [`contrib/tilt/lib/component.Tiltfile`](contrib/tilt/lib/component.Tiltfile) does the rest, and [`contrib/tilt/groups.Tiltfile`](contrib/tilt/groups.Tiltfile) defines the groups.
 
-Everything is addressed as `<name>.pm.<node-ip>.sslip.io:31000`; `platformmesh-ready` turning green means the installation is usable. Chart changes are picked up live, service values come from the operator's [kind profile](charts/platform-mesh-operator/files/kind-profile.yaml).
+Everything is addressed as `<name>.pm.<node-ip>.sslip.io:31000`; `platformmesh-ready` turning green means the installation is usable. Chart changes are picked up live, service values combine the operator chart's [defaults](charts/platform-mesh-operator/values.yaml) and the checked-in [kind overrides](installation/kind/values.yaml).
+See [service Helm values](docs/deployment/service-values.md) for configuration and upgrade migration.
 
 ### Validating manifests without deploying
 
