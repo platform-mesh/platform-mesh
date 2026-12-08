@@ -24,13 +24,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/cli-runtime/pkg/genericiooptions"
 	"sigs.k8s.io/yaml"
 )
 
-// TestDexValues checks the additions against the kind profile of the operator
-// chart, which they are merged over.
+// TestDexValues checks that Dex can use the metadata-only kind profile.
 func TestDexValues(t *testing.T) {
 	// The profile file is the ConfigMap the chart renders, placeholders aside.
 	manifest, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "charts", "platform-mesh-operator", "files", "kind-profile.yaml"))
@@ -153,6 +154,65 @@ data:
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Len(t, env, 4)
+}
+
+func TestDexValuesPreservesPortalSecretEnvironment(t *testing.T) {
+	portal := "extraEnvVars:\n- name: ENVIRONMENT\n  value: custom\n- name: NODE_EXTRA_CA_CERTS\n  value: /custom/ca.crt\n"
+	for _, storage := range []string{"stringData", "data"} {
+		t.Run(storage, func(t *testing.T) {
+			secret := corev1.Secret{
+				TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Secret"},
+				ObjectMeta: metav1.ObjectMeta{Name: "values-portal"},
+			}
+			if storage == "stringData" {
+				secret.StringData = map[string]string{"values.yaml": portal}
+			} else {
+				secret.Data = map[string][]byte{"values.yaml": []byte(portal)}
+			}
+			manifest, err := yaml.Marshal(secret)
+			require.NoError(t, err)
+			o := NewOptions(genericiooptions.NewTestIOStreamsDiscard())
+			additions, err := o.dexValues(string(manifest))
+			require.NoError(t, err)
+			values, err := helmValues(operatorValues{PlatformMesh: additions})
+			require.NoError(t, err)
+			env, found, err := unstructured.NestedSlice(values, "platformMesh", "values", "services", "portal", "values", "extraEnvVars")
+			require.NoError(t, err)
+			require.True(t, found)
+			require.Len(t, env, 6)
+			assert.Equal(t, map[string]any{"name": "ENVIRONMENT", "value": "custom"}, env[0])
+			assert.Equal(t, map[string]any{"name": "NODE_EXTRA_CA_CERTS", "value": "/custom/ca.crt"}, env[1])
+		})
+	}
+}
+
+func TestPortalEnvConfigurationSecret(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		data map[string]string
+		err  string
+	}{
+		{name: "empty mapping", data: map[string]string{"values.yaml": "{}"}},
+		{name: "missing key", err: "secret values-portal has no values.yaml"},
+		{name: "malformed YAML", data: map[string]string{"values.yaml": "extraEnvVars: ["}, err: "values.yaml of Secret values-portal"},
+		{name: "list payload", data: map[string]string{"values.yaml": "[]"}, err: "values.yaml of Secret values-portal"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			manifest, err := yaml.Marshal(corev1.Secret{
+				TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Secret"},
+				ObjectMeta: metav1.ObjectMeta{Name: "values-portal"},
+				StringData: test.data,
+			})
+			require.NoError(t, err)
+			env, err := portalEnvOf(string(manifest))
+			if test.err != "" {
+				require.ErrorContains(t, err, test.err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Empty(t, env)
+		})
+	}
 }
 
 // TestWithServiceValues checks local defaults and that ServiceValues take
