@@ -27,8 +27,8 @@ import (
 type ClientFor func(string) (ctrlruntimeclient.Client, error)
 
 // Workspaces hands out per-workspace clients, one per APIExport virtual
-// workspace. The projector holds no kcp admin credentials: each client reaches
-// only what its export serves or claims in workspaces that bind it.
+// workspace. Each scoped client reaches resources its export serves or claims
+// in workspaces that bind the export.
 type Workspaces struct {
 	// Authorization serves the export's claimed, labelled ClusterRoles and
 	// ClusterRoleBindings (read-write).

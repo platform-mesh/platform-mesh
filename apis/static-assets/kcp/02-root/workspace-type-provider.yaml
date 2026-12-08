@@ -24,8 +24,8 @@ spec:
       path: root:platform-mesh-system
     - export: ui.platform-mesh.io
       path: root:platform-mesh-system
-    # Accepts the export's RBAC claims, so the authorization projector can
-    # write bind eligibility (APIExportPolicy) next to a provider's APIExports.
+    # Accepts the export's RBAC claims so the authorization controller can
+    # reconcile bind permissions alongside the provider's APIExports.
     - export: authorization.platform-mesh.io
       path: root:platform-mesh-system
 {{- if eq .authorizationBackend "openfga" }}

@@ -302,7 +302,7 @@ func WriteReport(directory string, report ValidationReport) error {
 		return err
 	}
 	var markdown strings.Builder
-	fmt.Fprintf(&markdown, "# Authorization PoC results: %s\n\nRevision: %s\n\nIdentity: %s\n\n| Scenario | Result | API allow | Review allow | Seconds | Detail |\n|---|---|---|---|---|---|\n", report.Profile, report.Revision, report.IdentityMode)
+	fmt.Fprintf(&markdown, "# Authorization validation results: %s\n\nRevision: %s\n\nIdentity: %s\n\n| Scenario | Result | API allow | Review allow | Seconds | Detail |\n|---|---|---|---|---|---|\n", report.Profile, report.Revision, report.IdentityMode)
 	type junitCase struct {
 		Name    string  `xml:"name,attr"`
 		Time    string  `xml:"time,attr"`

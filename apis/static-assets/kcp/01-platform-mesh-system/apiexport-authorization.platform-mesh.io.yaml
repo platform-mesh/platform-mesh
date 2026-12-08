@@ -17,9 +17,9 @@ kind: APIExport
 metadata:
   name: authorization.platform-mesh.io
 spec:
-  # The projector writes role rules and bindings into every workspace that binds
-  # this export, through the export's virtual workspace instead of as kcp admin.
-  # Only objects carrying the managed label are visible and writable there.
+  # The authorization controller reconciles the rules of the platform-mesh:owner
+  # and platform-mesh:member ClusterRoles and their managed bindings through
+  # this export's virtual workspace. Its claims select labelled RBAC objects.
   permissionClaims:
   - group: rbac.authorization.k8s.io
     resource: clusterroles

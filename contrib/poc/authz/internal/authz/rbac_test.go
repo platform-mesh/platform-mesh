@@ -69,7 +69,7 @@ func TestAccountRolesHaveBoundedBindRules(t *testing.T) {
 	}
 }
 
-func TestParentAccountProjection(t *testing.T) {
+func TestReconcileParentAccountPermissions(t *testing.T) {
 	for _, role := range []string{owner, member} {
 		t.Run(role, func(t *testing.T) {
 			ctx := t.Context()

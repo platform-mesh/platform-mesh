@@ -101,8 +101,8 @@ def _deploy(c, ctx):
         cmd=[_BOOTSTRAP],
     )
 
-    # The same policy serves both authZ backends: pm-openfga-operator projects it
-    # into OpenFGA, and without OpenFGA the authZ PoC projects it into RBAC.
+    # pm-openfga-operator reconciles the policy into tuples in OpenFGA mode.
+    # The authorization controller reconciles it into RBAC in kube mode.
     policy = "manifests/httpbin-apiexportpolicy.yaml"
     # apiexportpolicies exist in root:orgs once the kcp setup has finished.
     local_resource(

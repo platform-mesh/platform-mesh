@@ -107,7 +107,7 @@ var verbDefaults = []struct {
 	{"delete", member, func(p pmprovidersv1alpha1.DefaultPermissions) string { return p.Delete }},
 }
 
-// Only direct role names have a portable meaning in the PoC.
+// Direct owner and member expressions can be represented in native RBAC.
 func rolesFor(expression string) ([]string, bool) {
 	switch strings.TrimSpace(expression) {
 	case owner:
@@ -119,10 +119,10 @@ func rolesFor(expression string) ([]string, bool) {
 	}
 }
 
-// BuildCatalog derives the role rules of an account workspace from what
-// pm-openfga-operator generates the OpenFGA model from: the core module, every
-// APIBinding of the workspace, and the ProviderPermissions next to the bound
-// APIExport. Provider resource names come from the binding.
+// buildCatalog derives the rules of the platform-mesh:owner and
+// platform-mesh:member ClusterRoles from the same inputs as the OpenFGA
+// model. These are the core module, workspace APIBindings, and
+// ProviderPermissions for the bound exports.
 //
 // APIBindings and APIResourceSchemas are read through the core export's claims,
 // ProviderPermissions through the providers export.

@@ -1,14 +1,15 @@
-# Authorization modularization PoC
+# Platform Mesh authorization controller
 
-Platform Mesh already runs Keycloak and OpenFGA in separate operators. This PoC asks a narrower question. Can the account operator and IAM describe who should have access to an account workspace through one API and get the same behavior from the product OpenFGA stack and native kcp RBAC?
+The authorization controller reconciles account role bindings for OpenFGA or native kcp RBAC. The account operator and IAM publish the same bindings in both modes. The separate `authz-validate` binary exercises both backends against a Tilt deployment.
 
 The [walkthrough](WALKTHROUGH.md) follows an account from creation through revocation and points to the code behind each step.
 
 ## What is implemented
 
 - The account operator creates the creator's owner binding. IAM lists, creates and removes account role bindings through the authorization APIExport.
-- kcp enforces the bindings directly with the `kube` backend. The controller maintains the role rules, inherited owners and rules for the Account object in the parent workspace.
-- In OpenFGA mode the controller synchronizes user assignees to the organization store. Both modes use the same validation suite.
+- kcp enforces the bindings directly with the `kube` backend. The controller reconciles the rules of the `platform-mesh:owner` and `platform-mesh:member` ClusterRoles, inherited owner bindings, and permissions on the Account object in its parent workspace.
+- In OpenFGA mode the controller synchronizes user assignees to the organization store.
+- In kube mode the controller watches APIExportPolicies and AccountInfos to reconcile which workspaces may bind each export.
 
 ## Authorization backend
 
@@ -24,7 +25,7 @@ With `kube`, platform-mesh-operator disables OpenFGA, pm-openfga-operator, the a
 
 Tilt renders the PlatformMesh spec and the authz-controller Helm value `authorization.backend` from the same setting. It deploys the controller by default in both modes. Platform-mesh-operator provisions the controller's scoped kubeconfigs. Deploying the controller through the operator, injecting its Helm value, adding profiles, publishing the image and moving the controller out of `contrib/` are follow-up work. [Controller chart](../../../charts/authz-controller)
 
-## Contract used for the PoC
+## Account role bindings
 
 Apply this binding in `root:orgs:org-a` to make Alice a member of that organization.
 
@@ -52,11 +53,13 @@ An assignment has the managed label shown above, references `platform-mesh:owner
 | `member` | Use the workspace, create subaccounts and read ClusterRoleBindings. Default provider-resource verbs are get, list, watch, update, patch and delete. |
 | `owner` | Member permissions plus provider-resource create, binding create/update/patch/delete, and owner access in descendants. Native RBAC grants bind on the two account roles. |
 
+The account operator labels the creator binding with `authorization.platform-mesh.io/creator` and marks the parent Account with `authorization.platform-mesh.io/creator-published`. IAM identifies bindings it creates with `authorization.platform-mesh.io/managed-by: iam-service`.
+
 For a child Account object in its parent workspace, members can get, update and patch it. Owners can also delete it. Provider permissions can override the ordinary resource defaults. [RBAC catalog](internal/authz/catalog.go) · [Parent Account rules](internal/authz/rbac.go)
 
 ## Known limits
 
-- Use fresh clusters. Existing workspaces can retain the old bound RoleAssignment CRD, and Accounts from earlier PoC builds can retain their old finalizer.
+- Use fresh clusters. Older workspaces can retain the bound RoleAssignment CRD, the earlier authorization labels, or finalizers from earlier builds.
 - Upgrading existing installations requires a tuple-to-binding migration. IAM cannot list or revoke earlier tuple-only assignments, and the controller removes `user:` assignees with no backing binding. Emptying the old managed creator tuples can also briefly interrupt creator access. The roles upgrade scenario fails without a migration. [Upgrade scenario](../../../tests/upgrade/scenarios/roles.go)
 - Namespace-level roles are no longer available. IAM's owner and member roles apply to `core.platform-mesh.io/Account`.
 - Default Tilt and e2e environments need the controller for creator and member access. The Keycloak invite path with bindings has unit coverage. The shared live suite uses Dex.
@@ -83,7 +86,7 @@ task authz-poc:report
 
 If nested fixture creation runs before the parent creator gets access, rerun `task authz-poc:fixtures` after that access converges.
 
-The default kind cluster is `platform-mesh-authz`. Use the same `KIND_CLUSTER_NAME` for startup, fixtures and validation if you override it. The runner checks that the exported administrator kubeconfig belongs to the selected cluster. The creator revocation case consumes the bootstrap assignment of `org-b`, so start fresh for each complete run. The [walkthrough](WALKTHROUGH.md#7-what-do-we-test-and-compare) covers reports and optional failure experiments.
+The default kind cluster is `platform-mesh-authz`. Use the same `KIND_CLUSTER_NAME` for startup, fixtures and validation if you override it. The runner checks that the exported administrator kubeconfig belongs to the selected cluster. The creator revocation case consumes the creator binding of `org-b`, so start fresh for each complete run. The [walkthrough](WALKTHROUGH.md#7-what-do-we-test-and-compare) covers reports and optional failure experiments.
 
 Reports include the API request and access-review outcomes. The OpenFGA run also records webhook calls and reads sample tuples from the organization store. Live run output goes to the ignored `results/` directory.
 

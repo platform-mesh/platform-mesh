@@ -59,7 +59,7 @@ tasks:
           fi
         done
   test:
-    desc: Run focused PoC contract/projection checks.
+    desc: Build both authorization binaries and run focused reconciliation tests.
     cmds:
       - go build ./contrib/poc/authz/cmd/...
       - go test ./contrib/poc/authz/...

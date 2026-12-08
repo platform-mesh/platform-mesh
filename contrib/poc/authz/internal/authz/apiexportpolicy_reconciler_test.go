@@ -210,7 +210,7 @@ func (f *policyFixture) subjects() []string {
 	return clusters
 }
 
-func TestPolicyProjectsSubtree(t *testing.T) {
+func TestPolicyGrantsBindToSubtree(t *testing.T) {
 	f := newPolicyFixture(t, []string{":root:orgs:org-a:*"},
 		info("a", "root:orgs:org-a", "c-a"),
 		info("a-team", "root:orgs:org-a:team", "c-a-team"),
@@ -240,7 +240,7 @@ func TestPolicyProjectsSubtree(t *testing.T) {
 		return l
 	}()...) {
 		if labels[pmauthorization.ManagedLabel] != "true" || labels[pmauthorization.PolicyLabel] != "policy" {
-			t.Fatalf("projected object lacks the managed or policy label: %v", labels)
+			t.Fatalf("managed object lacks the managed or policy label: %v", labels)
 		}
 	}
 
@@ -360,14 +360,14 @@ func TestPolicyReportsReconciliationFailures(t *testing.T) {
 	}
 }
 
-func TestPolicyDeletionRemovesProjection(t *testing.T) {
+func TestPolicyDeletionRemovesRBAC(t *testing.T) {
 	f := newPolicyFixture(t, []string{":root:orgs:*"},
 		info("a", "root:orgs:org-a", "c-a"),
 		info("b", "root:orgs:org-b", "c-b"))
 	if err := f.reconcile(); err != nil {
 		t.Fatal(err)
 	}
-	// Another policy's projection must survive.
+	// Another policy's bindings must survive.
 	other := &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "platform-mesh:apiexportpolicy:other:0", Labels: map[string]string{pmauthorization.PolicyLabel: "other"}}}
 	if err := f.provider.Create(context.Background(), other); err != nil {
 		t.Fatal(err)
@@ -400,7 +400,7 @@ func TestPolicyDeletionRemovesProjection(t *testing.T) {
 	}
 }
 
-func TestPolicyExportChangeRemovesPreviousProjection(t *testing.T) {
+func TestPolicyExportChangeRemovesPreviousRBAC(t *testing.T) {
 	f := newPolicyFixture(t, []string{":root:orgs:*"}, info("a", "root:orgs:org-a", "c-a"))
 	if err := f.reconcile(); err != nil {
 		t.Fatal(err)

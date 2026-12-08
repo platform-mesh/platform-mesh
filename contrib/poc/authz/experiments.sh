@@ -93,7 +93,7 @@ YAML
     return 1
   fi
 }
-# expect_bind <label> <workspace> <true|false>: waits for the projection to converge.
+# expect_bind <label> <workspace> <true|false>: waits for binding eligibility to converge.
 expect_bind() {
   local deadline=$((SECONDS + 120)) got=""
   while [ "$SECONDS" -lt "$deadline" ]; do
@@ -191,7 +191,7 @@ spec:
   allowPathExpressions:
     - ":root:orgs:org-a:*"
 YAML
-    # Allowed first: a denial before the projection ran proves nothing.
+    # Allowed first: wait for eligibility before checking isolation or revocation.
     expect_bind org-a-eligible "$org_a" true
     expect_bind org-b-not-eligible "$org_b" false
     create disposable

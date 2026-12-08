@@ -28,7 +28,7 @@ type Health struct{ ready atomic.Bool }
 // SetReady marks completion of command initialization and begins shutdown.
 func (h *Health) SetReady(ready bool) { h.ready.Store(ready) }
 
-// Handler serves the Kubernetes probes used by the PoC deployment profiles.
+// Handler serves the controller's Kubernetes health and readiness probes.
 func (h *Health) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })

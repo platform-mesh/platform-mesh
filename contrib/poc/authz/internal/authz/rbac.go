@@ -42,7 +42,7 @@ func managedLabels() map[string]string {
 
 type rbac struct{ client ctrlruntimeclient.Client }
 
-// EnsureRoles writes both account roles even when there are no assignments.
+// ensureRoles writes both account roles even when there are no assignments.
 func (b *rbac) ensureRoles(ctx context.Context, catalog roleCatalog) error {
 	for _, role := range []string{owner, member} {
 		clusterRole := &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: pmauthorization.RoleName(role)}}
@@ -82,7 +82,7 @@ var accountVerbs = map[string][]string{
 	owner:  {"get", "update", "patch", "delete"},
 }
 
-// ApplyAccount synchronizes the bindings and rules for a child Account in its parent workspace.
+// applyAccount synchronizes the bindings and rules for a child Account in its parent workspace.
 func (b *rbac) applyAccount(ctx context.Context, account *pmcorev1alpha1.Account, assignments []rbacv1.ClusterRoleBinding) error {
 	for _, role := range []string{owner, member} {
 		name := "platform-mesh:account:" + account.Name + ":" + role

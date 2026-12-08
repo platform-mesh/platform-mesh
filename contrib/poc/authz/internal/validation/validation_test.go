@@ -28,7 +28,7 @@ import (
 
 func TestReportRetainsFailures(t *testing.T) {
 	directory := t.TempDir()
-	report := ValidationReport{Profile: string(pmauthorization.BackendKube), Revision: "test-dirty", Results: []ValidationResult{{ID: "projection", Classification: "defect", Reason: "backend unavailable"}}}
+	report := ValidationReport{Profile: string(pmauthorization.BackendKube), Revision: "test-dirty", Results: []ValidationResult{{ID: "authorization", Classification: "defect", Reason: "backend unavailable"}}}
 	if err := WriteReport(directory, report); err != nil {
 		t.Fatal(err)
 	}
