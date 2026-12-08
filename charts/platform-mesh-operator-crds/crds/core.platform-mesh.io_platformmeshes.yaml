@@ -160,6 +160,18 @@ spec:
                     - issuerURL
                     type: object
                 type: object
+              authorization:
+                description: Authorization selects the engine that enforces account
+                  permissions.
+                properties:
+                  backend:
+                    default: openfga
+                    description: Backend selects OpenFGA or native kcp RBAC.
+                    enum:
+                    - openfga
+                    - kube
+                    type: string
+                type: object
               exposure:
                 properties:
                   baseDomain:

@@ -17,6 +17,8 @@ limitations under the License.
 package v1alpha1
 
 import (
+	pmauthorization "go.platform-mesh.io/apis/authorization"
+
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -47,6 +49,10 @@ type PlatformMeshSpec struct {
 	// Authentication names the identity provider kcp and the portal use instead of Keycloak.
 	// +optional
 	Authentication *Authentication `json:"authentication,omitempty"`
+
+	// Authorization selects the engine that enforces account permissions.
+	// +optional
+	Authorization *Authorization `json:"authorization,omitempty"`
 }
 
 // ServiceName identifies a supported PlatformMesh component service.
@@ -128,6 +134,22 @@ type Authentication struct {
 	// OIDC is an external OIDC issuer.
 	// +optional
 	OIDC *OIDCAuthentication `json:"oidc,omitempty"`
+}
+
+// Authorization configures the authorization backend.
+type Authorization struct {
+	// Backend selects OpenFGA or native kcp RBAC.
+	// +kubebuilder:validation:Enum=openfga;kube
+	// +kubebuilder:default=openfga
+	Backend pmauthorization.Backend `json:"backend,omitempty"`
+}
+
+// AuthorizationBackend returns the effective authorization backend.
+func (i *PlatformMesh) AuthorizationBackend() pmauthorization.Backend {
+	if i.Spec.Authorization == nil || i.Spec.Authorization.Backend == "" {
+		return pmauthorization.BackendOpenFGA
+	}
+	return i.Spec.Authorization.Backend
 }
 
 // OIDCAuthentication names one OIDC issuer with the flag-style settings of kube-apiserver.

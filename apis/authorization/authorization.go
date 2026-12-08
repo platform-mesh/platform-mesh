@@ -14,13 +14,34 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package authorization defines the labelled RBAC objects used for account roles.
+// Package authorization defines the authorization backends and account role bindings.
 package authorization
 
 import (
+	"fmt"
+
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
+
+// Backend identifies the engine that enforces account authorization.
+type Backend string
+
+const (
+	BackendOpenFGA Backend = "openfga"
+	BackendKube    Backend = "kube"
+)
+
+// ParseBackend validates a backend name.
+func ParseBackend(value string) (Backend, error) {
+	backend := Backend(value)
+	switch backend {
+	case BackendOpenFGA, BackendKube:
+		return backend, nil
+	default:
+		return "", fmt.Errorf("invalid authorization backend %q, want %s or %s", value, BackendOpenFGA, BackendKube)
+	}
+}
 
 const (
 	GroupName      = "authorization.platform-mesh.io"

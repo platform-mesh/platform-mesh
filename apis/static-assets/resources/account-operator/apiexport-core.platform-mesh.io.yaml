@@ -96,7 +96,7 @@ spec:
         crd: {}
     - group: core.platform-mesh.io
       name: platformmeshes
-      schema: v261130-84275ac0.platformmeshes.core.platform-mesh.io
+      schema: v261208-2fd85f59.platformmeshes.core.platform-mesh.io
       storage:
         crd: {}
     - group: core.platform-mesh.io

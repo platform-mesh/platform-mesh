@@ -15,7 +15,7 @@
 apiVersion: apis.kcp.io/v1alpha1
 kind: APIResourceSchema
 metadata:
-  name: v261130-84275ac0.platformmeshes.core.platform-mesh.io
+  name: v261208-2fd85f59.platformmeshes.core.platform-mesh.io
 spec:
   group: core.platform-mesh.io
   names:
@@ -156,6 +156,18 @@ spec:
                   - clientID
                   - issuerURL
                   type: object
+              type: object
+            authorization:
+              description: Authorization selects the engine that enforces account
+                permissions.
+              properties:
+                backend:
+                  default: openfga
+                  description: Backend selects OpenFGA or native kcp RBAC.
+                  enum:
+                  - openfga
+                  - kube
+                  type: string
               type: object
             exposure:
               properties:

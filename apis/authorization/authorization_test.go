@@ -51,3 +51,25 @@ func TestRoleOf(t *testing.T) {
 		})
 	}
 }
+
+func TestParseBackend(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  Backend
+	}{
+		{value: "openfga", want: BackendOpenFGA},
+		{value: "kube", want: BackendKube},
+		{value: "rbac"},
+		{value: ""},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			got, err := ParseBackend(tc.value)
+			require.Equal(t, tc.want, got)
+			if tc.want == "" {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
