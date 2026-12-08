@@ -61,7 +61,7 @@ YAML
     account=${workspace##*:}
     generation=$(k "$parent" patch account "$account" --type=merge \
       -p "{\"spec\":{\"description\":\"revocation probe $(date +%s)\"}}" -o jsonpath='{.metadata.generation}')
-    k "$parent" wait account/"$account" "--for=jsonpath={.status.conditions[?(@.type=='AuthorizationIntent')].observedGeneration}=$generation" --timeout=180s
+    k "$parent" wait account/"$account" "--for=jsonpath={.status.conditions[?(@.type=='CreatorBinding')].observedGeneration}=$generation" --timeout=180s
     ;;
   *) exit 2 ;;
 esac

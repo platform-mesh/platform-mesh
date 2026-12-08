@@ -22,7 +22,7 @@ import (
 
 	"go.platform-mesh.io/account-operator/internal/metrics"
 	"go.platform-mesh.io/account-operator/pkg/config"
-	"go.platform-mesh.io/account-operator/pkg/subroutines/authorizationintent"
+	"go.platform-mesh.io/account-operator/pkg/subroutines/creatorbinding"
 	"go.platform-mesh.io/account-operator/pkg/subroutines/manageaccountinfo"
 	"go.platform-mesh.io/account-operator/pkg/subroutines/workspace"
 	"go.platform-mesh.io/account-operator/pkg/subroutines/workspaceready"
@@ -99,7 +99,7 @@ func NewAccountReconciler(log *logger.Logger, mgr mcmanager.Manager, cfg config.
 		subs = append(subs, wsReadySub)
 	}
 
-	subs = append(subs, authorizationintent.New(mgr))
+	subs = append(subs, creatorbinding.New(mgr))
 
 	rl, err := ratelimiter.NewStaticThenExponentialRateLimiter[mcreconcile.Request](ratelimiter.NewConfig())
 	if err != nil {

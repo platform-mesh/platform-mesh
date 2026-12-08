@@ -94,7 +94,7 @@ func TestAssignCreatesAssignmentInAccountWorkspace(t *testing.T) {
 	require.NoError(t, c.Get(ctx, ctrlruntimeclient.ObjectKey{Name: roleassignments.AssignmentName("member", "alice@example.com")}, &g))
 	require.Equal(t, []rbacv1.Subject{{Kind: "User", APIGroup: rbacv1.GroupName, Name: "alice@example.com"}}, g.Subjects)
 	require.Equal(t, pmauthorization.RoleName(pmauthorization.Member), g.RoleRef.Name)
-	require.Equal(t, "iam-service", g.Labels[roleassignments.ManagedByLabel])
+	require.Equal(t, "iam-service", g.Labels[pmauthorization.ManagedByLabel])
 
 	// Assigning again is idempotent.
 	result, err = svc.AssignRolesToUsers(ctx, account(), changes, nil)

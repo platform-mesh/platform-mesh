@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package authorizationintent
+package creatorbinding
 
 import (
 	"context"
@@ -37,30 +37,25 @@ import (
 	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 )
 
-const (
-	// CreatorAssignmentName names the creator's assignment in the account workspace.
-	CreatorAssignmentName = "creator"
-	// CreatedAnnotation records that the creator assignment was published once, so an
-	// assignment deleted later is not recreated.
-	CreatedAnnotation = "authz.platform-mesh.io/bootstrap-created"
-)
+// BindingName names the creator's binding in the account workspace.
+const BindingName = "creator"
 
 // ClientFor returns a client for one logical cluster.
 type ClientFor func(cluster string) (ctrlruntimeclient.Client, error)
 
-// AuthorizationIntent publishes the creator's owner binding in the account workspace.
+// CreatorBinding publishes the creator's owner binding in the account workspace.
 // The manager finds the Workspace through the core export, and ClientFor reaches
 // the account workspace with the account operator's kcp credentials.
-type AuthorizationIntent struct {
+type CreatorBinding struct {
 	Manager   mcmanager.Manager
 	ClientFor ClientFor
 }
 
 // New returns the subroutine. Account workspaces are addressed with the
 // operator's own kcp credentials, the ones its manager was created with.
-func New(mgr mcmanager.Manager) *AuthorizationIntent {
+func New(mgr mcmanager.Manager) *CreatorBinding {
 	local := mgr.GetLocalManager()
-	return &AuthorizationIntent{Manager: mgr, ClientFor: func(cluster string) (ctrlruntimeclient.Client, error) {
+	return &CreatorBinding{Manager: mgr, ClientFor: func(cluster string) (ctrlruntimeclient.Client, error) {
 		cfg, err := kcpconfig.ForWorkspace(local.GetConfig(), cluster)
 		if err != nil {
 			return nil, err
@@ -69,11 +64,11 @@ func New(mgr mcmanager.Manager) *AuthorizationIntent {
 	}}
 }
 
-func (s *AuthorizationIntent) GetName() string { return "AuthorizationIntent" }
+func (s *CreatorBinding) GetName() string { return "CreatorBinding" }
 
 // accountClient returns a client for the account's own workspace, or nil when
 // it has not reached Initializing or Ready.
-func (s *AuthorizationIntent) accountClient(ctx context.Context, account *pmcorev1alpha1.Account) (ctrlruntimeclient.Client, error) {
+func (s *CreatorBinding) accountClient(ctx context.Context, account *pmcorev1alpha1.Account) (ctrlruntimeclient.Client, error) {
 	cn := clusteredname.MustGetClusteredName(ctx, account)
 	parent, err := s.Manager.GetCluster(ctx, multicluster.ClusterName(cn.ClusterID))
 	if err != nil {
@@ -96,9 +91,9 @@ func (s *AuthorizationIntent) accountClient(ctx context.Context, account *pmcore
 	return c, nil
 }
 
-func (s *AuthorizationIntent) Process(ctx context.Context, obj ctrlruntimeclient.Object) (subroutines.Result, error) {
+func (s *CreatorBinding) Process(ctx context.Context, obj ctrlruntimeclient.Object) (subroutines.Result, error) {
 	account := obj.(*pmcorev1alpha1.Account)
-	if account.Annotations[CreatedAnnotation] == "true" {
+	if account.Annotations[pmauthorization.CreatorPublishedAnnotation] == "true" {
 		return subroutines.OK(), nil
 	}
 	if account.Spec.Creator == nil || *account.Spec.Creator == "" {
@@ -111,9 +106,8 @@ func (s *AuthorizationIntent) Process(ctx context.Context, obj ctrlruntimeclient
 	if c == nil {
 		return subroutines.StopWithRequeue(time.Second, "waiting for account workspace"), nil
 	}
-	const bootstrapLabel = "authz.platform-mesh.io/bootstrap"
-	binding := pmauthorization.NewBinding(CreatorAssignmentName, pmauthorization.Owner, *account.Spec.Creator)
-	binding.Labels[bootstrapLabel] = "true"
+	binding := pmauthorization.NewBinding(BindingName, pmauthorization.Owner, *account.Spec.Creator)
+	binding.Labels[pmauthorization.CreatorLabel] = "true"
 	if err := c.Create(ctx, binding); err != nil {
 		if !apierrors.IsAlreadyExists(err) {
 			return subroutines.OK(), err
@@ -122,14 +116,14 @@ func (s *AuthorizationIntent) Process(ctx context.Context, obj ctrlruntimeclient
 		if err := c.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(binding), &existing); err != nil {
 			return subroutines.OK(), err
 		}
-		if role, _ := pmauthorization.RoleOf(&existing); role != pmauthorization.Owner || existing.Labels[bootstrapLabel] != "true" {
-			return subroutines.OK(), fmt.Errorf("creator binding already exists without the bootstrap configuration")
+		if role, _ := pmauthorization.RoleOf(&existing); role != pmauthorization.Owner || existing.Labels[pmauthorization.CreatorLabel] != "true" {
+			return subroutines.OK(), fmt.Errorf("creator binding already exists with an unexpected role or label")
 		}
 	}
 	// The Account lifecycle persists metadata changes after Process.
 	if account.Annotations == nil {
 		account.Annotations = map[string]string{}
 	}
-	account.Annotations[CreatedAnnotation] = "true"
+	account.Annotations[pmauthorization.CreatorPublishedAnnotation] = "true"
 	return subroutines.OK(), nil
 }

@@ -42,9 +42,6 @@ import (
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 )
 
-// ManagedByLabel marks assignments created by iam-service.
-const ManagedByLabel = "authz.platform-mesh.io/managed-by"
-
 // ErrUnsupportedResource is returned for resources other than Accounts. Assignments
 // govern a whole account workspace; namespace-level roles are not modelled.
 var ErrUnsupportedResource = fmt.Errorf("the role assignment backend manages roles on core.platform-mesh.io Accounts only")
@@ -261,7 +258,7 @@ func (s *Service) AssignRolesToUsers(ctx context.Context, rctx graph.ResourceCon
 			continue
 		}
 		assignment := pmauthorization.NewBinding(AssignmentName(a.role, a.user), a.role, a.user)
-		assignment.Labels[ManagedByLabel] = "iam-service"
+		assignment.Labels[pmauthorization.ManagedByLabel] = "iam-service"
 		if err := c.Create(ctx, assignment); err != nil {
 			if apierrors.IsAlreadyExists(err) {
 				var current rbacv1.ClusterRoleBinding

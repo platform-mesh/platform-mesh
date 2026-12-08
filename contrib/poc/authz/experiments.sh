@@ -165,10 +165,11 @@ case "$experiment" in
     org_b=root:orgs:org-b
     disposable=$probe_parent:disposable
     policy=authz-poc-eligibility
+    policy_resource=apiexportpolicies.core.platform-mesh.io
     mkdir -p "$out"
     : > "$out/results.txt"
     restore() {
-      kcp root:orgs delete apiexportpolicies.core.platform-mesh.io "$policy" --ignore-not-found --wait --timeout=180s >/dev/null || true
+      kcp root:orgs delete "$policy_resource" "$policy" --ignore-not-found --wait --timeout=180s >/dev/null || true
       kcp "$probe_parent" delete account disposable --ignore-not-found --wait --timeout=180s >/dev/null || true
       revoke_probe "$org_a" || true
       revoke_probe "$org_b" || true
@@ -196,7 +197,16 @@ YAML
     create disposable
     grant_probe "$disposable"
     expect_bind new-descendant-eligible "$disposable" true
-    kcp root:orgs delete apiexportpolicies.core.platform-mesh.io "$policy" --wait --timeout=180s
+    uid=$(kcp root:orgs get "$policy_resource" "$policy" -o jsonpath='{.metadata.uid}')
+    role="platform-mesh:apiexportpolicy:$uid"
+    kcp "$provider" get clusterrole "$role" -o name > "$out/provider-rbac.txt"
+    kcp "$provider" get clusterrolebindings -l "authorization.platform-mesh.io/policy=$uid" -o json |
+      jq -er --arg role "$role" '
+        .items | select(length > 0 and all(.[];
+          (.metadata.name | startswith($role + ":")) and .roleRef.name == $role
+        )) | .[].metadata.name
+      ' >> "$out/provider-rbac.txt"
+    kcp root:orgs delete "$policy_resource" "$policy" --wait --timeout=180s
     expect_bind org-a-revoked "$org_a" false
     expect_bind descendant-revoked "$disposable" false
     ;;

@@ -89,7 +89,7 @@ See the [backend limits](README.md#known-limits) for deployment and subject sema
 | Code                                                                                                                            | What to look for                                                |
 | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | [Binding contract](../../../apis/authorization/authorization.go)                                              | Labels, account role names and binding construction. |
-| [Creator initialization](../../../operators/account-operator/pkg/subroutines/authorizationintent/authorization_intent.go)       | Initial owner binding and bootstrap marker.           |
+| [Creator initialization](../../../operators/account-operator/pkg/subroutines/creatorbinding/creatorbinding.go)       | Initial owner binding and bootstrap marker.           |
 | [Projector controller](internal/authz/controller.go) and [reconciler](internal/authz/reconcile.go)                              | Assignment watches, permission refresh and the backend switch.  |
 | [RBAC catalog](internal/authz/catalog.go), [inheritance](internal/authz/inherit.go) and [OpenFGA tuples](internal/authz/fga.go) | Role rules, inheritance and tuple synchronization.                          |
 | [IAM backend](../../../services/iam-service/pkg/roleassignments/roleassignments.go)                                             | GraphQL role operations backed by workspace assignments.        |

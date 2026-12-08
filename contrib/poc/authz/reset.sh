@@ -21,7 +21,7 @@ base=${server%%/clusters/*}
 # Remove the managed bindings created by the validation runner.
 for workspace in root:orgs:org-a root:orgs:org-b root:orgs:org-a:account-a; do
   kubectl --server="$base/clusters/$workspace" delete clusterrolebindings \
-    -l authorization.platform-mesh.io/managed=true,authz.platform-mesh.io/validation=true --wait=true --timeout=180s
+    -l authorization.platform-mesh.io/managed=true,authorization.platform-mesh.io/validation=true --wait=true --timeout=180s
 done
 
 # Reset the two named fixture inputs before testing their introduction.

@@ -27,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -55,10 +56,7 @@ type (
 	apiExportPolicyList = pmcorev1alpha1.APIExportPolicyList
 )
 
-const policyFinalizer = "authorization.platform-mesh.io/apiexportpolicy"
-
-// policyLabel marks the RBAC objects managed by one APIExportPolicy, by its UID.
-const policyLabel = "authz.platform-mesh.io/policy"
+const policyFinalizer = pmauthorization.GroupName + "/apiexportpolicy"
 
 var errUnsupportedCapability = errors.New("UnsupportedCapability")
 
@@ -200,18 +198,17 @@ func eligibleClusters(infos []pmcorev1alpha1.AccountInfo, expressions []string) 
 // system:cluster:<id> group, and that group may bind the named export. A new
 // account becomes eligible on the next reconciliation, not instantly.
 func (r *APIExportPolicyReconciler) reconcilePolicy(ctx context.Context, c ctrlruntimeclient.Client, p *apiExportPolicy) error {
-	const referenceKey = "authz.platform-mesh.io/projected-export-ref"
 	reference, err := json.Marshal(p.Spec.APIExportRef)
 	if err != nil {
 		return err
 	}
-	oldReference := p.Annotations[referenceKey]
+	oldReference := p.Annotations[pmauthorization.ExportRefAnnotation]
 	if oldReference == "" {
 		before := p.DeepCopy()
 		if p.Annotations == nil {
 			p.Annotations = map[string]string{}
 		}
-		p.Annotations[referenceKey] = string(reference)
+		p.Annotations[pmauthorization.ExportRefAnnotation] = string(reference)
 		return c.Patch(ctx, p, ctrlruntimeclient.MergeFrom(before))
 	}
 	if oldReference != string(reference) {
@@ -228,7 +225,7 @@ func (r *APIExportPolicyReconciler) reconcilePolicy(ctx context.Context, c ctrlr
 			return err
 		}
 		before = p.DeepCopy()
-		p.Annotations[referenceKey] = string(reference)
+		p.Annotations[pmauthorization.ExportRefAnnotation] = string(reference)
 		return c.Patch(ctx, p, ctrlruntimeclient.MergeFrom(before))
 	}
 
@@ -302,7 +299,7 @@ func bucket(cluster string) string {
 func syncBindings(ctx context.Context, provider ctrlruntimeclient.Client, p *apiExportPolicy, desired []string, prune bool) error {
 	name := policyObjectName(p)
 	labels := managedLabels()
-	labels[policyLabel] = string(p.UID)
+	labels[pmauthorization.PolicyLabel] = string(p.UID)
 	role := &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: name}}
 	if _, err := controllerutil.CreateOrUpdate(ctx, provider, role, func() error {
 		role.Labels = labels
@@ -317,7 +314,7 @@ func syncBindings(ctx context.Context, provider ctrlruntimeclient.Client, p *api
 		subjects[key] = append(subjects[key], rbacv1.Subject{Kind: "Group", APIGroup: rbacv1.GroupName, Name: "system:cluster:" + cluster})
 	}
 	var existing rbacv1.ClusterRoleBindingList
-	if err := provider.List(ctx, &existing, ctrlruntimeclient.MatchingLabels{policyLabel: string(p.UID)}); err != nil {
+	if err := provider.List(ctx, &existing, ctrlruntimeclient.MatchingLabels{pmauthorization.PolicyLabel: string(p.UID)}); err != nil {
 		return err
 	}
 	have := map[string]*rbacv1.ClusterRoleBinding{}
@@ -359,7 +356,7 @@ func (r *APIExportPolicyReconciler) removePolicyBindings(ctx context.Context, p 
 	if err != nil {
 		return err
 	}
-	selector := ctrlruntimeclient.MatchingLabels{policyLabel: string(p.UID)}
+	selector := ctrlruntimeclient.MatchingLabels{pmauthorization.PolicyLabel: string(p.UID)}
 	var bindings rbacv1.ClusterRoleBindingList
 	if err := provider.List(ctx, &bindings, selector); err != nil {
 		return ctrlruntimeclient.IgnoreNotFound(err)

@@ -22,6 +22,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -230,8 +232,8 @@ func TestAccountValidator_ValidateUpdate(t *testing.T) {
 	}
 }
 
-func TestBootstrapCompletionCannotBeReset(t *testing.T) {
-	const marker = "authz.platform-mesh.io/bootstrap-created"
+func TestCreatorPublicationCannotBeReset(t *testing.T) {
+	const marker = pmauthorization.CreatorPublishedAnnotation
 	v := &AccountValidator{AccountTypeAllowList: []AccountType{AccountTypeAccount}}
 	old := &Account{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{marker: "true"}}, Spec: AccountSpec{Type: AccountTypeAccount}}
 	for _, value := range []string{"", "false", "true"} {

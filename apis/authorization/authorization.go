@@ -47,8 +47,23 @@ const (
 	GroupName      = "authorization.platform-mesh.io"
 	ManagedLabel   = GroupName + "/managed"
 	InheritedLabel = GroupName + "/inherited"
-	Owner          = "owner"
-	Member         = "member"
+	// CreatorLabel marks the creator's owner binding.
+	CreatorLabel = GroupName + "/creator"
+	// CreatorPublishedAnnotation records that the creator binding was published.
+	CreatorPublishedAnnotation = GroupName + "/creator-published"
+	// ManagedByLabel identifies the component that created an assignment.
+	ManagedByLabel = GroupName + "/managed-by"
+	// PolicyLabel records the UID of the APIExportPolicy managing an RBAC object.
+	PolicyLabel = GroupName + "/policy"
+	// ExportRefAnnotation records the export reference from the previous reconciliation.
+	ExportRefAnnotation = GroupName + "/export-ref"
+	// ValidationLabel marks bindings created by the validation runner.
+	ValidationLabel = GroupName + "/validation"
+	// ProbeAnnotation marks metadata changes made by dry-run access checks.
+	ProbeAnnotation = GroupName + "/probe"
+
+	Owner  = "owner"
+	Member = "member"
 )
 
 // RoleName returns the ClusterRole name for an account role.

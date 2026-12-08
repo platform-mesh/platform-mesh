@@ -22,6 +22,8 @@ import (
 	"slices"
 	"strings"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
+
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 	mcruntime "sigs.k8s.io/multicluster-runtime"
@@ -84,10 +86,9 @@ func (v *AccountValidator) ValidateCreate(_ context.Context, account *Account) (
 }
 
 func (v *AccountValidator) ValidateUpdate(_ context.Context, old, account *Account) (admission.Warnings, error) {
-	// Once bootstrap has completed, updates must never enable it again.
-	const bootstrapCreated = "authz.platform-mesh.io/bootstrap-created"
-	if old != nil && old.Annotations[bootstrapCreated] == "true" && account.Annotations[bootstrapCreated] != "true" {
-		return nil, fmt.Errorf("authorization bootstrap completion cannot be reset")
+	// Preserve the publication marker after the creator binding is deleted.
+	if old != nil && old.Annotations[pmauthorization.CreatorPublishedAnnotation] == "true" && account.Annotations[pmauthorization.CreatorPublishedAnnotation] != "true" {
+		return nil, fmt.Errorf("creator binding publication cannot be reset")
 	}
 	accountType := string(account.Spec.Type)
 

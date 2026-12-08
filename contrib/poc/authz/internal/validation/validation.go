@@ -168,7 +168,7 @@ func ValidateCases(ctx context.Context, base *rest.Config, schemeClient func(str
 					}
 				case apierrors.IsNotFound(err):
 					binding := pmauthorization.NewBinding(test.AssignmentName, test.Role, test.User)
-					binding.Labels["authz.platform-mesh.io/validation"] = "true"
+					binding.Labels[pmauthorization.ValidationLabel] = "true"
 					if err := source.Create(ctx, binding); err != nil {
 						return err
 					}
@@ -234,7 +234,7 @@ func ValidateCases(ctx context.Context, base *rest.Config, schemeClient func(str
 					}
 					getErr = measured.Update(attemptCtx, object, ctrlruntimeclient.DryRunAll)
 				case "patch":
-					getErr = measured.Patch(attemptCtx, object, ctrlruntimeclient.RawPatch(types.MergePatchType, []byte(`{"metadata":{"annotations":{"authz.platform-mesh.io/probe":"true"}}}`)), ctrlruntimeclient.DryRunAll)
+					getErr = measured.Patch(attemptCtx, object, ctrlruntimeclient.RawPatch(types.MergePatchType, []byte(`{"metadata":{"annotations":{"`+pmauthorization.ProbeAnnotation+`":"true"}}}`)), ctrlruntimeclient.DryRunAll)
 				case "delete":
 					getErr = measured.Delete(attemptCtx, object, ctrlruntimeclient.DryRunAll)
 				default:

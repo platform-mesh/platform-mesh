@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package authorizationintent_test
+package creatorbinding_test
 
 import (
 	"context"
@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"go.platform-mesh.io/account-operator/pkg/subroutines/authorizationintent"
+	"go.platform-mesh.io/account-operator/pkg/subroutines/creatorbinding"
 	"go.platform-mesh.io/account-operator/pkg/subroutines/mocks"
 	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
@@ -46,7 +46,7 @@ type fixture struct {
 	account *pmcorev1alpha1.Account
 	parent  ctrlruntimeclient.Client
 	child   ctrlruntimeclient.Client
-	sub     *authorizationintent.AuthorizationIntent
+	sub     *creatorbinding.CreatorBinding
 }
 
 // newFixture wires a parent workspace holding the Account's Workspace, reached
@@ -77,7 +77,7 @@ func newFixture(t *testing.T, phase kcpcorev1alpha1.LogicalClusterPhaseType, wit
 		account: account,
 		parent:  parent,
 		child:   child,
-		sub: &authorizationintent.AuthorizationIntent{Manager: mgr, ClientFor: func(cluster string) (ctrlruntimeclient.Client, error) {
+		sub: &creatorbinding.CreatorBinding{Manager: mgr, ClientFor: func(cluster string) (ctrlruntimeclient.Client, error) {
 			require.Equal(t, "account-cluster", cluster)
 			return child, nil
 		}},
@@ -101,13 +101,13 @@ func TestCreatorBinding(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t, tc.phase, tc.workspace)
 			if tc.previous {
-				f.account.Annotations = map[string]string{authorizationintent.CreatedAnnotation: "true"}
+				f.account.Annotations = map[string]string{pmauthorization.CreatorPublishedAnnotation: "true"}
 			}
 			res, err := f.sub.Process(f.ctx, f.account)
 			require.NoError(t, err)
 			require.Equal(t, tc.pending, res.IsStopWithRequeue())
 			var binding rbacv1.ClusterRoleBinding
-			err = f.child.Get(f.ctx, ctrlruntimeclient.ObjectKey{Name: authorizationintent.CreatorAssignmentName}, &binding)
+			err = f.child.Get(f.ctx, ctrlruntimeclient.ObjectKey{Name: creatorbinding.BindingName}, &binding)
 			if tc.pending || tc.previous {
 				require.True(t, apierrors.IsNotFound(err))
 				return
@@ -117,8 +117,8 @@ func TestCreatorBinding(t *testing.T) {
 			require.True(t, ok)
 			require.Equal(t, pmauthorization.Owner, role)
 			require.Equal(t, []rbacv1.Subject{{Kind: rbacv1.UserKind, APIGroup: rbacv1.GroupName, Name: "creator@example.com"}}, binding.Subjects)
-			require.Equal(t, "true", binding.Labels["authz.platform-mesh.io/bootstrap"])
-			require.Equal(t, "true", f.account.Annotations[authorizationintent.CreatedAnnotation])
+			require.Equal(t, "true", binding.Labels[pmauthorization.CreatorLabel])
+			require.Equal(t, "true", f.account.Annotations[pmauthorization.CreatorPublishedAnnotation])
 		})
 	}
 }

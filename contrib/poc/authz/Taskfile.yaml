@@ -64,7 +64,7 @@ tasks:
       - go build ./contrib/poc/authz/cmd/...
       - go test ./contrib/poc/authz/...
       - go -C apis test ./authorization/... ./core/v1alpha1
-      - go -C operators/account-operator test ./pkg/subroutines/authorizationintent
+      - go -C operators/account-operator test ./pkg/subroutines/creatorbinding
       - go -C services/iam-service test ./pkg/idm/none ./pkg/invite ./pkg/roleassignments ./pkg/resolver/pm
       - go -C operators/pm-openfga-operator test ./internal/subroutine
       - python3 -B -m unittest discover -s contrib/poc/authz -p 'test_*.py'

@@ -239,7 +239,7 @@ func TestPolicyProjectsSubtree(t *testing.T) {
 		}
 		return l
 	}()...) {
-		if labels[pmauthorization.ManagedLabel] != "true" || labels[policyLabel] != "policy" {
+		if labels[pmauthorization.ManagedLabel] != "true" || labels[pmauthorization.PolicyLabel] != "policy" {
 			t.Fatalf("projected object lacks the managed or policy label: %v", labels)
 		}
 	}
@@ -368,7 +368,7 @@ func TestPolicyDeletionRemovesProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Another policy's projection must survive.
-	other := &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "platform-mesh:apiexportpolicy:other:0", Labels: map[string]string{policyLabel: "other"}}}
+	other := &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "platform-mesh:apiexportpolicy:other:0", Labels: map[string]string{pmauthorization.PolicyLabel: "other"}}}
 	if err := f.provider.Create(context.Background(), other); err != nil {
 		t.Fatal(err)
 	}
