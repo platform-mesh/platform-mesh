@@ -52,10 +52,13 @@ func (o *Options) pauseHelmUpgrades(ctx context.Context, kube kubernetes.Interfa
 	if _, err := o.stopController(ctx, kube, operatorChart); err != nil {
 		return 0, err
 	}
+	suspended := map[string]int64{}
 	for _, release := range list.Items {
-		if _, err := releases.Patch(ctx, release.GetName(), types.MergePatchType, []byte(`{"spec":{"suspend":true}}`), metav1.PatchOptions{}); err != nil {
+		patched, err := releases.Patch(ctx, release.GetName(), types.MergePatchType, []byte(`{"spec":{"suspend":true}}`), metav1.PatchOptions{})
+		if err != nil {
 			return 0, err
 		}
+		suspended[patched.GetName()] = suspendGeneration(&release, patched)
 	}
 	if err := o.poll(ctx, "Pausing component upgrades", func(ctx context.Context) (bool, string, error) {
 		list, err := releases.List(ctx, metav1.ListOptions{})
@@ -63,7 +66,7 @@ func (o *Options) pauseHelmUpgrades(ctx context.Context, kube kubernetes.Interfa
 			return false, "", err
 		}
 		for _, release := range list.Items {
-			if status, _ := condition(&release, "Reconciling"); status == string(metav1.ConditionTrue) {
+			if helmReleaseBusy(&release, suspended) {
 				return false, "waiting for " + release.GetName(), nil
 			}
 		}
@@ -72,6 +75,41 @@ func (o *Options) pauseHelmUpgrades(ctx context.Context, kube kubernetes.Interfa
 		return 0, err
 	}
 	return o.stopController(ctx, kube, "helm-controller")
+}
+
+// helmReleaseBusy reports whether helm-controller can still run a Helm action for
+// a release. For a release that pauseHelmUpgrades suspended, the Reconciling
+// condition is not a signal: helm-controller skips a suspended release and keeps
+// the condition of its last reconcile, for example "Fulfilling prerequisites",
+// while the release stays suspended. Instead, the reconcile that sees the
+// suspension sets the observed generation to the generation of the suspend patch.
+// helm-controller does not reconcile a release twice at the same time, so after
+// that no Helm action runs while the release stays suspended.
+func helmReleaseBusy(release *unstructured.Unstructured, suspended map[string]int64) bool {
+	if generation, ok := suspended[release.GetName()]; ok {
+		observed, _, _ := unstructured.NestedInt64(release.Object, "status", "observedGeneration")
+		return observed < generation
+	}
+	status, _ := condition(release, "Reconciling")
+	return status == string(metav1.ConditionTrue)
+}
+
+// suspendGeneration returns the observed generation that shows that helm-controller
+// saw the suspension of a release, or 0 when there is nothing to wait for:
+//   - The release was suspended before, so the patch did not change the generation
+//     and no reconcile of the release can start a Helm action.
+//   - helm-controller rejects the chart reference of the release before it can
+//     start a Helm action, and it does not update the status then.
+func suspendGeneration(before, patched *unstructured.Unstructured) int64 {
+	if patched.GetGeneration() == before.GetGeneration() {
+		return 0
+	}
+	_, hasChartRef, _ := unstructured.NestedMap(patched.Object, "spec", "chartRef")
+	_, hasChart, _ := unstructured.NestedMap(patched.Object, "spec", "chart")
+	if hasChartRef == hasChart {
+		return 0
+	}
+	return patched.GetGeneration()
 }
 
 func resumeHelmUpgrades(ctx context.Context, kube kubernetes.Interface, replicas int32) error {
