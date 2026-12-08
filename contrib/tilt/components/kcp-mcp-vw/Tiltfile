@@ -13,8 +13,7 @@
 # limitations under the License.
 
 load("../../lib/component.Tiltfile", "chart_objects", "component", "wait")
-load("../../lib/infra.Tiltfile", "KCP_API_HOSTNAME")
-load("../../lib/settings.Tiltfile", "PORT")
+load("../../lib/settings.Tiltfile", "BASE_DOMAIN", "PORT")
 
 # The MCP virtual workspace (kcp-dev/contrib-virtual-workspaces): an MCP server
 # over the workspaces a caller may access, at /services/mcp of the front proxy
@@ -27,10 +26,12 @@ load("../../lib/settings.Tiltfile", "PORT")
 COMPONENT = component(
     name="kcp-mcp-vw",
     label="api",
-    needs=["kcp-gateway", "kcp-access-vw"],
+    needs=["kcp-gateway", "access-virtual-workspace"],
     runtime=chart_objects(
         values={
-            "external": {"hostname": KCP_API_HOSTNAME, "port": PORT},
+            # What platform-mesh-operator supplies to every chart; the front
+            # proxy is at kcp.api.<baseDomain>:<port>.
+            "exposure": {"baseDomain": BASE_DOMAIN, "port": PORT},
             "resources": {"requests": {"cpu": "1m", "memory": "1Mi"}},
         },
     ),

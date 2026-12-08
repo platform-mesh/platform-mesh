@@ -1,0 +1,125 @@
+# VirtualWorkspace CR — kcp-operator renders the Deployment and Service
+# (named <CR name>-virtual-workspace: access-virtual-workspace, port 6443), mounts the serving
+# certificate, client and requestheader CAs, and generates the standard
+# apiserver arguments. Only server-specific flags appear in extraArgs.
+{{- $provider := .Values.provider }}
+{{- $rbac := has "rbac" (splitList "," $provider) }}
+{{- $openfga := has "openfga" (splitList "," $provider) }}
+{{- $frontProxy := printf "kcp.api.%s:%v" (required "exposure.baseDomain is required" .Values.exposure.baseDomain) .Values.exposure.port }}
+apiVersion: operator.kcp.io/v1alpha1
+kind: VirtualWorkspace
+metadata:
+  name: access
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "access-virtual-workspace.labels" . | nindent 4 }}
+spec:
+  # Singleton connected to the root shard so it can watch Shard objects.
+  target:
+    rootShardRef:
+      name: {{ .Values.kcp.rootShard }}
+
+  # Where clients reach this virtual workspace: the front-proxy's external
+  # hostname and port (routed via its additionalPathMappings).
+  external:
+    hostname: kcp.api.{{ .Values.exposure.baseDomain }}
+    port: {{ .Values.exposure.port }}
+
+  image:
+    repository: {{ include "common.image.name" . }}
+    tag: {{ include "common.image.tag" . | quote }}
+
+  command:
+    - /access-virtual-workspace
+
+  # The graph is held in memory and rebuilt from watches; a single replica
+  # avoids each replica answering from its own copy.
+  replicas: {{ .Values.replicas }}
+
+  {{- if $rbac }}
+  # The identity the RBAC provider runs as, minted by the server Kubeconfig CR.
+  kubeconfigSecretRef:
+    name: access-virtual-workspace-server-kubeconfig
+  {{- if $openfga }}
+
+  # The OpenFGA provider reads kcp with a kubeconfig of its own. The whole
+  # Secret is mounted: the kubeconfig refers to the token file next to it,
+  # which is renewed.
+  extraVolumes:
+    - name: openfga-kubeconfig
+      secret:
+        secretName: {{ .Values.openfga.kubeconfigSecret }}
+  extraVolumeMounts:
+    - name: openfga-kubeconfig
+      mountPath: /etc/access-virtual-workspace/openfga-kubeconfig
+      readOnly: true
+  {{- end }}
+  {{- else }}
+  # What the OpenFGA provider reads kcp with, minted by platform-mesh-operator:
+  # scoped to reading through the two APIExports.
+  kubeconfigSecretRef:
+    name: {{ .Values.openfga.kubeconfigSecret }}
+  {{- end }}
+
+  {{- if $rbac }}
+  # Bootstraps kcp before the server starts: creates the controllers
+  # workspace (any missing workspace along the path), installs the schema,
+  # APIExport, bind RBAC and endpoint slice, and grants the server's
+  # certificate identity the controller role. Idempotent on every pod start.
+  initContainers:
+    - name: init
+      kubeconfigSecretRef:
+        name: access-virtual-workspace-bootstrap-kubeconfig
+      command:
+        - /access-virtual-workspace-init
+      args:
+        - --kubeconfig=/etc/kcp/init-kubeconfig/kubeconfig
+        - --workspace-prefix={{ .Values.workspacePrefix }}
+        - --controllers-workspace={{ .Values.controllersWorkspace }}
+        # The server runs as this certificate identity, not the bootstrap
+        # ServiceAccount, so init must grant it the controller role and the
+        # workspace access verb.
+        - --server-user=access-virtual-workspace
+
+  {{- end }}
+
+  extraArgs:
+    # Where reviews are answered from; several providers are merged.
+    - --provider={{ $provider }}
+    {{- if $rbac }}
+    # The endpoint slice init created, followed to the workspaces that bind
+    # the export.
+    - --apiexport-endpointslice={{ .Values.server.apiExportEndpointSlice }}
+    {{- end }}
+    {{- if $openfga }}
+    # OpenFGA: one ListObjects against the store of the organization a
+    # review is addressed to. It needs no bootstrap.
+    - --openfga-addr={{ .Values.openfga.addr }}
+    - --openfga-relation={{ .Values.openfga.relation }}
+    - --openfga-object-type={{ .Values.openfga.objectType }}
+    - --openfga-orgs-workspace={{ .Values.openfga.orgsWorkspace }}
+    # kcp is read through the virtual workspaces of these two exports, which
+    # is all the identity of the provider is allowed to.
+    - --openfga-accounts-endpointslice={{ required "openfga.accountsEndpointSlice is required" .Values.openfga.accountsEndpointSlice }}
+    - --openfga-stores-endpointslice={{ required "openfga.storesEndpointSlice is required" .Values.openfga.storesEndpointSlice }}
+    {{- if $rbac }}
+    - --openfga-kubeconfig=/etc/access-virtual-workspace/openfga-kubeconfig/kubeconfig
+    {{- end }}
+    {{- end }}
+    # Prefix for per-cluster endpoints returned in SCAR responses: the
+    # external front-proxy URL clients use, not an in-cluster address.
+    - --endpoint-base=https://{{ $frontProxy }}/clusters/
+
+  resources:
+    {{- toYaml .Values.resources | nindent 4 }}
+
+  {{- if and .Values.hostAliases.enabled .Values.hostAliases.entries }}
+  deploymentTemplate:
+    spec:
+      template:
+        spec:
+          # The kubeconfigs address the front-proxy by its external hostname,
+          # so it has to resolve from inside the pod.
+          hostAliases:
+            {{- toYaml .Values.hostAliases.entries | nindent 12 }}
+  {{- end }}

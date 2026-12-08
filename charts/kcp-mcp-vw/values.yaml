@@ -16,19 +16,18 @@ kcp:
   # -- FrontProxy the Kubeconfig CR targets.
   frontProxy: frontproxy
 
-# The front-proxy address clients use; the operator puts it in the
-# VirtualWorkspace status URL, and the chart derives the access URL from it.
-external:
-  # -- External hostname of the kcp front-proxy
-  hostname: kcp.example.com
-  # -- External port of the kcp front-proxy
-  port: 6443
+# Supplied by the platform-mesh operator from PlatformMesh.spec.exposure. The
+# kcp front-proxy is at kcp.api.<baseDomain>:<port> (the infra chart fixes the
+# prefix); the VirtualWorkspace advertises that address and the access
+# virtual workspace is reached at /services/access of it.
+exposure:
+  # -- Public hostname without protocol or port. Required.
+  baseDomain: ""
+  # -- Public port.
+  port: 443
 
 # SCAR leg: the access virtual workspace, through the front-proxy.
 access:
-  # -- SCAR endpoint. Defaults to
-  # https://<external.hostname>:<external.port>/services/access.
-  url: ""
   # -- How long a caller's workspace list is cached per session.
   cacheTTL: 30s
 

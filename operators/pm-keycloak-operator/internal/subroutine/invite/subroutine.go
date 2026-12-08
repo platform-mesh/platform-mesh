@@ -61,7 +61,10 @@ type subroutine struct {
 	keycloak           *http.Client
 	kcpClientGetter    client.KCPClientGetter
 	setDefaultPassword bool
-	limiter            workqueue.TypedRateLimiter[*pmkeycloakv1alpha1.Invite]
+	// defaultPasswordPermanent leaves the default password in place: no
+	// password change at first login, the user is active right away.
+	defaultPasswordPermanent bool
+	limiter                  workqueue.TypedRateLimiter[*pmkeycloakv1alpha1.Invite]
 }
 
 type keycloakUser struct {
@@ -105,12 +108,13 @@ func New(ctx context.Context, cfg *config.Config, kcpClientGetter client.KCPClie
 	}
 
 	return &subroutine{
-		keycloakBaseURL:    cfg.Keycloak.BaseURL,
-		baseDomain:         cfg.BaseDomain,
-		keycloak:           httpClient,
-		kcpClientGetter:    kcpClientGetter,
-		setDefaultPassword: cfg.SetDefaultPassword,
-		limiter:            lim,
+		keycloakBaseURL:          cfg.Keycloak.BaseURL,
+		baseDomain:               cfg.BaseDomain,
+		keycloak:                 httpClient,
+		kcpClientGetter:          kcpClientGetter,
+		setDefaultPassword:       cfg.SetDefaultPassword,
+		defaultPasswordPermanent: cfg.DefaultPasswordPermanent,
+		limiter:                  lim,
 	}, nil
 }
 
@@ -225,11 +229,14 @@ func (s *subroutine) Process(ctx context.Context, obj ctrlruntimeclient.Object) 
 
 	if s.setDefaultPassword {
 		newUser.RequiredActions = []string{RequiredActionUpdatePassword}
+		if s.defaultPasswordPermanent {
+			newUser.RequiredActions = nil
+		}
 		newUser.Credentials = []keycloakCredential{
 			{
 				Type:      UserDefaultPasswordType,
 				Value:     UserDefaultPasswordValue,
-				Temporary: true,
+				Temporary: !s.defaultPasswordPermanent,
 			},
 		}
 	}

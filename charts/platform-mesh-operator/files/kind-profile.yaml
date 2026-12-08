@@ -211,6 +211,11 @@ data:
             hostAliases:
               enabled: true
               entries: *hostAliasesEntries
+        access-virtual-workspace:
+          values:
+            hostAliases:
+              enabled: true
+              entries: *hostAliasesEntries
         observability:
           targetNamespace: observability
           values: {}

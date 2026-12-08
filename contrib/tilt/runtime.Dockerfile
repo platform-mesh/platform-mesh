@@ -2,6 +2,14 @@
 # binary (see component_binary in helpers.py); Tilt live_update-syncs it into
 # this image, so a code change never triggers a full docker build.
 #
+# The flip side: the image itself keeps the binary it was built with. A pod
+# that is created afresh (a chart change rolled the Deployment) starts from
+# that stale binary, and if it also gets a new flag the stale binary does not
+# know, it crash-loops before Tilt can sync into it. Tilt will not rebuild the
+# image on its own as long as live_update keeps succeeding into the sibling
+# pods of the same image. Trigger the resource in the Tilt UI then, or change
+# this file: its contents are part of every image definition.
+#
 # NOT distroless, deliberately. Tilt implements live_update by exec'ing `tar`
 # inside the running container, and the restart_process extension additionally
 # needs `sh`, `touch`, `chmod` and `date` to arm its restart trigger. A

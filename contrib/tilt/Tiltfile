@@ -35,7 +35,7 @@ if config.tilt_subcommand in ("up", "ci") and k8s_context() != CONTEXT:
 watch_settings(ignore=[".cache/**", ".secret/**"])
 
 # kind pulls third-party images on first apply; the default 30s is too short.
-update_settings(k8s_upsert_timeout_secs=120)
+update_settings(k8s_upsert_timeout_secs=120, max_parallel_updates=16)
 
 # kcp becomes ready only after PMO has written kcp-webhook-secret, which in
 # turn waits for the front proxy: the chain takes longer than the 5m default.

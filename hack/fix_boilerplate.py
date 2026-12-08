@@ -32,6 +32,14 @@ import sys
 # copyright notice before deciding it is safe to prepend ours.
 FOREIGN_HEADER_SCAN_LINES = 20
 
+# Mirrors verify_boilerplate.py: our holder, and the upstream holders a derived
+# file may name instead.
+OUR_HOLDER = 'Copyright The Platform Mesh Authors.'
+UPSTREAM_HOLDERS = [
+    'The kcp Authors',
+    'The KCP Authors',
+]
+
 
 def get_args():
     parser = argparse.ArgumentParser()
@@ -81,7 +89,9 @@ def get_refs():
 
 def get_regexs():
     regexs = {}
-    regexs["date"] = re.compile(r'Copyright ((201[4-9]|202[0-5]) )?')
+    regexs["date"] = re.compile(r'Copyright ((201[4-9]|20[2-9][0-9]) )?')
+    regexs["upstream_holder"] = re.compile(
+        r'Copyright (' + '|'.join(map(re.escape, UPSTREAM_HOLDERS)) + r')\.')
     regexs["go_build_constraints"] = re.compile(
         r"^(//( \+build|go:build).*\n)+\n", re.MULTILINE)
     regexs["shebang"] = re.compile(r"^(#!.*\n)\n*", re.MULTILINE)
@@ -121,9 +131,11 @@ def content_passes(file_data, filename, refs, regexs):
     data = data[:len(ref)]
 
     when = regexs["date"]
+    upstream = regexs["upstream_holder"]
     for idx, datum in enumerate(data):
         (data[idx], found) = when.subn('Copyright ', datum)
         if found != 0:
+            data[idx] = upstream.sub(OUR_HOLDER, data[idx])
             break
 
     return ref == data
@@ -157,8 +169,7 @@ def fix_file(filename, refs, regexs):
         # holder ("Copyright 2025."). If normalizing that one line to our
         # copyright line makes the file pass, the header is otherwise ours —
         # rewrite the line instead of stacking a second header.
-        candidate = re.sub(r'Copyright 20\d\d\.',
-                           'Copyright The Platform Mesh Authors.',
+        candidate = re.sub(r'Copyright 20\d\d\.', OUR_HOLDER,
                            file_data, count=1)
         if candidate != file_data and content_passes(
                 candidate, filename, refs, regexs):

@@ -102,6 +102,8 @@ idp:
   allowUnverifiedEmails: false
   # -- (Development only) Set a default password for new users. Must be false in production.
   setDefaultPassword: false
+  # -- (Development only) Keep the default password: invited users are not asked to change it at first login and are active right away. Needs setDefaultPassword. Must be false in production.
+  defaultPasswordPermanent: false
 
 
 keycloak:
