@@ -99,6 +99,9 @@ spec:
           {{- if .Values.idp.setDefaultPassword }}
           - --set-default-password
           {{- end }}
+          {{- if and .Values.idp.setDefaultPassword .Values.idp.defaultPasswordPermanent }}
+          - --default-password-permanent
+          {{- end }}
           {{- with .Values.operator.extraArgs }}
           {{ toYaml . | nindent 10}}
           {{- end }}

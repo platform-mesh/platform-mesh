@@ -24,6 +24,7 @@ Manages the Keycloak identity provider of a Platform Mesh installation (keycloak
 | hostAliases.enabled | bool | `false` |  |
 | idp.additionalRedirectUrls | list | `[]` | Additional redirect URLs to allow for OAuth clients (e.g. for local development callbacks) |
 | idp.allowUnverifiedEmails | Development only | `false` | Allow login without email verification. Must be false in production. |
+| idp.defaultPasswordPermanent | Development only | `false` | Keep the default password: invited users are not asked to change it at first login and are active right away. Needs setDefaultPassword. Must be false in production. |
 | idp.registrationAllowed | Development only | `false` | Allow self-registration of new users via IDP. Must be false in production. |
 | idp.setDefaultPassword | Development only | `false` | Set a default password for new users. Must be false in production. |
 | idp.smtp.existingSecret.name | string | `""` | Name of a Secret with the SMTP user and password. The operator reads them as IDP_SMTP_USER and IDP_SMTP_PASSWORD. |

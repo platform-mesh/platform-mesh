@@ -47,6 +47,17 @@ config.define_string_list(
         "|".join(WITH_BACKENDS)
     ),
 )
+config.define_string(
+    "access-virtual-workspace-src",
+    usage="another checkout of the access virtual workspace to build access-virtual-workspace from, e.g. of kcp-dev/contrib-access-virtual-workspace (default: operators/account-operator/virtual-workspace)",
+)
+ACCESS_VIRTUAL_WORKSPACE_PROVIDERS = ["rbac", "openfga"]
+config.define_string(
+    "access-virtual-workspace-provider",
+    usage="what access-virtual-workspace answers reviews from: {}, or both merged as rbac,openfga (default: openfga when OpenFGA runs, else rbac)".format(
+        "|".join(ACCESS_VIRTUAL_WORKSPACE_PROVIDERS)
+    ),
+)
 cfg = config.parse()
 
 
@@ -79,6 +90,28 @@ for name in WITH:
 if "dex" in WITH and "keycloak" not in WITHOUT:
     WITHOUT.append("keycloak")
 KUBECTL = "kubectl --context {} -n {}".format(CONTEXT, NAMESPACE)
+
+
+def _checkout(path):
+    """Absolute path of a source checkout given on the command line, "" if none."""
+    if not path:
+        return ""
+    if path.startswith("~/"):
+        path = os.path.join(os.getenv("HOME"), path[2:])
+    path = os.path.abspath(path)
+    if not os.path.exists(os.path.join(path, "go.mod")):
+        fail("{}: no go.mod, expected a source checkout".format(path))
+    return path
+
+
+# --access-virtual-workspace-src: build the access virtual workspace from this checkout
+# instead of the one in this repository.
+ACCESS_VIRTUAL_WORKSPACE_SRC = _checkout(cfg.get("access-virtual-workspace-src", "")) or os.path.join(REPO, "operators/account-operator/virtual-workspace")
+# --access-virtual-workspace-provider: empty leaves the choice to the component.
+ACCESS_VIRTUAL_WORKSPACE_PROVIDER = cfg.get("access-virtual-workspace-provider", "")
+for _p in ACCESS_VIRTUAL_WORKSPACE_PROVIDER.split(",") if ACCESS_VIRTUAL_WORKSPACE_PROVIDER else []:
+    if _p not in ACCESS_VIRTUAL_WORKSPACE_PROVIDERS:
+        fail("--access-virtual-workspace-provider={}: use {}, or both separated by a comma".format(ACCESS_VIRTUAL_WORKSPACE_PROVIDER, ", ".join(ACCESS_VIRTUAL_WORKSPACE_PROVIDERS)))
 GO_DEPS = ["apis", "subroutines", "golang-commons"]
 
 

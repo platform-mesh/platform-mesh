@@ -119,9 +119,14 @@ def file_passes(filename, refs, regexs):  # pylint: disable=too-many-locals
 
     # Replace all occurrences of the regex "Copyright 2017 |Copyright " with "Copyright "
     when = regexs["date"]
+    upstream = regexs["upstream_holder"]
     for idx, datum in enumerate(data):
         (data[idx], found) = when.subn('Copyright ', datum)
         if found != 0:
+            # Code derived from another Apache-2.0 project keeps that
+            # project's copyright holder; the rest of the header must still
+            # match ours.
+            data[idx] = upstream.sub(OUR_HOLDER, data[idx])
             break
 
     # if we don't match the reference at this point, fail
@@ -206,14 +211,28 @@ def get_files(extensions):
     return outfiles
 
 
+# The copyright holder the templates in hack/boilerplate name.
+OUR_HOLDER = 'Copyright The Platform Mesh Authors.'
+
+# Copyright holders of Apache-2.0 projects this repository carries derived
+# code from. A file may name one of these instead of OUR_HOLDER; the rest of
+# the header must still match the template.
+UPSTREAM_HOLDERS = [
+    'The kcp Authors',
+    'The KCP Authors',
+]
+
+
 def get_dates():
-    return '((201[4-9]|202[0-5]) )?'
+    return '((201[4-9]|20[2-9][0-9]) )?'
 
 
 def get_regexs():
     regexs = {}
-    # dates can be any year between 2014 and 2025, company holder names can be anything
+    # dates can be any year between 2014 and 2099, company holder names can be anything
     regexs["date"] = re.compile(r'Copyright ' + get_dates())
+    regexs["upstream_holder"] = re.compile(
+        r'Copyright (' + '|'.join(map(re.escape, UPSTREAM_HOLDERS)) + r')\.')
     # strip // +build \n\n build constraints
     regexs["go_build_constraints"] = re.compile(r"^(//( \+build|go:build).*\n)+\n",
                                                 re.MULTILINE)

@@ -21,45 +21,7 @@ limitations under the License.
 // after the upgrade. The upgrade test calls Seed and Validate on the release,
 // and Validate again and then After on the checkout. The steps are run by
 // tests/framework/steps: each is called until it returns nil.
-//
-// The files:
-//
-//	scenarios.go     the types, All (the scenarios that run), Seed, Validate, After
-//
-//	tenant.go        scenario: an organization with users, accounts and data
-//	roles.go         scenario: roles granted through the IAM service
-//	isolation.go     scenario: two organizations that must not see each other
-//	offboarding.go   scenario: an organization that is deleted after the upgrade
-//	provider.go      scenario: a provider API bound and used by an account
-//	platform.go      scenario: what the operator of the installation configured
-//	extensions.go    scenario: UI configuration of an account
-//
-//	organization.go  steps about an organization and its users
-//	invites.go       steps about invites
-//	account.go       steps about an account and the data in its workspace
-//	iam.go           steps about roles, through the IAM service
-//	gateway.go       steps that read through the GraphQL gateway
-//	identity.go      steps that pin what must not change in an upgrade
-//	access.go        how the steps reach the installation, as the admin or
-//	                 as a user, and how they tell denied from broken
-//	state.go         what a scenario remembers from Seed for Validate
-//	manifests.go     the objects kept as YAML, in manifests/
-//
-// The steps are thin: what they do to the installation is in tests/framework
-// (tenant, iam, gateway, pm, wait, fixtures), as functions that do one pass
-// and return an error, which the e2e tests share. What is here is what makes
-// it an upgrade scenario: which steps, in which order, and what has to hold
-// across the upgrade.
-//
-// A scenario file names what the scenario creates and puts its steps in
-// order; the step files hold the steps, as functions of those names, so
-// that scenarios share them. To add a scenario, write a file with a function
-// returning it, like Tenant, and list it in All.
-//
-// Seed runs on the release with the Go types of this checkout. So a step
-// creates objects and patches them, but never updates an object of Platform
-// Mesh through its Go type: that drops every field the release has and the
-// checkout does not know (see pm.AppendToPlatformMesh).
+
 package scenarios
 
 import (

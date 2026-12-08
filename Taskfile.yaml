@@ -64,6 +64,7 @@ vars:
     # operators
     - account-operator
     - backup-operator
+    - access-virtual-workspace
     - extension-manager-operator
     - extension-manager-virtual-workspace
     - kro-composition-operator
@@ -156,15 +157,20 @@ tasks:
           task tilt:up -- --with=dex           Dex with static users as identity provider of kcp, disables Keycloak
           task tilt:up -- --with=provider-operator
                                                provider-operator reconciles the ManagedProviders
+          task tilt:up -- --access-virtual-workspace-provider=rbac|openfga|rbac,openfga
+                                               what access-virtual-workspace answers from (default: OpenFGA when it runs)
+          task tilt:up -- --access-virtual-workspace-src=<dir>
+                                               build access-virtual-workspace from another checkout than
+                                               operators/account-operator/virtual-workspace
           task tilt:e2e                        run the e2e suites (Go, then portal) against Tilt
           task tilt:trust                      trust the environment's CA on this machine, for the browser and
                                                kubeconfigs from the portal; again after recreating the cluster
           task tilt:untrust                    remove that CA again
           . contrib/tilt/env.sh                export the URLs and credentials for tests
 
-        Logging in: create an organization with your e-mail as creator (the Invite puts
-        you into the organization's Keycloak realm); there is no SMTP, so the password
-        is "password" and must be changed at first login.
+        Logging in: register in the welcome realm, or create an organization with your
+        e-mail as creator (the Invite puts you into the organization's Keycloak realm);
+        there is no SMTP, so the password is "password" and stays so.
         With --with=dex the users are admin@, dev@ and viewer@portal.localhost, password "password".
 
         Change options of a running Tilt without restarting it:
@@ -177,15 +183,15 @@ tasks:
           core    kcp + platform-mesh-operator, PlatformMesh, account-operator
           authz   core + OpenFGA, pm-openfga-operator, pm-openfga-authz-webhook
           iam     authz + Keycloak, pm-keycloak-operator, iam-service, iam-ui
-          api     core + kubernetes-graphql-gateway, marketplace, extension-manager-virtual-workspace
+          api     core + kubernetes-graphql-gateway, marketplace, extension-manager-virtual-workspace, access-virtual-workspace
           ui      api + iam + portal, marketplace-ui, extension-manager-operator
-          vw      kcp access and MCP virtual workspaces (charts kcp-access-vw, kcp-mcp-vw)
+          vw      kcp MCP virtual workspace on top of the access one (charts kcp-mcp-vw, access-virtual-workspace)
           e2e     HTTPBin provider fixture and a second kcp shard
           full    ui + e2e (default of tilt:ci; what task tilt:e2e expects)
 
         task tilt:up without a group runs ui and vw; task tilt:ci runs full.
 
-        Tiltfile options (after `--`): --frontend-cors, --without, --with, --context, --cluster-id, --httpbin-namespace
+        Tiltfile options (after `--`): --frontend-cors, --without, --with, --context, --cluster-id, --httpbin-namespace, --access-virtual-workspace-src, --access-virtual-workspace-provider
         EOF
       - contrib/tilt/hack/print-urls.sh
       - |
@@ -297,11 +303,12 @@ tasks:
       - task: tests:upgrade
         vars: {UPGRADE_FROM: '{{.UPGRADE_FROM}}', UPGRADE_CLUSTER: '{{.UPGRADE_CLUSTER}}', UPGRADE_KEEP_CLUSTER: '{{.UPGRADE_KEEP_CLUSTER}}', UPGRADE_PARALLEL_BUILD: '{{.UPGRADE_PARALLEL_BUILD}}', ADDITIONAL_COMMAND_ARGS: '{{.ADDITIONAL_COMMAND_ARGS}}'}
   generate:
-    desc: Run code generation for every component, then sync the generated CRDs into the charts.
+    desc: Run code generation for every component, then sync the generated CRDs into the charts and regenerate the chart READMEs.
     cmds:
       - for: {var: COMPONENTS}
         cmd: task generate-{{.ITEM}}
       - task: charts:sync-crds
+      - task: charts:docs
   build:
     desc: Build every component.
     cmds:
