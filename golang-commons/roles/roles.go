@@ -23,65 +23,79 @@ package roles
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/spf13/pflag"
 )
 
-// FlagName is the name of the flag that selects the roles of a process.
-const FlagName = "roles"
+// Flag is the value of a --roles flag: the roles to run in the process, a
+// subset of the roles of the component. It is every role until the flag is
+// set. Register it with pflag's Var, or with AddFlag for the usual name and
+// usage.
+type Flag[R ~string] struct {
+	// Roles are the selected roles, in the order given and without
+	// repetitions.
+	Roles []R
 
-// Names returns the names of roles.
-func Names[R ~string](roles []R) []string {
+	known []R
+	set   bool
+}
+
+var _ pflag.Value = &Flag[string]{}
+
+// NewFlag returns a flag that selects among known and defaults to all of them.
+func NewFlag[R ~string](known ...R) *Flag[R] {
+	return &Flag[R]{Roles: slices.Clone(known), known: slices.Clone(known)}
+}
+
+// AddFlag adds the flag to fs as --roles.
+func (f *Flag[R]) AddFlag(fs *pflag.FlagSet) {
+	fs.Var(f, "roles", "Roles to run in this process, comma-separated. The default runs all of them; name a subset to spread the roles over several Deployments")
+}
+
+// Set selects the comma-separated roles of value. The first Set replaces the
+// default, a repeated flag adds to the selection. It fails on a name that is
+// not a role of the component and on an empty value.
+func (f *Flag[R]) Set(value string) error {
+	var roles []R
+	if f.set {
+		roles = slices.Clone(f.Roles)
+	}
+	for _, name := range strings.Split(value, ",") {
+		role := R(strings.TrimSpace(name))
+		if role == "" {
+			continue
+		}
+		if !slices.Contains(f.known, role) {
+			return fmt.Errorf("unknown role %q, the roles are %s", role, join(f.known))
+		}
+		if !slices.Contains(roles, role) {
+			roles = append(roles, role)
+		}
+	}
+	if len(roles) == 0 {
+		return errors.New("at least one role must be set")
+	}
+	f.Roles = roles
+	f.set = true
+	return nil
+}
+
+// String returns the selected roles, comma-separated.
+func (f *Flag[R]) String() string {
+	return join(f.Roles)
+}
+
+// Type is the type of the value in the usage of the flag.
+func (f *Flag[R]) Type() string {
+	return "strings"
+}
+
+func join[R ~string](roles []R) string {
 	names := make([]string, 0, len(roles))
 	for _, role := range roles {
 		names = append(names, string(role))
 	}
-	return names
-}
-
-// Parse turns role names into roles, in the order given and without
-// repetitions. It fails on a name that is not in known and on an empty list.
-func Parse[R ~string](names []string, known []R) ([]R, error) {
-	isKnown := map[R]bool{}
-	for _, role := range known {
-		isKnown[role] = true
-	}
-	seen := map[R]bool{}
-	var roles []R
-	for _, name := range names {
-		role := R(name)
-		if !isKnown[role] {
-			return nil, fmt.Errorf("unknown role %q, the roles are %q", name, Names(known))
-		}
-		if seen[role] {
-			continue
-		}
-		seen[role] = true
-		roles = append(roles, role)
-	}
-	if len(roles) == 0 {
-		return nil, errors.New("at least one role must be set")
-	}
-	return roles, nil
-}
-
-// AddFlag adds the --roles flag to fs. names holds its value and its
-// default: every role of the component.
-func AddFlag(fs *pflag.FlagSet, names *[]string) {
-	fs.StringSliceVar(names, FlagName, *names,
-		"Roles to run in this process, comma-separated. The default runs all of them; name a subset to spread the roles over several Deployments")
-}
-
-// AddMissingFlags adds the flags that register defines to fs, leaving out
-// the ones fs has under the same name already. It is for a command that runs
-// several roles whose flag sets overlap: the caller copies the value of an
-// overlapping flag to the role whose flag was left out.
-func AddMissingFlags(fs *pflag.FlagSet, register func(*pflag.FlagSet)) {
-	scratch := pflag.NewFlagSet("", pflag.ContinueOnError)
-	register(scratch)
-	scratch.VisitAll(func(f *pflag.Flag) {
-		if fs.Lookup(f.Name) == nil {
-			fs.AddFlag(f)
-		}
-	})
+	return strings.Join(names, ",")
 }

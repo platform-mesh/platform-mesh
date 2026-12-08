@@ -28,54 +28,51 @@ type role string
 
 var all = []role{"controller", "initializer", "terminator"}
 
-func TestParse(t *testing.T) {
+func TestFlag(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		in      []string
+		args    []string
 		want    []role
 		wantErr string
 	}{
-		{name: "all roles", in: Names(all), want: all},
-		{name: "a subset keeps its order", in: []string{"terminator", "initializer"}, want: []role{"terminator", "initializer"}},
-		{name: "repetitions are dropped", in: []string{"controller", "controller"}, want: []role{"controller"}},
-		{name: "unknown role", in: []string{"controller", "nope"}, wantErr: `unknown role "nope"`},
-		{name: "no roles", wantErr: "at least one role"},
+		{name: "the default is every role", want: all},
+		{name: "a subset keeps its order", args: []string{"--roles=controller,terminator,initializer"}, want: []role{"controller", "terminator", "initializer"}},
+		{name: "one role", args: []string{"--roles", "terminator"}, want: []role{"terminator"}},
+		{name: "repetitions are dropped", args: []string{"--roles=controller,controller"}, want: []role{"controller"}},
+		{name: "a repeated flag adds", args: []string{"--roles=terminator", "--roles=controller"}, want: []role{"terminator", "controller"}},
+		{name: "spaces are trimmed", args: []string{"--roles=controller, terminator"}, want: []role{"controller", "terminator"}},
+		{name: "unknown role", args: []string{"--roles=controller,nope"}, wantErr: `unknown role "nope", the roles are controller,initializer,terminator`},
+		{name: "empty", args: []string{"--roles="}, wantErr: "at least one role"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := Parse(tc.in, all)
+			flag := NewFlag(all...)
+			fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+			flag.AddFlag(fs)
+
+			err := fs.Parse(tc.args)
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tc.want, got)
+			assert.Equal(t, tc.want, flag.Roles)
 		})
 	}
 }
 
-func TestAddFlag(t *testing.T) {
-	names := Names(all)
+func TestFlagUsage(t *testing.T) {
+	flag := NewFlag(all...)
 	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
-	AddFlag(fs, &names)
+	flag.AddFlag(fs)
 
-	require.NoError(t, fs.Parse(nil))
-	assert.Equal(t, Names(all), names, "the default is every role")
-
-	require.NoError(t, fs.Parse([]string{"--roles=controller,terminator,initializer"}))
-	assert.Equal(t, []string{"controller", "terminator", "initializer"}, names)
+	assert.Equal(t, "controller,initializer,terminator", fs.Lookup("roles").DefValue)
+	assert.Equal(t, all, flag.Roles)
 }
 
-func TestAddMissingFlags(t *testing.T) {
-	var first, second, port string
-	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
-	fs.StringVar(&first, "shared", "", "")
-	AddMissingFlags(fs, func(fs *pflag.FlagSet) {
-		fs.StringVar(&second, "shared", "", "")
-		fs.StringVar(&port, "port", "", "")
-	})
-
-	require.NoError(t, fs.Parse([]string{"--shared=a", "--port=b"}))
-	assert.Equal(t, "a", first)
-	assert.Empty(t, second, "the overlapping flag was added twice")
-	assert.Equal(t, "b", port)
+func TestNewFlagCopiesKnown(t *testing.T) {
+	known := []role{"controller", "terminator"}
+	flag := NewFlag(known...)
+	known[0] = "changed"
+	require.NoError(t, flag.Set("controller"))
+	assert.Equal(t, []role{"controller"}, flag.Roles)
 }

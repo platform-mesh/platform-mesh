@@ -23,7 +23,6 @@ import (
 
 	platformeshconfig "go.platform-mesh.io/golang-commons/config"
 	"go.platform-mesh.io/golang-commons/logger"
-	commonroles "go.platform-mesh.io/golang-commons/roles"
 	"go.platform-mesh.io/pm-keycloak-operator/pkg/app"
 	"go.platform-mesh.io/pm-keycloak-operator/pkg/config"
 
@@ -53,7 +52,7 @@ func init() {
 
 	rootCmd.AddCommand(serverCmd)
 	operatorCfg.AddFlags(serverCmd.Flags())
-	commonroles.AddFlag(serverCmd.Flags(), &roleNames)
+	rolesFlag.AddFlag(serverCmd.Flags())
 
 	for _, role := range deprecatedRoleCommands {
 		roleCmd := newDeprecatedRoleCommand(role.use, role.role)

@@ -22,6 +22,7 @@ import (
 	"github.com/spf13/cobra"
 
 	platformeshcontext "go.platform-mesh.io/golang-commons/context"
+	commonroles "go.platform-mesh.io/golang-commons/roles"
 	"go.platform-mesh.io/golang-commons/sentry"
 	"go.platform-mesh.io/pm-openfga-operator/pkg/app"
 
@@ -30,8 +31,8 @@ import (
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 )
 
-// roleNames is the value of --roles.
-var roleNames = app.RoleNames(app.AllRoles())
+// rolesFlag is the value of --roles.
+var rolesFlag = commonroles.NewFlag(app.AllRoles()...)
 
 var serverCmd = &cobra.Command{
 	Use:   "server",
@@ -52,11 +53,7 @@ the one the kubeconfig points at) and the workspace of the WorkspaceType
 (--workspace-path). To run a role in a Deployment of its own, name it in
 --roles there and leave it out everywhere else.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		roles, err := app.ParseRoles(roleNames)
-		if err != nil {
-			return fmt.Errorf("--roles: %w", err)
-		}
-		return runRoles(roles...)
+		return runRoles(rolesFlag.Roles...)
 	},
 }
 

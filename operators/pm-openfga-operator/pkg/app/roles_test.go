@@ -23,33 +23,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.platform-mesh.io/golang-commons/logger"
+	"go.platform-mesh.io/pm-openfga-operator/pkg/config"
+
 	"k8s.io/client-go/rest"
 )
-
-func TestParseRoles(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		in      []string
-		want    []Role
-		wantErr string
-	}{
-		{name: "all roles", in: RoleNames(AllRoles()), want: AllRoles()},
-		{name: "a subset keeps its order", in: []string{"terminator", "initializer"}, want: []Role{RoleTerminator, RoleInitializer}},
-		{name: "repetitions are dropped", in: []string{"controller", "controller"}, want: []Role{RoleController}},
-		{name: "unknown role", in: []string{"controller", "nope"}, wantErr: `unknown role "nope"`},
-		{name: "no roles", wantErr: "at least one role"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := ParseRoles(tc.in)
-			if tc.wantErr != "" {
-				require.ErrorContains(t, err, tc.wantErr)
-				return
-			}
-			require.NoError(t, err)
-			assert.Equal(t, tc.want, got)
-		})
-	}
-}
 
 func TestEveryRoleRuns(t *testing.T) {
 	for _, role := range AllRoles() {
@@ -60,4 +38,16 @@ func TestEveryRoleRuns(t *testing.T) {
 func TestRunValidatesArguments(t *testing.T) {
 	require.ErrorContains(t, Run(context.Background(), nil, nil, Deps{}), "kcp rest config must be set")
 	require.ErrorContains(t, Run(context.Background(), &rest.Config{}, nil, Deps{}), "config must be set")
+}
+
+func TestRunValidatesRoles(t *testing.T) {
+	log, err := logger.New(logger.DefaultConfig())
+	require.NoError(t, err)
+	cfg := config.NewConfig()
+	run := func(roles ...Role) error {
+		return Run(context.Background(), &rest.Config{}, &cfg, Deps{Log: log}, roles...)
+	}
+	require.ErrorContains(t, run(), "at least one role")
+	require.ErrorContains(t, run(RoleController, "nope"), `unknown role "nope"`)
+	require.ErrorContains(t, run(RoleTerminator, RoleTerminator), "set twice")
 }

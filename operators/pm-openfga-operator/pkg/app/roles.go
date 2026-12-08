@@ -18,11 +18,12 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 
 	"golang.org/x/sync/errgroup"
 
-	commonroles "go.platform-mesh.io/golang-commons/roles"
 	"go.platform-mesh.io/pm-openfga-operator/pkg/config"
 
 	"k8s.io/client-go/rest"
@@ -49,17 +50,6 @@ const (
 // AllRoles returns every role of the operator, in the order Run starts them.
 func AllRoles() []Role {
 	return []Role{RoleController, RoleSystem, RoleModelGenerator, RoleInitializer, RoleTerminator}
-}
-
-// RoleNames returns the names of roles.
-func RoleNames(roles []Role) []string {
-	return commonroles.Names(roles)
-}
-
-// ParseRoles turns role names into roles, dropping repetitions. It fails on
-// a name that is not a role and on an empty list.
-func ParseRoles(names []string) ([]Role, error) {
-	return commonroles.Parse(names, AllRoles())
 }
 
 type runFunc func(context.Context, *rest.Config, *config.Config, Deps) error
@@ -96,9 +86,16 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, deps Deps
 	if err := prepare(kcpCfg, cfg, &deps); err != nil {
 		return err
 	}
-	roles, err := ParseRoles(RoleNames(roles))
-	if err != nil {
-		return err
+	if len(roles) == 0 {
+		return errors.New("at least one role must be set")
+	}
+	for i, role := range roles {
+		if role.runFunc() == nil {
+			return fmt.Errorf("unknown role %q, the roles are %q", role, AllRoles())
+		}
+		if slices.Contains(roles[:i], role) {
+			return fmt.Errorf("role %q is set twice", role)
+		}
 	}
 
 	g, ctx := errgroup.WithContext(ctx)

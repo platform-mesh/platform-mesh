@@ -23,6 +23,7 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"golang.org/x/sync/errgroup"
 
 	commonroles "go.platform-mesh.io/golang-commons/roles"
@@ -57,17 +58,17 @@ func AllRoles() []Role {
 }
 
 type command struct {
-	roleNames []string
-	listener  *listeneroptions.Options
-	gateway   *gatewayoptions.Options
+	roles    *commonroles.Flag[Role]
+	listener *listeneroptions.Options
+	gateway  *gatewayoptions.Options
 }
 
 // NewCommand returns the server command.
 func NewCommand() *cobra.Command {
 	c := &command{
-		roleNames: commonroles.Names(AllRoles()),
-		listener:  listeneroptions.NewOptions(),
-		gateway:   gatewayoptions.NewOptions(),
+		roles:    commonroles.NewFlag(AllRoles()...),
+		listener: listeneroptions.NewOptions(),
+		gateway:  gatewayoptions.NewOptions(),
 	}
 
 	cmd := &cobra.Command{
@@ -91,17 +92,14 @@ there and leave it out everywhere else.`,
 	// The logging flags, --schema-handler and --schemas-dir are flags of both
 	// roles: they are the listener's here, and run copies them to the gateway.
 	c.listener.AddFlags(cmd.Flags())
-	commonroles.AddMissingFlags(cmd.Flags(), c.gateway.AddFlags)
-	commonroles.AddFlag(cmd.Flags(), &c.roleNames)
+	gatewayFlags := pflag.NewFlagSet("gateway", pflag.ContinueOnError)
+	c.gateway.AddFlags(gatewayFlags)
+	cmd.Flags().AddFlagSet(gatewayFlags) // leaves out the flags that are there already
+	c.roles.AddFlag(cmd.Flags())
 	return cmd
 }
 
 func (c *command) run(cmd *cobra.Command, args []string) error {
-	roles, err := commonroles.Parse(c.roleNames, AllRoles())
-	if err != nil {
-		return fmt.Errorf("--%s: %w", commonroles.FlagName, err)
-	}
-
 	c.gateway.Logs = c.listener.Logs
 	c.gateway.SchemaHandler = c.listener.SchemaHandler
 	c.gateway.SchemasDir = c.listener.SchemasDir
@@ -113,7 +111,7 @@ func (c *command) run(cmd *cobra.Command, args []string) error {
 	log.SetLogger(klog.NewKlogr())
 
 	g, ctx := errgroup.WithContext(genericapiserver.SetupSignalContext())
-	for _, role := range roles {
+	for _, role := range c.roles.Roles {
 		run := func(ctx context.Context) error { return listener.Run(ctx, c.listener) }
 		if role == RoleGateway {
 			run = func(ctx context.Context) error { return gateway.Run(ctx, c.gateway) }

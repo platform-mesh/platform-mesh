@@ -20,12 +20,12 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"go.platform-mesh.io/extension-manager-operator/pkg/app"
 	"go.platform-mesh.io/extension-manager-operator/pkg/config"
 	platformmeshconfig "go.platform-mesh.io/golang-commons/config"
 	"go.platform-mesh.io/golang-commons/logger"
-	commonroles "go.platform-mesh.io/golang-commons/roles"
 
 	ctrl "sigs.k8s.io/controller-runtime"
 )
@@ -57,8 +57,10 @@ func init() { // coverage-ignore
 	// is a flag of both of them: it is the controller's here, and the command
 	// copies its value to the validation role.
 	operatorCfg.AddFlags(serverCmd.Flags())
-	commonroles.AddMissingFlags(serverCmd.Flags(), serverCfg.AddFlags)
-	commonroles.AddFlag(serverCmd.Flags(), &roleNames)
+	validationFlags := pflag.NewFlagSet("validation", pflag.ContinueOnError)
+	serverCfg.AddFlags(validationFlags)
+	serverCmd.Flags().AddFlagSet(validationFlags) // leaves out the flags that are there already
+	rolesFlag.AddFlag(serverCmd.Flags())
 
 	cobra.OnInitialize(initLog)
 }

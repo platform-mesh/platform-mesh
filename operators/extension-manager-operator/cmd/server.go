@@ -49,8 +49,8 @@ const (
 
 var allRoles = []role{roleController, roleValidation}
 
-// roleNames is the value of --roles.
-var roleNames = commonroles.Names(allRoles)
+// rolesFlag is the value of --roles.
+var rolesFlag = commonroles.NewFlag(allRoles...)
 
 var serverCmd = &cobra.Command{
 	Use:     "server",
@@ -66,19 +66,15 @@ The operator is made of roles:
 By default both run in this process. To run a role in a Deployment of its
 own, name it in --roles there and leave it out everywhere else.`,
 	RunE: func(_ *cobra.Command, _ []string) error { // coverage-ignore
-		roles, err := commonroles.Parse(roleNames, allRoles)
-		if err != nil {
-			return fmt.Errorf("--%s: %w", commonroles.FlagName, err)
-		}
 		serverCfg.EntityTypeValidationEnabled = operatorCfg.EntityTypeValidationEnabled
-		return runRoles(roles...)
+		return runRoles(rolesFlag.Roles...)
 	},
 }
 
 // runRoles runs roles in this process until one of them fails or the
 // process is told to stop.
 func runRoles(roles ...role) error { // coverage-ignore
-	log.Info().Strs("roles", commonroles.Names(roles)).Msg("Starting server")
+	log.Info().Str("roles", rolesFlag.String()).Msg("Starting server")
 
 	logName := "srv"
 	if slices.Contains(roles, roleController) {
