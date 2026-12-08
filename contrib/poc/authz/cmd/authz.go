@@ -30,6 +30,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	"go.platform-mesh.io/platform-mesh/contrib/poc/authz/internal/authz"
 
 	"k8s.io/client-go/rest"
@@ -90,11 +91,12 @@ func unavailable(export string) authz.ClientFor {
 }
 
 func init() {
-	var kubeconfig, readKubeconfig, backend, fgaAddr, objectType, healthAddr, exportWorkspace, endpointSlice string
+	var kubeconfig, readKubeconfig, backendName, fgaAddr, objectType, healthAddr, exportWorkspace, endpointSlice string
 	var interval time.Duration
 	command := &cobra.Command{Use: "authz", Short: "Experimental account authorization controller", RunE: func(cmd *cobra.Command, args []string) error {
-		if backend != "rbac" && backend != "openfga" {
-			return fmt.Errorf("backend must be rbac or openfga")
+		backend, err := pmauthorization.ParseBackend(backendName)
+		if err != nil {
+			return err
 		}
 		if interval <= 0 {
 			return fmt.Errorf("poll interval must be positive")
@@ -103,7 +105,7 @@ func init() {
 		ctx := ctrl.SetupSignalHandler()
 		reconciler := &authz.Reconciler{Backend: backend}
 		serverErrors := make(chan error, 2)
-		if backend == "openfga" {
+		if backend == pmauthorization.BackendOpenFGA {
 			// Role assignments are written into the stores pm-openfga-operator manages;
 			// pm-openfga-authz-webhook decides on them.
 			conn, err := grpc.NewClient(fgaAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -142,7 +144,7 @@ func init() {
 			{"assignments", endpointSlice, exportCfg},
 			{"core", "core.platform-mesh.io", readExportCfg},
 		}
-		if backend == "rbac" {
+		if backend == pmauthorization.BackendKube {
 			exports = append(exports,
 				exportSource{"providers", "providers.platform-mesh.io", readExportCfg},
 				exportSource{"system", "system.platform-mesh.io", exportCfg})
@@ -169,7 +171,7 @@ func init() {
 		// an account's children.
 		reconciler.Accounts = byName["core"].Lister()
 		controller := &authz.Controller{Reconciler: reconciler, Accounts: reconciler.Accounts}
-		if backend == "rbac" {
+		if backend == pmauthorization.BackendKube {
 			reconciler.Workspaces.Providers = exportClients(ctx, byName["providers"])
 			reconciler.Workspaces.System = exportClients(ctx, byName["system"])
 			reconciler.Policies = byName["system"].Lister()
@@ -192,7 +194,7 @@ func init() {
 		defer ticker.Stop()
 		for {
 			// With OpenFGA, pm-openfga-operator projects APIExportPolicies.
-			if backend == "rbac" {
+			if backend == pmauthorization.BackendKube {
 				attempt, cancel := context.WithTimeout(ctx, 5*time.Second)
 				err := reconciler.ReconcilePolicies(attempt)
 				cancel()
@@ -216,7 +218,7 @@ func init() {
 	f.StringVar(&healthAddr, "health-probe-bind-address", ":8090", "health probe address")
 	f.StringVar(&kubeconfig, "kcp-kubeconfig", "", "scoped kcp kubeconfig with content access to the authorization and system APIExports")
 	f.StringVar(&readKubeconfig, "kcp-read-kubeconfig", "", "scoped kcp kubeconfig with read-only content access to the core and providers APIExports")
-	f.StringVar(&backend, "backend", "rbac", "rbac or openfga")
+	f.StringVar(&backendName, "authorization-backend", string(pmauthorization.BackendOpenFGA), "account authorization backend (openfga or kube)")
 	f.StringVar(&exportWorkspace, "export-workspace", "root:platform-mesh-system", "workspace holding the APIExportEndpointSlices")
 	f.StringVar(&endpointSlice, "api-export-endpoint-slice-name", "authorization.platform-mesh.io", "APIExportEndpointSlice claiming labelled RBAC")
 	f.DurationVar(&interval, "poll-interval", time.Second, "APIExportPolicy reconciliation interval")

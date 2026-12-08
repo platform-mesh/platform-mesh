@@ -81,7 +81,7 @@ func TestReconcileWorkspaceWithoutAccountInfoOrStore(t *testing.T) {
 				b.WithObjects(tc.info)
 			}
 			c := b.Build()
-			r := Reconciler{Backend: "openfga", FGA: &FGA{Client: store}, Workspaces: AllFrom(func(string) (ctrlruntimeclient.Client, error) {
+			r := Reconciler{Backend: pmauthorization.BackendOpenFGA, FGA: &FGA{Client: store}, Workspaces: AllFrom(func(string) (ctrlruntimeclient.Client, error) {
 				if tc.missingCluster {
 					return nil, multicluster.ErrClusterNotFound
 				}
@@ -138,7 +138,7 @@ func TestPermissionsRefreshWithholdsVerbAndRecovers(t *testing.T) {
 	group := "fixture.example"
 	p := permissions("p", group, map[string]pmprovidersv1alpha1.ResourcePermissions{"item." + group: {DefaultPermissions: pmprovidersv1alpha1.DefaultPermissions{Patch: "member or owner"}}})
 	c := accountWorkspace(s, "cluster", "", binding(group, group, "cluster", bound(group, "items")), resourceSchema(group, "items", "item"), p)
-	r := Reconciler{Backend: "rbac", Workspaces: AllFrom(func(string) (ctrlruntimeclient.Client, error) { return c, nil })}
+	r := Reconciler{Backend: pmauthorization.BackendKube, Workspaces: AllFrom(func(string) (ctrlruntimeclient.Client, error) { return c, nil })}
 	require.NoError(t, r.ReconcileWorkspace(ctx, "cluster"))
 	var role rbacv1.ClusterRole
 	key := ctrlruntimeclient.ObjectKey{Name: pmauthorization.RoleName(member)}
@@ -169,7 +169,7 @@ func TestReconcilePoliciesUsesEachPolicysWorkspace(t *testing.T) {
 	provider := fake.NewClientBuilder().WithScheme(s).Build()
 	account := &pmcorev1alpha1.AccountInfo{ObjectMeta: metav1.ObjectMeta{Name: "a"}, Spec: pmcorev1alpha1.AccountInfoSpec{Account: pmcorev1alpha1.AccountLocation{Path: "root:orgs:a", GeneratedClusterId: "c-a"}}}
 	r := Reconciler{
-		Backend:  "rbac",
+		Backend:  pmauthorization.BackendKube,
 		Accounts: fake.NewClientBuilder().WithScheme(s).WithObjects(account).Build(),
 		Policies: &aggregate{[]ctrlruntimeclient.Client{orgs, other}},
 		Workspaces: Workspaces{

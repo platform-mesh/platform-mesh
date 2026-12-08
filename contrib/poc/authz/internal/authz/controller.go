@@ -18,7 +18,9 @@ package authz
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"time"
 
 	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
@@ -71,7 +73,7 @@ func (c *Controller) bindingEvent(name multicluster.ClusterName, _ cluster.Clust
 			return nil
 		}
 		requests := []mcreconcile.Request{workspaceRequest(workspace)}
-		if role, _ := pmauthorization.RoleOf(binding); role == owner && c.Reconciler.Backend == "rbac" {
+		if role, _ := pmauthorization.RoleOf(binding); role == owner && c.Reconciler.Backend == pmauthorization.BackendKube {
 			descendants, err := descendantClusters(ctx, c.Accounts, workspace)
 			if err != nil {
 				ctrl.LoggerFrom(ctx).Error(err, "Listing descendants", "workspace", workspace)
@@ -126,5 +128,9 @@ func (c *Controller) SetupWithManager(mgr mcmanager.Manager) error {
 }
 
 func (c *Controller) Reconcile(ctx context.Context, req mcreconcile.Request) (ctrl.Result, error) {
-	return ctrl.Result{}, c.Reconciler.ReconcileWorkspace(ctx, string(req.ClusterName))
+	err := c.Reconciler.ReconcileWorkspace(ctx, string(req.ClusterName))
+	if errors.Is(err, ErrStorePending) {
+		return ctrl.Result{RequeueAfter: time.Second}, nil
+	}
+	return ctrl.Result{}, err
 }

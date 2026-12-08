@@ -25,6 +25,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	"go.platform-mesh.io/platform-mesh/contrib/poc/authz/internal/authz"
 
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
@@ -33,8 +34,8 @@ import (
 func init() {
 	var kubeconfig, casesPath, output, backend, revision, fixtureScript string
 	command := &cobra.Command{Use: "authz-validate", SilenceUsage: true, Short: "Run headless API and access-review scenarios and write presentation evidence", RunE: func(cmd *cobra.Command, args []string) error {
-		if backend != "baseline" && backend != "openfga" && backend != "rbac" {
-			return fmt.Errorf("invalid backend")
+		if _, err := pmauthorization.ParseBackend(backend); err != nil {
+			return err
 		}
 		if revision == "" {
 			return fmt.Errorf("--revision is required for reproducible evidence")
@@ -87,7 +88,7 @@ func init() {
 	f.StringVar(&kubeconfig, "kcp-kubeconfig", "", "administrator kubeconfig")
 	f.StringVar(&casesPath, "cases", "", "scenario JSON file")
 	f.StringVar(&output, "output", "contrib/poc/authz/results/latest", "evidence directory")
-	f.StringVar(&backend, "backend", "", "observed deployment backend (or baseline)")
+	f.StringVar(&backend, "backend", "", "observed authorization backend (openfga or kube)")
 	f.StringVar(&fixtureScript, "fixture-script", "", "script implementing the shipped fixture operations")
 	f.StringVar(&revision, "revision", "", "source revision including dirty marker when applicable")
 	rootCmd.AddCommand(command)

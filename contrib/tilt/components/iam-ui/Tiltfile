@@ -13,7 +13,6 @@
 # limitations under the License.
 
 load("../../lib/component.Tiltfile", "chart_service", "component")
-load("../../lib/settings.Tiltfile", "WANTED")
 
 # User and role management UI, see services/iam-service.
 COMPONENT = component(
@@ -21,6 +20,6 @@ COMPONENT = component(
     label="iam",
     # "gateway": the chart ships an HTTPRoute.
     needs=["platform-mesh-operator", "gateway"],
-    alongside=["platformmesh", "iam-service"] if "authz-controller" in WANTED else ["platformmesh", "keycloak", "openfga"],
+    alongside=["platformmesh", "iam-service"],
     runtime=chart_service(),
 )

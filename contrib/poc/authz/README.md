@@ -6,9 +6,23 @@ The [walkthrough](WALKTHROUGH.md) follows an account from creation through revoc
 
 ## What is implemented
 
-- The account operator creates the creator's owner binding. IAM lists, creates and removes account role bindings with `--access-backend=roleassignments`.
-- kcp enforces the bindings directly in RBAC mode. The controller maintains the role rules, inherited owners and rules for the Account object in the parent workspace.
+- The account operator creates the creator's owner binding. IAM lists, creates and removes account role bindings through the authorization APIExport.
+- kcp enforces the bindings directly with the `kube` backend. The controller maintains the role rules, inherited owners and rules for the Account object in the parent workspace.
 - In OpenFGA mode the controller synchronizes user assignees to the organization store. Both modes use the same validation suite.
+
+## Authorization backend
+
+Set the backend on the PlatformMesh instance. Omit it to use `openfga`.
+
+```yaml
+spec:
+  authorization:
+    backend: kube
+```
+
+With `kube`, platform-mesh-operator disables OpenFGA, pm-openfga-operator, the authorization webhook and its kcp configuration. It skips OpenFGA-specific kcp assets. IAM and the account operator publish bindings in both modes.
+
+Tilt renders the PlatformMesh spec and the authz-controller Helm value `authorization.backend` from the same setting. It deploys the controller by default in both modes. Platform-mesh-operator provisions the controller's scoped kubeconfigs. Deploying the controller through the operator, injecting its Helm value, adding profiles, publishing the image and moving the controller out of `contrib/` are follow-up work. [Controller chart](../../../charts/authz-controller)
 
 ## Contract used for the PoC
 
@@ -43,9 +57,11 @@ For a child Account object in its parent workspace, members can get, update and 
 ## Known limits
 
 - Use fresh clusters. Existing workspaces can retain the old bound RoleAssignment CRD, and Accounts from earlier PoC builds can retain their old finalizer.
-- OpenFGA reconciliation deletes `user:` assignees on account roles when no binding backs them. Create the corresponding bindings before switching existing data to this controller.
+- Upgrading existing installations requires a tuple-to-binding migration. IAM cannot list or revoke earlier tuple-only assignments, and the controller removes `user:` assignees with no backing binding. Emptying the old managed creator tuples can also briefly interrupt creator access. The roles upgrade scenario fails without a migration. [Upgrade scenario](../../../tests/upgrade/scenarios/roles.go)
+- Namespace-level roles are no longer available. IAM's owner and member roles apply to `core.platform-mesh.io/Account`.
+- Default Tilt and e2e environments need the controller for creator and member access. The Keycloak invite path with bindings has unit coverage. The shared live suite uses Dex.
 - Account Ready records that the creator binding could be created. The creator may still be waiting for access.
-- In RBAC mode, an unlabelled binding can grant access while remaining invisible to the controller and IAM. Refusing Group subjects such as `system:authenticated` requires a ValidatingAdmissionPolicy. Owners can delete any ClusterRoleBinding in the workspace.
+- With the `kube` backend, an unlabelled binding can grant access while remaining invisible to the controller and IAM. Refusing Group subjects such as `system:authenticated` requires a ValidatingAdmissionPolicy. Owners can delete any ClusterRoleBinding in the workspace.
 - OpenFGA skips Group subjects. Its existing model lets an owner bind any ClusterRole. The two account ClusterRoles are absent in this mode.
 
 ## Run
@@ -54,8 +70,8 @@ Start one fresh Tilt kind cluster at a time. Both modes use the same gateway por
 
 | Backend | Startup command                          |
 | ------- | ---------------------------------------- |
-| OpenFGA | `task authz-poc:up`                      |
-| RBAC    | `task authz-poc:up -- --without=openfga` |
+| `openfga` | `task authz-poc:up`                      |
+| `kube` | `task authz-poc:up -- --without=openfga` |
 
 After Tilt is ready, run these commands from the monorepo root in a second terminal.
 
@@ -67,7 +83,7 @@ task authz-poc:report
 
 If nested fixture creation runs before the parent creator gets access, rerun `task authz-poc:fixtures` after that access converges.
 
-The default kind cluster is `platform-mesh-authz`. Use the same `KIND_CLUSTER_NAME` for startup, fixtures and validation if you override it. The runner checks that the exported administrator kubeconfig belongs to the selected cluster. The creator revocation case consumes the bootstrap assignment of `org-b`, so start fresh for each complete run. The [walkthrough](WALKTHROUGH.md#7-what-do-we-test-and-compare) covers reports, the baseline and optional failure experiments.
+The default kind cluster is `platform-mesh-authz`. Use the same `KIND_CLUSTER_NAME` for startup, fixtures and validation if you override it. The runner checks that the exported administrator kubeconfig belongs to the selected cluster. The creator revocation case consumes the bootstrap assignment of `org-b`, so start fresh for each complete run. The [walkthrough](WALKTHROUGH.md#7-what-do-we-test-and-compare) covers reports and optional failure experiments.
 
 Reports include the API request and access-review outcomes. The OpenFGA run also records webhook calls and reads sample tuples from the organization store. Live run output goes to the ignored `results/` directory.
 

@@ -1,0 +1,64 @@
+{{- $backend := .Values.authorization.backend }}
+{{- if not (has $backend (list "openfga" "kube")) }}
+{{- fail "authorization.backend must be openfga or kube" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "common.entity.name" . }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    matchLabels: {{- include "common.labelMatcher" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "common.labelMatcher" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- include "common.imagePullSecret" . | indent 6 }}
+      containers:
+        - {{- include "common.podBasics" . | indent 10 }}
+          args:
+            - authz
+            - --authorization-backend={{ $backend }}
+            {{- if eq $backend "openfga" }}
+            - {{ printf "--fga-target=%s" (required "openfga.endpoint is required" .Values.openfga.endpoint) | quote }}
+            {{- end }}
+            - --kcp-kubeconfig=/kcp/rw/kubeconfig
+            - --kcp-read-kubeconfig=/kcp/ro/kubeconfig
+            - --health-probe-bind-address=:8090
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: 8090
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8090
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 6
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8090
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 6
+          volumeMounts:
+            - name: kcp-rw
+              mountPath: /kcp/rw
+              readOnly: true
+            - name: kcp-ro
+              mountPath: /kcp/ro
+              readOnly: true
+      volumes:
+        - name: kcp-rw
+          secret:
+            secretName: {{ .Values.kcp.kubeconfig.secret | quote }}
+        - name: kcp-ro
+          secret:
+            secretName: {{ .Values.kcp.readKubeconfig.secret | quote }}

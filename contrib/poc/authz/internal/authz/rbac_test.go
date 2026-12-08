@@ -43,7 +43,7 @@ func allows(rules []rbacv1.PolicyRule, group, resource, verb string) bool {
 func TestAccountRolesHaveBoundedBindRules(t *testing.T) {
 	s := testScheme(t)
 	ws := accountWorkspace(s, "org", "")
-	r := Reconciler{Backend: "rbac", Workspaces: AllFrom(reach(map[string]ctrlruntimeclient.Client{"org": ws}))}
+	r := Reconciler{Backend: pmauthorization.BackendKube, Workspaces: AllFrom(reach(map[string]ctrlruntimeclient.Client{"org": ws}))}
 	require.NoError(t, r.ReconcileWorkspace(t.Context(), "org"))
 	for _, role := range []string{owner, member} {
 		t.Run(role, func(t *testing.T) {
@@ -80,7 +80,7 @@ func TestParentAccountProjection(t *testing.T) {
 			binding.Subjects = append(binding.Subjects, team, rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "skipped", Namespace: "default"})
 			parent := accountWorkspace(s, "org", "", account)
 			child := accountWorkspace(s, "child", "org", binding)
-			r := Reconciler{Backend: "rbac", Workspaces: AllFrom(reach(map[string]ctrlruntimeclient.Client{"org": parent, "child": child}))}
+			r := Reconciler{Backend: pmauthorization.BackendKube, Workspaces: AllFrom(reach(map[string]ctrlruntimeclient.Client{"org": parent, "child": child}))}
 			require.NoError(t, r.ReconcileWorkspace(ctx, "child"))
 			name := "platform-mesh:account:child:" + role
 			var parentBinding rbacv1.ClusterRoleBinding

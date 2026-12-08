@@ -19,31 +19,14 @@ set -euo pipefail
 server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
 base=${server%%/clusters/*}
 k() { local workspace=$1; shift; kubectl --server="$base/clusters/$workspace" "$@"; }
-baseline=${1:-roleassignments}
 account() {
   local parent=$1 name=$2 kind=$3
-  # Admission records the requesting user as creator. The baseline exercises
-  # upstream organization creation as the same ordinary user it later probes.
-  local action=(apply)
-  local creator=""
-  if [[ $baseline != baseline ]]; then creator=fixture-builder; fi
-  if [[ $parent == root:orgs ]]; then
-    if [[ $baseline == baseline && $name == org-a ]]; then creator=creator; fi
-    if [[ $baseline != baseline && $name == org-b ]]; then creator=fixture-creator; fi
-  fi
-  if [[ -n $creator ]]; then
-    local existing
-    existing=$(k "$parent" get accounts/"$name" --ignore-not-found -o jsonpath='{.spec.creator}')
-    if [[ -z $existing ]]; then
-      action=(--as="$creator" --as-group=system:authenticated create)
-    elif [[ $existing == "$creator" ]]; then
-      action=()
-    else
-      echo "Fixture account $name belongs to $existing; expected $creator" >&2; return 1
-    fi
-  fi
-  if (( ${#action[@]} )); then
-    k "$parent" "${action[@]}" -f - <<YAML
+  # Admission records the requesting user as creator.
+  local creator=fixture-builder existing
+  if [[ $parent == root:orgs && $name == org-b ]]; then creator=fixture-creator; fi
+  existing=$(k "$parent" get accounts/"$name" --ignore-not-found -o jsonpath='{.spec.creator}')
+  if [[ -z $existing ]]; then
+    k "$parent" --as="$creator" --as-group=system:authenticated create -f - <<YAML
 apiVersion: core.platform-mesh.io/v1alpha1
 kind: Account
 metadata:
@@ -52,6 +35,9 @@ spec:
   type: $kind
   displayName: $name
 YAML
+  elif [[ $existing != "$creator" ]]; then
+    echo "Fixture account $name belongs to $existing; expected $creator" >&2
+    return 1
   fi
   k "$parent" wait "accounts/$name" --for=condition=Ready --timeout=180s
 }
@@ -60,10 +46,8 @@ YAML
 k root:providers:httpbin-provider wait apiexport/httpbin \
   '--for=jsonpath={.spec.resources[?(@.name=="httpbins")].schema}' --timeout=180s
 
-if [[ $baseline != baseline ]]; then
-  # Allow a named ordinary fixture user to create the organization. The
-  # binding is in root:orgs and confers no rights inside the organization.
-  k root:orgs apply -f - <<'YAML'
+# Allow ordinary fixture users to create organizations in root:orgs.
+k root:orgs apply -f - <<'YAML'
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -75,8 +59,7 @@ rules:
     resources: [accounts]
     verbs: [create]
 YAML
-  k root:orgs create clusterrolebinding authz-fixture-org-create --clusterrole=authz-fixture-org-create --user=fixture-creator --user=fixture-builder --dry-run=client -o yaml | k root:orgs apply -f -
-fi
+k root:orgs create clusterrolebinding authz-fixture-org-create --clusterrole=authz-fixture-org-create --user=fixture-creator --user=fixture-builder --dry-run=client -o yaml | k root:orgs apply -f -
 account root:orgs org-a org
 account root:orgs org-b org
 account root:orgs:org-a account-a account
@@ -127,12 +110,10 @@ roleRef:
 YAML
 done
 
-if [[ $baseline != baseline ]]; then
-  k root:orgs:org-a apply -f - <<'YAML'
+k root:orgs:org-a apply -f - <<'YAML'
 apiVersion: orchestrate.platform-mesh.io/v1alpha1
 kind: HttpBin
 metadata:
   name: existing
   namespace: poc
 YAML
-fi

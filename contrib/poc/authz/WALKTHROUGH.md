@@ -4,18 +4,20 @@ Can the account operator and IAM describe the access they need without knowing w
 
 ## 1. The main change
 
-Alice creates the `payments` account under `acme`. The Account object lives in `acme`. Her owner assignment lives **inside `payments`**, the workspace it governs. The account operator, IAM and account owners can all express access through the same resource. kcp enforces the binding in RBAC mode. In OpenFGA mode the controller watches the binding and synchronizes the organization store.
+Alice creates the `payments` account under `acme`. The Account object lives in `acme`. Her owner assignment lives **inside `payments`**, the workspace it governs. The account operator, IAM and account owners can all express access through the same resource. kcp enforces the binding with the `kube` backend. In OpenFGA mode the controller watches the binding and synchronizes the organization store.
 
 ```mermaid
 flowchart LR
+    Setting["PlatformMesh spec.authorization.backend"] --> Operator["PlatformMesh operator configures OpenFGA and kcp"]
+    Setting --> Controller["authz-controller"]
     Producer["Account operator, IAM or account owner"] --> Assignment["Labelled ClusterRoleBinding in payments"]
-    Assignment --> RBAC["kcp enforces the binding in RBAC mode"]
-    Assignment --> Controller["authz-controller"]
+    Assignment --> RBAC["kcp enforces the binding in kube mode"]
+    Assignment --> Controller
     Controller --> Roles["RBAC role rules, inheritance and parent Account rights"]
     Controller --> OpenFGA["OpenFGA organization-store tuples"]
 ```
 
-Each deployment selects one backend and runs the same shared access suite.
+Tilt passes the PlatformMesh backend to the controller as the Helm value `authorization.backend`. Both values default to `openfga`. Both modes run the same access suite. [Backend configuration](README.md#authorization-backend)
 
 ## 2. Where are the boundaries?
 
@@ -40,20 +42,20 @@ The assignment lives with the workspace, so a recreated account starts with a ne
 
 A provider can make a workspace eligible to bind its API. After the binding exists, the workspace's role rules decide which users may act on its resources. Removing eligibility affects future bindings. Existing bindings and resource access have their own lifecycles.
 
-In RBAC mode the experiment accepts the two forms OpenFGA accepts: an exact account path under `root:orgs`, or such a path with a trailing `:*` for the account and everything below it. `:root:orgs:*` makes every organization and account eligible, as in the platform's default policy. Other wildcards are rejected as `UnsupportedCapability`. Native RBAC has no hierarchy, so the projector expands each expression to the accounts that match their `AccountInfo` path and binds the kcp-issued `system:cluster:<id>` group of each one to exporter-side `bind` on the named export. The bindings are spread over 16 fixed buckets per policy and found again by label, so removing a policy or an account removes its grant. A new account becomes eligible on the next reconciliation, not instantly. The consumer workspace still controls local APIBinding creation. The portability suite creates its fixture binding as administrator. Ordinary-user binding and maximal permission policy parity remain open. [Policy implementation](internal/authz/policy.go) · [kcp cross-workspace binding test](https://github.com/kcp-dev/kcp/blob/v0.33.5/test/e2e/apibinding/cross_workspace_auth_test.go#L113-L139)
+With `kube`, the experiment accepts the two forms OpenFGA accepts: an exact account path under `root:orgs`, or such a path with a trailing `:*` for the account and everything below it. `:root:orgs:*` makes every organization and account eligible, as in the platform's default policy. Other wildcards are rejected as `UnsupportedCapability`. Native RBAC has no hierarchy, so the projector expands each expression to the accounts that match their `AccountInfo` path and binds the kcp-issued `system:cluster:<id>` group of each one to exporter-side `bind` on the named export. The bindings are spread over 16 fixed buckets per policy and found again by label, so removing a policy or an account removes its grant. A new account becomes eligible on the next reconciliation, not instantly. The consumer workspace still controls local APIBinding creation. The portability suite creates its fixture binding as administrator. Ordinary-user binding and maximal permission policy parity remain open. [Policy implementation](internal/authz/policy.go) · [kcp cross-workspace binding test](https://github.com/kcp-dev/kcp/blob/v0.33.5/test/e2e/apibinding/cross_workspace_auth_test.go#L113-L139)
 
 ## 4. Follow the account through the system
 
 1. **Alice creates `payments`.** Platform Mesh provisions its workspace and `AccountInfo`.
-2. **The account operator assigns the creator.** With `--authorization-intent-enabled`, it creates the `creator` owner binding inside `payments` and records bootstrap completion on the parent Account.
+2. **The account operator assigns the creator.** It creates the `creator` owner binding inside `payments` and records bootstrap completion on the parent Account.
 3. **The controller reconciles the workspace.** Binding and AccountInfo events share a single queue key per workspace. The controller reads the current bindings on each pass. Startup AccountInfo events also reconcile workspaces whose last binding was deleted while the controller was down.
-4. **Alice adds Bob.** IAM creates a member binding in `payments`. IAM lists explicit User subjects for each role and counts each user once. With Dex and `--idm-provider=none`, known users come from bindings in the organization and its ready child accounts.
+4. **Alice adds Bob.** IAM creates a member binding in `payments` through the authorization export. IAM lists explicit User subjects for each role and counts each user once. With Dex and `--idm-provider=none`, known users come from bindings in the organization and its ready child accounts. With Keycloak, it looks up users in the directory and creates invites for unknown users.
 5. **Another owner removes Alice's creator grant.** IAM deletes a binding when its last subject is removed, or updates its subjects when others remain. The bootstrap marker survives deletion and prevents a later Account reconcile from restoring the binding.
 6. **Access through another binding still applies.** If Alice also owns `acme`, she keeps inherited access to `payments`. Account deletion removes the workspace and its bindings. The OpenFGA account terminator cleans up that account's tuples.
 
 ## 5. What does each backend do?
 
-| | Native RBAC | OpenFGA |
+| | `kube` (native RBAC) | `openfga` |
 | --- | --- | --- |
 | Local access | kcp evaluates the binding against the two account ClusterRoles. | The kcp webhook checks the organization store. The account ClusterRoles are absent. |
 | Provider rules | The controller derives the rules from APIBindings, bound schemas and ProviderPermissions. | The product operator generates the model from the bound exports and ProviderPermissions. |
@@ -65,7 +67,7 @@ For example, the default rules let Alice create widgets and let Bob update exist
 
 ### Running without kcp admin
 
-The projector holds no kcp admin credentials. It reaches workspaces only through APIExport virtual workspaces, with two identities that platform-mesh-operator issues as scoped provider connections ([Tilt](../../tilt/components/platformmesh/Tiltfile)):
+The projector holds no kcp admin credentials. It reaches workspaces only through APIExport virtual workspaces, with two identities that platform-mesh-operator issues as scoped default provider connections. [Provider connections](../../../operators/platform-mesh-operator/pkg/subroutines/defaults.go)
 
 | Identity                           | Exports, access                                                         | Used for                                                                   |
 | ---------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------- |
@@ -81,7 +83,6 @@ See the [backend limits](README.md#known-limits) for deployment and subject sema
 - kcp accepts default-binding claims only when the binding is created. Workspaces that existed before the claims need their bindings patched, or `defaultAPIBindingLifecycle: Maintain` on the WorkspaceType.
 - The read-write identity has full content access to the `system` export, more than the APIExportPolicy finalizer and status writes need.
 - Scoped tokens are valid for 7 days and the operator renews them in the Secret. The projector reads them at start and needs a restart after renewal, as iam-service does.
-- The connections live in Tilt for the spike. Once the controller leaves `contrib/` they belong in `DefaultProviderConnections` (platform-mesh-operator).
 
 ## 6. Where is the code?
 
@@ -100,16 +101,8 @@ The [shared suite](cases.json) runs the same 35 expectations on both backends. I
 
 The runner sends an actual API request and an access review for the same user, workspace, resource and verb. Probe writes use server-side dry run. The runner creates and deletes bindings as administrator, then checks API requests and access reviews for convergence. It normally uses a self-access review. If the user cannot submit it, the administrator submits an exact-subject review in that workspace and the report records the fallback.
 
-Results go under `results/openfga` or `results/rbac`. They include JSON, Markdown, JUnit, deployed component details and both shards' authorization configuration. The OpenFGA run also records product webhook calls and reads two tuple keys from the organization store. The runner allows up to six minutes for API and review outcomes to converge.
+Results go under `results/openfga` or `results/kube`. They include JSON, Markdown, JUnit, deployed component details and both shards' authorization configuration. The OpenFGA run also records product webhook calls and reads two tuple keys from the organization store. The runner allows up to six minutes for API and review outcomes to converge.
 
-For a baseline on a fresh cluster, start the product OpenFGA stack and run the [two baseline cases](cases-baseline.json).
-
-```sh
-KIND_CLUSTER_NAME=platform-mesh-authz task tilt:up -- authz e2e --context=kind-platform-mesh-authz
-task authz-poc:fixtures -- baseline
-task authz-poc:validate -- baseline
-```
-
-After provisioning fixtures on a PoC cluster, the [experiment runner](experiments.sh) can also exercise outages, projector restarts, disposable-account recreation and wildcard binding eligibility. Run `task authz-poc:experiment EXPERIMENT=outage` on OpenFGA, use `EXPERIMENT=restart` or `EXPERIMENT=recreate` on either backend, or `EXPERIMENT=eligibility` on RBAC.
+After provisioning fixtures on a PoC cluster, the [experiment runner](experiments.sh) can also exercise outages, projector restarts, disposable-account recreation and wildcard binding eligibility. Run `task authz-poc:experiment EXPERIMENT=outage` on OpenFGA, use `EXPERIMENT=restart` or `EXPERIMENT=recreate` on either backend, or `EXPERIMENT=eligibility` with `kube`.
 
 The restart experiment verifies that kube grants and revokes direct workspace access while the controller is stopped. In OpenFGA mode, both changes converge after the controller returns.

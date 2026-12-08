@@ -1,0 +1,34 @@
+authorization:
+  # -- Account authorization backend. Set to openfga or kube to match the PlatformMesh spec.
+  backend: openfga
+
+openfga:
+  # -- OpenFGA gRPC endpoint used with the openfga backend.
+  endpoint: openfga.platform-mesh-system.svc.cluster.local:8081
+
+kcp:
+  kubeconfig:
+    # -- Secret for read-write access to the authorization and system APIExports.
+    secret: authz-controller-kubeconfig
+  readKubeconfig:
+    # -- Secret for read-only access to the core and providers APIExports.
+    secret: authz-controller-read-kubeconfig
+
+image:
+  # -- Image registry.
+  registry: ghcr.io
+  # -- Image repository path. Tilt builds this image for local deployments.
+  repository: platform-mesh/platform-mesh/authz-controller
+  # -- Image digest, which takes precedence over the tag.
+  digest: ""
+  # -- Image tag. Defaults to the chart appVersion.
+  tag: ""
+
+deployment:
+  resources:
+    limits:
+      cpu: "500m"
+      memory: "128Mi"
+    requests:
+      cpu: "40m"
+      memory: "50Mi"

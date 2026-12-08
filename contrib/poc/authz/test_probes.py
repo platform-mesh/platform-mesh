@@ -17,7 +17,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import iam_probe
-from probes import configure_authz_probes
 
 
 class AuthzProbeTests(unittest.TestCase):
@@ -31,20 +30,6 @@ class AuthzProbeTests(unittest.TestCase):
         create_context.assert_called_once_with(cafile=str(ca))
         create_context.return_value.set_alpn_protocols.assert_called_once_with(["http/1.1"])
         self.assertIs(request.call_args.kwargs["context"], create_context.return_value)
-
-    def test_all_inherited_probes_match_the_explicit_listener(self):
-        for mode in ["--backend=rbac", "--backend=openfga"]:
-            with self.subTest(mode=mode):
-                container = {
-                    "args": ["authz", mode],
-                    "startupProbe": {"httpGet": {"port": 8080, "path": "/legacy"}},
-                    "livenessProbe": {"httpGet": {"port": 8080}},
-                    "readinessProbe": {"httpGet": {"port": 8080}},
-                }
-                configure_authz_probes(container)
-                self.assertIn("--health-probe-bind-address=:8090", container["args"])
-                for name, path in [("startupProbe", "/healthz"), ("livenessProbe", "/healthz"), ("readinessProbe", "/readyz")]:
-                    self.assertEqual(container[name]["httpGet"], {"port": 8090, "path": path})
 
 
 if __name__ == "__main__":

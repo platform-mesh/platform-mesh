@@ -20,7 +20,7 @@ vars:
   EVIDENCE_ROOT: '{{.EVIDENCE_ROOT | default "contrib/poc/authz/results"}}'
 tasks:
   up:
-    desc: Start the assignment projector on Tilt. Pass --without=openfga after -- for RBAC.
+    desc: Start the authorization controller on Tilt. Pass --without=openfga after -- for kube mode.
     env:
       KIND_CLUSTER_NAME: '{{.KIND_CLUSTER_NAME}}'
     cmds:
@@ -30,8 +30,8 @@ tasks:
     env:
       KUBECONFIG: '{{.ROOT_DIR}}/contrib/tilt/.secret/kcp-admin.kubeconfig'
     cmds:
-      - bash contrib/poc/authz/evidence.sh "{{.POC_CONTEXT}}" "{{.EVIDENCE_ROOT}}" {{.CLI_ARGS}}
-      - bash contrib/poc/authz/fixtures.sh {{.CLI_ARGS}}
+      - bash contrib/poc/authz/evidence.sh "{{.POC_CONTEXT}}" "{{.EVIDENCE_ROOT}}"
+      - bash contrib/poc/authz/fixtures.sh
   validate:
     env:
       KUBECONFIG: '{{.ROOT_DIR}}/contrib/tilt/.secret/kcp-admin.kubeconfig'
@@ -40,7 +40,7 @@ tasks:
       REVISION:
         sh: 'git describe --always --dirty'
     cmds:
-      - bash contrib/poc/authz/validate.sh "{{.POC_CONTEXT}}" "{{.EVIDENCE_ROOT}}" "{{.REVISION}}" {{.CLI_ARGS}}
+      - bash contrib/poc/authz/validate.sh "{{.POC_CONTEXT}}" "{{.EVIDENCE_ROOT}}" "{{.REVISION}}"
   demo:
     cmds:
       - task: fixtures
@@ -49,7 +49,7 @@ tasks:
     desc: Display the recorded result matrix; never infer success without a run.
     cmds:
       - |
-        for backend in openfga rbac baseline; do
+        for backend in openfga kube; do
           dir="{{.EVIDENCE_ROOT}}/$backend"
           if test -f "$dir/run-status.txt"; then
             echo "$backend $(cat "$dir/run-status.txt")"

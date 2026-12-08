@@ -22,6 +22,7 @@ import (
 	"slices"
 	"testing"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -136,7 +137,7 @@ func newPolicyFixture(t *testing.T, expressions []string, infos ...pmcorev1alpha
 	for i := range infos {
 		f.addAccount(infos[i])
 	}
-	f.r = Reconciler{Backend: "rbac", Accounts: f.accounts, Workspaces: Workspaces{Authorization: func(name string) (ctrlruntimeclient.Client, error) {
+	f.r = Reconciler{Backend: pmauthorization.BackendKube, Accounts: f.accounts, Workspaces: Workspaces{Authorization: func(name string) (ctrlruntimeclient.Client, error) {
 		if name == "provider" {
 			return f.provider, nil
 		}

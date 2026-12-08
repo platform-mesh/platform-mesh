@@ -75,9 +75,7 @@ func (b *FGA) objectType() string {
 	return b.ObjectType
 }
 
-// Tuples returns the two tuples main uses for a role assignment, the same ones
-// iam-service writes (services/iam-service/pkg/fga/invite.go) and
-// pm-openfga-operator writes for the creator (internal/fga/tuples.go):
+// Tuples returns the assignee and the account role link used by the OpenFGA model.
 //
 //	user:<subject>                     assignee  role:<type>/<origin>/<name>/<role>
 //	role:<type>/<origin>/<name>/<role>#assignee  <role>  <type>:<origin>/<name>

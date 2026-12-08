@@ -17,19 +17,14 @@
 set -Eeuo pipefail
 context=$1 root=$2 revision=$3
 here=$(dirname "$0")
-backend=$(bash "$here/evidence.sh" "$context" "$root" "${4:-}")
+backend=$(bash "$here/evidence.sh" "$context" "$root")
 out="$root/$backend"
 echo "in progress ($revision)" > "$out/run-status.txt"
 trap 'echo "failed ($revision)" > "$out/run-status.txt"' ERR
-cases="$here/cases.json"
-if [[ $backend == baseline ]]; then
-  cases="$here/cases-baseline.json"
-else
-  bash "$here/reset.sh"
-fi
+bash "$here/reset.sh"
 start=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 go run ./contrib/poc/authz/cmd authz-validate --backend="$backend" --revision="$revision" \
-  --kcp-kubeconfig="$KUBECONFIG" --cases="$cases" --fixture-script="$here/case-action.sh" --output="$out"
+  --kcp-kubeconfig="$KUBECONFIG" --cases="$here/cases.json" --fixture-script="$here/case-action.sh" --output="$out"
 
 if [[ $backend == openfga ]]; then
   k() { env -u KUBECONFIG kubectl --context "$context" -n platform-mesh-system "$@"; }

@@ -126,7 +126,7 @@ case "$experiment" in
     restore() { runtime scale deployment/authz-controller --replicas=1 >/dev/null; }
     runtime scale deployment/authz-controller --replicas=0
     runtime rollout status deployment/authz-controller --timeout=180s
-    if [ "$backend" = rbac ]; then
+    if [ "$backend" = kube ]; then
       probe grant-while-stopped assignment true experiment-restart-grant
       probe revoke-while-stopped revoke false
     else
@@ -159,7 +159,7 @@ case "$experiment" in
   eligibility)
     # Wildcard binding eligibility: an APIExportPolicy with a trailing :* reaches
     # every account under the prefix, also accounts created later.
-    [ "$backend" = rbac ] || { echo 'eligibility requires the RBAC backend' >&2; exit 2; }
+    [ "$backend" = kube ] || { echo 'eligibility requires the kube backend' >&2; exit 2; }
     probe_parent=root:orgs:org-a
     org_a=root:orgs:org-a
     org_b=root:orgs:org-b
@@ -168,7 +168,7 @@ case "$experiment" in
     mkdir -p "$out"
     : > "$out/results.txt"
     restore() {
-      kcp root:orgs delete apiexportpolicy "$policy" --ignore-not-found --wait --timeout=180s >/dev/null || true
+      kcp root:orgs delete apiexportpolicies.core.platform-mesh.io "$policy" --ignore-not-found --wait --timeout=180s >/dev/null || true
       kcp "$probe_parent" delete account disposable --ignore-not-found --wait --timeout=180s >/dev/null || true
       revoke_probe "$org_a" || true
       revoke_probe "$org_b" || true
@@ -196,7 +196,7 @@ YAML
     create disposable
     grant_probe "$disposable"
     expect_bind new-descendant-eligible "$disposable" true
-    kcp root:orgs delete apiexportpolicy "$policy" --wait --timeout=180s
+    kcp root:orgs delete apiexportpolicies.core.platform-mesh.io "$policy" --wait --timeout=180s
     expect_bind org-a-revoked "$org_a" false
     expect_bind descendant-revoked "$disposable" false
     ;;

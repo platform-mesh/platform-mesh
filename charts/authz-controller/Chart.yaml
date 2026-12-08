@@ -1,0 +1,10 @@
+apiVersion: v2
+name: authz-controller
+description: Reconciles Platform Mesh Account role bindings
+type: application
+version: 0.0.0
+appVersion: "0.0.0"
+dependencies:
+  - name: common
+    version: 0.0.0
+    repository: file://../common

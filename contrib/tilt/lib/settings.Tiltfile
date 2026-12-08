@@ -71,6 +71,7 @@ FRONTEND_CORS = cfg.get("frontend-cors", False)
 # What to run: validated and resolved against the components by the root Tiltfile.
 WANTED = split_list(cfg.get("groups", []))
 WITHOUT = split_list(cfg.get("without", []))
+AUTHORIZATION_BACKEND = "kube" if "openfga" in WITHOUT else "openfga"
 # --with=dex: Dex is the "dex" component, and replaces Keycloak as identity provider.
 WITH = split_list(cfg.get("with", []))
 for name in WITH:

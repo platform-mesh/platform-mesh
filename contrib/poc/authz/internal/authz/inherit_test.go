@@ -89,7 +89,7 @@ func TestDescendantInheritanceAndBindingEvents(t *testing.T) {
 	child := accountWorkspace(s, "child", "org", grandchildAccount)
 	grandchild := accountWorkspace(s, "grandchild", "child")
 	other := accountWorkspace(s, "other", "")
-	r := &Reconciler{Backend: "rbac", Workspaces: AllFrom(reach(map[string]ctrlruntimeclient.Client{"org": org, "child": child, "grandchild": grandchild, "other": other}))}
+	r := &Reconciler{Backend: pmauthorization.BackendKube, Workspaces: AllFrom(reach(map[string]ctrlruntimeclient.Client{"org": org, "child": child, "grandchild": grandchild, "other": other}))}
 	controller := &Controller{Reconciler: r, Accounts: &aggregate{[]ctrlruntimeclient.Client{org, child, grandchild, other}}}
 	handler := controller.bindingEvent("assignments/org", nil)
 	for _, step := range []struct {

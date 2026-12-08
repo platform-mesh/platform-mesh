@@ -13,31 +13,22 @@
 # limitations under the License.
 
 load("../../lib/component.Tiltfile", "component")
-load("../../lib/helpers.py", "IMAGE_PREFIX", "TILT_DIR", "component_binary")
-load("../../../poc/authz/probes.py", "configure_authz_probes")
+load("../../lib/helpers.py", "IMAGE_PREFIX", "chart", "component_binary")
+load("../../lib/settings.Tiltfile", "AUTHORIZATION_BACKEND", "NAMESPACE")
 
-_IMAGE = IMAGE_PREFIX + "authz-poc"
-_FGA = "--fga-target=openfga:8081"
+_IMAGE = IMAGE_PREFIX + "authz-controller"
+_OPENFGA_COMPONENTS = ["pm-openfga-operator", "pm-openfga-authz-webhook"] if AUTHORIZATION_BACKEND == "openfga" else []
 
-def _projector(c, ctx):
-    component_binary("authz-poc", "contrib/poc/authz/cmd", ["contrib/poc/authz/internal", "apis", "go.mod", "go.sum"], _IMAGE, labels=[c.label])
-    deployment = read_yaml(os.path.join(TILT_DIR, "components/authz-poc/projector.yaml"))
-    container = deployment["spec"]["template"]["spec"]["containers"][0]
-    container["image"] = _IMAGE + ":dev"
-    # The backend follows main's toggle: without the openfga component Tilt sets
-    # feature-disable-openfga, and assignments are projected into native RBAC.
-    if ctx.selected("openfga"):
-        container["args"].extend(["--backend=openfga", _FGA])
-    else:
-        container["args"].append("--backend=rbac")
-    configure_authz_probes(container)
-    k8s_yaml(encode_yaml(deployment))
+
+def _deploy(c, ctx):
+    component_binary("authz-controller", "contrib/poc/authz/cmd", ["contrib/poc/authz/internal", "apis", "go.mod", "go.sum"], _IMAGE, labels=[c.label])
+    k8s_yaml(chart(c.name, NAMESPACE, set=[
+        "image.tag=dev",
+        "authorization.backend=" + AUTHORIZATION_BACKEND,
+    ]))
     k8s_resource(c.name, resource_deps=ctx.deps, labels=[c.label])
 
+
 COMPONENTS = [
-    # The projector runs with the scoped kubeconfigs platform-mesh-operator writes
-    # for its provider connections (components/platformmesh/Tiltfile), ready
-    # with the PlatformMesh. The admin kubeconfig is exported for the host-side
-    # validation runner (authz-poc:fixtures, validate, experiment) only.
-    component(name="authz-controller", label="authz-poc", needs=["platformmesh"], alongside=["export-kcp-admin-kubeconfig"], runtime=_projector),
+    component(name="authz-controller", label="authz-poc", needs=["platformmesh"], alongside=_OPENFGA_COMPONENTS, runtime=_deploy),
 ]

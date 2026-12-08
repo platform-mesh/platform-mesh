@@ -68,7 +68,7 @@ type Lister interface {
 // Reconciler synchronizes account authorization from workspace bindings.
 type Reconciler struct {
 	Workspaces Workspaces
-	Backend    string
+	Backend    pmauthorization.Backend
 	FGA        *FGA
 	// Accounts lists AccountInfos to expand wildcard APIExportPolicy expressions.
 	Accounts Lister
@@ -147,7 +147,7 @@ func (r *Reconciler) ReconcileWorkspace(ctx context.Context, cluster string) err
 	// The parent Account starts terminating before the workspace loses its
 	// APIBindings. Skip RBAC writes as soon as the owner of the workspace is gone.
 	var parentAccount *pmcorev1alpha1.Account
-	if r.Backend == "rbac" && info.Spec.ParentAccount != nil {
+	if r.Backend == pmauthorization.BackendKube && info.Spec.ParentAccount != nil {
 		parentCore, err := r.Workspaces.Core(info.Spec.Account.OriginClusterId)
 		if err != nil {
 			return err
@@ -170,9 +170,9 @@ func (r *Reconciler) ReconcileWorkspace(ctx context.Context, cluster string) err
 	}
 
 	switch r.Backend {
-	case "rbac":
+	case pmauthorization.BackendKube:
 		return r.syncRBAC(ctx, target, cluster, &info, parentAccount, assignments)
-	case "openfga":
+	case pmauthorization.BackendOpenFGA:
 		account, err := AccountFromInfo(&info)
 		if err != nil {
 			return err

@@ -22,11 +22,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 )
 
 func TestReportRetainsFailures(t *testing.T) {
 	directory := t.TempDir()
-	report := ValidationReport{Profile: "rbac", Revision: "test-dirty", Results: []ValidationResult{{ID: "projection", Classification: "defect", Reason: "backend unavailable"}}}
+	report := ValidationReport{Profile: string(pmauthorization.BackendKube), Revision: "test-dirty", Results: []ValidationResult{{ID: "projection", Classification: "defect", Reason: "backend unavailable"}}}
 	if err := WriteReport(directory, report); err != nil {
 		t.Fatal(err)
 	}
@@ -50,15 +52,13 @@ func TestReportRetainsFailures(t *testing.T) {
 	}
 }
 
-func TestShippedCaseFilesParse(t *testing.T) {
-	for _, name := range []string{"cases-baseline.json", "cases.json"} {
-		data, err := os.ReadFile(filepath.Join("..", "..", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := ParseCases(data); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
+func TestShippedCasesParse(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "cases.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseCases(data); err != nil {
+		t.Fatal(err)
 	}
 }
 

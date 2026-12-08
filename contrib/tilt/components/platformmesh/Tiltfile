@@ -16,6 +16,7 @@ load("../../lib/component.Tiltfile", "component", "wait")
 load("../../lib/helpers.py", "profile_values", "render")
 load(
     "../../lib/settings.Tiltfile",
+    "AUTHORIZATION_BACKEND",
     "BASE_DOMAIN",
     "DEX_CLIENT_ID",
     "DEX_ISSUER",
@@ -23,54 +24,14 @@ load(
     "HTTPBIN_NAMESPACE",
     "PORT",
     "TEMPLATE_VARS",
+    "WANTED",
 )
 
-# Backends Platform Mesh can run without, and the feature toggle that makes
-# platform-mesh-operator skip their kcp manifests.
-_DISABLE = {
-    "keycloak": "feature-disable-keycloak",
-    "openfga": "feature-disable-openfga",
-}
-
-
-# Scoped identities of the authorization projector (components/authz-poc). They
-# reach workspaces only through the virtual workspaces of the listed exports:
-# read-write for labelled RBAC and APIExportPolicy;
-# read-only for core and providers, whose claims (workspaces, APIBindings,
-# secrets, ...) would be near admin with write access.
-_AUTHZ_CONNECTIONS = [
-    {
-        "path": "root:platform-mesh-system",
-        "secret": "authz-controller-kubeconfig",
-        "apiExportNames": ["authorization.platform-mesh.io", "system.platform-mesh.io"],
-        "adminAuth": False,
-    },
-    {
-        "path": "root:platform-mesh-system",
-        "secret": "authz-controller-read-kubeconfig",
-        "apiExportNames": ["core.platform-mesh.io", "providers.platform-mesh.io"],
-        "adminAuth": False,
-        "readOnly": True,
-    },
-]
-
-
-def _kcp_connections(spec, ctx):
-    kcp = spec.pop("kcp")
-    if not ctx.selected("httpbin"):
-        kcp = {}
-    if ctx.selected("authz-controller"):
-        kcp["extraProviderConnections"] = kcp.get("extraProviderConnections", []) + _AUTHZ_CONNECTIONS
-    if kcp:
-        spec["kcp"] = kcp
-
-
 def _deploy(c, ctx):
-    toggles = ["feature-accounts-in-accounts"] + [
-        toggle for backend, toggle in _DISABLE.items() if not ctx.selected(backend)
-    ]
-    if ctx.selected("authz-controller"):
-        # The PoC validates provider permission overrides in both backends.
+    toggles = ["feature-accounts-in-accounts"]
+    if not ctx.selected("keycloak"):
+        toggles.append("feature-disable-keycloak")
+    if AUTHORIZATION_BACKEND == "kube" or "authz-controller" in WANTED:
         toggles.append("feature-enable-provider-permissions")
     if ctx.selected("keycloak"):
         # No SMTP on kind: nothing verifies the e-mail of a user who signs up in
@@ -91,6 +52,7 @@ def _deploy(c, ctx):
     manifest = render(
         "manifests/platformmesh.yaml",
         {
+            "AUTHORIZATION_BACKEND": AUTHORIZATION_BACKEND,
             "BASE_DOMAIN": BASE_DOMAIN,
             "PORT": PORT,
             "HTTPBIN_NAMESPACE": HTTPBIN_NAMESPACE,
@@ -100,8 +62,8 @@ def _deploy(c, ctx):
     )
     objects = decode_yaml_stream(manifest)
     for o in objects:
-        if o["kind"] == "PlatformMesh":
-            _kcp_connections(o["spec"], ctx)
+        if o["kind"] == "PlatformMesh" and not ctx.selected("httpbin"):
+            o["spec"].pop("kcp")
         if o["kind"] == "ConfigMap" and ctx.selected("postgres"):
             profile = decode_yaml(o["data"]["profile.yaml"])
             values = profile_values("infra", TEMPLATE_VARS)

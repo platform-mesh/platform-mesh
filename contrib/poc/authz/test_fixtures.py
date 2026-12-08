@@ -21,7 +21,7 @@ import unittest
 
 
 class FixturePublicationTests(unittest.TestCase):
-    def run_fixtures(self, profile, **settings):
+    def run_fixtures(self, **settings):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             executable = root / "kubectl"
@@ -31,7 +31,7 @@ with open(os.environ['POC_COMMAND_LOG'], 'a') as log:
     log.write(json.dumps(sys.argv[1:]) + '\\n')
 if sys.argv[1:3] == ['config', 'view']:
     print('https://example.invalid/clusters/root')
-if 'accounts/org-a' in sys.argv and '--ignore-not-found' in sys.argv:
+if 'accounts/org-b' in sys.argv and '--ignore-not-found' in sys.argv:
     print(os.environ.get('EXISTING_CREATOR', ''))
 if os.environ.get('MISSING_EXPORT') and 'apiexport/httpbin' in sys.argv and 'wait' in sys.argv:
     sys.exit(1)
@@ -40,22 +40,22 @@ if os.environ.get('MISSING_EXPORT') and 'apiexport/httpbin' in sys.argv and 'wai
             command_log = root / "commands.jsonl"
             environment = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
                                KUBECONFIG=str(root / "admin.kubeconfig"), POC_COMMAND_LOG=str(command_log), **settings)
-            result = subprocess.run(['bash', str(Path(__file__).with_name('fixtures.sh')), profile],
+            result = subprocess.run(['bash', str(Path(__file__).with_name('fixtures.sh'))],
                                     env=environment, capture_output=True, text=True)
             commands = [json.loads(line) for line in command_log.read_text().splitlines()]
             return result, commands
 
     def test_missing_provider_api_stops_before_account_provisioning(self):
-        result, commands = self.run_fixtures('grants', MISSING_EXPORT='true')
+        result, commands = self.run_fixtures(MISSING_EXPORT='true')
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertTrue(any('apiexport/httpbin' in command for command in commands))
         self.assertFalse(any(any(arg.startswith('accounts/') for arg in command) for command in commands))
 
-    def test_baseline_uses_the_measured_creator_only_for_first_create(self):
-        for existing in ['', 'creator', 'somebody-else']:
+    def test_revocation_fixture_uses_its_creator_only_for_first_create(self):
+        for existing in ['', 'fixture-creator', 'somebody-else']:
             with self.subTest(existing=existing):
-                result, commands = self.run_fixtures('baseline', EXISTING_CREATOR=existing)
-                impersonated = [cmd for cmd in commands if '--as=creator' in cmd]
+                result, commands = self.run_fixtures(EXISTING_CREATOR=existing)
+                impersonated = [cmd for cmd in commands if '--as=fixture-creator' in cmd]
                 if existing == '':
                     self.assertEqual(len(impersonated), 1)
                     self.assertIn('--as-group=system:authenticated', impersonated[0])
