@@ -1,0 +1,139 @@
+suite: component override ConfigMaps
+templates:
+  - component-values.yaml
+release:
+  namespace: platform-mesh-system
+set:
+  ocm.enabled: true
+  ocm.profile: kind
+  gateway.baseDomain: portal.localhost
+  gateway.clusterIP: 10.96.188.4
+kubernetesProvider:
+  scheme:
+    v1/ConfigMap:
+      gvr:
+        version: v1
+        resource: configmaps
+      namespaced: true
+tests:
+  - it: creates maps for shared and kind values
+    asserts:
+      - hasDocuments:
+          count: 11
+  - it: resolves host aliases for a custom kind gateway
+    documentSelector:
+      path: metadata.name
+      value: account-operator-values-override
+    set:
+      gateway.baseDomain: mesh.localtest.dev
+      gateway.clusterIP: 10.96.1.23
+    asserts:
+      - matchRegex:
+          path: data["values.yaml"]
+          pattern: 'hostAliases:\s+enabled: true\s+entries:\s+- hostnames:\s+- mesh\.localtest\.dev\s+- kcp\.api\.mesh\.localtest\.dev\s+- root\.kcp\.mesh\.localtest\.dev\s+ip: 10\.96\.1\.23'
+      - notMatchRegex:
+          path: data["values.yaml"]
+          pattern: '\{\{'
+  - it: labels bootstrap maps for Flux and preserves them on Helm deletion
+    documentSelector:
+      path: metadata.name
+      value: openfga-values-override
+    asserts:
+      - equal:
+          path: metadata.labels["reconcile.fluxcd.io/watch"]
+          value: Enabled
+      - equal:
+          path: metadata.annotations["helm.sh/resource-policy"]
+          value: keep
+  - it: forwards IDP flags into a new kind ConfigMap
+    documentSelector:
+      path: metadata.name
+      value: pm-keycloak-operator-values-override
+    set:
+      idp.allowUnverifiedEmails: true
+      idp.setDefaultPassword: true
+    asserts:
+      - matchRegex:
+          path: data["values.yaml"]
+          pattern: 'allowUnverifiedEmails: true'
+      - matchRegex:
+          path: data["values.yaml"]
+          pattern: 'setDefaultPassword: true'
+  - it: keeps both IDP flags disabled by default
+    documentSelector:
+      path: metadata.name
+      value: pm-keycloak-operator-values-override
+    asserts:
+      - matchRegex:
+          path: data["values.yaml"]
+          pattern: 'allowUnverifiedEmails: false'
+      - matchRegex:
+          path: data["values.yaml"]
+          pattern: 'setDefaultPassword: false'
+  - it: leaves an existing IDP ConfigMap unchanged when installation flags differ
+    set:
+      idp.allowUnverifiedEmails: true
+      idp.setDefaultPassword: true
+    kubernetesProvider:
+      objects:
+        - apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: pm-keycloak-operator-values-override
+            namespace: platform-mesh-system
+          data:
+            values.yaml: |
+              idp:
+                allowUnverifiedEmails: false
+                setDefaultPassword: false
+    asserts:
+      - hasDocuments:
+          count: 10
+  - it: keeps the original kind infrastructure budgets
+    documentSelector:
+      path: metadata.name
+      value: infra-values-override
+    asserts:
+      - matchRegex:
+          path: data["values.yaml"]
+          pattern: 'cacheServer:\s+replicas: 1\s+resources:\s+requests:\s+cpu: 50m\s+memory: 256Mi'
+  - it: preserves an existing externally owned map during install
+    kubernetesProvider:
+      objects:
+        - apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: openfga-values-override
+            namespace: platform-mesh-system
+          data:
+            values.yaml: 'replicaCount: 3'
+    asserts:
+      - hasDocuments:
+          count: 10
+  - it: omits all maps on upgrade so existing content is preserved
+    release:
+      upgrade: true
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: creates only the shared OpenFGA map in production
+    set:
+      ocm.profile: production
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: openfga-values-override
+      - matchRegex:
+          path: data["values.yaml"]
+          pattern: 'existingSecret: cnpg-openfga-user'
+      - matchRegex:
+          path: data["values.yaml"]
+          pattern: 'telemetry:\s+trace:\s+enabled: false'
+  - it: omits maps for an operator-only install
+    set:
+      ocm.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0

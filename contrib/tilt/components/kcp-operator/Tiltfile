@@ -18,5 +18,5 @@ COMPONENT = component(
     name="kcp-operator",
     label="infra",
     needs=["cert-manager"],
-    runtime=remote_chart_service("https://kcp-dev.github.io/helm-charts"),
+    runtime=remote_chart_service("https://kcp-dev.github.io/helm-charts", component_values=True),
 )

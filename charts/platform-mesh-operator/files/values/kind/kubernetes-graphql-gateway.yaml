@@ -1,0 +1,27 @@
+hostAliases:
+  enabled: true
+  entries:
+  - ip: '{{ .Values.gateway.clusterIP }}'
+    hostnames:
+    - '{{ .Values.gateway.baseDomain }}'
+    - 'kcp.api.{{ .Values.gateway.baseDomain }}'
+    - 'root.kcp.{{ .Values.gateway.baseDomain }}'
+
+
+gateway:
+  playground: true
+  logLevel: trace
+  resources:
+    requests:
+      cpu: 50m
+gatewayApi:
+  enabled: true
+kubeConfig:
+  enabled: true
+  secretName: kubernetes-graphql-gateway-kubeconfig
+listener:
+  resources:
+    requests:
+      cpu: 50m
+sentry:
+  environment: dev

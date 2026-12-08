@@ -14,10 +14,10 @@
 
 # The infra chart: kcp (RootShard, FrontProxy, shards), postgres, Keycloak, Dex
 # and the gateway. One chart shared by several components: rendered once per run
-# with its kind-profile values, each component claims its objects and the
+# with its component values, each component claims its objects and the
 # objects of components that are not selected are dropped.
 
-load("./helpers.py", "CHARTS", "kind_in", "profile_chart", "select_objects")
+load("./helpers.py", "CHARTS", "kind_in", "component_chart", "select_objects")
 load(
     "./settings.Tiltfile",
     "BASE_DOMAIN",
@@ -148,7 +148,7 @@ def infra_blob(ctx):
                     "usernameClaim": "email",
                 }
             }
-        blob = profile_chart("infra", NAMESPACE, TEMPLATE_VARS, overrides=overrides)
+        blob = component_chart("infra", NAMESPACE, TEMPLATE_VARS, ctx.deps, overrides=overrides)
         objects = _selected_only(blob, ctx)
         blob = encode_yaml_stream(objects)
         if objects:

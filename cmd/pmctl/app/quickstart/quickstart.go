@@ -200,10 +200,11 @@ type Options struct {
 	// temporary password "password". The installation has no SMTP server
 	// to send them an invitation with.
 	SetDefaultPassword bool
-	// ServiceValues are chart values merged over the services of the
-	// profile, by service name: spec.values.services.<name>.values of the
-	// PlatformMesh resource. Charts older than that field ignore them.
+	// ServiceValues are ordinary chart customizations, keyed by component name.
+	// New charts bootstrap <component>-values-override ConfigMaps.
 	ServiceValues map[string]map[string]any
+	// ComponentValuesFiles supplies local YAML files without a Git commit.
+	ComponentValuesFiles map[string]string
 	// ServiceDependsOn are the services a service of the profile is
 	// installed after, by service name: spec.values.services.<name>.dependsOn
 	// of the PlatformMesh resource.
@@ -274,6 +275,7 @@ func NewQuickstartCommand(streams genericiooptions.IOStreams) *cobra.Command {
 	cmd.Flags().BoolVar(&o.RegistrationAllowed, "registration-allowed", o.RegistrationAllowed, "With --idp=keycloak: let users sign up in the portal.")
 	cmd.Flags().BoolVar(&o.AllowUnverifiedEmails, "allow-unverified-emails", o.AllowUnverifiedEmails, "With --idp=keycloak: let users log in without a verified email; the installation has no SMTP server to verify one with.")
 	cmd.Flags().BoolVar(&o.SetDefaultPassword, "set-default-password", o.SetDefaultPassword, "With --idp=keycloak: give the users of a new organization the temporary password \"password\"; the installation has no SMTP server to send invitations with.")
+	cmd.Flags().StringToStringVar(&o.ComponentValuesFiles, "component-values", o.ComponentValuesFiles, "Initial component values file, e.g. openfga=./openfga.yaml. Seeds the component's values-override ConfigMap; repeat for other components.")
 	cmd.Flags().DurationVar(&o.Timeout, "timeout", o.Timeout, "Time to wait for the installation to become ready.")
 	cmd.Flags().DurationVar(&o.StallTimeout, "stall-timeout", o.StallTimeout, "Give up when a HelmRelease has been failing for this long; 0 waits for --timeout.")
 

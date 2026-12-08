@@ -32,7 +32,8 @@ spec:
   ignoreDifferences:
 {{ toYaml $config.ignoreDifferences | nindent 4 }}
   {{- end }}
-  source:
+  sources:
+  -
     {{- if $config.helmRepo }}
     {{- if $config.repoURL }}
     repoURL: {{ $config.repoURL }}
@@ -46,14 +47,24 @@ spec:
     {{- else }}
     targetRevision: "*"
     {{- end }}
-    {{- if or $config.values $config.skipCrds }}
+    {{- if or $config.values $config.skipCrds $config.valueFiles $config.valuesSources }}
     helm:
       {{- if $config.skipCrds }}
       skipCrds: true
       {{- end }}
+      {{- if $config.valueFiles }}
+      valueFiles:
+{{ toYaml $config.valueFiles | nindent 8 }}
+      ignoreMissingValueFiles: {{ $config.ignoreMissingValueFiles | default false }}
+      {{- end }}
       {{- if $config.values }}
+      {{- if or $config.valuesSources $config.valueFiles }}
+      valuesObject:
+{{ toYaml $config.values | nindent 8 }}
+      {{- else }}
       values: |
 {{ toYaml $config.values | nindent 8 }}
+      {{- end }}
       {{- end }}
     {{- end }}
     {{- else if $config.gitRepo }}
@@ -65,6 +76,21 @@ spec:
     {{- end }}
     path: {{ $config.path | default $service }}
     targetRevision: {{ $config.version | default "HEAD" }}
+    {{- if or $config.valueFiles $config.valuesSources }}
+    helm:
+      {{- if $config.skipCrds }}
+      skipCrds: true
+      {{- end }}
+      {{- if $config.valueFiles }}
+      valueFiles:
+{{ toYaml $config.valueFiles | nindent 8 }}
+      ignoreMissingValueFiles: {{ $config.ignoreMissingValueFiles | default false }}
+      {{- end }}
+      {{- if $config.values }}
+      valuesObject:
+{{ toYaml $config.values | nindent 8 }}
+      {{- end }}
+    {{- end }}
     {{- else }}
     {{- if $config.repoURL }}
     repoURL: {{ $config.repoURL }}
@@ -79,17 +105,30 @@ spec:
     # Placeholder - will be set by ResourceSubroutine based on OCM Resource status
     targetRevision: "PLACEHOLDER_TO_BE_SET_BY_RESOURCE_SUBROUTINE"
     {{- end }}
-    {{- if or $config.values $config.skipCrds }}
+    {{- if or $config.values $config.skipCrds $config.valueFiles $config.valuesSources }}
     helm:
       {{- if $config.skipCrds }}
       skipCrds: true
       {{- end }}
+      {{- if $config.valueFiles }}
+      valueFiles:
+{{ toYaml $config.valueFiles | nindent 8 }}
+      ignoreMissingValueFiles: {{ $config.ignoreMissingValueFiles | default false }}
+      {{- end }}
       {{- if $config.values }}
+      {{- if or $config.valuesSources $config.valueFiles }}
+      valuesObject:
+{{ toYaml $config.values | nindent 8 }}
+      {{- else }}
       values: |
 {{ toYaml $config.values | nindent 8 }}
       {{- end }}
+      {{- end }}
     {{- end }}
     {{- end }}
+  {{- if $config.valuesSources }}
+{{ toYaml $config.valuesSources | nindent 2 }}
+  {{- end }}
   destination:
     # Use destinationServer from profile (infra.destinationServer or components.destinationServer)
     server: {{ $.destinationServer | default "https://kubernetes.default.svc" }}

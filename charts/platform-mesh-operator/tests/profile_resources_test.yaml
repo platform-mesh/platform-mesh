@@ -6,41 +6,32 @@ set:
   gateway.baseDomain: portal.localhost
   gateway.clusterIP: 10.96.188.4
 tests:
-  - it: reduces Kind backend requests without disabling frontend components
+  - it: keeps ordinary kind chart payloads outside the profile
     set:
       ocm.profile: kind
     asserts:
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?m)^    infra:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        kcp:\n(?: {10,}.*\n)*?          cacheServer:\n            replicas: 1\n            resources:\n              requests:\n                cpu: 50m\n                memory: 256Mi$'
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?m)^    infra:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        kcp:\n(?: {10,}.*\n)*?          proxy:\n            replicas: 1$'
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?m)^    infra:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        kcp:\n(?: {10,}.*\n)*?          rootShard:\n(?: {12,}.*\n)*?            resources:\n              requests:\n                cpu: 100m\n                memory: 512Mi\n              limits:\n                memory: 2Gi$'
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?m)^    infra:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        keycloak:\n          operator:\n(?: {12,}.*\n)*?            resources:\n              requests:\n                memory: 1Gi\n              limits:\n                memory: 2Gi$'
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?m)^    infra:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        kcp:\n(?: {10,}.*\n)*?          etcd:\n            resources:\n              requests:\n                memory: 128Mi\n            backup:\n              resources:\n                requests:\n                  memory: 64Mi$'
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?m)^    pm-keycloak-operator:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        deployment:\n          resources:\n            requests:\n              cpu: 50m\n              memory: 64Mi$'
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?m)^    pm-openfga-operator:\n(?: {6,}.*\n)*?      values:\n(?: {8,}.*\n)*?        deployment:\n          resources:\n            requests:\n              cpu: 50m\n              memory: 64Mi$'
       - notMatchRegex:
           path: data["profile.yaml"]
-          pattern: '(?m)^    portal:\n(?:      .*\n)*      enabled: false$'
+          pattern: 'deploymentTechnology:|syncWave:|suspend:|imageResources:'
       - notMatchRegex:
           path: data["profile.yaml"]
-          pattern: '(?m)^    kubernetes-graphql-gateway:\n(?:      .*\n)*      enabled: false$'
+          pattern: 'resources:|hostAliases:|checkQueryCache:|telemetry:|replicaCount:'
+      - notMatchRegex:
+          path: data["profile.yaml"]
+          pattern: 'roles:|admin:|secretRef:|username:'
+      - matchRegex:
+          path: data["profile.yaml"]
+          pattern: 'cnpg:\s+enabled: true'
+      - matchRegex:
+          path: data["profile.yaml"]
+          pattern: 'keycloak:\s+operator:\s+enabled: true'
   - it: retains production resource defaults and the multi-shard topology
     set:
       ocm.profile: production
     asserts:
+      - notMatchRegex:
+          path: data["profile.yaml"]
+          pattern: '(?m)^    openfga:\n(?: {6,}.*\n)*?      values:'
       - notMatchRegex:
           path: data["profile.yaml"]
           pattern: 'resources:|cacheServer:|(?m)^              proxy:'

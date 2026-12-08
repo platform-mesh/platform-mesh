@@ -24,7 +24,6 @@ import (
 	"github.com/Masterminds/semver/v3"
 	"github.com/stretchr/testify/require"
 
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/cli-runtime/pkg/genericiooptions"
 	"sigs.k8s.io/yaml"
@@ -109,20 +108,16 @@ func TestValidate(t *testing.T) {
 	require.ErrorContains(t, o.Validate(), "--phase")
 }
 
-// The profile the migrations edit is the one the operator chart ships: the
-// edit changes what it is asked to and nothing else.
-func TestSetYAMLOnTheKindProfile(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "charts", "platform-mesh-operator", "files", "kind-profile.yaml"))
+// Component values remain ordinary YAML; edits change only the selected fields.
+func TestSetYAMLOnSharedComponentValues(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "charts", "platform-mesh-operator", "files", "values", "common", "openfga.yaml"))
 	require.NoError(t, err)
-	var cm corev1.ConfigMap
-	require.NoError(t, yaml.Unmarshal(data, &cm))
-	profile := cm.Data[profileKey]
-	require.NotEmpty(t, profile)
+	profile := string(data)
 
 	edited, err := setYAML(profile, map[string]any{
-		openfgaPath + ".replicaCount":        0,
-		openfgaPath + ".autoscaling.enabled": false,
-		openfgaPath + ".brand.new.key":       "value",
+		"replicaCount":        0,
+		"autoscaling.enabled": false,
+		"brand.new.key":       "value",
 	})
 	require.NoError(t, err)
 
@@ -130,18 +125,17 @@ func TestSetYAMLOnTheKindProfile(t *testing.T) {
 	require.NoError(t, yaml.Unmarshal([]byte(profile), &before))
 	require.NoError(t, yaml.Unmarshal([]byte(edited), &after))
 
-	values := []string{"components", "services", "openfga", "values"}
-	replicas, found, err := unstructured.NestedFieldNoCopy(after, append(values, "replicaCount")...)
+	replicas, found, err := unstructured.NestedFieldNoCopy(after, "replicaCount")
 	require.NoError(t, err)
 	require.True(t, found)
 	require.EqualValues(t, 0, replicas)
-	created, _, _ := unstructured.NestedString(after, append(values, "brand", "new", "key")...)
+	created, _, _ := unstructured.NestedString(after, "brand", "new", "key")
 	require.Equal(t, "value", created)
 
 	// Put back what was changed: the rest has to be what it was.
-	original, _, _ := unstructured.NestedFieldNoCopy(before, append(values, "replicaCount")...)
-	require.NoError(t, unstructured.SetNestedField(after, original, append(values, "replicaCount")...))
-	unstructured.RemoveNestedField(after, append(values, "brand")...)
+	original, _, _ := unstructured.NestedFieldNoCopy(before, "replicaCount")
+	require.NoError(t, unstructured.SetNestedField(after, original, "replicaCount"))
+	unstructured.RemoveNestedField(after, "brand")
 	require.Equal(t, before, after)
 }
 

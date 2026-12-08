@@ -237,7 +237,20 @@ func (o *Options) install(ctx context.Context, helm *helmClient, src *source) er
 			return err
 		}
 	}
-	values, err := o.withIDP(ctx, helm, src, o.operatorValues(src, gatewayClusterIP))
+	values := o.operatorValues(src, gatewayClusterIP)
+	manifest, err := helm.render(ctx, operatorChart, src.operator, src.chartVersion, values)
+	if err != nil {
+		return err
+	}
+	componentMaps, err := componentMapsOf(manifest)
+	if err != nil {
+		return err
+	}
+	values, err = withComponentValues(values, componentMaps)
+	if err != nil {
+		return err
+	}
+	values, err = o.withIDP(ctx, helm, src, values)
 	if err != nil {
 		return err
 	}
@@ -251,6 +264,10 @@ func (o *Options) install(ctx context.Context, helm *helmClient, src *source) er
 		if err != nil {
 			return err
 		}
+	}
+
+	if err := createComponentValues(ctx, kube, values.ComponentValues); err != nil {
+		return err
 	}
 
 	err = o.step("Installing Platform Mesh operator", func() error {

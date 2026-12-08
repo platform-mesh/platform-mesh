@@ -1,0 +1,34 @@
+{{- if and .Values.ocm.enabled .Release.IsInstall }}
+{{- $components := dict }}
+{{- range $directory := list "common" .Values.ocm.profile }}
+{{- range $path, $_ := $.Files.Glob (printf "files/values/%s/*.yaml" $directory) }}
+{{- $component := trimSuffix ".yaml" (base $path) }}
+{{- $values := mergeOverwrite (index $components $component | default dict) (fromYaml (tpl ($.Files.Get $path) $) | default dict) }}
+{{- $_ := set $components $component $values }}
+{{- end }}
+{{- end }}
+{{- range $component, $values := $components }}
+{{- $name := printf "%s-values-override" $component }}
+{{- if not (lookup "v1" "ConfigMap" $.Release.Namespace $name) }}
+{{- if eq $component "pm-keycloak-operator" }}
+{{- $_ := set $values.idp "allowUnverifiedEmails" $.Values.idp.allowUnverifiedEmails }}
+{{- $_ := set $values.idp "setDefaultPassword" $.Values.idp.setDefaultPassword }}
+{{- end }}
+{{- if $values }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    reconcile.fluxcd.io/watch: Enabled
+  annotations:
+    helm.sh/resource-policy: keep
+data:
+  values.yaml: |
+    {{- toYaml $values | nindent 4 }}
+---
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

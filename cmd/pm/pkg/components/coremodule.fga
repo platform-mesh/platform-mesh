@@ -65,4 +65,3 @@ type core_kcp_io_logicalcluster
 
     define get: member
     define watch: member
-

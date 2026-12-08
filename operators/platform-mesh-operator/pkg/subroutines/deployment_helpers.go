@@ -468,23 +468,58 @@ func templateFuncMap() template.FuncMap {
 }
 
 // preserveExistingArgoSourceFields checks if an existing ArgoCD Application has repoURL/targetRevision
-// values set by ResourceSubroutine and removes those fields from the new object to preserve them.
-// This prevents DeploymentSubroutine from overwriting values managed by ResourceSubroutine.
+// values set by ResourceSubroutine. It preserves native local helm.values and
+// replays coordinates into atomic multi-source lists before applying them.
 func (r *DeploymentSubroutine) preserveExistingArgoSourceFields(
 	ctx context.Context,
 	objMap map[string]any,
 	name, namespace string,
 	log *logger.Logger,
-) {
+) error {
 	existingApp := &unstructured.Unstructured{}
 	existingApp.SetGroupVersionKind(argoApplicationGVK)
+	_, multi := objMap["spec"].(map[string]any)["sources"]
 
 	if err := r.clientInfra.Get(ctx, ctrlruntimeclient.ObjectKey{Name: name, Namespace: namespace}, existingApp); err != nil {
 		if !apierrors.IsNotFound(err) {
+			if multi {
+				return errors.Wrap(err, "Failed to read ArgoCD Application %s/%s for source preservation", namespace, name)
+			}
 			log.Warn().Err(err).Str("app", name).Msg("Failed to get existing ArgoCD Application, skipping field preservation")
 		}
-		// Application doesn't exist yet (or transient error) — nothing to preserve
-		return
+		return nil
+	}
+
+	if multi {
+		desiredSource, err := ArgoChartSource(objMap)
+		if err != nil {
+			return err
+		}
+		existingSource, err := ArgoChartSource(existingApp.Object)
+		if err != nil {
+			return err
+		}
+		for _, field := range []string{"repoURL", "targetRevision"} {
+			if value, ok := existingSource[field].(string); ok && value != "" && value != argoPlaceholderRepoURL {
+				desiredSource[field] = value
+			}
+		}
+		if existingHelm, ok := existingSource["helm"].(map[string]any); ok {
+			// Legacy single-source helm.values holds the old profile, not a local edit.
+			_, hadSources := existingApp.Object["spec"].(map[string]any)["sources"]
+			_, hadValuesObject := existingHelm["valuesObject"]
+			if local, ok := existingHelm["values"].(string); ok && (hadSources || hadValuesObject) {
+				helm, ok := desiredSource["helm"].(map[string]any)
+				if !ok {
+					helm = map[string]any{}
+					desiredSource["helm"] = helm
+				}
+				helm["values"] = local
+			}
+		}
+		// sources is an atomic list: reject stale applies rather than overwrite a concurrent edit.
+		(&unstructured.Unstructured{Object: objMap}).SetResourceVersion(existingApp.GetResourceVersion())
+		return nil
 	}
 
 	// Application exists - check if repoURL and targetRevision are already set (not placeholders)
@@ -534,6 +569,7 @@ func (r *DeploymentSubroutine) preserveExistingArgoSourceFields(
 			}
 		}
 	}
+	return nil
 }
 
 // deploymentTechFileFilter returns a function that skips template files not matching the active deployment technology.
@@ -565,8 +601,12 @@ func (r *DeploymentSubroutine) infraManifestPostProcess(ctx context.Context, log
 			// and is a no-op for new Applications (leaving the placeholder in the patch so ArgoCD
 			// creates the Application object — ArgoCD accepts placeholder repoURLs and shows them
 			// as degraded until ResourceSubroutine sets the real values).
-			r.preserveExistingArgoSourceFields(ctx, obj.Object, obj.GetName(), obj.GetNamespace(), log)
-			r.mergeImageVersionsIntoHelmValues(obj.Object, obj.GetName(), obj.GetNamespace(), log)
+			if err := r.preserveExistingArgoSourceFields(ctx, obj.Object, obj.GetName(), obj.GetNamespace(), log); err != nil {
+				return err
+			}
+			if err := r.mergeImageVersionsIntoHelmValues(obj.Object, obj.GetName(), obj.GetNamespace(), log); err != nil {
+				return err
+			}
 		}
 		if obj.GetKind() == "HelmRelease" && obj.GetAPIVersion() == "helm.toolkit.fluxcd.io/v2" {
 			rendered[helmReleaseKey(obj.GetNamespace(), obj.GetName())] = struct{}{}

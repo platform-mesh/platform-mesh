@@ -1,0 +1,16 @@
+hostAliases:
+  enabled: true
+  entries:
+  - ip: '{{ .Values.gateway.clusterIP }}'
+    hostnames:
+    - '{{ .Values.gateway.baseDomain }}'
+    - 'kcp.api.{{ .Values.gateway.baseDomain }}'
+    - 'root.kcp.{{ .Values.gateway.baseDomain }}'
+
+
+# Each of the chart's five Deployments requests this.
+deployment:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi

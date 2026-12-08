@@ -2,6 +2,7 @@ suite: declarative installation
 templates:
   - installation.yaml
   - installation-profile.yaml
+  - component-values.yaml
   - installation-signing-certificate.yaml
   - certificates-selfsigned.yaml
 tests:
@@ -283,9 +284,6 @@ tests:
       - equal:
           path: metadata.annotations["helm.sh/resource-policy"]
           value: keep
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?s)openfga:.*?telemetry:\s+trace:\s+enabled: false'
       - notMatchRegex:
           path: data["profile.yaml"]
           pattern: 'webhookCaSecret:'
@@ -301,8 +299,11 @@ tests:
       - notMatchRegex:
           path: data["profile.yaml"]
           pattern: '__GATEWAY_CLASS_NAME__'
-  - it: disables OpenFGA tracing in the kind profile
-    template: installation-profile.yaml
+  - it: disables OpenFGA tracing in the kind values map
+    template: component-values.yaml
+    documentSelector:
+      path: metadata.name
+      value: openfga-values-override
     set:
       ocm:
         enabled: true
@@ -315,17 +316,8 @@ tests:
           path: metadata.annotations["helm.sh/resource-policy"]
           value: keep
       - matchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?s)openfga:.*?telemetry:\s+trace:\s+enabled: false'
-      - notMatchRegex:
-          path: data["profile.yaml"]
-          pattern: 'cat /domain-ca/tls\.crt'
-      - notMatchRegex:
-          path: data["profile.yaml"]
-          pattern: '__GATEWAY_SERVICE_CLUSTER_IP__'
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: 'ip: "?10\.96\.188\.4"?'
+          path: data["values.yaml"]
+          pattern: 'telemetry:\s+trace:\s+enabled: false'
   - it: fails when ocm.profile has no bundled profile file
     template: installation-profile.yaml
     set:
@@ -396,8 +388,11 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
-  - it: renders the gateway ClusterIP into the kind profile host aliases
-    template: installation-profile.yaml
+  - it: resolves kind host aliases from the installation gateway
+    template: component-values.yaml
+    documentSelector:
+      path: metadata.name
+      value: account-operator-values-override
     set:
       ocm:
         enabled: true
@@ -407,14 +402,11 @@ tests:
         clusterIP: 10.96.188.4
     asserts:
       - matchRegex:
-          path: data["profile.yaml"]
-          pattern: 'ip: "10\.96\.188\.4"'
+          path: data["values.yaml"]
+          pattern: 'hostAliases:\s+enabled: true\s+entries:\s+- hostnames:\s+- platform\.example\.com\s+- kcp\.api\.platform\.example\.com\s+- root\.kcp\.platform\.example\.com\s+ip: 10\.96\.188\.4'
       - notMatchRegex:
-          path: data["profile.yaml"]
-          pattern: '__GATEWAY_SERVICE_CLUSTER_IP__'
-      - notMatchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?i)traefik(ClusterIP|CRDs)?:'
+          path: data["values.yaml"]
+          pattern: '__GATEWAY_SERVICE_CLUSTER_IP__|\{\{'
   - it: requires the gateway ClusterIP for the kind profile
     template: installation.yaml
     set:
@@ -443,7 +435,7 @@ tests:
           path: data["profile.yaml"]
           pattern: 'allowUnverifiedEmails:'
         template: installation-profile.yaml
-  - it: allows unverified emails on request for kind
+  - it: requests unverified emails without embedding kind chart values in the profile
     set:
       ocm:
         enabled: true
@@ -460,13 +452,9 @@ tests:
             name: feature-disable-email-verification
         template: installation.yaml
         documentIndex: 3
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: 'allowUnverifiedEmails: true'
-        template: installation-profile.yaml
       - notMatchRegex:
           path: data["profile.yaml"]
-          pattern: 'allowUnverifiedEmails: false'
+          pattern: 'allowUnverifiedEmails:'
         template: installation-profile.yaml
   - it: sends invitations by default
     template: installation-profile.yaml
@@ -479,7 +467,7 @@ tests:
       - notMatchRegex:
           path: data["profile.yaml"]
           pattern: 'setDefaultPassword:'
-  - it: sets a default password on request for kind
+  - it: keeps kind default-password chart values outside the profile
     template: installation-profile.yaml
     set:
       ocm:
@@ -491,12 +479,9 @@ tests:
       idp:
         setDefaultPassword: true
     asserts:
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: 'setDefaultPassword: true'
       - notMatchRegex:
           path: data["profile.yaml"]
-          pattern: 'setDefaultPassword: false'
+          pattern: 'setDefaultPassword:'
   - it: keeps IDP replacements out of the production profile
     set:
       ocm:

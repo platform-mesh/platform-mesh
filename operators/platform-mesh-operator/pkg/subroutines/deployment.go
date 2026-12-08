@@ -987,36 +987,22 @@ func renderTemplatesInValue(v any, templateData map[string]any) (any, error) {
 	}
 }
 
-// mergeImageVersionsIntoHelmValues reads the ImageVersionStore for the given Application and
-// merges any Resource-managed image versions into the object's spec.source.helm.values YAML string.
-func (r *DeploymentSubroutine) mergeImageVersionsIntoHelmValues(obj map[string]any, appName, namespace string, log *logger.Logger) {
+// mergeImageVersionsIntoHelmValues replays OCM image pins into the chart source.
+func (r *DeploymentSubroutine) mergeImageVersionsIntoHelmValues(obj map[string]any, appName, namespace string, log *logger.Logger) error {
 	if r.imageVersionStore == nil {
-		return
+		return nil
 	}
 	versions := r.imageVersionStore.Get(namespace, appName)
 	if len(versions) == 0 {
-		return
+		return nil
 	}
-
-	spec, _ := obj["spec"].(map[string]any)
-	source, _ := spec["source"].(map[string]any)
-	helm, _ := source["helm"].(map[string]any)
-	if helm == nil {
-		helm = map[string]any{}
-		source["helm"] = helm
+	if err := SetArgoImageValues(obj, versions); err != nil {
+		return errors.Wrap(err, "Failed to merge image versions into Argo Application %s", appName)
 	}
-	valuesStr, _ := helm["values"].(string)
-
-	updatedYAML, err := SetHelmValues(valuesStr, versions)
-	if err != nil {
-		log.Warn().Err(err).Str("application", appName).Msg("Failed to merge image versions into helm values")
-		return
-	}
-
 	for _, iv := range versions {
 		log.Debug().Str("application", appName).Str("path", iv.Path).Str("version", iv.Version).Msg("Merged Resource image version into helm values")
 	}
-	helm["values"] = updatedYAML
+	return nil
 }
 
 // mergeImageVersionsIntoHelmReleaseValues reads the ImageVersionStore for the given HelmRelease and

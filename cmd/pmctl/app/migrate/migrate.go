@@ -60,9 +60,10 @@ something left to check or clean up on the new version.
 A migration can stop a service of Platform Mesh until the upgrade is done:
 plan a maintenance window. --dry-run lists what would run.
 
-migrate changes the installation profile (ConfigMap platform-mesh-profile) in
-the cluster. If the profile is managed from somewhere else, for example a
-GitOps repository, make the same changes there or they are reverted.`
+migrate changes the installation profile (ConfigMap platform-mesh-profile) or
+the component values ConfigMap when the profile uses Flux values references.
+If these resources are managed from a GitOps repository, make the same changes
+there or they are reverted.`
 
 var example = `  # List the migrations the installed version needs
   pmctl migrate --dry-run

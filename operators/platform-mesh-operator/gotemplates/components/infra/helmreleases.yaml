@@ -72,8 +72,15 @@ spec:
   upgrade:
     remediation:
       retries: {{ $config.upgrade.remediation.retries | default 3 }}
+  valuesFrom:
+    - kind: ConfigMap
+      name: {{ $service }}-values-override
+      valuesKey: values.yaml
+      optional: true
+  {{- if $config.values }}
   values:
 {{ toYaml $config.values | nindent 4 }}
+  {{- end }}
 ---
 {{ end -}}
 {{ end -}}

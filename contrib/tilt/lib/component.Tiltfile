@@ -39,7 +39,7 @@
 #              that are deployed along and turns into resource_deps on their
 #              ready resources. No component names a foreign resource.
 
-load("./helpers.py", "TILT_DIR", "chart", "profile_values_file", "remote_chart", "select_objects", "service", "write_values")
+load("./helpers.py", "TILT_DIR", "chart", "component_values_file", "remote_chart", "select_objects", "service", "write_values")
 load("./settings.Tiltfile", "CONTEXT", "GO_DEPS", "KUBECTL", "NAMESPACE", "TEMPLATE_VARS", "third_party_version")
 
 
@@ -100,7 +100,7 @@ def gate(name, cmds, resource_deps, label):
 def go_service(path, workloads=[], overrides={}, deps=GO_DEPS, exclude=None):
     """A Go component of this repository: compiled on the host, hot-reloaded
     into the thin runtime image and deployed from charts/<name> with its
-    kind-profile values.
+    component values.
 
     path:      module directory relative to the repo root
     workloads: Tilt's names for the chart's workloads if not [<name>]
@@ -127,7 +127,7 @@ def go_service(path, workloads=[], overrides={}, deps=GO_DEPS, exclude=None):
 
 
 def chart_service(workloads=[], overrides={}):
-    """charts/<name> with its kind-profile values, running the released image (UIs)."""
+    """charts/<name> with its component values, running the released image (UIs)."""
 
     def run(c, ctx):
         service(
@@ -162,11 +162,11 @@ def chart_objects(values={}):
     return run
 
 
-def remote_chart_service(repo, profile_values=False):
+def remote_chart_service(repo, component_values=False):
     """A third-party chart at the version third_party/<name> pins.
 
     repo:           oci:// or https:// chart repository
-    profile_values: render with the kind-profile values of <name>
+    component_values: render with the component values of <name>
     """
 
     def run(c, ctx):
@@ -175,7 +175,7 @@ def remote_chart_service(repo, profile_values=False):
             repo,
             third_party_version(c.name, "chart"),
             NAMESPACE,
-            values=[profile_values_file(c.name, TEMPLATE_VARS, inject_runtime_values=False)] if profile_values else [],
+            values=[component_values_file(c.name, TEMPLATE_VARS, ctx.deps, inject_runtime_values=False)] if component_values else [],
         )
         k8s_yaml(blob)
         k8s_resource(c.name, objects=select_objects(blob, lambda o: True), resource_deps=ctx.deps, labels=[c.label])

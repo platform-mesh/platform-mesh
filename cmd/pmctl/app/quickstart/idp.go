@@ -234,17 +234,35 @@ func portalEnvOf(manifest string) ([]envVarValues, error) {
 	if err := yaml.Unmarshal([]byte(cm.Data[profileKey]), &profile); err != nil {
 		return nil, fmt.Errorf("reading the profile of the %s chart: %w", operatorChart, err)
 	}
-	portal, ok := profile.Components.Services["portal"]
-	if !ok {
-		return nil, fmt.Errorf("the profile of the %s chart has no portal service", operatorChart)
+	return profile.Components.Services["portal"].Values.ExtraEnvVars, nil
+}
+
+func (o *Options) withKeycloakComponentValues(values operatorValues) (operatorValues, error) {
+	if values.ComponentValues == nil {
+		return values, nil
 	}
-	return portal.Values.ExtraEnvVars, nil
+	var patch keycloakComponentValues
+	if o.AllowUnverifiedEmails || slices.Contains(o.keycloakFlags, "allow-unverified-emails") {
+		patch.IDP.AllowUnverifiedEmails = &o.AllowUnverifiedEmails
+	}
+	if o.SetDefaultPassword || slices.Contains(o.keycloakFlags, "set-default-password") {
+		patch.IDP.SetDefaultPassword = &o.SetDefaultPassword
+	}
+	if patch.IDP.AllowUnverifiedEmails == nil && patch.IDP.SetDefaultPassword == nil {
+		return values, nil
+	}
+	overrides, err := helmValues(patch)
+	if err != nil {
+		return values, err
+	}
+	values.ComponentValues["pm-keycloak-operator"] = mergeValues(values.ComponentValues["pm-keycloak-operator"], overrides)
+	return values, nil
 }
 
 // withIDP adds what o.IDP needs to the operator chart's values.
 func (o *Options) withIDP(ctx context.Context, helm *helmClient, src *source, values operatorValues) (operatorValues, error) {
 	if o.IDP != IDPDex {
-		return values, nil
+		return o.withKeycloakComponentValues(values)
 	}
 	manifest, err := helm.render(ctx, operatorChart, src.operator, src.chartVersion, values)
 	if err != nil {
@@ -264,6 +282,26 @@ func (o *Options) withIDP(ctx context.Context, helm *helmClient, src *source, va
 		}
 		for _, name := range keycloakServices {
 			values.Services[name] = enabledValues{Enabled: false}
+		}
+	}
+	if values.ComponentValues != nil {
+		for name, service := range values.PlatformMesh.Values.Services {
+			if service.Values == nil {
+				continue
+			}
+			component, err := helmValues(service.Values)
+			if err != nil {
+				return values, err
+			}
+			values.ComponentValues[name] = mergeValues(values.ComponentValues[name], component)
+			service.Values = nil
+			// This input also controls operator credential provisioning and feature validation.
+			if name == "infra" {
+				service.Values = infraCredentialIntegrationValues{
+					Keycloak: infraKeycloakValues{Operator: enabledValues{Enabled: false}},
+				}
+			}
+			values.PlatformMesh.Values.Services[name] = service
 		}
 	}
 	// Keep the legacy spec.values flags for older charts without services.

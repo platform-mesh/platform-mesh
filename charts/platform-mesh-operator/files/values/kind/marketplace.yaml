@@ -1,0 +1,8 @@
+hostAliases:
+  enabled: true
+  entries:
+  - ip: '{{ .Values.gateway.clusterIP }}'
+    hostnames:
+    - '{{ .Values.gateway.baseDomain }}'
+    - 'kcp.api.{{ .Values.gateway.baseDomain }}'
+    - 'root.kcp.{{ .Values.gateway.baseDomain }}'
