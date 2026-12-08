@@ -150,14 +150,12 @@ func newWorkspaceInitializerTerminateSubroutine(t *testing.T, objs ...ctrlruntim
 
 func TestInitializerPublishesStoreBeforeAccountReady(t *testing.T) {
 	ctx := context.Background()
-	creator := "creator"
-	acc := &pmcorev1alpha1.Account{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: pmcorev1alpha1.AccountSpec{Creator: &creator}}
 	ai := &pmcorev1alpha1.AccountInfo{ObjectMeta: metav1.ObjectMeta{Name: "account"}}
 	ai.Spec.Account.Name = "acme"
 	ai.Spec.Account.OriginClusterId = "orgs"
 	store := orgStore("acme")
 	store.Status.StoreID = "org-store"
-	orgs := newOrgResourceFakeClient(t, acc, store)
+	orgs := newOrgResourceFakeClient(t, store)
 	target := newOrgResourceFakeClient(t, ai)
 	mgr := mocks.NewMockManager(t)
 	cluster := mocks.NewMockCluster(t)
@@ -165,11 +163,13 @@ func TestInitializerPublishesStoreBeforeAccountReady(t *testing.T) {
 	cluster.EXPECT().GetClient().Return(target)
 	getter := mocks.NewMockKCPClientGetter(t)
 	getter.EXPECT().NewClientForLogicalCluster(ctx, config.OrgsClusterPath).Return(orgs, nil)
-	sub := &workspaceInitializer{mgr: mgr, kcpClientGetter: getter, cfg: config.Config{CreatorTuplesDisabled: true}, creatorRelation: "owner", objectType: "core_platform-mesh_io_account"}
+	sub := &workspaceInitializer{mgr: mgr, kcpClientGetter: getter}
 	for range 2 {
 		_, err := sub.Initialize(ctx, logicalClusterForOrg("acme"))
 		require.NoError(t, err)
 	}
 	require.NoError(t, target.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "account"}, ai))
 	require.Equal(t, "org-store", ai.Spec.FGA.Store.Id)
+	require.NoError(t, orgs.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(store), store))
+	require.Empty(t, store.Spec.Tuples)
 }

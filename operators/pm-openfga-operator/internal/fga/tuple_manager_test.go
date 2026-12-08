@@ -214,44 +214,19 @@ func TestIsTupleOfAccountFilter_returnsFalseForAllTuplesWhenGeneratedClusterIdEm
 
 func TestIsTupleOfAccountFilter_deleteRemovesGeneratedTuples(t *testing.T) {
 	// Use distinct GeneratedClusterIds so the filter matches only one account's tuples
-	acc, ai := testAccountAndInfo("test-account", "1mj722nrt4jo3ggn")
-	var creator string
-	if acc.Spec.Creator != nil {
-		creator = *acc.Spec.Creator
-	}
-	accountTuples, err := InitialTuplesForAccount(InitialTuplesForAccountInput{
-		BaseTuplesInput: BaseTuplesInput{
-			Creator:                creator,
-			AccountOriginClusterID: ai.Spec.Account.OriginClusterId,
-			AccountName:            ai.Spec.Account.Name,
-			CreatorRelation:        "creator",
+	_, ai := testAccountAndInfo("test-account", "1mj722nrt4jo3ggn")
+	_, other := testAccountAndInfo("other-account", "1yrj2fwqtxcxbm1v")
+	initial := func(info pmcorev1alpha1.AccountInfo) []pmopenfgav1alpha1.Tuple {
+		return InitialTuplesForAccount(InitialTuplesForAccountInput{
+			AccountOriginClusterID: info.Spec.Account.OriginClusterId,
+			AccountName:            info.Spec.Account.Name,
 			ObjectType:             "account",
-		},
-		ParentOriginClusterID: ai.Spec.ParentAccount.OriginClusterId,
-		ParentName:            ai.Spec.ParentAccount.Name,
-		ParentRelation:        "parent",
-	})
-	require.NoError(t, err)
-
-	// Tuples for a second account (should NOT be deleted when we delete test-account's tuples)
-	acc2, ai2 := testAccountAndInfo("other-account", "1yrj2fwqtxcxbm1v")
-	var creator2 string
-	if acc2.Spec.Creator != nil {
-		creator2 = *acc2.Spec.Creator
+			ParentOriginClusterID:  info.Spec.ParentAccount.OriginClusterId,
+			ParentName:             info.Spec.ParentAccount.Name,
+			ParentRelation:         "parent",
+		})
 	}
-	otherTuples, err := InitialTuplesForAccount(InitialTuplesForAccountInput{
-		BaseTuplesInput: BaseTuplesInput{
-			Creator:                creator2,
-			AccountOriginClusterID: ai2.Spec.Account.OriginClusterId,
-			AccountName:            ai2.Spec.Account.Name,
-			CreatorRelation:        "creator",
-			ObjectType:             "account",
-		},
-		ParentOriginClusterID: ai2.Spec.ParentAccount.OriginClusterId,
-		ParentName:            ai2.Spec.ParentAccount.Name,
-		ParentRelation:        "parent",
-	})
-	require.NoError(t, err)
+	accountTuples, otherTuples := initial(ai), initial(other)
 
 	// allTuples: database managed by mocks (Write appends/deletes, Read returns current state)
 	allTuples := make([]pmopenfgav1alpha1.Tuple, 0)
@@ -284,7 +259,7 @@ func TestIsTupleOfAccountFilter_deleteRemovesGeneratedTuples(t *testing.T) {
 
 	// 1. Apply: populate store with account + other tuples
 	tuplesToApply := append(accountTuples, otherTuples...)
-	err = mgr.Apply(context.Background(), tuplesToApply)
+	err := mgr.Apply(context.Background(), tuplesToApply)
 	require.NoError(t, err)
 	require.Len(t, allTuples, len(tuplesToApply), "database should contain all applied tuples")
 

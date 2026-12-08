@@ -24,14 +24,7 @@ _WORKLOADS = [
 
 
 def _deploy(c, ctx):
-    overrides = {}
-    if ctx.selected("authz-controller"):
-        # authZ PoC: the creator's access comes from its labelled ClusterRoleBinding, so
-        # that deleting the assignment revokes it. Both the account reconciler and
-        # the org initializer write creator tuples.
-        args = ["--creator-tuples-disabled"]
-        overrides = {"operator": {"extraArgs": args}, "initializer": {"extraArgs": args}}
-    return go_service(path="operators/pm-openfga-operator", workloads=_WORKLOADS, overrides=overrides)(c, ctx)
+    return go_service(path="operators/pm-openfga-operator", workloads=_WORKLOADS)(c, ctx)
 
 
 COMPONENT = component(

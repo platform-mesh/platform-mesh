@@ -31,108 +31,24 @@ const (
 	parentAccountName  = "default"
 	generatedClusterID = "1mj722nrt4jo3ggn"
 	originClusterID    = "14uc34987epvgggc"
-	creator            = "new@example.com"
-	creatorRelation    = "owner"
 	parentRelation     = "parent"
 	objectType         = "core_platform-mesh_io_account"
 )
 
 func TestInitialTuplesForAccount(t *testing.T) {
 	in := InitialTuplesForAccountInput{
-		BaseTuplesInput: BaseTuplesInput{
-			Creator:                creator,
-			AccountOriginClusterID: originClusterID,
-			AccountName:            accountName,
-			CreatorRelation:        creatorRelation,
-			ObjectType:             objectType,
-		},
-		ParentOriginClusterID: originClusterID,
-		ParentName:            parentAccountName,
-		ParentRelation:        parentRelation,
+		AccountOriginClusterID: originClusterID,
+		AccountName:            accountName,
+		ObjectType:             objectType,
+		ParentOriginClusterID:  originClusterID,
+		ParentName:             parentAccountName,
+		ParentRelation:         parentRelation,
 	}
-	tuples, err := InitialTuplesForAccount(in)
-	require.NoError(t, err)
-	require.Len(t, tuples, 3)
-
-	// Tuple 1: creator gets assignee on owner role
-	assert.Equal(t, pmopenfgav1alpha1.Tuple{
-		Object:   "role:core_platform-mesh_io_account/14uc34987epvgggc/one/owner",
-		Relation: "assignee",
-		User:     "user:new@example.com",
-	}, tuples[0])
-
-	// Tuple 2: owner role has creator relation on account
-	assert.Equal(t, pmopenfgav1alpha1.Tuple{
-		Object:   "core_platform-mesh_io_account:14uc34987epvgggc/one",
-		Relation: "owner",
-		User:     "role:core_platform-mesh_io_account/14uc34987epvgggc/one/owner#assignee",
-	}, tuples[1])
-
-	// Tuple 3: parent account has parent relation on account
-	assert.Equal(t, pmopenfgav1alpha1.Tuple{
+	require.Equal(t, []pmopenfgav1alpha1.Tuple{{
 		Object:   "core_platform-mesh_io_account:14uc34987epvgggc/one",
 		Relation: "parent",
 		User:     "core_platform-mesh_io_account:14uc34987epvgggc/default",
-	}, tuples[2])
-}
-
-func TestInitialTuplesForAccount_formatUser(t *testing.T) {
-	tests := []struct {
-		name    string
-		creator string
-		want    string
-	}{
-		{
-			name:    "service account replaces colons",
-			creator: "system:serviceaccount:ns:name",
-			want:    "user:system.serviceaccount.ns.name",
-		},
-		{
-			name:    "email preserves dots",
-			creator: "john.doe@example.com",
-			want:    "user:john.doe@example.com",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			in := InitialTuplesForAccountInput{
-				BaseTuplesInput: BaseTuplesInput{
-					Creator:                tt.creator,
-					AccountOriginClusterID: originClusterID,
-					AccountName:            accountName,
-					CreatorRelation:        creatorRelation,
-					ObjectType:             objectType,
-				},
-				ParentOriginClusterID: originClusterID,
-				ParentName:            parentAccountName,
-				ParentRelation:        parentRelation,
-			}
-			tuples, err := InitialTuplesForAccount(in)
-			require.NoError(t, err)
-			require.Len(t, tuples, 3)
-
-			assert.Equal(t, tt.want, tuples[0].User)
-		})
-	}
-}
-
-func TestInitialTuplesForAccount_nilCreator(t *testing.T) {
-	in := InitialTuplesForAccountInput{
-		BaseTuplesInput: BaseTuplesInput{
-			Creator:                "",
-			AccountOriginClusterID: originClusterID,
-			AccountName:            accountName,
-			CreatorRelation:        creatorRelation,
-			ObjectType:             objectType,
-		},
-		ParentOriginClusterID: originClusterID,
-		ParentName:            parentAccountName,
-		ParentRelation:        parentRelation,
-	}
-	_, err := InitialTuplesForAccount(in)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "creator is empty")
+	}}, InitialTuplesForAccount(in))
 }
 
 func TestParseAccountKey(t *testing.T) {
@@ -208,13 +124,13 @@ func TestRenderersRoundTripThroughAccountKey(t *testing.T) {
 			want:     AccountKey{ObjectType: objectType, ClusterID: clusterID, Name: name},
 		},
 		{
-			name:     "renderOwnerRole",
-			rendered: renderOwnerRole(objectType, clusterID, name),
+			name:     "role",
+			rendered: (AccountKey{ObjectType: objectType, ClusterID: clusterID, Name: name, Role: "owner"}).String(),
 			want:     AccountKey{ObjectType: objectType, ClusterID: clusterID, Name: name, Role: "owner"},
 		},
 		{
-			name:     "renderOwnerRoleAssigneeGroup",
-			rendered: renderOwnerRoleAssigneeGroup(objectType, clusterID, name),
+			name:     "role userset",
+			rendered: (AccountKey{ObjectType: objectType, ClusterID: clusterID, Name: name, Role: "owner", Relation: "assignee"}).String(),
 			want:     AccountKey{ObjectType: objectType, ClusterID: clusterID, Name: name, Role: "owner", Relation: "assignee"},
 		},
 	}
@@ -230,5 +146,5 @@ func TestRenderersRoundTripThroughAccountKey(t *testing.T) {
 	// RenderRolePrefix is a prefix, not a whole key: every role key starts with it.
 	prefix := RenderRolePrefix(objectType, clusterID, name)
 	assert.Equal(t, prefix, AccountKey{ObjectType: objectType, ClusterID: clusterID, Name: name}.RolePrefix())
-	assert.True(t, strings.HasPrefix(renderOwnerRole(objectType, clusterID, name), prefix))
+	assert.True(t, strings.HasPrefix((AccountKey{ObjectType: objectType, ClusterID: clusterID, Name: name, Role: "owner"}).String(), prefix))
 }

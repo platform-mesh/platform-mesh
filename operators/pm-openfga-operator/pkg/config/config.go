@@ -53,7 +53,6 @@ type FGAConfig struct {
 	Target          string
 	ObjectType      string
 	ParentRelation  string
-	CreatorRelation string
 	StoreIDCacheTTL time.Duration
 }
 
@@ -88,11 +87,7 @@ type Config struct {
 	MigrateAuthorizationModels bool
 	AllowMemberTuplesEnabled   bool
 	RekeyOrphanedTuplesEnabled bool
-	// CreatorTuplesDisabled is experimental (authZ PoC): the creator's owner
-	// tuples are left to a binding reconciler, so that deleting the
-	// creator's assignment revokes the access. Parent tuples are still written.
-	CreatorTuplesDisabled bool
-	Initializer           InitializerConfig
+	Initializer                InitializerConfig
 }
 
 func NewConfig() Config {
@@ -101,7 +96,6 @@ func NewConfig() Config {
 		FGA: FGAConfig{
 			ObjectType:      "core_platform-mesh_io_account",
 			ParentRelation:  "parent",
-			CreatorRelation: "owner",
 			StoreIDCacheTTL: 24 * time.Hour,
 		},
 		KCP: KCPConfig{
@@ -130,7 +124,6 @@ func (c *Config) AddFlags(fs *pflag.FlagSet) {
 	fs.DurationVar(&c.FGA.StoreIDCacheTTL, "fga-store-id-cache-ttl", c.FGA.StoreIDCacheTTL, "TTL for the OpenFGA store ID cache (e.g. 5m, 1h)")
 	fs.StringVar(&c.FGA.ObjectType, "fga-object-type", c.FGA.ObjectType, "Set the OpenFGA object type for account tuples")
 	fs.StringVar(&c.FGA.ParentRelation, "fga-parent-relation", c.FGA.ParentRelation, "Set the OpenFGA parent relation name")
-	fs.StringVar(&c.FGA.CreatorRelation, "fga-creator-relation", c.FGA.CreatorRelation, "Set the OpenFGA creator relation name")
 	fs.StringVar(&c.KCP.Workspace, "kcp-workspace", c.KCP.Workspace, "Workspace the component runs against in kcp, replacing the path of the kubeconfig; empty keeps the workspace the kubeconfig points at")
 	fs.StringVar(&c.KCP.Kubeconfig, "kcp-kubeconfig", c.KCP.Kubeconfig, "Set the kcp kubeconfig path")
 	fs.StringVar(&c.APIExportEndpointSlices.CorePlatformMeshIO, "api-export-endpoint-slice-name", c.APIExportEndpointSlices.CorePlatformMeshIO, "Set the core.platform-mesh.io APIExportEndpointSlice name")
@@ -145,7 +138,6 @@ func (c *Config) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.WorkspaceTypeName, "workspace-type-name", c.WorkspaceTypeName, "Set the workspace type name")
 	fs.BoolVar(&c.MigrateAuthorizationModels, "migrate-authorization-models", c.MigrateAuthorizationModels, "Enable one-time authorization model migration")
 	fs.BoolVar(&c.AllowMemberTuplesEnabled, "allow-member-tuples-enabled", c.AllowMemberTuplesEnabled, "Enable allow-member tuples management")
-	fs.BoolVar(&c.CreatorTuplesDisabled, "creator-tuples-disabled", c.CreatorTuplesDisabled, "Experimental: delegate creator owner tuples to the binding reconciler")
 	fs.BoolVar(&c.RekeyOrphanedTuplesEnabled, "rekey-orphaned-tuples-enabled", c.RekeyOrphanedTuplesEnabled, "Enable re-keying of org tuples orphaned by a workspace re-creation (cluster-id change)")
 	fs.BoolVar(&c.Initializer.WorkspaceInitializerEnabled, "initializer-workspace-enabled", c.Initializer.WorkspaceInitializerEnabled, "Enable workspace initialization")
 }

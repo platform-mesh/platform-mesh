@@ -28,7 +28,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	"go.platform-mesh.io/pm-openfga-operator/internal/fga"
 	"go.platform-mesh.io/pm-openfga-operator/internal/subroutine"
 	"go.platform-mesh.io/pm-openfga-operator/internal/subroutine/mocks"
@@ -68,7 +67,7 @@ func mockParentLogicalCluster(kcpHelper *mocks.MockKCPClientGetter, parentClient
 }
 
 func TestAccountTuplesSubroutine_GetName(t *testing.T) {
-	sub := subroutine.NewAccountTuplesSubroutine(nil, nil, nil, "creator", "parent", "type", nil)
+	sub := subroutine.NewAccountTuplesSubroutine(nil, nil, "parent", "type", nil)
 	assert.Equal(t, "AccountTuplesSubroutine", sub.GetName())
 }
 
@@ -77,87 +76,18 @@ func TestAccountTuplesSubroutine_Process(t *testing.T) {
 	kcpHelper := mocks.NewMockKCPClientGetter(t)
 	parentClient := mocks.NewMockClient(t)
 	fgaClient := mocks.NewMockOpenFGAServiceClient(t)
-
 	storeIDGetter.EXPECT().Get(mock.Anything, "myorg").Return("store-id", nil)
 	mockParentLogicalCluster(kcpHelper, parentClient)
-	kcpHelper.EXPECT().NewClientForLogicalCluster(mock.Anything, mock.Anything).Return(parentClient, nil).Once()
-	creator := "user@example.com"
-	parentClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "myaccount"}, mock.Anything).
-		RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-			if acc, ok := o.(*pmcorev1alpha1.Account); ok {
-				acc.Spec.Creator = &creator
-			}
-			return nil
-		}).Once()
-
-	expectedTuples, err := fga.InitialTuplesForAccount(fga.InitialTuplesForAccountInput{
-		BaseTuplesInput: fga.BaseTuplesInput{
-			Creator:                creator,
-			AccountOriginClusterID: parentClusterID,
-			AccountName:            "myaccount",
-			CreatorRelation:        "creator",
-			ObjectType:             "account",
-		},
-		ParentOriginClusterID: "grand-cluster-id",
-		ParentName:            "myorg",
-		ParentRelation:        "parent",
-	})
+	fgaClient.EXPECT().Write(mock.Anything, mock.MatchedBy(func(req *openfgav1.WriteRequest) bool {
+		if req.StoreId != "store-id" || req.AuthorizationModelId != fga.AuthorizationModelIDLatest || req.Deletes != nil || len(req.GetWrites().GetTupleKeys()) != 1 {
+			return false
+		}
+		tuple := req.Writes.TupleKeys[0]
+		return req.Writes.OnDuplicate == "ignore" && tuple.Relation == "parent" && tuple.User == "account:grand-cluster-id/myorg" && tuple.Object == "account:"+parentClusterID+"/myaccount"
+	})).Return(&openfgav1.WriteResponse{}, nil).Once()
+	sub := subroutine.NewAccountTuplesSubroutine(fgaClient, storeIDGetter, "parent", "account", kcpHelper)
+	_, err := sub.Process(t.Context(), newAccountLogicalCluster())
 	require.NoError(t, err)
-
-	fgaClient.EXPECT().Write(mock.Anything, mock.MatchedBy(func(req *openfgav1.WriteRequest) bool {
-		if req.StoreId != "store-id" || req.AuthorizationModelId != fga.AuthorizationModelIDLatest {
-			return false
-		}
-		if req.Writes == nil || req.Deletes != nil {
-			return false
-		}
-		if req.Writes.OnDuplicate != "ignore" || len(req.Writes.TupleKeys) != len(expectedTuples) {
-			return false
-		}
-		for i, tk := range req.Writes.TupleKeys {
-			if tk.User != expectedTuples[i].User || tk.Relation != expectedTuples[i].Relation || tk.Object != expectedTuples[i].Object {
-				return false
-			}
-		}
-		return true
-	})).Return(&openfgav1.WriteResponse{}, nil).Once()
-
-	sub := subroutine.NewAccountTuplesSubroutine(nil, fgaClient, storeIDGetter, "creator", "parent", "account", kcpHelper)
-	_, err = sub.Process(context.Background(), newAccountLogicalCluster())
-	assert.NoError(t, err)
-}
-
-// Without creator tuples only the parent tuple is written; the creator's access
-// comes from a binding reconciler (experimental).
-func TestAccountTuplesSubroutine_ProcessWithoutCreatorTuples(t *testing.T) {
-	storeIDGetter := mocks.NewMockStoreIDGetter(t)
-	kcpHelper := mocks.NewMockKCPClientGetter(t)
-	parentClient := mocks.NewMockClient(t)
-	fgaClient := mocks.NewMockOpenFGAServiceClient(t)
-
-	storeIDGetter.EXPECT().Get(mock.Anything, "myorg").Return("store-id", nil)
-	mockParentLogicalCluster(kcpHelper, parentClient)
-	kcpHelper.EXPECT().NewClientForLogicalCluster(mock.Anything, mock.Anything).Return(parentClient, nil).Once()
-	creator := "user@example.com"
-	parentClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "myaccount"}, mock.Anything).
-		RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-			if acc, ok := o.(*pmcorev1alpha1.Account); ok {
-				acc.Spec.Creator = &creator
-			}
-			return nil
-		}).Once()
-
-	fgaClient.EXPECT().Write(mock.Anything, mock.MatchedBy(func(req *openfgav1.WriteRequest) bool {
-		if req.Writes == nil || len(req.Writes.TupleKeys) != 1 {
-			return false
-		}
-		tk := req.Writes.TupleKeys[0]
-		return tk.Relation == "parent" && tk.User == "account:grand-cluster-id/myorg" && tk.Object == "account:"+parentClusterID+"/myaccount"
-	})).Return(&openfgav1.WriteResponse{}, nil).Once()
-
-	sub := subroutine.NewAccountTuplesSubroutine(nil, fgaClient, storeIDGetter, "creator", "parent", "account", kcpHelper).WithoutCreatorTuples(true)
-	_, err := sub.Process(context.Background(), newAccountLogicalCluster())
-	assert.NoError(t, err)
 }
 
 func TestAccountTuplesSubroutine_Initialize(t *testing.T) {
@@ -212,52 +142,11 @@ func TestAccountTuplesSubroutine_Initialize(t *testing.T) {
 			expectError: true,
 		},
 		{
-			name: "error: NewForLogicalCluster fails for parent account client",
-			obj:  newAccountLogicalCluster(),
-			mockSetup: func(storeIDGetter *mocks.MockStoreIDGetter, kcpHelper *mocks.MockKCPClientGetter, parentClient *mocks.MockClient, fgaClient *mocks.MockOpenFGAServiceClient) {
-				storeIDGetter.EXPECT().Get(mock.Anything, "myorg").Return("store-id", nil)
-				mockParentLogicalCluster(kcpHelper, parentClient)
-				kcpHelper.EXPECT().NewClientForLogicalCluster(mock.Anything, mock.Anything).Return(nil, assert.AnError).Once()
-			},
-			expectError: true,
-		},
-		{
-			name: "error: Get Account fails",
-			obj:  newAccountLogicalCluster(),
-			mockSetup: func(storeIDGetter *mocks.MockStoreIDGetter, kcpHelper *mocks.MockKCPClientGetter, parentClient *mocks.MockClient, fgaClient *mocks.MockOpenFGAServiceClient) {
-				storeIDGetter.EXPECT().Get(mock.Anything, "myorg").Return("store-id", nil)
-				mockParentLogicalCluster(kcpHelper, parentClient)
-				kcpHelper.EXPECT().NewClientForLogicalCluster(mock.Anything, mock.Anything).Return(parentClient, nil).Once()
-				parentClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "myaccount"}, mock.Anything).Return(assert.AnError).Once()
-			},
-			expectError: true,
-		},
-		{
-			name: "error: account creator is empty",
-			obj:  newAccountLogicalCluster(),
-			mockSetup: func(storeIDGetter *mocks.MockStoreIDGetter, kcpHelper *mocks.MockKCPClientGetter, parentClient *mocks.MockClient, fgaClient *mocks.MockOpenFGAServiceClient) {
-				storeIDGetter.EXPECT().Get(mock.Anything, "myorg").Return("store-id", nil)
-				mockParentLogicalCluster(kcpHelper, parentClient)
-				kcpHelper.EXPECT().NewClientForLogicalCluster(mock.Anything, mock.Anything).Return(parentClient, nil).Once()
-				parentClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "myaccount"}, mock.Anything).Return(nil).Once()
-			},
-			expectError: true,
-		},
-		{
 			name: "error: fga.Write fails",
 			obj:  newAccountLogicalCluster(),
 			mockSetup: func(storeIDGetter *mocks.MockStoreIDGetter, kcpHelper *mocks.MockKCPClientGetter, parentClient *mocks.MockClient, fgaClient *mocks.MockOpenFGAServiceClient) {
 				storeIDGetter.EXPECT().Get(mock.Anything, "myorg").Return("store-id", nil)
 				mockParentLogicalCluster(kcpHelper, parentClient)
-				kcpHelper.EXPECT().NewClientForLogicalCluster(mock.Anything, mock.Anything).Return(parentClient, nil).Once()
-				creator := "user@example.com"
-				parentClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "myaccount"}, mock.Anything).
-					RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-						if acc, ok := o.(*pmcorev1alpha1.Account); ok {
-							acc.Spec.Creator = &creator
-						}
-						return nil
-					}).Once()
 				fgaClient.EXPECT().Write(mock.Anything, mock.Anything).Return(nil, assert.AnError)
 			},
 			expectError: true,
@@ -268,15 +157,6 @@ func TestAccountTuplesSubroutine_Initialize(t *testing.T) {
 			mockSetup: func(storeIDGetter *mocks.MockStoreIDGetter, kcpHelper *mocks.MockKCPClientGetter, parentClient *mocks.MockClient, fgaClient *mocks.MockOpenFGAServiceClient) {
 				storeIDGetter.EXPECT().Get(mock.Anything, "myorg").Return("store-id", nil)
 				mockParentLogicalCluster(kcpHelper, parentClient)
-				kcpHelper.EXPECT().NewClientForLogicalCluster(mock.Anything, mock.Anything).Return(parentClient, nil).Once()
-				creator := "user@example.com"
-				parentClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "myaccount"}, mock.Anything).
-					RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-						if acc, ok := o.(*pmcorev1alpha1.Account); ok {
-							acc.Spec.Creator = &creator
-						}
-						return nil
-					}).Once()
 				fgaClient.EXPECT().Write(mock.Anything, mock.Anything).Return(&openfgav1.WriteResponse{}, nil)
 			},
 			expectError: false,
@@ -292,7 +172,7 @@ func TestAccountTuplesSubroutine_Initialize(t *testing.T) {
 
 			test.mockSetup(storeIDGetter, kcpHelper, parentClient, fgaClient)
 
-			sub := subroutine.NewAccountTuplesSubroutine(nil, fgaClient, storeIDGetter, "creator", "parent", "account", kcpHelper)
+			sub := subroutine.NewAccountTuplesSubroutine(fgaClient, storeIDGetter, "parent", "account", kcpHelper)
 			_, err := sub.Initialize(context.Background(), test.obj)
 			if test.expectError {
 				assert.Error(t, err)
@@ -440,7 +320,7 @@ func TestAccountTuplesSubroutine_Terminate(t *testing.T) {
 
 			test.mockSetup(storeIDGetter, kcpHelper, parentClient, fgaClient)
 
-			sub := subroutine.NewAccountTuplesSubroutine(nil, fgaClient, storeIDGetter, "creator", "parent", "account", kcpHelper)
+			sub := subroutine.NewAccountTuplesSubroutine(fgaClient, storeIDGetter, "parent", "account", kcpHelper)
 			_, err := sub.Terminate(context.Background(), test.obj)
 			if test.expectError {
 				assert.Error(t, err)
