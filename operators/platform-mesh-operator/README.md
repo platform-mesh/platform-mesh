@@ -57,7 +57,7 @@ Helm stores those values in an `Opaque` Secret named `values-openfga`, with a `v
 
 The operator reads and watches `values-*` Secrets labelled `platform-mesh.io/service-values: "true"`, resolves supported template substitutions and writes the merged values inline into HelmRelease `spec.values` or Application `spec.source.helm.values`. A missing or unlabelled Secret supplies empty values; a labelled Secret requires a `values.yaml` key containing a YAML mapping. All configuration Secret changes trigger reconciliation, including metadata changes and adding or removing the label.
 
-For kind, pass `installation/kind/values.yaml` after chart defaults. Upgrade the operator image and chart together, and transfer customized profile service values into Helm overrides before upgrading. Existing retained profile ConfigMaps remain in place. Helm values are the supported source for service configuration; configuration Secrets remain mutable Kubernetes objects.
+Quickstart and Tilt apply the bundled kind overlay automatically. For manual kind installations, pass `--values charts/platform-mesh-operator/files/kind-values.yaml` before your own values file. Upgrade the operator image and chart together, and transfer customized profile service values into Helm overrides before upgrading. Existing retained profile ConfigMaps remain in place. Helm values are the supported source for service configuration; configuration Secrets remain mutable Kubernetes objects.
 
 ### Exposure Configuration
 

@@ -1,5 +1,8 @@
 ## Service configuration
 
+Quickstart and Tilt apply the bundled [kind overlay](files/kind-values.yaml) automatically.
+For a manual kind installation, pass `--values charts/platform-mesh-operator/files/kind-values.yaml` before your own values file.
+
 Set `services.<service-name>.enabled` to `true` to enable a service or `false` to disable it.
 Put its chart settings under `services.<service-name>.values` in your values file, for example `my-values.yaml`:
 

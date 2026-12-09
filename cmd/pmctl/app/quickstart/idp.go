@@ -283,10 +283,12 @@ func (o *Options) withIDP(ctx context.Context, helm *helmClient, src *source, va
 	}
 	if _, supported := defaults["services"].(map[string]any); supported {
 		if values.Services == nil {
-			values.Services = make(map[string]enabledValues, len(keycloakServices))
+			values.Services = make(map[string]serviceValues, len(keycloakServices))
 		}
 		for _, name := range keycloakServices {
-			values.Services[name] = enabledValues{Enabled: false}
+			service := values.Services[name]
+			service.Enabled = new(false)
+			values.Services[name] = service
 		}
 	}
 	// Keep the legacy spec.values flags for older charts without services.

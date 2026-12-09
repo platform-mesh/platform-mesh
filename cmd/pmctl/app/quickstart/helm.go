@@ -27,6 +27,7 @@ import (
 	"helm.sh/helm/v3/pkg/action"
 	"helm.sh/helm/v3/pkg/chart"
 	"helm.sh/helm/v3/pkg/chart/loader"
+	"helm.sh/helm/v3/pkg/chartutil"
 	helmcli "helm.sh/helm/v3/pkg/cli"
 	"helm.sh/helm/v3/pkg/registry"
 	"helm.sh/helm/v3/pkg/release"
@@ -121,6 +122,10 @@ func (h *helmClient) installOrUpgrade(ctx context.Context, name, ref, version st
 	if err != nil {
 		return err
 	}
+	values, err = withKindValues(chrt, values)
+	if err != nil {
+		return err
+	}
 
 	last, err := h.lastRelease(name)
 	if err != nil {
@@ -174,11 +179,32 @@ func (h *helmClient) render(ctx context.Context, name, ref, version string, char
 	if err != nil {
 		return "", err
 	}
+	values, err = withKindValues(chrt, values)
+	if err != nil {
+		return "", err
+	}
 	rel, err := install.RunWithContext(ctx, chrt, values)
 	if err != nil {
 		return "", fmt.Errorf("rendering %s: %w", name, err)
 	}
 	return rel.Manifest, nil
+}
+
+// withKindValues applies the chart's bundled kind overlay beneath quickstart's
+// explicit settings, like passing it with Helm's --values. Older charts have no
+// overlay and continue using their profile defaults.
+func withKindValues(chrt *chart.Chart, overrides map[string]any) (map[string]any, error) {
+	for _, file := range chrt.Files {
+		if file.Name != "files/kind-values.yaml" {
+			continue
+		}
+		values, err := chartutil.ReadValues(file.Data)
+		if err != nil {
+			return nil, fmt.Errorf("reading kind values from chart %s: %w", chrt.Name(), err)
+		}
+		return mergeValues(values, overrides), nil
+	}
+	return overrides, nil
 }
 
 // defaultValues returns the values the chart comes with.

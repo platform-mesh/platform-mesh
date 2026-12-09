@@ -32,7 +32,7 @@ TILT_DIR = os.path.dirname(os.getcwd())
 REPO = os.path.abspath(os.path.join(TILT_DIR, '..', '..'))
 CHARTS = os.path.join(REPO, 'charts')
 OPERATOR_VALUES = CHARTS + '/platform-mesh-operator/values.yaml'
-KIND_VALUES = REPO + '/installation/kind/values.yaml'
+KIND_VALUES = CHARTS + '/platform-mesh-operator/files/kind-values.yaml'
 IMAGE_PREFIX = 'ghcr.io/platform-mesh/platform-mesh/'
 
 

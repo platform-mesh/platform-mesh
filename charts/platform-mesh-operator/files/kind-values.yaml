@@ -13,8 +13,11 @@
 # limitations under the License.
 
 # Kind overrides for the platform-mesh-operator chart.
-# Apply with -f installation/kind/values.yaml in addition to your installation settings.
+# Quickstart and Tilt apply this overlay before explicit service overrides.
 # Shared production settings come from the operator chart defaults.
+ocm:
+  profile: kind
+
 services:
   account-operator:
     values:

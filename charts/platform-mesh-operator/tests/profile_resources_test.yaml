@@ -8,11 +8,9 @@ set:
   gateway.clusterIP: 10.96.188.4
 tests:
   - it: retains kind backend requests and the single-shard topology
-    template: service-values.yaml
     values:
-      - ../../../installation/kind/values.yaml
-    set:
-      ocm.profile: kind
+      - ../files/kind-values.yaml
+    template: service-values.yaml
     documentSelector:
       path: metadata.name
       value: values-infra
@@ -36,9 +34,9 @@ tests:
           path: stringData["values.yaml"]
           pattern: 'shards: \[\]'
   - it: keeps small kind operator requests
-    template: service-values.yaml
     values:
-      - ../../../installation/kind/values.yaml
+      - ../files/kind-values.yaml
+    template: service-values.yaml
     documentSelector:
       path: metadata.name
       value: values-pm-keycloak-operator
@@ -59,9 +57,9 @@ tests:
           path: stringData["values.yaml"]
           pattern: '(?s)shards:\s+- name: nereus\s+- name: triton'
   - it: retains kind dependencies and target namespaces without chart values
+    values:
+      - ../files/kind-values.yaml
     template: installation-profile.yaml
-    set:
-      ocm.profile: kind
     asserts:
       - matchRegex:
           path: data["profile.yaml"]

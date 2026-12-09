@@ -116,7 +116,7 @@ tests:
           pattern: '(?s)datastore:.*engine: postgres'
   - it: passes kind host alias substitutions unchanged to the operator
     values:
-      - ../../../installation/kind/values.yaml
+      - ../files/kind-values.yaml
     documentSelector:
       path: metadata.name
       value: values-account-operator
@@ -132,9 +132,7 @@ tests:
           pattern: '__GATEWAY_SERVICE_CLUSTER_IP__'
   - it: keeps kind IDP defaults false
     values:
-      - ../../../installation/kind/values.yaml
-    set:
-      ocm.profile: kind
+      - ../files/kind-values.yaml
     documentSelector:
       path: metadata.name
       value: values-pm-keycloak-operator
@@ -145,13 +143,67 @@ tests:
       - matchRegex:
           path: stringData["values.yaml"]
           pattern: 'setDefaultPassword: false'
+  - it: lets explicit nested values and lists override kind defaults
+    values:
+      - ../files/kind-values.yaml
+    set:
+      services.infra.values:
+        cnpg:
+          enabled: false
+        keycloak:
+          operator:
+            enabled: false
+        kcp:
+          shards:
+            - name: custom
+          rootShard:
+            resources:
+              requests:
+                cpu: 200m
+    documentSelector:
+      path: metadata.name
+      value: values-infra
+    asserts:
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)cnpg:\s+enabled: false'
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)keycloak:\s+operator:\s+enabled: false'
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)shards:\s+- name: custom'
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)requests:\s+cpu: 200m\s+memory: 512Mi'
+  - it: lets explicit empty lists replace production defaults
+    set:
+      services.infra.values.kcp.shards: []
+    documentSelector:
+      path: metadata.name
+      value: values-infra
+    asserts:
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: 'shards: \[\]'
+  - it: lets explicit false disable kind host aliases
+    values:
+      - ../files/kind-values.yaml
+    set:
+      services.iam-service.values.hostAliases.enabled: false
+    documentSelector:
+      path: metadata.name
+      value: values-iam-service
+    asserts:
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)hostAliases:\s+enabled: false'
   - it: passes explicit kind IDP values unchanged on upgrade
     values:
-      - ../../../installation/kind/values.yaml
+      - ../files/kind-values.yaml
     release:
       upgrade: true
     set:
-      ocm.profile: kind
       services.pm-keycloak-operator.values.idp.allowUnverifiedEmails: true
       services.pm-keycloak-operator.values.idp.setDefaultPassword: true
     documentSelector:

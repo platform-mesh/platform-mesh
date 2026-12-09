@@ -5,6 +5,9 @@ A Helm chart to automate bootstrapping of new environment
 ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)
 ## Service configuration
 
+Quickstart and Tilt apply the bundled [kind overlay](files/kind-values.yaml) automatically.
+For a manual kind installation, pass `--values charts/platform-mesh-operator/files/kind-values.yaml` before your own values file.
+
 Set `services.<service-name>.enabled` to `true` to enable a service or `false` to disable it.
 Put its chart settings under `services.<service-name>.values` in your values file, for example `my-values.yaml`:
 
@@ -89,7 +92,7 @@ repeatedly apply install-mode renders must manage the profile separately.
 | ocm.component.name | string | `"platform-mesh"` | Name of the OCM Component resource referenced by PlatformMesh.spec.ocm. |
 | ocm.enabled | bool | `false` | Enable the bundled installation resources. Keep enabled on upgrades to continue managing the OCM and PlatformMesh resources. |
 | ocm.installSigningCertificate | bool | `true` | Set to false when the OCM component is signed by a different trusted key, the Secret ocm-signing-public-cert must then exist with a .ocmconfig key verifying ocm.signatureName. |
-| ocm.profile | string | `"production"` | Initial profile, applied only on Helm install when no profile ConfigMap exists. Changes on upgrade do not update the profile. Profiles contain deployment metadata only. For kind service settings, also pass `installation/kind/values.yaml`. |
+| ocm.profile | string | `"production"` | Initial profile, applied only on Helm install when no profile ConfigMap exists. Changes on upgrade do not update the profile. Profiles contain deployment metadata only. For kind service settings, also pass the bundled `files/kind-values.yaml` overlay. |
 | ocm.repo.name | string | `"platform-mesh"` | Name of the OCM Repository resource referenced by PlatformMesh.spec.ocm. |
 | ocm.repository | string | `"ghcr.io/platform-mesh"` | OCI registry (and optional path) the Platform Mesh OCM components are read from. Point this at a mirror, or at a fork's registry, to install from there. |
 | ocm.signatureName | string | `"platform-mesh"` | Name of the OCM signature the components are verified against. `platform-mesh` is the keyless signature of a release. Releases signed with a key need their name: `v26.11.platform-mesh.platform-mesh`, or `platform-mesh.platform-mesh` for Platform Mesh 26.10.x and older. |

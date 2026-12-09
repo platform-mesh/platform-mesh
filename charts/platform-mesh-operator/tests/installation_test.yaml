@@ -375,11 +375,12 @@ tests:
       - hasDocuments:
           count: 0
   - it: requires the gateway ClusterIP for the kind profile
+    values:
+      - ../files/kind-values.yaml
     template: installation.yaml
     set:
       ocm:
         enabled: true
-        profile: kind
       gateway:
         baseDomain: platform.example.com
     asserts:

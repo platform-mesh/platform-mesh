@@ -14,7 +14,7 @@ ocm:
     name: platform-mesh
   # -- Enable the bundled installation resources. Keep enabled on upgrades to continue managing the OCM and PlatformMesh resources.
   enabled: false
-  # -- Initial profile, applied only on Helm install when no profile ConfigMap exists. Changes on upgrade do not update the profile. Profiles contain deployment metadata only. For kind service settings, also pass `installation/kind/values.yaml`.
+  # -- Initial profile, applied only on Helm install when no profile ConfigMap exists. Changes on upgrade do not update the profile. Profiles contain deployment metadata only. For kind service settings, also pass the bundled `files/kind-values.yaml` overlay.
   profile: production
   # -- Platform Mesh OCM component version to reconcile.
   version: "0.5.2"
