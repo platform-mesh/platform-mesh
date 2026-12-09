@@ -25,15 +25,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/coreos/go-oidc"
-	"golang.org/x/oauth2/clientcredentials"
-
 	pmkeycloakv1alpha1 "go.platform-mesh.io/apis/keycloak/v1alpha1"
 	"go.platform-mesh.io/golang-commons/logger"
 	iclient "go.platform-mesh.io/pm-keycloak-operator/internal/client"
 	"go.platform-mesh.io/pm-keycloak-operator/pkg/clientreg"
-	"go.platform-mesh.io/pm-keycloak-operator/pkg/clientreg/keycloak"
 	"go.platform-mesh.io/pm-keycloak-operator/pkg/config"
+	"go.platform-mesh.io/pm-keycloak-operator/pkg/keycloak"
 	"go.platform-mesh.io/subroutines"
 
 	corev1 "k8s.io/api/core/v1"
@@ -101,19 +98,10 @@ func (s *subroutine) WithLegacyMirror(mirror LegacyMirror) *subroutine {
 }
 
 func New(ctx context.Context, cfg *config.Config, mgr mcmanager.Manager, kcpClientGetter iclient.KCPClientGetter) (*subroutine, error) {
-	issuer := fmt.Sprintf("%s/realms/master", cfg.Keycloak.BaseURL)
-	provider, err := oidc.NewProvider(ctx, issuer)
+	adminClient, err := keycloak.NewAdminHTTPClient(ctx, cfg.Keycloak.BaseURL, cfg.Keycloak.ClientID, cfg.Keycloak.ClientSecret)
 	if err != nil {
 		return nil, err
 	}
-
-	cCfg := clientcredentials.Config{
-		ClientID:     cfg.Keycloak.ClientID,
-		ClientSecret: cfg.Keycloak.ClientSecret,
-		TokenURL:     provider.Endpoint().TokenURL,
-	}
-
-	adminClient := cCfg.Client(ctx)
 
 	return &subroutine{
 		keycloakBaseURL: cfg.Keycloak.BaseURL,

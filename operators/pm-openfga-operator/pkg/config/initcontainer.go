@@ -28,11 +28,7 @@ type InitContainerClientConfig struct {
 }
 
 type InitContainerConfiguration struct {
-	KeycloakBaseURL  string                      `mapstructure:"keycloakBaseURL"`
-	KeycloakClientID string                      `mapstructure:"keycloakClientID" default:"admin-cli"`
-	KeycloakUser     string                      `mapstructure:"keycloakUser" default:"admin"`
-	PasswordFile     string                      `mapstructure:"passwordFile" default:"/secrets/keycloak-password"`
-	Clients          []InitContainerClientConfig `mapstructure:"clients"`
+	Clients []InitContainerClientConfig `mapstructure:"clients"`
 }
 
 type InitContainerConfig struct {

@@ -25,6 +25,7 @@ import (
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	iclient "go.platform-mesh.io/pm-keycloak-operator/internal/client"
 	"go.platform-mesh.io/pm-keycloak-operator/pkg/config"
+	"go.platform-mesh.io/pm-keycloak-operator/pkg/keycloak"
 	"go.platform-mesh.io/subroutines"
 
 	corev1 "k8s.io/api/core/v1"
@@ -116,7 +117,7 @@ func (r *workspaceAuthSubroutine) reconcile(ctx context.Context, obj ctrlruntime
 
 	jwtAuthenticationConfiguration := kcptenancyv1alpha1.JWTAuthenticator{
 		Issuer: kcptenancyv1alpha1.Issuer{
-			URL:                 fmt.Sprintf("https://%s/keycloak/realms/%s", r.cfg.BaseDomain, workspaceName),
+			URL:                 keycloak.PublicIssuerURL(r.cfg.BaseDomain, workspaceName),
 			AudienceMatchPolicy: kcptenancyv1alpha1.AudienceMatchPolicyMatchAny,
 			Audiences:           audiences,
 		},

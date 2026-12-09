@@ -31,6 +31,7 @@ import (
 	"go.platform-mesh.io/pm-keycloak-operator/internal/features"
 	"go.platform-mesh.io/pm-keycloak-operator/internal/legacy"
 	"go.platform-mesh.io/pm-keycloak-operator/pkg/config"
+	"go.platform-mesh.io/pm-keycloak-operator/pkg/keycloak"
 	"go.platform-mesh.io/subroutines"
 
 	corev1 "k8s.io/api/core/v1"
@@ -293,7 +294,7 @@ func (i *IDPSubroutine) patchAccountInfo(ctx context.Context, cl ctrlruntimeclie
 		return fmt.Errorf("failed to get accountInfo: %w", err)
 	}
 
-	desiredIssuerURL := fmt.Sprintf("https://%s/keycloak/realms/%s", i.baseDomain, workspaceName)
+	desiredIssuerURL := keycloak.PublicIssuerURL(i.baseDomain, workspaceName)
 	desiredClients := make(map[string]pmcorev1alpha1.ClientInfo)
 	for clientName, managedClient := range idp.Status.ManagedClients {
 		desiredClients[clientName] = pmcorev1alpha1.ClientInfo{
