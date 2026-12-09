@@ -55,9 +55,17 @@ func TestAuthorizationControllerWaitsForMigration(t *testing.T) {
 				instance.Status.Conditions = []metav1.Condition{{Type: authorizationBindingsMigrated, Status: tc.condition}}
 			}
 			service := map[string]any{"values": map[string]any{"authorization": map[string]any{"backend": "overridden"}, "openfga": map[string]any{"endpoint": "an-openfga-instance"}}}
-			services, err := applyServiceEnablement(map[string]any{string(pmcorev1alpha1.AuthorizationController): service}, instance.Spec.Services)
+			accountOperator := map[string]any{}
+			iam := map[string]any{}
+			services, err := applyServiceEnablement(map[string]any{
+				string(pmcorev1alpha1.AuthorizationController): service,
+				string(pmcorev1alpha1.AccountOperator):         accountOperator,
+				string(pmcorev1alpha1.IAMService):              iam,
+			}, instance.Spec.Services)
 			require.NoError(t, err)
-			configureAuthorizationController(instance, services)
+			require.NoError(t, configureAuthorizationRollout(instance, services))
+			require.Equal(t, tc.condition == metav1.ConditionTrue, accountOperator["values"].(map[string]any)["subroutines"].(map[string]any)["creatorBinding"].(map[string]any)["enabled"])
+			require.Equal(t, tc.condition == metav1.ConditionTrue, iam["values"].(map[string]any)["roleBindings"].(map[string]any)["enabled"])
 			require.Equal(t, tc.want, service["enabled"])
 			require.Equal(t, map[string]any{
 				"authorization": map[string]any{"backend": string(tc.backend)},

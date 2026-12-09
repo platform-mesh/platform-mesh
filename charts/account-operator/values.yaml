@@ -50,6 +50,9 @@ oidc:
     key: tls.crt
 
 subroutines:
+  creatorBinding:
+    # -- Publish creator bindings after the authorization migration.
+    enabled: false
   workspaceType:
     # -- Enable workspace type subroutine
     enabled: true

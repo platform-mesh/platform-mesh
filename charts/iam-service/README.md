@@ -37,6 +37,7 @@ A Helm chart for Kubernetes
 | log.noJson | bool | `true` | Disable JSON log formatting |
 | openfga.endpoint | string | `"openfga.platform-mesh-system.svc.cluster.local:8081"` |  |
 | port | int | `8080` |  |
+| roleBindings.enabled | bool | `false` | Use Kubernetes role bindings after the authorization migration. |
 | roles.raw.roles[0].groupResource | string | `"core.platform-mesh.io/Account"` |  |
 | roles.raw.roles[0].roles[0].description | string | `"Full access to all resources within the account."` |  |
 | roles.raw.roles[0].roles[0].displayName | string | `"Owner"` |  |

@@ -22,6 +22,7 @@ import (
 
 	"go.platform-mesh.io/account-operator/internal/metrics"
 	"go.platform-mesh.io/account-operator/pkg/config"
+	"go.platform-mesh.io/account-operator/pkg/subroutines/creatorbinding"
 	"go.platform-mesh.io/account-operator/pkg/subroutines/manageaccountinfo"
 	"go.platform-mesh.io/account-operator/pkg/subroutines/workspace"
 	"go.platform-mesh.io/account-operator/pkg/subroutines/workspaceready"
@@ -88,6 +89,10 @@ func NewAccountReconciler(log *logger.Logger, mgr mcmanager.Manager, cfg config.
 			return nil, fmt.Errorf("creating ManageAccountInfo subroutine: %w", err)
 		}
 		subs = append(subs, maiSub)
+	}
+
+	if cfg.Subroutines.CreatorBindingEnabled {
+		subs = append(subs, creatorbinding.New(mgr))
 	}
 
 	if cfg.Subroutines.WorkspaceReady.Enabled {

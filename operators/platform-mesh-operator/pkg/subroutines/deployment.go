@@ -471,7 +471,9 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 		return nil, nil, err
 	}
 
-	configureAuthorizationController(inst, mergedServices)
+	if err := configureAuthorizationRollout(inst, mergedServices); err != nil {
+		return nil, nil, err
+	}
 
 	// Validate before operator-owned values override explicit configuration.
 	if conflicts := featureToggleConflicts(inst, mergedServices); len(conflicts) > 0 {

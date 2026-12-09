@@ -73,6 +73,10 @@ keycloak:
 jwt:
   userIdClaim: "email"
 
+roleBindings:
+  # -- Use Kubernetes role bindings after the authorization migration.
+  enabled: false
+
 roles:
   raw:
     roles:

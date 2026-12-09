@@ -30,6 +30,7 @@ import (
 	"go.platform-mesh.io/iam-service/pkg/resolver/api"
 	serrors "go.platform-mesh.io/iam-service/pkg/resolver/errors"
 	"go.platform-mesh.io/iam-service/pkg/resolver/transformer"
+	"go.platform-mesh.io/iam-service/pkg/roleassignments"
 	"go.platform-mesh.io/iam-service/pkg/roles"
 	"go.platform-mesh.io/iam-service/pkg/sorter"
 	"go.platform-mesh.io/iam-service/pkg/workspace"
@@ -41,8 +42,16 @@ var _ api.ResolverService = (*Service)(nil)
 
 const ownerRoleID = "owner"
 
+type roleService interface {
+	CountUsersForRole(context.Context, graph.ResourceContext, string) (int, error)
+	ListUsers(context.Context, graph.ResourceContext, []string) ([]*graph.UserRoles, error)
+	AssignRolesToUsers(context.Context, graph.ResourceContext, []*graph.UserRoleChange, []*graph.InviteInput) (*graph.RoleAssignmentResult, error)
+	RemoveRole(context.Context, graph.ResourceContext, graph.RemoveRoleInput) (*graph.RoleRemovalResult, error)
+	GetRoles(context.Context, graph.ResourceContext) ([]*graph.Role, error)
+}
+
 type Service struct {
-	fgaService    *fga.Service
+	fgaService    roleService
 	userDirectory idm.UserDirectory
 	userSorter    sorter.UserSorter
 	pager         pager.Pager
@@ -153,7 +162,15 @@ func (s *Service) Roles(ctx context.Context, context graph.ResourceContext) ([]*
 func NewResolverService(fgaClient openfgav1.OpenFGAServiceClient, userDirectory idm.UserDirectory, cfg *config.ServiceConfig, mgr mcmanager.Manager, rolesRetriever roles.RolesRetriever) *Service {
 	wsClientFactory := workspace.NewClientFactory(mgr)
 	fgaService := fga.New(fgaClient, cfg, wsClientFactory, userDirectory, rolesRetriever)
+	return newResolver(fgaService, userDirectory, cfg, mgr)
+}
 
+func NewResolverServiceWithBindings(userDirectory idm.UserDirectory, cfg *config.ServiceConfig, mgr mcmanager.Manager, rolesRetriever roles.RolesRetriever, assignments, invites workspace.ClientFactory) *Service {
+	access := roleassignments.NewWithInviteClients(assignments, invites, userDirectory, rolesRetriever)
+	return newResolver(access, userDirectory, cfg, mgr)
+}
+
+func newResolver(fgaService roleService, userDirectory idm.UserDirectory, cfg *config.ServiceConfig, mgr mcmanager.Manager) *Service {
 	return &Service{
 		fgaService:    fgaService,
 		userDirectory: userDirectory,
