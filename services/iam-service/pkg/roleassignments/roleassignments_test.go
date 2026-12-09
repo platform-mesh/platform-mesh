@@ -79,7 +79,8 @@ func setup(t *testing.T, known idm, objects ...ctrlruntimeclient.Object) (contex
 	log, err := logger.New(logger.DefaultConfig())
 	require.NoError(t, err)
 	ctx := logger.SetLoggerInContext(t.Context(), log)
-	return ctx, roleassignments.New(workspaces{accountWorkspace: c}, known, retriever), c
+	clients := workspaces{accountWorkspace: c}
+	return ctx, roleassignments.New(clients, clients, known, retriever), c
 }
 
 func TestAssignCreatesAssignmentInAccountWorkspace(t *testing.T) {
@@ -148,7 +149,7 @@ func TestAssignInvitesUnknownUserThroughKeycloakExport(t *testing.T) {
 	inviteClient := fake.NewClientBuilder().WithScheme(inviteScheme).Build()
 	retriever, err := roles.NewFileBasedRolesRetriever("../../input/roles.yaml")
 	require.NoError(t, err)
-	svc := roleassignments.NewWithInviteClients(workspaces{accountWorkspace: bindings}, workspaces{accountWorkspace: inviteClient}, idm{}, retriever)
+	svc := roleassignments.New(workspaces{accountWorkspace: bindings}, workspaces{accountWorkspace: inviteClient}, idm{}, retriever)
 
 	const email = "new@example.com"
 	result, err := svc.AssignRolesToUsers(ctx, account(), nil, []*graph.InviteInput{{Email: email, Roles: []string{"member"}}})
@@ -318,7 +319,8 @@ func TestBackendFailuresAreReported(t *testing.T) {
 			log, err := logger.New(logger.DefaultConfig())
 			require.NoError(t, err)
 			ctx := logger.SetLoggerInContext(t.Context(), log)
-			svc := roleassignments.New(workspaces{accountWorkspace: c}, idm{}, retriever)
+			clients := workspaces{accountWorkspace: c}
+			svc := roleassignments.New(clients, clients, idm{}, retriever)
 			success, err := test.run(ctx, svc)
 			require.False(t, success && err == nil, "failure was not reported")
 		})

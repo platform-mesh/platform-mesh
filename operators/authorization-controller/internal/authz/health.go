@@ -21,8 +21,7 @@ import (
 	"sync/atomic"
 )
 
-// Health reports process initialization independently of pending grants and
-// fixture workspaces. Effective permission readiness is reported on each grant.
+// Health reports whether the authorization controller has initialized.
 type Health struct{ ready atomic.Bool }
 
 // SetReady marks completion of command initialization and begins shutdown.

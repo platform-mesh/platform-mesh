@@ -50,13 +50,8 @@ type Service struct {
 	inviter        *invite.Inviter
 }
 
-// New returns an assignment-backed role service.
-func New(clients workspace.ClientFactory, idm invite.IDMUserChecker, rolesRetriever roles.RolesRetriever) *Service {
-	return NewWithInviteClients(clients, clients, idm, rolesRetriever)
-}
-
-// NewWithInviteClients routes writes through the export serving each resource.
-func NewWithInviteClients(clients, inviteClients workspace.ClientFactory, idm invite.IDMUserChecker, rolesRetriever roles.RolesRetriever) *Service {
+// New routes role binding and invite writes through their respective exports.
+func New(clients, inviteClients workspace.ClientFactory, idm invite.IDMUserChecker, rolesRetriever roles.RolesRetriever) *Service {
 	return &Service{clients: clients, rolesRetriever: rolesRetriever, inviter: invite.New(inviteClients, idm)}
 }
 
