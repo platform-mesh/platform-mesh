@@ -510,6 +510,16 @@ func apply(ctx context.Context, cl ctrlruntimeclient.Client, obj *unstructured.U
 		desired := obj.DeepCopy()
 		desired.SetResourceVersion(existing.GetResourceVersion())
 		desired.SetFinalizers(existing.GetFinalizers())
+		// kcp attaches replication metadata to roles and bindings after
+		// creation. Preserve it when refreshing the objects on restart.
+		annotations := make(map[string]string)
+		maps.Copy(annotations, existing.GetAnnotations())
+		maps.Copy(annotations, desired.GetAnnotations())
+		desired.SetAnnotations(annotations)
+		labels := make(map[string]string)
+		maps.Copy(labels, existing.GetLabels())
+		maps.Copy(labels, desired.GetLabels())
+		desired.SetLabels(labels)
 		return cl.Update(ctx, desired)
 	})
 }
