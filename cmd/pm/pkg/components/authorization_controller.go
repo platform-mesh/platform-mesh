@@ -29,6 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/clientcmd"
 )
 
 const (
@@ -62,11 +63,18 @@ func AuthorizationController() Component {
 				config.Backend = pmauthorization.BackendOpenFGA
 				client = env.OpenFGA.Client
 			}
-			// The embedded components share the local process's transport.
-			// Impersonation constrains the controller to its export permissions.
-			writer := rest.CopyConfig(env.Config)
+			// APIExport virtual workspaces delegate impersonation authorization.
+			// Use the local shard transport to assume the two scoped identities.
+			shardConfig, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(
+				&clientcmd.ClientConfigLoadingRules{ExplicitPath: env.Kubeconfig},
+				&clientcmd.ConfigOverrides{CurrentContext: "shard-base"},
+			).ClientConfig()
+			if err != nil {
+				return err
+			}
+			writer := rest.CopyConfig(shardConfig)
 			writer.Impersonate = rest.ImpersonationConfig{UserName: authorizationWriter}
-			reader := rest.CopyConfig(env.Config)
+			reader := rest.CopyConfig(shardConfig)
 			reader.Impersonate = rest.ImpersonationConfig{UserName: authorizationReader}
 			return authzapp.Run(ctx, writer, reader, config, client)
 		},
