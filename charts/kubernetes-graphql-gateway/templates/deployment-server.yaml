@@ -177,7 +177,7 @@ spec:
           containerPort: {{ .Values.listener.grpcPort }}
           protocol: TCP
         {{- end }}
-        - name: listener-metrics
+        - name: listen-metrics
           containerPort: {{ .Values.listener.metricsPort }}
           protocol: TCP
         {{- end }}

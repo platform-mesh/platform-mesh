@@ -404,7 +404,7 @@ match the Snapshot:
                   name: grpc
                   protocol: TCP
                 - containerPort: 8091
-                  name: listener-metrics
+                  name: listen-metrics
                   protocol: TCP
               readinessProbe:
                 httpGet:
@@ -953,7 +953,7 @@ match the Snapshot with crds:
                   name: grpc
                   protocol: TCP
                 - containerPort: 8091
-                  name: listener-metrics
+                  name: listen-metrics
                   protocol: TCP
               readinessProbe:
                 httpGet:
