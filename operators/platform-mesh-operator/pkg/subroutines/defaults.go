@@ -19,6 +19,7 @@ package subroutines
 import (
 	"time"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -151,8 +152,19 @@ var DefaultProviderConnections = []pmcorev1alpha1.ProviderConnection{
 	{
 		Path:           "root:platform-mesh-system",
 		Secret:         "iam-service-kubeconfig",
-		APIExportNames: []string{"core.platform-mesh.io", "providers.platform-mesh.io", "keycloak.platform-mesh.io"},
+		APIExportNames: []string{"core.platform-mesh.io", "providers.platform-mesh.io", "keycloak.platform-mesh.io", pmauthorization.GroupName},
 		AdminAuth:      ptr.To(false),
+	},
+	{
+		Path:           "root:platform-mesh-system",
+		Secret:         "authorization-controller-kubeconfig",
+		APIExportNames: []string{pmauthorization.GroupName, "system.platform-mesh.io"},
+	},
+	{
+		Path:           "root:platform-mesh-system",
+		Secret:         "authorization-controller-read-kubeconfig",
+		APIExportNames: []string{"core.platform-mesh.io", "providers.platform-mesh.io"},
+		ReadOnly:       true,
 	},
 	{
 		Path:      "root:orgs",
