@@ -131,14 +131,12 @@ func (a AuthorizedDirective) Authorized(ctx context.Context, _ any, next graphql
 		return nil, gqlerror.Errorf("unauthorized")
 	}
 
-	// The clusterID will be set to the cluster where the resource is located.
-	// The used account info is from with the account's workspace,
-	// so if we manage access for accounts the origin cluster ID must be used.
+	// AccountInfo describes the account's workspace. The Account resource
+	// itself lives in the origin cluster.
 	clusterId := ai.Spec.Account.GeneratedClusterId
 	if rctx.Group == "core.platform-mesh.io" && rctx.Kind == "Account" {
 		clusterId = ai.Spec.Account.OriginClusterId
 	}
-	ctx = appcontext.SetClusterId(ctx, clusterId)
 
 	var mapper k8smeta.RESTMapper
 	if isNamespace(rctx) {

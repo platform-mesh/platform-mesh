@@ -186,12 +186,8 @@ func TestAuthorized_HappyPath(t *testing.T) {
 
 	// Mock next resolver
 	nextCalled := false
-	next := func(ctx context.Context) (any, error) {
+	next := func(context.Context) (any, error) {
 		nextCalled = true
-		// Verify cluster ID was set in context
-		clusterId, err := appcontext.GetClusterId(ctx)
-		assert.NoError(t, err)
-		assert.NotEmpty(t, clusterId)
 		return "success", nil
 	}
 

@@ -147,7 +147,7 @@ func (s *Service) Roles(ctx context.Context, context graph.ResourceContext) ([]*
 
 func NewResolverService(userDirectory idm.UserDirectory, cfg *config.ServiceConfig, rolesRetriever roles.RolesRetriever, assignments, invites workspace.ClientFactory) *Service {
 	return &Service{
-		access:        roleassignments.NewWithInviteClients(assignments, invites, userDirectory, rolesRetriever),
+		access:        roleassignments.New(assignments, invites, userDirectory, rolesRetriever),
 		userDirectory: userDirectory,
 		userSorter:    sorter.NewUserSorterWithConfig(cfg),
 		pager:         pager.NewPager(cfg),
