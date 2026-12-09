@@ -38,7 +38,7 @@ var (
 
 var rootCmd = &cobra.Command{
 	Use:   "provider-operator",
-	Short: "operator to reconcile Provider and ManagedProvider resources",
+	Short: "operator to reconcile Provider resources",
 }
 
 func init() {

@@ -28,25 +28,9 @@ type KCPConfig struct {
 	ClusterAdminSecretName string
 }
 
-type ManagedProviderSubroutineConfig struct {
-	Enabled bool
-}
-
-type ManagedProviderSubroutinesConfig struct {
-	ProviderResource ManagedProviderSubroutineConfig
-	WaitProvider     ManagedProviderSubroutineConfig
-	KubeconfigCopy   ManagedProviderSubroutineConfig
-	Deploy           ManagedProviderSubroutineConfig
-}
-
-type SubroutinesConfig struct {
-	ManagedProvider ManagedProviderSubroutinesConfig
-}
-
 // OperatorConfig struct to hold the app config
 type OperatorConfig struct {
-	KCP         KCPConfig
-	Subroutines SubroutinesConfig
+	KCP KCPConfig
 }
 
 func NewOperatorConfig() OperatorConfig {
@@ -57,14 +41,6 @@ func NewOperatorConfig() OperatorConfig {
 			FrontProxyPort:         "8443",
 			ClusterAdminSecretName: "kcp-cluster-admin-client-cert",
 		},
-		Subroutines: SubroutinesConfig{
-			ManagedProvider: ManagedProviderSubroutinesConfig{
-				ProviderResource: ManagedProviderSubroutineConfig{Enabled: true},
-				WaitProvider:     ManagedProviderSubroutineConfig{Enabled: true},
-				KubeconfigCopy:   ManagedProviderSubroutineConfig{Enabled: true},
-				Deploy:           ManagedProviderSubroutineConfig{Enabled: true},
-			},
-		},
 	}
 }
 
@@ -74,9 +50,4 @@ func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.KCP.FrontProxyName, "kcp-front-proxy-name", c.KCP.FrontProxyName, "Set KCP front-proxy name")
 	fs.StringVar(&c.KCP.FrontProxyPort, "kcp-front-proxy-port", c.KCP.FrontProxyPort, "Set KCP front-proxy port")
 	fs.StringVar(&c.KCP.ClusterAdminSecretName, "kcp-cluster-admin-secret-name", c.KCP.ClusterAdminSecretName, "Set cluster-admin secret name")
-
-	fs.BoolVar(&c.Subroutines.ManagedProvider.ProviderResource.Enabled, "subroutines-managed-provider-resource-enabled", c.Subroutines.ManagedProvider.ProviderResource.Enabled, "Enable ManagedProvider provider-resource subroutine")
-	fs.BoolVar(&c.Subroutines.ManagedProvider.WaitProvider.Enabled, "subroutines-managed-provider-wait-enabled", c.Subroutines.ManagedProvider.WaitProvider.Enabled, "Enable ManagedProvider wait-provider subroutine")
-	fs.BoolVar(&c.Subroutines.ManagedProvider.KubeconfigCopy.Enabled, "subroutines-managed-provider-kubeconfig-enabled", c.Subroutines.ManagedProvider.KubeconfigCopy.Enabled, "Enable ManagedProvider kubeconfig-copy subroutine")
-	fs.BoolVar(&c.Subroutines.ManagedProvider.Deploy.Enabled, "subroutines-managed-provider-deploy-enabled", c.Subroutines.ManagedProvider.Deploy.Enabled, "Enable ManagedProvider deploy subroutine")
 }
