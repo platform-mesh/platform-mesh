@@ -102,3 +102,37 @@ func TestReconcileParentAccountPermissions(t *testing.T) {
 		})
 	}
 }
+
+func TestNamespaceRolesGrantOnlyNamespacedRulesAndWorkspaceEntry(t *testing.T) {
+	s := testScheme(t)
+	assignment := pmauthorization.NewNamespaceBinding("team", "grant", member, "alice")
+	ws := accountWorkspace(s, "org", "", assignment)
+	r := AccountReconciler{
+		Backend:    pmauthorization.BackendKube,
+		Workspaces: allFrom(reach(map[string]ctrlruntimeclient.Client{"org": ws})),
+	}
+	require.NoError(t, r.reconcileWorkspace(t.Context(), "org"))
+	for _, role := range []string{owner, member} {
+		var namespaceRole rbacv1.ClusterRole
+		require.NoError(t, ws.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: pmauthorization.NamespaceRoleName(role)}, &namespaceRole))
+		require.True(t, allows(namespaceRole.Rules, "", "configmaps", "get"))
+		require.Equal(t, role == owner, allows(namespaceRole.Rules, "", "configmaps", "create"))
+		require.Equal(t, role == owner, allows(namespaceRole.Rules, rbacv1.GroupName, "rolebindings", "manage_iam_roles"))
+		require.False(t, allows(namespaceRole.Rules, rbacv1.GroupName, "clusterrolebindings", "create"))
+		for _, rule := range namespaceRole.Rules {
+			require.Empty(t, rule.NonResourceURLs)
+		}
+	}
+	var access rbacv1.ClusterRoleBinding
+	key := ctrlruntimeclient.ObjectKey{Name: namespaceAccessRole}
+	require.NoError(t, ws.Get(t.Context(), key, &access))
+	require.Equal(t, assignment.Subjects, access.Subjects)
+	require.Equal(t, namespaceAccessRole, access.RoleRef.Name)
+	var role rbacv1.ClusterRole
+	require.NoError(t, ws.Get(t.Context(), key, &role))
+	require.Equal(t, namespaceAccessRules, role.Rules)
+
+	require.NoError(t, ws.Delete(t.Context(), assignment))
+	require.NoError(t, r.reconcileWorkspace(t.Context(), "org"))
+	require.True(t, apierrors.IsNotFound(ws.Get(t.Context(), key, &access)))
+}

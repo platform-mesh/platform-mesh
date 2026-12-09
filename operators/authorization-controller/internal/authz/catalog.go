@@ -29,6 +29,7 @@ import (
 	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
 
 	rbacv1 "k8s.io/api/rbac/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
@@ -55,7 +56,8 @@ var internalExports = []string{
 
 // roleCatalog holds the RBAC rules of both roles in one account workspace.
 type roleCatalog struct {
-	Rules map[string][]rbacv1.PolicyRule
+	Rules          map[string][]rbacv1.PolicyRule
+	NamespaceRules map[string][]rbacv1.PolicyRule
 	// NotExpressible lists the permissions whose ProviderPermissions expression
 	// is not made of role names. Neither role gets them: RBAC cannot evaluate
 	// relations, and granting more than OpenFGA would is not an option.
@@ -127,7 +129,7 @@ func rolesFor(expression string) ([]string, bool) {
 // APIBindings and APIResourceSchemas are read through the core export's claims,
 // ProviderPermissions through the providers export.
 func buildCatalog(ctx context.Context, workspaces Workspaces, cluster string) (roleCatalog, error) {
-	catalog := roleCatalog{Rules: coreRules()}
+	catalog := roleCatalog{Rules: coreRules(), NamespaceRules: namespaceCoreRules()}
 	workspace, err := workspaces.Core(cluster)
 	if err != nil {
 		return roleCatalog{}, err
@@ -194,7 +196,11 @@ func buildCatalog(ctx context.Context, workspaces Workspaces, cluster string) (r
 				}
 			}
 			for role, granted := range verbs {
-				catalog.Rules[role] = append(catalog.Rules[role], rbacv1.PolicyRule{APIGroups: []string{bound.Group}, Resources: []string{bound.Resource}, Verbs: granted})
+				rule := rbacv1.PolicyRule{APIGroups: []string{bound.Group}, Resources: []string{bound.Resource}, Verbs: granted}
+				catalog.Rules[role] = append(catalog.Rules[role], rule)
+				if schema.Spec.Scope == apiextensionsv1.NamespaceScoped {
+					catalog.NamespaceRules[role] = append(catalog.NamespaceRules[role], rule)
+				}
 			}
 		}
 	}

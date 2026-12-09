@@ -58,7 +58,7 @@ func allFrom(clientFor ClientFor) Workspaces {
 
 type fakeFGA func(context.Context, *pmcorev1alpha1.AccountInfo, []rbacv1.ClusterRoleBinding) error
 
-func (f fakeFGA) Sync(ctx context.Context, info *pmcorev1alpha1.AccountInfo, bindings []rbacv1.ClusterRoleBinding) error {
+func (f fakeFGA) Sync(ctx context.Context, info *pmcorev1alpha1.AccountInfo, bindings []rbacv1.ClusterRoleBinding, _ []rbacv1.RoleBinding) error {
 	return f(ctx, info, bindings)
 }
 
@@ -67,7 +67,7 @@ func fgaAccountInfo(store string) *pmcorev1alpha1.AccountInfo {
 		ObjectMeta: metav1.ObjectMeta{Name: "account"},
 		Spec: pmcorev1alpha1.AccountInfoSpec{
 			FGA:     pmcorev1alpha1.FGAInfo{Store: pmcorev1alpha1.StoreInfo{Id: store}},
-			Account: pmcorev1alpha1.AccountLocation{Name: "team-a", OriginClusterId: "org-cluster"},
+			Account: pmcorev1alpha1.AccountLocation{Name: "team-a", OriginClusterId: "org-cluster", GeneratedClusterId: "team-workspace"},
 		},
 	}
 }
