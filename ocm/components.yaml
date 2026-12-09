@@ -75,6 +75,8 @@ components:
     chart: charts/account-operator
   authorization-controller:
     path: operators/authorization-controller
+    image: authorization-controller
+    chart: charts/authorization-controller
   backup-operator:
     path: operators/backup-operator
     image: backup-operator

@@ -1,0 +1,6 @@
+## Backend configuration
+
+Tilt installs this chart and sets `authorization.backend` to match
+`spec.authorization.backend` on the PlatformMesh instance. The PlatformMesh
+operator provisions both scoped kubeconfig secrets. The chart uses
+`openfga.endpoint` only with the OpenFGA backend.

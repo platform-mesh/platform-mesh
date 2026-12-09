@@ -1,0 +1,51 @@
+suite: Account authorization controller deployment
+templates:
+  - templates/deployment.yaml
+tests:
+  - it: defaults to OpenFGA with scoped credentials and working probes
+    asserts:
+      - matchSnapshot:
+          path: spec.template.spec.containers[0].args
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet
+          value: {path: /healthz, port: 8090}
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet
+          value: {path: /healthz, port: 8090}
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value: {path: /readyz, port: 8090}
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: kcp-rw
+              secret:
+                secretName: authorization-controller-kubeconfig
+            - name: kcp-ro
+              secret:
+                secretName: authorization-controller-read-kubeconfig
+  - it: runs kube without an OpenFGA endpoint
+    set:
+      authorization.backend: kube
+      openfga.endpoint: ""
+      kcp.readKubeconfig.secret: alternate-read-secret
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - --authorization-backend=kube
+            - --kcp-kubeconfig=/kcp/rw/kubeconfig
+            - --kcp-read-kubeconfig=/kcp/ro/kubeconfig
+            - --health-probe-bind-address=:8090
+      - equal:
+          path: spec.template.spec.volumes[1].secret.secretName
+          value: alternate-read-secret
+  - it: rejects an invalid backend
+    set:
+      authorization.backend: rbac
+    asserts:
+      - failedTemplate:
+          errorMessage: authorization.backend must be openfga or kube

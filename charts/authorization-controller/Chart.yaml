@@ -1,0 +1,10 @@
+apiVersion: v2
+name: authorization-controller
+description: Reconciles Platform Mesh role bindings and API export policies
+type: application
+version: 0.0.0
+appVersion: "0.0.0"
+dependencies:
+  - name: common
+    version: 0.0.0
+    repository: file://../common
