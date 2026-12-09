@@ -21,6 +21,6 @@ COMPONENT = component(
     alongside=["platformmesh"],
     runtime=go_service(
         path="operators/extension-manager-operator",
-        workloads=["extension-manager-operator-operator", "extension-manager-operator-server"],
+        workloads=["extension-manager-operator-operator"],
     ),
 )

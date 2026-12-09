@@ -80,6 +80,9 @@ kubeConfig:
 | listener.resources.requests.memory | string | `"500Mi"` |  |
 | listener.workspaceSchemaKubeconfigOverride | string | `""` |  |
 | rbac.enabled | bool | `true` |  |
+| roles | object | `{"gateway":"shared","listener":"shared"}` | Where each role runs: `shared` in the shared Deployment together with every other shared role, `standalone` in a Deployment of its own, `disabled` not at all. The shared Deployment is sized by `gateway.resources` and scaled by `gateway.deployment`: every replica of it then runs a listener of its own |
+| roles.gateway | string | `"shared"` | Serves GraphQL from the schemas of the listener |
+| roles.listener | string | `"shared"` | Watches the clusters and generates their GraphQL schemas |
 | schemaHandler | object | `{"schemasDir":"/app/schemas","sharedVolume":{"accessMode":"ReadWriteOnce","size":"500Mi","storageClassName":""},"type":"grpc"}` | Schema handler type: "grpc" or "file" |
 | schemaHandler.schemasDir | string | `"/app/schemas"` | Directory path for schema files (used when type is "file") |
 | schemaHandler.sharedVolume | object | `{"accessMode":"ReadWriteOnce","size":"500Mi","storageClassName":""}` | Shared volume configuration (used when type is "file") |

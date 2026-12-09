@@ -114,8 +114,17 @@ keycloak:
       name: pm-keycloak-operator-client-secret
       key: client_secret
 
+# -- Where each role of the operator runs: `shared` in the shared Deployment together with every other shared role, `standalone` in a Deployment of its own, `disabled` not at all
+roles:
+  # -- Reconciles IdentityProviderConfigurations, Invites and the identity setup of organizations against Keycloak; runs the init containers and the webhook
+  controller: shared
+  # -- Sets up the identity of new organization workspaces
+  initializer: shared
+  # -- Cleans up after organization workspaces in deletion
+  terminator: shared
+
 initializer:
-  # -- The kubeconfig secret for the initializer
+  # -- The kubeconfig secret for the initializer role, mounted into whichever Deployment runs it. Empty uses kubeconfigSecret, whose credentials must then reach the workspace of the WorkspaceType
   kubeconfigSecret: "keycloak-initializer-kubeconfig"
   extraArgs: []
   subroutines:
@@ -127,7 +136,7 @@ initializer:
     workspaceAuthEnabled: true
 
 terminator:
-  # -- The kubeconfig secret for the terminator
+  # -- The kubeconfig secret for the terminator role, mounted into whichever Deployment runs it. Empty uses kubeconfigSecret, whose credentials must then reach the workspace of the WorkspaceType
   kubeconfigSecret: "keycloak-terminator-kubeconfig"
   extraArgs: []
 

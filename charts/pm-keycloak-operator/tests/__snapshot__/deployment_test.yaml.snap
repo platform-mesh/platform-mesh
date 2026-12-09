@@ -78,16 +78,23 @@ operator matches the snapshot:
           labels:
             app: RELEASE-NAME-pm-keycloak-operator
             control-plane: controller-manager
+            role.platform-mesh.io/controller: RELEASE-NAME-pm-keycloak-operator
         spec:
           automountServiceAccountToken: true
           containers:
             - args:
                 - server
                 - --roles=controller
+                - --roles=initializer
+                - --roles=terminator
                 - --keycloak-base-url=https://example.com/keycloak
                 - --base-domain=example.com
                 - --user-claim=email
                 - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
+                - --initializer-kcp-kubeconfig=/initializer-kubeconfig/kubeconfig
+                - --test=myval
+                - --test2=myval
+                - --terminator-kcp-kubeconfig=/terminator-kubeconfig/kubeconfig
                 - --domain-ca-lookup
                 - --webhooks-enabled=true
                 - --webhooks-port=9443
@@ -155,6 +162,10 @@ operator matches the snapshot:
               volumeMounts:
                 - mountPath: /api-kubeconfig
                   name: external-api-server
+                - mountPath: /initializer-kubeconfig
+                  name: initializer-kubeconfig
+                - mountPath: /terminator-kubeconfig
+                  name: terminator-kubeconfig
                 - mountPath: /keycloak-credentials
                   name: keycloak-credentials
                   readOnly: true
@@ -207,6 +218,12 @@ operator matches the snapshot:
             - name: external-api-server
               secret:
                 secretName: kcp-kubeconfig
+            - name: initializer-kubeconfig
+              secret:
+                secretName: kcp-initializer-kubeconfig
+            - name: terminator-kubeconfig
+              secret:
+                secretName: kcp-terminator-kubeconfig
             - name: keycloak-credentials
               secret:
                 secretName: keycloak-admin
@@ -238,98 +255,11 @@ operator matches the snapshot:
       name: RELEASE-NAME-pm-keycloak-operator-init-container-config
       namespace: NAMESPACE
   5: |
-    apiVersion: apps/v1
-    kind: Deployment
+    apiVersion: v1
+    kind: ServiceAccount
     metadata:
-      name: RELEASE-NAME-pm-keycloak-operator-initializer
+      name: RELEASE-NAME-pm-keycloak-operator
       namespace: NAMESPACE
-    spec:
-      revisionHistoryLimit: 3
-      selector:
-        matchLabels:
-          service: RELEASE-NAME-pm-keycloak-operator-initializer
-      template:
-        metadata:
-          labels:
-            control-plane: controller-manager
-            service: RELEASE-NAME-pm-keycloak-operator-initializer
-        spec:
-          automountServiceAccountToken: true
-          containers:
-            - args:
-                - initializer
-                - --keycloak-base-url=https://example.com/keycloak
-                - --base-domain=example.com
-                - --user-claim=email
-                - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
-                - --domain-ca-lookup
-                - --test=myval
-                - --test2=myval
-                - --leader-elect
-                - --metrics-bind-address=:9090
-                - --health-probe-bind-address=:8090
-                - --log-level=info
-                - --no-json
-                - --region=
-                - --environment=
-                - --image-tag=1.0.0
-                - --image-name="ghcr.io/platform-mesh/platform-mesh/pm-keycloak-operator"
-                - --shutdown-timeout=1m
-                - --max-concurrent-reconciles=10
-              env: null
-              image: ghcr.io/platform-mesh/platform-mesh/pm-keycloak-operator:1.0.0
-              imagePullPolicy: IfNotPresent
-              livenessProbe:
-                failureThreshold: 1
-                httpGet:
-                  path: /healthz
-                  port: 8090
-                periodSeconds: 10
-              name: RELEASE-NAME-pm-keycloak-operator
-              ports:
-                - containerPort: 9090
-                  name: metrics
-                  protocol: TCP
-                - containerPort: 8090
-                  name: health-port
-                  protocol: TCP
-              readinessProbe:
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                initialDelaySeconds: 5
-                periodSeconds: 10
-              resources:
-                limits:
-                  cpu: 260m
-                  memory: 512Mi
-                requests:
-                  cpu: 150m
-                  memory: 128Mi
-              securityContext:
-                readOnlyRootFilesystem: true
-                runAsNonRoot: true
-                seccompProfile:
-                  type: RuntimeDefault
-              startupProbe:
-                failureThreshold: 30
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                periodSeconds: 10
-              volumeMounts:
-                - mountPath: /api-kubeconfig
-                  name: external-api-server
-          securityContext:
-            runAsNonRoot: true
-            seccompProfile:
-              type: RuntimeDefault
-          serviceAccountName: RELEASE-NAME-pm-keycloak-operator
-          terminationGracePeriodSeconds: 10
-          volumes:
-            - name: external-api-server
-              secret:
-                secretName: kcp-initializer-kubeconfig
   6: |
     apiVersion: v1
     kind: Service
@@ -347,108 +277,13 @@ operator matches the snapshot:
         app: RELEASE-NAME-pm-keycloak-operator
       type: ClusterIP
   7: |
-    apiVersion: v1
-    kind: ServiceAccount
-    metadata:
-      name: RELEASE-NAME-pm-keycloak-operator
-      namespace: NAMESPACE
-  8: |
-    apiVersion: apps/v1
-    kind: Deployment
-    metadata:
-      name: RELEASE-NAME-pm-keycloak-operator-terminator
-      namespace: NAMESPACE
-    spec:
-      revisionHistoryLimit: 3
-      selector:
-        matchLabels:
-          service: RELEASE-NAME-pm-keycloak-operator-terminator
-      template:
-        metadata:
-          labels:
-            control-plane: controller-manager
-            service: RELEASE-NAME-pm-keycloak-operator-terminator
-        spec:
-          automountServiceAccountToken: true
-          containers:
-            - args:
-                - terminator
-                - --keycloak-base-url=https://example.com/keycloak
-                - --base-domain=example.com
-                - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
-                - --leader-elect
-                - --metrics-bind-address=:9090
-                - --health-probe-bind-address=:8090
-                - --log-level=info
-                - --no-json
-                - --region=
-                - --environment=
-                - --image-tag=1.0.0
-                - --image-name="ghcr.io/platform-mesh/platform-mesh/pm-keycloak-operator"
-                - --shutdown-timeout=1m
-                - --max-concurrent-reconciles=10
-              env: null
-              image: ghcr.io/platform-mesh/platform-mesh/pm-keycloak-operator:1.0.0
-              imagePullPolicy: IfNotPresent
-              livenessProbe:
-                failureThreshold: 1
-                httpGet:
-                  path: /healthz
-                  port: 8090
-                periodSeconds: 10
-              name: RELEASE-NAME-pm-keycloak-operator
-              ports:
-                - containerPort: 9090
-                  name: metrics
-                  protocol: TCP
-                - containerPort: 8090
-                  name: health-port
-                  protocol: TCP
-              readinessProbe:
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                initialDelaySeconds: 5
-                periodSeconds: 10
-              resources:
-                limits:
-                  cpu: 260m
-                  memory: 512Mi
-                requests:
-                  cpu: 150m
-                  memory: 128Mi
-              securityContext:
-                readOnlyRootFilesystem: true
-                runAsNonRoot: true
-                seccompProfile:
-                  type: RuntimeDefault
-              startupProbe:
-                failureThreshold: 30
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                periodSeconds: 10
-              volumeMounts:
-                - mountPath: /api-kubeconfig
-                  name: external-api-server
-          securityContext:
-            runAsNonRoot: true
-            seccompProfile:
-              type: RuntimeDefault
-          serviceAccountName: RELEASE-NAME-pm-keycloak-operator
-          terminationGracePeriodSeconds: 10
-          volumes:
-            - name: external-api-server
-              secret:
-                secretName: kcp-terminator-kubeconfig
-  9: |
     apiVersion: cert-manager.io/v1
     kind: Issuer
     metadata:
       name: RELEASE-NAME-pm-keycloak-operator-selfsigned-issuer
     spec:
       selfSigned: {}
-  10: |
+  8: |
     apiVersion: cert-manager.io/v1
     kind: Certificate
     metadata:
@@ -462,7 +297,7 @@ operator matches the snapshot:
         name: RELEASE-NAME-pm-keycloak-operator-selfsigned-issuer
       renewBefore: 720h
       secretName: RELEASE-NAME-pm-keycloak-operator-ca-secret
-  11: |
+  9: |
     apiVersion: cert-manager.io/v1
     kind: Issuer
     metadata:
@@ -470,7 +305,7 @@ operator matches the snapshot:
     spec:
       ca:
         secretName: RELEASE-NAME-pm-keycloak-operator-ca-secret
-  12: |
+  10: |
     apiVersion: cert-manager.io/v1
     kind: Certificate
     metadata:
@@ -485,7 +320,7 @@ operator matches the snapshot:
         name: RELEASE-NAME-pm-keycloak-operator-ca-issuer
       renewBefore: 720h
       secretName: RELEASE-NAME-pm-keycloak-operator-webhook-server-cert
-  13: |
+  11: |
     apiVersion: v1
     kind: Service
     metadata:
@@ -497,7 +332,7 @@ operator matches the snapshot:
           protocol: TCP
           targetPort: webhook
       selector:
-        app: RELEASE-NAME-pm-keycloak-operator
+        role.platform-mesh.io/controller: RELEASE-NAME-pm-keycloak-operator
 operator matches the snapshot w. sentry:
   1: |
     apiVersion: rbac.authorization.k8s.io/v1
@@ -578,16 +413,21 @@ operator matches the snapshot w. sentry:
           labels:
             app: RELEASE-NAME-pm-keycloak-operator
             control-plane: controller-manager
+            role.platform-mesh.io/controller: RELEASE-NAME-pm-keycloak-operator
         spec:
           automountServiceAccountToken: true
           containers:
             - args:
                 - server
                 - --roles=controller
+                - --roles=initializer
+                - --roles=terminator
                 - --keycloak-base-url=https://example.com/keycloak
                 - --base-domain=example.com
                 - --user-claim=email
                 - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
+                - --initializer-kcp-kubeconfig=/initializer-kubeconfig/kubeconfig
+                - --terminator-kcp-kubeconfig=/terminator-kubeconfig/kubeconfig
                 - --domain-ca-lookup
                 - --webhooks-enabled=true
                 - --webhooks-port=9443
@@ -662,6 +502,10 @@ operator matches the snapshot w. sentry:
               volumeMounts:
                 - mountPath: /api-kubeconfig
                   name: external-api-server
+                - mountPath: /initializer-kubeconfig
+                  name: initializer-kubeconfig
+                - mountPath: /terminator-kubeconfig
+                  name: terminator-kubeconfig
                 - mountPath: /keycloak-credentials
                   name: keycloak-credentials
                   readOnly: true
@@ -717,6 +561,12 @@ operator matches the snapshot w. sentry:
             - name: external-api-server
               secret:
                 secretName: pm-keycloak-operator-kubeconfig
+            - name: initializer-kubeconfig
+              secret:
+                secretName: keycloak-initializer-kubeconfig
+            - name: terminator-kubeconfig
+              secret:
+                secretName: keycloak-terminator-kubeconfig
             - name: keycloak-credentials
               secret:
                 secretName: keycloak-admin
@@ -751,126 +601,6 @@ operator matches the snapshot w. sentry:
       name: RELEASE-NAME-pm-keycloak-operator-init-container-config
       namespace: NAMESPACE
   5: |
-    apiVersion: apps/v1
-    kind: Deployment
-    metadata:
-      name: RELEASE-NAME-pm-keycloak-operator-initializer
-      namespace: NAMESPACE
-    spec:
-      revisionHistoryLimit: 3
-      selector:
-        matchLabels:
-          service: RELEASE-NAME-pm-keycloak-operator-initializer
-      template:
-        metadata:
-          labels:
-            control-plane: controller-manager
-            service: RELEASE-NAME-pm-keycloak-operator-initializer
-        spec:
-          automountServiceAccountToken: true
-          containers:
-            - args:
-                - initializer
-                - --keycloak-base-url=https://example.com/keycloak
-                - --base-domain=example.com
-                - --user-claim=email
-                - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
-                - --domain-ca-lookup
-                - --leader-elect
-                - --metrics-bind-address=:9090
-                - --health-probe-bind-address=:8090
-                - --log-level=info
-                - --no-json
-                - --region=
-                - --environment=
-                - --image-tag=1.0.0
-                - --image-name="ghcr.io/platform-mesh/platform-mesh/pm-keycloak-operator"
-                - --shutdown-timeout=1m
-                - --max-concurrent-reconciles=10
-              env:
-                - name: SENTRY_DSN
-                  valueFrom:
-                    secretKeyRef:
-                      key: dsn
-                      name: RELEASE-NAME-pm-keycloak-operator-sentry
-                - name: TEST_ENV
-                  value: test
-              image: ghcr.io/platform-mesh/platform-mesh/pm-keycloak-operator:1.0.0
-              imagePullPolicy: IfNotPresent
-              livenessProbe:
-                failureThreshold: 1
-                httpGet:
-                  path: /healthz
-                  port: 8090
-                periodSeconds: 10
-              name: RELEASE-NAME-pm-keycloak-operator
-              ports:
-                - containerPort: 9090
-                  name: metrics
-                  protocol: TCP
-                - containerPort: 8090
-                  name: health-port
-                  protocol: TCP
-              readinessProbe:
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                initialDelaySeconds: 5
-                periodSeconds: 10
-              resources:
-                limits:
-                  cpu: 260m
-                  memory: 512Mi
-                requests:
-                  cpu: 150m
-                  memory: 128Mi
-              securityContext:
-                readOnlyRootFilesystem: true
-                runAsNonRoot: true
-                seccompProfile:
-                  type: RuntimeDefault
-              startupProbe:
-                failureThreshold: 30
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                periodSeconds: 10
-              volumeMounts:
-                - mountPath: /etc/kcp-kubeconfig
-                  name: kcp-kubeconfig
-                  readOnly: true
-                - mountPath: /api-kubeconfig
-                  name: external-api-server
-          securityContext:
-            runAsNonRoot: true
-            seccompProfile:
-              type: RuntimeDefault
-          serviceAccountName: RELEASE-NAME-pm-keycloak-operator
-          terminationGracePeriodSeconds: 10
-          volumes:
-            - name: kcp-kubeconfig
-              secret:
-                secretName: kcp-kubeconfig
-            - name: external-api-server
-              secret:
-                secretName: keycloak-initializer-kubeconfig
-  6: |
-    apiVersion: v1
-    kind: Service
-    metadata:
-      labels:
-        app: RELEASE-NAME-pm-keycloak-operator
-      name: RELEASE-NAME-pm-keycloak-operator-metrics
-    spec:
-      ports:
-        - name: metrics
-          port: 9090
-          protocol: TCP
-          targetPort: metrics
-      selector:
-        app: RELEASE-NAME-pm-keycloak-operator
-      type: ClusterIP
-  7: |
     apiVersion: external-secrets.io/v1beta1
     kind: ExternalSecret
     metadata:
@@ -891,122 +621,36 @@ operator matches the snapshot w. sentry:
         creationPolicy: Owner
         deletionPolicy: Retain
         name: RELEASE-NAME-pm-keycloak-operator-sentry
-  8: |
+  6: |
     apiVersion: v1
     kind: ServiceAccount
     metadata:
       name: RELEASE-NAME-pm-keycloak-operator
       namespace: NAMESPACE
-  9: |
-    apiVersion: apps/v1
-    kind: Deployment
+  7: |
+    apiVersion: v1
+    kind: Service
     metadata:
-      name: RELEASE-NAME-pm-keycloak-operator-terminator
-      namespace: NAMESPACE
+      labels:
+        app: RELEASE-NAME-pm-keycloak-operator
+      name: RELEASE-NAME-pm-keycloak-operator-metrics
     spec:
-      revisionHistoryLimit: 3
+      ports:
+        - name: metrics
+          port: 9090
+          protocol: TCP
+          targetPort: metrics
       selector:
-        matchLabels:
-          service: RELEASE-NAME-pm-keycloak-operator-terminator
-      template:
-        metadata:
-          labels:
-            control-plane: controller-manager
-            service: RELEASE-NAME-pm-keycloak-operator-terminator
-        spec:
-          automountServiceAccountToken: true
-          containers:
-            - args:
-                - terminator
-                - --keycloak-base-url=https://example.com/keycloak
-                - --base-domain=example.com
-                - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
-                - --leader-elect
-                - --metrics-bind-address=:9090
-                - --health-probe-bind-address=:8090
-                - --log-level=info
-                - --no-json
-                - --region=
-                - --environment=
-                - --image-tag=1.0.0
-                - --image-name="ghcr.io/platform-mesh/platform-mesh/pm-keycloak-operator"
-                - --shutdown-timeout=1m
-                - --max-concurrent-reconciles=10
-              env:
-                - name: SENTRY_DSN
-                  valueFrom:
-                    secretKeyRef:
-                      key: dsn
-                      name: RELEASE-NAME-pm-keycloak-operator-sentry
-                - name: TEST_ENV
-                  value: test
-              image: ghcr.io/platform-mesh/platform-mesh/pm-keycloak-operator:1.0.0
-              imagePullPolicy: IfNotPresent
-              livenessProbe:
-                failureThreshold: 1
-                httpGet:
-                  path: /healthz
-                  port: 8090
-                periodSeconds: 10
-              name: RELEASE-NAME-pm-keycloak-operator
-              ports:
-                - containerPort: 9090
-                  name: metrics
-                  protocol: TCP
-                - containerPort: 8090
-                  name: health-port
-                  protocol: TCP
-              readinessProbe:
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                initialDelaySeconds: 5
-                periodSeconds: 10
-              resources:
-                limits:
-                  cpu: 260m
-                  memory: 512Mi
-                requests:
-                  cpu: 150m
-                  memory: 128Mi
-              securityContext:
-                readOnlyRootFilesystem: true
-                runAsNonRoot: true
-                seccompProfile:
-                  type: RuntimeDefault
-              startupProbe:
-                failureThreshold: 30
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                periodSeconds: 10
-              volumeMounts:
-                - mountPath: /etc/kcp-kubeconfig
-                  name: kcp-kubeconfig
-                  readOnly: true
-                - mountPath: /api-kubeconfig
-                  name: external-api-server
-          securityContext:
-            runAsNonRoot: true
-            seccompProfile:
-              type: RuntimeDefault
-          serviceAccountName: RELEASE-NAME-pm-keycloak-operator
-          terminationGracePeriodSeconds: 10
-          volumes:
-            - name: kcp-kubeconfig
-              secret:
-                secretName: kcp-kubeconfig
-            - name: external-api-server
-              secret:
-                secretName: keycloak-terminator-kubeconfig
-  10: |
+        app: RELEASE-NAME-pm-keycloak-operator
+      type: ClusterIP
+  8: |
     apiVersion: cert-manager.io/v1
     kind: Issuer
     metadata:
       name: RELEASE-NAME-pm-keycloak-operator-selfsigned-issuer
     spec:
       selfSigned: {}
-  11: |
+  9: |
     apiVersion: cert-manager.io/v1
     kind: Certificate
     metadata:
@@ -1020,7 +664,7 @@ operator matches the snapshot w. sentry:
         name: RELEASE-NAME-pm-keycloak-operator-selfsigned-issuer
       renewBefore: 720h
       secretName: RELEASE-NAME-pm-keycloak-operator-ca-secret
-  12: |
+  10: |
     apiVersion: cert-manager.io/v1
     kind: Issuer
     metadata:
@@ -1028,7 +672,7 @@ operator matches the snapshot w. sentry:
     spec:
       ca:
         secretName: RELEASE-NAME-pm-keycloak-operator-ca-secret
-  13: |
+  11: |
     apiVersion: cert-manager.io/v1
     kind: Certificate
     metadata:
@@ -1043,7 +687,7 @@ operator matches the snapshot w. sentry:
         name: RELEASE-NAME-pm-keycloak-operator-ca-issuer
       renewBefore: 720h
       secretName: RELEASE-NAME-pm-keycloak-operator-webhook-server-cert
-  14: |
+  12: |
     apiVersion: v1
     kind: Service
     metadata:
@@ -1055,4 +699,4 @@ operator matches the snapshot w. sentry:
           protocol: TCP
           targetPort: webhook
       selector:
-        app: RELEASE-NAME-pm-keycloak-operator
+        role.platform-mesh.io/controller: RELEASE-NAME-pm-keycloak-operator

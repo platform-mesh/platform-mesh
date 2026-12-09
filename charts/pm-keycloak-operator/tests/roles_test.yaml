@@ -1,0 +1,133 @@
+suite: roles
+chart:
+  version: 1.0.0
+  appVersion: 1.0.0
+release:
+  name: pm-keycloak-operator
+  namespace: platform-mesh-system
+set:
+  exposure.baseDomain: example.com
+tests:
+  - it: runs every role in the shared Deployment by default
+    template: deployment-server.yaml
+    asserts:
+      - equal:
+          path: metadata.name
+          value: pm-keycloak-operator
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --roles=controller
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --roles=initializer
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --roles=terminator
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: initializer-kubeconfig
+            secret:
+              secretName: keycloak-initializer-kubeconfig
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: terminator-kubeconfig
+            secret:
+              secretName: keycloak-terminator-kubeconfig
+      - exists:
+          path: spec.template.spec.initContainers
+  - it: renders no Deployment per role by default
+    templates:
+      - deployment-controller.yaml
+      - deployment-initializer.yaml
+      - deployment-terminator.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: runs a standalone role in a Deployment of its own
+    set:
+      roles.initializer: standalone
+      initializer.subroutines.idpEnabled: false
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --roles=controller
+        template: deployment-server.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --roles=terminator
+        template: deployment-server.yaml
+      - equal:
+          path: metadata.name
+          value: pm-keycloak-operator-initializer
+        template: deployment-initializer.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --roles=initializer
+        template: deployment-initializer.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --initializer-idp-enabled=false
+        template: deployment-initializer.yaml
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: external-api-server
+            secret:
+              secretName: keycloak-initializer-kubeconfig
+        template: deployment-initializer.yaml
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: external-api-server
+            secret:
+              secretName: pm-keycloak-operator-kubeconfig
+        template: deployment-initializer.yaml
+  - it: keeps the init containers and the webhook with the controller
+    set:
+      roles.controller: standalone
+    asserts:
+      - exists:
+          path: spec.template.spec.initContainers
+        template: deployment-controller.yaml
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: webhook
+            containerPort: 9443
+            protocol: TCP
+        template: deployment-controller.yaml
+      - notExists:
+          path: spec.template.spec.initContainers
+        template: deployment-server.yaml
+      - notContains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: webhook
+            containerPort: 9443
+            protocol: TCP
+        template: deployment-server.yaml
+      - equal:
+          path: spec.selector["role.platform-mesh.io/controller"]
+          value: pm-keycloak-operator
+        template: webhook/service.yaml
+      - equal:
+          path: spec.template.metadata.labels["role.platform-mesh.io/controller"]
+          value: pm-keycloak-operator
+        template: deployment-controller.yaml
+  - it: does not run a disabled role
+    set:
+      roles.terminator: disabled
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --roles=controller
+        template: deployment-server.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --roles=initializer
+        template: deployment-server.yaml
+      - hasDocuments:
+          count: 0
+        template: deployment-terminator.yaml

@@ -1,7 +1,7 @@
 suite: operator
 templates:
-  - deployment.yaml
   - deployment-server.yaml
+  - deployment-validation.yaml
   - service-account.yaml
   - cluster-role.yaml
   - cluster-rolebinding.yaml
@@ -37,8 +37,8 @@ tests:
             memoryOverride: 50Mi
   - it: operator match the snapshot with tracing
     templates:
-      - deployment.yaml
       - deployment-server.yaml
+      - deployment-validation.yaml
     set:
       tracing:
         enabled: true
@@ -49,7 +49,7 @@ tests:
     asserts:
       - matchSnapshot: {}
   - it: deployment with external kubeconfig
-    template: deployment.yaml
+    template: deployment-server.yaml
     set:
       kcp:
         enabled: true
@@ -65,7 +65,7 @@ tests:
     asserts:
       - matchSnapshot: {}
   - it: has all health checks
-    template: deployment.yaml
+    template: deployment-server.yaml
     asserts:
       - equal:
           path: spec.template.spec.containers[0].livenessProbe.httpGet.path
@@ -87,8 +87,8 @@ tests:
       - matchSnapshot: {}
   - it: entity type validation enabled
     templates:
-      - deployment.yaml
       - deployment-server.yaml
+      - deployment-validation.yaml
     set:
       entityTypeValidation:
         enabled: true
@@ -121,8 +121,9 @@ tests:
     asserts:
       - matchSnapshot: {}
   - it: server puts volumeMounts on the container and volumes on the pod spec
-    template: deployment-server.yaml
+    template: deployment-validation.yaml
     set:
+      roles.validation: standalone
       entityTypeValidation:
         enabled: true
       kcp:
@@ -158,7 +159,9 @@ tests:
               secret:
                 secretName: test-kubeconfig
   - it: server has no stray volume fields with default values
-    template: deployment-server.yaml
+    template: deployment-validation.yaml
+    set:
+      roles.validation: standalone
     asserts:
       - notExists:
           path: spec.template.volumes

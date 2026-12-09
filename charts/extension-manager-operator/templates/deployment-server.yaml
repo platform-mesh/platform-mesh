@@ -1,7 +1,11 @@
+{{- /* The shared Deployment: every role with the mode "shared" in .Values.roles runs here. */ -}}
+{{- if or (eq .Values.roles.controller "shared") (eq .Values.roles.validation "shared") }}
+{{- $controller := eq .Values.roles.controller "shared" }}
+{{- $validation := eq .Values.roles.validation "shared" }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "common.entity.name" . }}-server
+  name: {{ include "common.entity.name" . }}-operator
   namespace: {{ .Release.Namespace }}
   {{- if .Values.commonAnnotations }}
   annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
@@ -15,7 +19,11 @@ spec:
     metadata:
       labels:
         {{- include "common.labelMatcher" . | indent 8 }}
-        module: server
+        control-plane: controller-manager
+        {{- if $validation }}
+        # The validation Service selects the pods of the validation role by this label.
+        role.platform-mesh.io/validation: {{ include "common.entity.name" . }}
+        {{- end }}
       annotations:
         sidecar.istio.io/inject: "{{ (include "common.istioEnabled" .) }}"
       {{- if ((.Values.deployment).template).annotations }}
@@ -24,69 +32,73 @@ spec:
     spec:
       {{- include "common.pod.securityContext" . | indent 6 }}
       terminationGracePeriodSeconds: {{ include "common.terminationGracePeriodSeconds" .}}
+      {{ include "common.hostAliases" $ | nindent 6 }}
+      {{- if and $controller .Values.init.enabled .Values.kcp.kubeconfig.secret }}
+      initContainers:
+      {{- include "common.initContainer" (dict "context" . "kubeconfig" "/api-kubeconfig/kubeconfig" "mounts" (list (dict "name" "kcp-api-server" "mountPath" "/api-kubeconfig"))) | nindent 6 }}
+      {{- end }}
       containers:
       - {{- include "common.podBasics" . | indent 8 }}
         {{- include "common.container.securityContext" . | indent 8 }}
+        {{- if $controller }}
+        {{- include "common.healthAndReadiness" . | indent 8 }}
+        {{- else }}
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: {{ .Values.validationServer.port }}
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        startupProbe:
+          httpGet:
+            path: /readyz
+            port: {{ .Values.validationServer.port }}
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        {{- end }}
         ports:
         {{- include "common.PortsMetricsHealth" . | nindent 10 }}
-        readinessProbe:
-          failureThreshold: 3
-          httpGet:
-            path: /readyz
-            port: 8088
-            scheme: HTTP
-          initialDelaySeconds: 5
-          periodSeconds: 10
-          successThreshold: 1
-          timeoutSeconds: 1
-        startupProbe:
-          failureThreshold: 3
-          httpGet:
-            path: /readyz
-            port: 8088
-            scheme: HTTP
-          initialDelaySeconds: 5
-          periodSeconds: 10
-          successThreshold: 1
-          timeoutSeconds: 1
+        {{- if $validation }}
+          - name: validation
+            containerPort: {{ .Values.validationServer.port }}
+            protocol: TCP
+        {{- end }}
         args:
           - server
+          {{- if eq .Values.roles.controller "shared" }}
+          - --roles=controller
+          {{- end }}
+          {{- if eq .Values.roles.validation "shared" }}
           - --roles=validation
+          {{- end }}
+          {{- if $validation }}
+          - --server-port={{ .Values.validationServer.port }}
+          {{- end }}
+          {{- if .Values.kcp.apiExportEndpointSliceName }}
+          - --kcp-api-export-endpoint-slice-name={{ .Values.kcp.apiExportEndpointSliceName }}
+          {{- end }}
           {{- if .Values.entityTypeValidation.enabled }}
           - --entity-type-validation-enabled
           {{- end }}
-        {{- include "common.leaderElectArg" . | indent 10 }}
-        {{- include "common.observabilityArgs" . | nindent 10 }}
-        {{- include "common.extraArgs" . | nindent 10 }}
-        {{- if eq (include "common.tracingEnabled" .) "true" }}
-          - --tracing-enabled={{ include "common.tracingEnabled" .}}
-          - --tracing-config-service-name={{ include "common.entity.name" . }}-server.{{ .Release.Namespace}}
-          - --tracing-config-service-version={{ include "common.image.tag" . }}
-          - --tracing-config-collector-endpoint={{ include "common.getKeyValue" (dict "Values" .Values "key" "tracing.collector.endpoint") }}
-        {{- end }}
+        {{- include "common.commonOperatorArgs" . | indent 8 }}
         env:
         {{- include "common.basicEnvironment" . | nindent 10 }}
-        {{- if .Values.entityTypeValidation.enabled }}
         {{- with .Values.kcp.kubeconfig.secret }}
           - name: KUBECONFIG
             value: /api-kubeconfig/kubeconfig
         {{- end }}
-        {{- end }}
         volumeMounts:
           {{- include "common.extraVolumeMounts" . | nindent 10 }}
-          {{- if .Values.entityTypeValidation.enabled }}
           {{- with .Values.kcp.kubeconfig.secret }}
           - name: kcp-api-server
             mountPath: /api-kubeconfig
             readOnly: true
           {{- end }}
-          {{- end }}
       volumes:
         {{- include "common.extraVolumes" . | nindent 8 }}
-        {{- if .Values.entityTypeValidation.enabled }}
         {{- with .Values.kcp.kubeconfig.secret }}
         - name: kcp-api-server
           secret:
             secretName: {{ . }}
         {{- end }}
-        {{- end }}
+{{- end }}

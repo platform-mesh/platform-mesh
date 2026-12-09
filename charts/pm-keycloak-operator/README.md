@@ -43,7 +43,7 @@ Manages the Keycloak identity provider of a Platform Mesh installation (keycloak
 | initContainer.keycloakClientId | string | `"admin-cli"` | Keycloak client ID for admin authentication |
 | initContainer.keycloakUser | string | `"keycloak-admin"` | Keycloak username for admin authentication |
 | initializer.extraArgs | list | `[]` |  |
-| initializer.kubeconfigSecret | string | `"keycloak-initializer-kubeconfig"` | The kubeconfig secret for the initializer |
+| initializer.kubeconfigSecret | string | `"keycloak-initializer-kubeconfig"` | The kubeconfig secret for the initializer role, mounted into whichever Deployment runs it. Empty uses kubeconfigSecret, whose credentials must then reach the workspace of the WorkspaceType |
 | initializer.subroutines.idpEnabled | bool | `true` | Enable IDPSubroutine (Keycloak identity provider configuration) |
 | initializer.subroutines.inviteEnabled | bool | `true` | Enable InviteSubroutine (creates Invite resources for org creator) |
 | initializer.subroutines.workspaceAuthEnabled | bool | `true` | Enable WorkspaceAuthConfigurationSubroutine (JWT authentication setup) |
@@ -57,8 +57,12 @@ Manages the Keycloak identity provider of a Platform Mesh installation (keycloak
 | log.noJson | bool | `true` | Disable JSON log formatting |
 | operator.extraArgs | list | `[]` |  |
 | region | string | `""` | region indicator, used for logging and observability |
+| roles | object | `{"controller":"shared","initializer":"shared","terminator":"shared"}` | Where each role of the operator runs: `shared` in the shared Deployment together with every other shared role, `standalone` in a Deployment of its own, `disabled` not at all |
+| roles.controller | string | `"shared"` | Reconciles IdentityProviderConfigurations, Invites and the identity setup of organizations against Keycloak; runs the init containers and the webhook |
+| roles.initializer | string | `"shared"` | Sets up the identity of new organization workspaces |
+| roles.terminator | string | `"shared"` | Cleans up after organization workspaces in deletion |
 | terminator.extraArgs | list | `[]` |  |
-| terminator.kubeconfigSecret | string | `"keycloak-terminator-kubeconfig"` | The kubeconfig secret for the terminator |
+| terminator.kubeconfigSecret | string | `"keycloak-terminator-kubeconfig"` | The kubeconfig secret for the terminator role, mounted into whichever Deployment runs it. Empty uses kubeconfigSecret, whose credentials must then reach the workspace of the WorkspaceType |
 | webhooks.caDuration | string | `"2160h"` | CA certificate duration (default: 3 months) |
 | webhooks.caRenewBefore | string | `"720h"` | CA certificate renewal time before expiration (default: 30 days) |
 | webhooks.certDir | string | `"/certs"` | The directory for webhook certificates (mounted from the serving cert secret) |

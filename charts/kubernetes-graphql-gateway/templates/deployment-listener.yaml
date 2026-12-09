@@ -1,3 +1,5 @@
+{{- /* The listener role in a Deployment of its own. */ -}}
+{{- if eq .Values.roles.listener "standalone" }}
 {{- $noJson := include "common.getKeyValue" (dict "Values" .Values "key" "log.noJson") }}
 {{- $provider := .Values.listener.provider | default "multi" }}
 {{- if eq $provider "kubernetes" }}
@@ -29,6 +31,8 @@ spec:
     metadata:
       labels:
         app: {{ include "common.entity.name" . }}-listener
+        # The listener Service selects the pods of the listener role by this label.
+        role.platform-mesh.io/listener: {{ include "common.entity.name" . }}
         version: "{{ .Chart.AppVersion }}"
         {{- if eq .Values.schemaHandler.type "file" }}
         schema-handler-group: {{ include "common.entity.name" . }}
@@ -92,7 +96,8 @@ spec:
           periodSeconds: {{ .Values.health.periodSeconds }}
         {{- end }}
         args:
-        - listener
+        - server
+        - --roles=listener
         - --schema-handler={{ .Values.schemaHandler.type }}
         {{- if eq .Values.schemaHandler.type "grpc" }}
         - --grpc-listen-addr=:{{ .Values.listener.grpcPort }}
@@ -187,3 +192,4 @@ spec:
         {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
+{{- end }}

@@ -1,17 +1,19 @@
+{{- /* The generator role in a Deployment of its own. */ -}}
+{{- if eq .Values.roles.generator "standalone" }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "common.entity.name" . }}-initializer
+  name: {{ include "common.entity.name" . }}-generator
   namespace: {{ .Release.Namespace }}
 spec:
   revisionHistoryLimit: {{ .Values.deployment.revisionHistoryLimit }}
   selector:
     matchLabels:
-      service: {{ include "common.entity.name" . }}-initializer
+      service: {{ include "common.entity.name" . }}-generator
   template:
     metadata:
       labels:
-        service: {{ include "common.entity.name" . }}-initializer
+        service: {{ include "common.entity.name" . }}-generator
         control-plane: controller-manager
     spec:
       {{- include "common.pod.securityContext" . | indent 6 }}
@@ -24,46 +26,29 @@ spec:
         ports:
         {{- include "common.PortsMetricsHealth" . | nindent 10 }}
         args:
-          - initializer
-          {{- if .Values.coreModule }}
-          - --core-module-path=/data/coreModule.fga
-          {{- end }}
-          {{- include "pm-openfga-operator.featureGates" . | indent 10 }}
+          - server
+          - --roles=generator
           - --fga-target={{ .Values.openfga.endpoint }}
-          {{- if .Values.initializer.kubeconfigSecret }}
+          {{- if .Values.kubeconfigSecret }}
           - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
           {{- end }}
-          {{- if not .Values.initializer.subroutines.workspaceEnabled }}
-          - --initializer-workspace-enabled=false
-          {{- end }}
-          {{- with .Values.openfga.storeIDCacheTTL }}
-          - --fga-store-id-cache-ttl={{ . }}
-          {{- end }}
-          {{- with .Values.initializer.extraArgs }}
-          {{ toYaml . | nindent 10}}
+          {{- with .Values.generator.extraArgs }}
+          {{- toYaml . | nindent 10 }}
           {{- end }}
           {{- include "common.commonOperatorArgs" . | indent 8 }}
         env:
         {{- include "common.basicEnvironment" . | nindent 10 }}
         volumeMounts:
           {{- include "common.extraVolumeMounts" . | nindent 10 }}
-          {{- if .Values.initializer.kubeconfigSecret }}
+          {{- if .Values.kubeconfigSecret }}
           - name: external-api-server
             mountPath: /api-kubeconfig
           {{- end }}
-          {{- if .Values.coreModule }}
-          - name: core-module
-            mountPath: /data
-          {{- end }}
       volumes:
         {{- include "common.extraVolumes" . | nindent 8 }}
-        {{- if .Values.initializer.kubeconfigSecret }}
+        {{- if .Values.kubeconfigSecret }}
         - name: external-api-server
           secret:
-            secretName: {{ .Values.initializer.kubeconfigSecret }}
+            secretName: {{ .Values.kubeconfigSecret }}
         {{- end }}
-        {{- if .Values.coreModule }}
-        - name: core-module
-          configMap:
-            name: {{ include "common.entity.name" . }}-core-module
-        {{- end }}
+{{- end }}

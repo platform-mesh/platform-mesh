@@ -1,27 +1,25 @@
+{{- /* The system role in a Deployment of its own. */ -}}
+{{- if eq .Values.roles.system "standalone" }}
+{{- $systemKubeconfigSecret := .Values.system.kubeconfigSecret | default .Values.kubeconfigSecret }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "common.entity.name" . }}
+  name: {{ include "common.entity.name" . }}-system
   namespace: {{ .Release.Namespace }}
 spec:
   revisionHistoryLimit: {{ .Values.deployment.revisionHistoryLimit }}
   selector:
     matchLabels:
-      {{- include "common.labelMatcher" . | indent 6 }}
+      service: {{ include "common.entity.name" . }}-system
   template:
     metadata:
       labels:
-        {{- include "common.labelMatcher" . | indent 8 }}
+        service: {{ include "common.entity.name" . }}-system
         control-plane: controller-manager
     spec:
-      {{- include "common.imagePullSecret" . | indent 6 }}
       {{- include "common.pod.securityContext" . | indent 6 }}
       terminationGracePeriodSeconds: {{ include "common.terminationGracePeriodSeconds" .}}
       {{ include "common.hostAliases" $ | nindent 6 }}
-      {{- if and .Values.init.enabled .Values.kubeconfigSecret }}
-      initContainers:
-      {{- include "common.initContainer" (dict "context" . "kubeconfig" "/api-kubeconfig/kubeconfig" "mounts" (list (dict "name" "external-api-server" "mountPath" "/api-kubeconfig"))) | nindent 6 }}
-      {{- end }}
       containers:
       - {{- include "common.podBasics" . | indent 8 }}
         {{- include "common.container.securityContext" . | indent 8 }}
@@ -29,22 +27,21 @@ spec:
         ports:
         {{- include "common.PortsMetricsHealth" . | nindent 10 }}
         args:
-          - fga
-          {{- if .Values.coreModule }}
-          - --core-module-path=/data/coreModule.fga
-          {{- end }}
+          - server
+          - --roles=system
           {{- include "pm-openfga-operator.featureGates" . | indent 10 }}
           - --fga-target={{ .Values.openfga.endpoint }}
-          {{- if .Values.kubeconfigSecret }}
+          {{- if $systemKubeconfigSecret }}
           - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
           {{- end }}
-          {{- with .Values.operator.extraArgs }}
-          {{ toYaml . | nindent 10}}
+          {{- with .Values.system.extraArgs }}
+          {{- toYaml . | nindent 10 }}
           {{- end }}
           {{- include "common.commonOperatorArgs" . | indent 8 }}
         env:
         {{- include "common.basicEnvironment" . | nindent 10 }}
         volumeMounts:
+          {{- include "common.extraVolumeMounts" . | nindent 10 }}
           {{- if .Values.kubeconfigSecret }}
           - name: external-api-server
             mountPath: /api-kubeconfig
@@ -55,25 +52,16 @@ spec:
             subPath: tls.crt
             readOnly: true
           {{- end }}
-          {{- if .Values.coreModule }}
-          - name: core-module
-            mountPath: /data
-          {{- end }}
-          {{- include "common.extraVolumeMounts" . | nindent 10 }}
       volumes:
-        {{- if .Values.kubeconfigSecret }}
+        {{- include "common.extraVolumes" . | nindent 8 }}
+        {{- if $systemKubeconfigSecret }}
         - name: external-api-server
           secret:
-            secretName: {{ .Values.kubeconfigSecret }}
+            secretName: {{ $systemKubeconfigSecret }}
         {{- end }}
         {{- if .Values.caSecret }}
         - name: domain-ca
           secret:
             secretName: {{ .Values.caSecret }}
         {{- end }}
-        {{- if .Values.coreModule }}
-        - name: core-module
-          configMap:
-            name: {{ include "common.entity.name" . }}-core-module
-        {{- end }}
-        {{- include "common.extraVolumes" . | nindent 8 }}
+{{- end }}
