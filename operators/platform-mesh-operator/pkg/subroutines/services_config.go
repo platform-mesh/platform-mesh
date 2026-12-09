@@ -21,6 +21,7 @@ import (
 	"go.platform-mesh.io/golang-commons/errors"
 
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 type namedServiceConfiguration struct {
@@ -86,20 +87,32 @@ func applyServiceEnablement(services map[string]any, servicesConfig *pmcorev1alp
 
 const authorizationBindingsMigrated = "AuthorizationBindingsMigrated"
 
-// configureAuthorizationController keeps tuple reconciliation behind the
-// installation's migration condition. Deployment runs before kcp setup.
-func configureAuthorizationController(instance *pmcorev1alpha1.PlatformMesh, services map[string]any) {
-	service, ok := services[string(pmcorev1alpha1.AuthorizationController)].(map[string]any)
-	if !ok || service == nil {
-		return
+// configureAuthorizationRollout keeps reconcilers and writers on the same side
+// of the installation's migration condition.
+func configureAuthorizationRollout(instance *pmcorev1alpha1.PlatformMesh, services map[string]any) error {
+	enabled := meta.IsStatusConditionTrue(instance.Status.Conditions, authorizationBindingsMigrated)
+	if controller, ok := services[string(pmcorev1alpha1.AuthorizationController)].(map[string]any); ok && controller != nil {
+		if !enabled {
+			controller["enabled"] = false
+		}
+		if err := unstructured.SetNestedField(controller, string(instance.AuthorizationBackend()), "values", "authorization", "backend"); err != nil {
+			return err
+		}
 	}
-	if !meta.IsStatusConditionTrue(instance.Status.Conditions, authorizationBindingsMigrated) {
-		service["enabled"] = false
+
+	for _, service := range []struct {
+		name pmcorev1alpha1.ServiceName
+		path []string
+	}{
+		{name: pmcorev1alpha1.AccountOperator, path: []string{"values", "subroutines", "creatorBinding", "enabled"}},
+		{name: pmcorev1alpha1.IAMService, path: []string{"values", "roleBindings", "enabled"}},
+	} {
+		config, ok := services[string(service.name)].(map[string]any)
+		if ok && config != nil {
+			if err := unstructured.SetNestedField(config, enabled, service.path...); err != nil {
+				return err
+			}
+		}
 	}
-	values, ok := service["values"].(map[string]any)
-	if !ok || values == nil {
-		values = map[string]any{}
-		service["values"] = values
-	}
-	values["authorization"] = map[string]any{"backend": string(instance.AuthorizationBackend())}
+	return nil
 }

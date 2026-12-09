@@ -80,15 +80,16 @@ type ServiceConfig struct {
 	// KCPWorkspace is the workspace the component runs against in kcp: the rest
 	// config, and with it the APIExportEndpointSlices and the local manager
 	// client, is pointed at it. Empty keeps the workspace of the kubeconfig.
-	KCPWorkspace string
-	CORS         CORSConfig
-	OpenFGA      OpenFGAConfig
-	JWT          JWTConfig
-	IDM          IDMConfig
-	Keycloak     KeycloakConfig
-	Pagination   PaginationConfig
-	Sorting      SortingConfig
-	Roles        RolesConfig
+	KCPWorkspace        string
+	CORS                CORSConfig
+	OpenFGA             OpenFGAConfig
+	JWT                 JWTConfig
+	IDM                 IDMConfig
+	Keycloak            KeycloakConfig
+	Pagination          PaginationConfig
+	Sorting             SortingConfig
+	Roles               RolesConfig
+	RoleBindingsEnabled bool
 }
 
 func NewServiceConfig() *ServiceConfig {
@@ -135,6 +136,7 @@ func (c *ServiceConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.KCPWorkspace, "kcp-workspace", c.KCPWorkspace, "Workspace the component runs against in kcp, replacing the path of the kubeconfig; empty keeps the workspace the kubeconfig points at")
 	fs.StringSliceVar(&c.CORS.AllowedOrigins, "cors-allowed-origins", c.CORS.AllowedOrigins, "Set the origins that may call the service cross-origin, \"*\" is a wildcard, empty disables CORS handling")
 
+	fs.BoolVar(&c.RoleBindingsEnabled, "role-bindings-enabled", c.RoleBindingsEnabled, "Use role bindings after authorization migration")
 	fs.StringVar(&c.OpenFGA.GRPCAddr, "openfga-grpc-addr", c.OpenFGA.GRPCAddr, "Set OpenFGA gRPC address")
 	fs.DurationVar(&c.OpenFGA.StoreCacheTTL, "openfga-store-cache-ttl", c.OpenFGA.StoreCacheTTL, "Set OpenFGA store cache TTL")
 

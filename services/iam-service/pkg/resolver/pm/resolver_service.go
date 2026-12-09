@@ -18,6 +18,7 @@ package pm
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
@@ -31,6 +32,7 @@ import (
 	"go.platform-mesh.io/iam-service/pkg/resolver/api"
 	serrors "go.platform-mesh.io/iam-service/pkg/resolver/errors"
 	"go.platform-mesh.io/iam-service/pkg/resolver/transformer"
+	"go.platform-mesh.io/iam-service/pkg/roleassignments"
 	"go.platform-mesh.io/iam-service/pkg/roles"
 	"go.platform-mesh.io/iam-service/pkg/sorter"
 	"go.platform-mesh.io/iam-service/pkg/workspace"
@@ -49,8 +51,41 @@ type UserRolesResolver interface {
 	GetMyRoles(ctx context.Context, rctx graph.ResourceContext) ([]*graph.Role, error)
 }
 
+type roleService interface {
+	ListUsersWithRoleCounts(context.Context, graph.ResourceContext, []string, []string) (*fga.UsersWithRoleCounts, error)
+	AssignRolesToUsers(context.Context, graph.ResourceContext, []*graph.UserRoleChange, []*graph.InviteInput) (*graph.RoleAssignmentResult, error)
+	RemoveRole(context.Context, graph.ResourceContext, graph.RemoveRoleInput) (*graph.RoleRemovalResult, error)
+	GetRoles(context.Context, graph.ResourceContext) ([]*graph.Role, error)
+}
+
+// bindingRoles derives the user list and role totals from role bindings.
+type bindingRoles struct{ *roleassignments.Service }
+
+func (b bindingRoles) ListUsersWithRoleCounts(ctx context.Context, rctx graph.ResourceContext, roleFilters, countRoleFilters []string) (*fga.UsersWithRoleCounts, error) {
+	users, err := b.ListUsers(ctx, rctx, roleFilters)
+	if err != nil {
+		return nil, err
+	}
+	definitions, err := b.GetRoles(ctx, rctx)
+	if err != nil {
+		return nil, err
+	}
+	result := &fga.UsersWithRoleCounts{Users: users}
+	for _, role := range definitions {
+		if !slices.Contains(countRoleFilters, role.ID) {
+			continue
+		}
+		count, err := b.CountUsersForRole(ctx, rctx, role.ID)
+		if err != nil {
+			return nil, err
+		}
+		result.RoleCounts = append(result.RoleCounts, &graph.RoleCount{Role: role, Count: count})
+	}
+	return result, nil
+}
+
 type Service struct {
-	fgaService    *fga.Service
+	fgaService    roleService
 	userRoles     UserRolesResolver
 	userDirectory idm.UserDirectory
 	userSorter    sorter.UserSorter
@@ -174,16 +209,27 @@ func (s *Service) Roles(ctx context.Context, context graph.ResourceContext) ([]*
 }
 
 func (s *Service) MyRoles(ctx context.Context, rctx graph.ResourceContext) ([]*graph.Role, error) {
+	if s.userRoles == nil {
+		return nil, errors.New("myRoles is not available with role bindings")
+	}
 	return s.userRoles.GetMyRoles(ctx, rctx)
 }
 
 func NewResolverService(fgaClient openfgav1.OpenFGAServiceClient, userDirectory idm.UserDirectory, cfg *config.ServiceConfig, mgr mcmanager.Manager, rolesRetriever roles.RolesRetriever) *Service {
 	wsClientFactory := workspace.NewClientFactory(mgr)
 	fgaService := fga.New(fgaClient, cfg, wsClientFactory, userDirectory, rolesRetriever)
+	return newResolver(fgaService, fgaService, userDirectory, cfg, mgr)
+}
 
+func NewResolverServiceWithBindings(userDirectory idm.UserDirectory, cfg *config.ServiceConfig, mgr mcmanager.Manager, rolesRetriever roles.RolesRetriever, assignments, invites workspace.ClientFactory) *Service {
+	access := roleassignments.NewWithInviteClients(assignments, invites, userDirectory, rolesRetriever)
+	return newResolver(bindingRoles{access}, nil, userDirectory, cfg, mgr)
+}
+
+func newResolver(fgaService roleService, userRoles UserRolesResolver, userDirectory idm.UserDirectory, cfg *config.ServiceConfig, mgr mcmanager.Manager) *Service {
 	return &Service{
 		fgaService:    fgaService,
-		userRoles:     fgaService,
+		userRoles:     userRoles,
 		userDirectory: userDirectory,
 		userSorter:    sorter.NewUserSorterWithConfig(cfg),
 		pager:         pager.NewPager(cfg),
