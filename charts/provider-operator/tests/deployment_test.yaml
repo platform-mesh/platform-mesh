@@ -45,3 +45,24 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: kubeconfigSecret is required
+  - it: renders no hostAliases by default
+    template: deployment.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.hostAliases
+  - it: renders hostAliases when enabled
+    template: deployment.yaml
+    set:
+      hostAliases:
+        enabled: true
+        entries:
+          - ip: 10.96.188.4
+            hostnames:
+              - root.kcp.portal.localhost
+    asserts:
+      - equal:
+          path: spec.template.spec.hostAliases
+          value:
+            - ip: 10.96.188.4
+              hostnames:
+                - root.kcp.portal.localhost

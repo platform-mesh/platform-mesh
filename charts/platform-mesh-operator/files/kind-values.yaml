@@ -166,6 +166,16 @@ services:
           - '{{ .baseDomain }}'
           - kcp.api.{{ .baseDomain }}
           - root.kcp.{{ .baseDomain }}
+  provider-operator:
+    values:
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}
   access-virtual-workspace:
     values:
       hostAliases:

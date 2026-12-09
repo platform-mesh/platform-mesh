@@ -110,7 +110,7 @@ components:
     path: operators/provider-operator
     image: provider-operator
     chart: charts/provider-operator
-    optional: true # referenced by the aggregate, but no profile installs it yet
+    optional: true # enabled: false in the profiles
     e2e: false # no e2e suite of its own
   resource-broker:
     path: operators/resource-broker

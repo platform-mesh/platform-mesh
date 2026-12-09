@@ -7,6 +7,7 @@ Onboards providers into Platform Mesh (providers.platform-mesh.io)
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | extraArgs | list | `[]` |  |
+| hostAliases | object | `{"enabled":false,"entries":[]}` | Static host entries for the pods, e.g. to reach kcp's virtual workspace URLs (the shard hostnames) where DNS does not resolve them |
 | image.digest | string | `""` | When set, the image is pulled by digest instead of by tag |
 | image.registry | string | `"ghcr.io"` |  |
 | image.repository | string | `"platform-mesh/platform-mesh/provider-operator"` |  |

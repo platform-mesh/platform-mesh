@@ -316,6 +316,21 @@ var DefaultImageResources = []ServiceDefaults{
 			},
 		},
 	},
+	{
+		ServiceName: pmcorev1alpha1.ProviderOperator,
+		Suspend:     true,
+		SyncWave:    4,
+		ImageResources: []ImageResource{
+			{
+				Annotations: ImageResourceAnnotations{
+					Repo:      "oci",
+					Artifact:  "image",
+					For:       "provider-operator",
+					Unsuspend: "true",
+				},
+			},
+		},
+	},
 
 	// Platform Mesh services.
 	{

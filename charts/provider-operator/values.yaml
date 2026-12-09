@@ -8,3 +8,8 @@ image:
 kubeconfigSecret: provider-operator-kubeconfig
 
 extraArgs: []
+
+# -- Static host entries for the pods, e.g. to reach kcp's virtual workspace URLs (the shard hostnames) where DNS does not resolve them
+hostAliases:
+  enabled: false
+  entries: []
