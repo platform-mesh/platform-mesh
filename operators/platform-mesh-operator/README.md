@@ -205,6 +205,28 @@ spec:
 
 Without a user directory, users are identified by email only (matching `kcp.auth.oidc.usernameClaim: email` without a prefix), `knownUsers` only lists existing role assignees and the caller, user names are not enriched, and role assignments do not trigger invitations or user provisioning.
 
+### Authorization backend
+
+Set `spec.authorization.backend` to `openfga` or `kube` when installing Platform Mesh.
+The default is `openfga`. For Helm installations, set `platformMesh.authorization.backend`.
+
+Both backends store direct grants in labelled Kubernetes bindings. Account roles use
+ClusterRoleBindings in the account workspace. Namespace roles use RoleBindings in the
+target namespace. IAM manages these bindings through the authorization API export.
+
+With `openfga`, the authorization controller reconciles bindings into the organization's
+OpenFGA store. With `kube`, kcp enforces the bindings directly. The controller supplies
+the ClusterRoles and reconciles API export policies into provider workspace RBAC.
+The operator leaves out the OpenFGA services, APIs and kcp authorization webhook in
+`kube` installations.
+
+The operator records the installed backend in `status.authorization.backend`. Backend
+changes require a new installation. Replace the former `feature-disable-openfga` toggle
+with `spec.authorization.backend: kube` when upgrading an existing kube installation.
+
+For the upgrade sequence, status and recovery, see
+[Upgrade to binding-based authorization](../../docs/deployment/migration-v26.12/authorization-bindings.md).
+
 ### Feature Toggles
 
 Certain features can be enabled or disabled using feature toggles in the PlatformMesh resource specification:
@@ -217,7 +239,7 @@ spec:
       key: value
 ```
 
-When `feature-disable-openfga` or `feature-disable-keycloak` is set, explicitly
+When `feature-disable-keycloak` is set, explicitly
 enabled conflicting services or chart flags in the merged Secret values and
 `spec.values` cause deployment refusal. After validation, the operator injects
 `false` for that feature's chart flags so Helm defaults cannot enable it.
@@ -234,7 +256,6 @@ the configured Helm values or chart defaults apply.
 | `feature-disable-email-verification` | Disables email verification requirement in WorkspaceAuthenticationConfiguration |
 | `feature-disable-contentconfigurations` | Disables loading of all ContentConfiguration manifests during KCP setup |
 | `feature-disable-idp-webhook` | - Disables the IDP validating webhook. This removes important security validation for IdentityProviderConfiguration resources. Production deployments should run with this webhook enabled. With `--subroutines-kcp-setup-components-init` the pm-keycloak-operator registers the webhook itself: set `webhooks.enabled=false` on its chart instead, this toggle then has no effect. |
-| `feature-disable-openfga` | Runs Platform Mesh without OpenFGA: the `openfga`/`provider-openfga` APIExports and bindings, the `orgs` Store, the `openfga` WorkspaceType on organizations and accounts and the ReBAC authorization webhook kubeconfig are not applied. Explicitly enabled `openfga`, `pm-openfga-operator`, `pm-openfga-authz-webhook`, `iam-service`, `iam-ui` or kcp's authorization webhook cause deployment refusal. Omitted chart flags are disabled automatically. Disabling the `openfga` service removes its HelmRelease only, the CNPG `openfga` role and database keep the data. |
 | `feature-disable-keycloak` | Runs Platform Mesh without the Keycloak identity provider: the `welcome` IdentityProviderConfiguration, the `orgs-authentication` WorkspaceAuthenticationConfiguration and the IDP validating webhook are not applied. Platform Mesh then neither configures nor maintains an identity provider, users authenticate through the external IdPs configured on the instance. Explicitly enabled `pm-keycloak-operator`, `iam-service` (unless `values.idm.provider` is `none`), `iam-ui` (when `iam-service` is disabled or uses Keycloak) or Keycloak instance cause deployment refusal. Omitted chart flags are disabled automatically. Disabling the instance removes the Keycloak CR only, the CNPG `keycloak` role and database keep the data. |
 
 ### Wait Configuration
