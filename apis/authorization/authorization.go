@@ -18,6 +18,7 @@ limitations under the License.
 package authorization
 
 import (
+	"crypto/sha256"
 	"fmt"
 
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -121,4 +122,10 @@ func NewNamespaceBinding(namespace, name, role, user string) *rbacv1.RoleBinding
 		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: NamespaceRoleName(role)},
 		Subjects:   []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: user}},
 	}
+}
+
+// GrantBindingName returns a stable name for a direct grant to one user.
+func GrantBindingName(role, user string) string {
+	digest := sha256.Sum256([]byte(user))
+	return fmt.Sprintf("%s-%x", role, digest[:8])
 }

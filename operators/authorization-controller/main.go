@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -101,15 +102,16 @@ func unavailable(export string) authz.ClientFor {
 }
 
 type options struct {
-	kubeconfig      string
-	readKubeconfig  string
-	backendName     string
-	backend         pmauthorization.Backend
-	fgaAddr         string
-	objectType      string
-	healthAddr      string
-	exportWorkspace string
-	endpointSlice   string
+	kubeconfig       string
+	readKubeconfig   string
+	backendName      string
+	backend          pmauthorization.Backend
+	fgaAddr          string
+	objectType       string
+	healthAddr       string
+	exportWorkspace  string
+	endpointSlice    string
+	importWorkspaces []string
 }
 
 func (o *options) addFlags(command *cobra.Command) {
@@ -122,6 +124,7 @@ func (o *options) addFlags(command *cobra.Command) {
 	f.StringVar(&o.endpointSlice, "api-export-endpoint-slice-name", "authorization.platform-mesh.io", "APIExportEndpointSlice claiming labelled RBAC")
 	f.StringVar(&o.fgaAddr, "fga-target", "localhost:8081", "OpenFGA gRPC address, the server pm-openfga-operator manages")
 	f.StringVar(&o.objectType, "fga-object-type", authz.DefaultObjectType, "OpenFGA type of an account, as pm-openfga-operator's --fga-object-type")
+	f.StringSliceVar(&o.importWorkspaces, "import-legacy-workspaces", nil, "copy legacy grants for these logical cluster IDs after legacy writers are stopped")
 }
 
 func (o *options) validate() error {
@@ -130,6 +133,14 @@ func (o *options) validate() error {
 		return err
 	}
 	o.backend = backend
+	if len(o.importWorkspaces) > 0 && backend != pmauthorization.BackendOpenFGA {
+		return fmt.Errorf("legacy grants can only be imported from OpenFGA")
+	}
+	for _, workspace := range o.importWorkspaces {
+		if workspace == "" || strings.ContainsAny(workspace, ":/") {
+			return fmt.Errorf("expected a logical cluster ID for legacy grant import, got %q", workspace)
+		}
+	}
 	if o.kubeconfig == "" {
 		return fmt.Errorf("--kcp-kubeconfig is required")
 	}
@@ -152,6 +163,7 @@ func run(ctx context.Context, o options) error {
 	utilruntime.Must(kcptenancyv1alpha1.AddToScheme(scheme))
 	reconciler := &authz.AccountReconciler{Backend: o.backend}
 	serverErrors := make(chan error, 2)
+	var fgaClient fga.OpenFGAServiceClient
 	if o.backend == pmauthorization.BackendOpenFGA {
 		// Role assignments are written into the stores pm-openfga-operator manages;
 		// pm-openfga-authz-webhook decides on them.
@@ -160,7 +172,8 @@ func run(ctx context.Context, o options) error {
 			return err
 		}
 		defer func() { _ = conn.Close() }()
-		reconciler.FGA = authz.NewFGA(fga.NewOpenFGAServiceClient(conn), o.objectType)
+		fgaClient = fga.NewOpenFGAServiceClient(conn)
+		reconciler.FGA = authz.NewFGA(fgaClient, o.objectType)
 	}
 	health := &authz.Health{}
 	healthServer := &http.Server{Addr: o.healthAddr, Handler: health.Handler(), ReadHeaderTimeout: 5 * time.Second}
@@ -227,6 +240,10 @@ func run(ctx context.Context, o options) error {
 	if err != nil {
 		return fmt.Errorf("creating manager: %w", err)
 	}
+	if len(o.importWorkspaces) > 0 {
+		go func() { serverErrors <- mgr.Start(ctx) }()
+		return runImport(ctx, fgaClient, reconciler.Workspaces, o, serverErrors)
+	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		return err
 	}
@@ -251,6 +268,24 @@ func run(ctx context.Context, o options) error {
 			return nil
 		}
 		return err
+	}
+}
+
+func runImport(ctx context.Context, client fga.OpenFGAServiceClient, workspaces authz.Workspaces, opts options, serverErrors <-chan error) error {
+	results := make(chan error, 1)
+	go func() {
+		results <- authz.ImportLegacyGrants(ctx, client, opts.objectType, workspaces, opts.importWorkspaces)
+	}()
+	select {
+	case err := <-results:
+		return err
+	case err := <-serverErrors:
+		if err == nil {
+			return fmt.Errorf("workspace providers stopped before the legacy grant import finished")
+		}
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
