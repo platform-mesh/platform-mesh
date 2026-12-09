@@ -138,12 +138,21 @@ type SubroutinesConfig struct {
 	Provider        ProviderSubroutinesConfig
 }
 
+type ControllerConfig struct {
+	Enabled bool
+}
+
+type ControllersConfig struct {
+	Provider ControllerConfig
+}
+
 // OperatorConfig struct to hold the app config
 type OperatorConfig struct {
 	Infra         InfraConfig
 	KCP           KCPConfig
 	Exposure      ExposureConfig
 	IDP           IDPConfig
+	Controllers   ControllersConfig
 	Subroutines   SubroutinesConfig
 	RemoteRuntime RemoteClusterConfig
 	RemoteInfra   RemoteClusterConfig
@@ -169,6 +178,9 @@ func NewOperatorConfig() OperatorConfig {
 			UserClaim: "email",
 		},
 		Providers: NewProvidersConfig(),
+		Controllers: ControllersConfig{
+			Provider: ControllerConfig{Enabled: true},
+		},
 		Subroutines: SubroutinesConfig{
 			Deployment: DeploymentSubroutineConfig{
 				Enabled:                          true,
@@ -224,6 +236,8 @@ func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.StringSliceVar(&c.IDP.WelcomeAdditionalRedirectUris, "idp-welcome-additional-redirect-uris", c.IDP.WelcomeAdditionalRedirectUris, "Additional redirect URIs for the welcome client (comma-separated)")
 	fs.StringSliceVar(&c.IDP.WelcomeAdditionalPostLogoutRedirectUris, "idp-welcome-additional-post-logout-redirect-uris", c.IDP.WelcomeAdditionalPostLogoutRedirectUris, "Additional post-logout redirect URIs for the welcome client (comma-separated)")
 	fs.StringVar(&c.IDP.UserClaim, "user-claim", c.IDP.UserClaim, "Set the ID token user claim for workspace authentication")
+
+	fs.BoolVar(&c.Controllers.Provider.Enabled, "controllers-provider-enabled", c.Controllers.Provider.Enabled, "Run the Provider controller and its providers APIExport engagement; switch it off when provider-operator reconciles Providers")
 
 	fs.BoolVar(&c.Subroutines.Deployment.Enabled, "subroutines-deployment-enabled", c.Subroutines.Deployment.Enabled, "Enable deployment subroutine")
 	fs.StringVar(&c.Subroutines.Deployment.AuthorizationWebhookSecretName, "authorization-webhook-secret-name", c.Subroutines.Deployment.AuthorizationWebhookSecretName, "Authorization webhook secret name")
