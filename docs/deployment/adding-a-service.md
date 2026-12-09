@@ -256,7 +256,7 @@ services:
 
 Helm serializes `services.my-service.values` into the `values-my-service` Secret's `values.yaml` key. Only enablement is copied into `PlatformMesh.spec.services`. The operator reads that Secret, merges OIDC defaults and `PlatformMesh.spec.values` overrides, injects its exposure/KCP settings and writes the result into the HelmRelease or Application.
 
-Production settings belong in chart defaults. Put kind-specific overrides in `installation/kind/values.yaml`, passed to the operator chart with `--values`. Tilt reads the same defaults and kind overrides when it renders service charts directly.
+Production defaults belong under `services.<name>.values` in `charts/platform-mesh-operator/values.yaml`. Put kind-specific overrides in `charts/platform-mesh-operator/files/kind-values.yaml`. Quickstart and Tilt apply that overlay before explicit overrides.
 
 ### Templating & Value Substitution
 
@@ -293,7 +293,7 @@ untouched and are resolved by the portal per organization at request time. Leave
 
 Install Platform Mesh on kind as described in the [installation guide](https://platform-mesh.github.io/main/how-to-guides/install-platform-mesh),
 with the `platform-mesh-operator` chart from your working tree
-(`helm upgrade --install platform-mesh-operator charts/platform-mesh-operator --values installation/kind/values.yaml ...`) so service values Secrets are updated, and `ocm.version` set to a published version that contains your chart — a
+(`helm upgrade --install platform-mesh-operator charts/platform-mesh-operator --values charts/platform-mesh-operator/files/kind-values.yaml ...`) so service values Secrets are updated, and `ocm.version` set to a published version that contains your chart — a
 prerelease from your branch (`docs/release/process.md`, "Prereleases") until the chart is part of a
 release. Then:
 
