@@ -1,95 +1,5 @@
 operator matches the snapshot:
   1: |
-    apiVersion: rbac.authorization.k8s.io/v1
-    kind: ClusterRole
-    metadata:
-      name: provider-operator
-    rules:
-      - apiGroups:
-          - ""
-        resources:
-          - namespaces
-        verbs:
-          - create
-      - apiGroups:
-          - ""
-        resources:
-          - secrets
-        verbs:
-          - create
-          - delete
-          - get
-          - update
-      - apiGroups:
-          - delivery.ocm.software
-        resources:
-          - components
-          - repositories
-          - resources
-        verbs:
-          - create
-          - delete
-          - get
-          - update
-      - apiGroups:
-          - helm.toolkit.fluxcd.io
-        resources:
-          - helmreleases
-        verbs:
-          - create
-          - delete
-          - get
-          - update
-      - apiGroups:
-          - providers.platform-mesh.io
-        resources:
-          - managedproviders
-        verbs:
-          - create
-          - delete
-          - get
-          - list
-          - patch
-          - update
-          - watch
-      - apiGroups:
-          - providers.platform-mesh.io
-        resources:
-          - managedproviders/finalizers
-        verbs:
-          - update
-      - apiGroups:
-          - providers.platform-mesh.io
-        resources:
-          - managedproviders/status
-        verbs:
-          - get
-          - patch
-          - update
-      - apiGroups:
-          - source.toolkit.fluxcd.io
-        resources:
-          - helmrepositories
-          - ocirepositories
-        verbs:
-          - create
-          - delete
-          - get
-          - update
-  2: |
-    apiVersion: rbac.authorization.k8s.io/v1
-    kind: ClusterRoleBinding
-    metadata:
-      name: provider-operator
-    roleRef:
-      apiGroup: rbac.authorization.k8s.io
-      kind: ClusterRole
-      name: provider-operator
-    subjects:
-      - kind: ServiceAccount
-        name: provider-operator
-        namespace: platform-mesh-system
-  3: |
     apiVersion: apps/v1
     kind: Deployment
     metadata:
@@ -170,7 +80,7 @@ operator matches the snapshot:
           serviceAccountName: provider-operator
           terminationGracePeriodSeconds: 10
           volumes: null
-  4: |
+  2: |
     apiVersion: v1
     kind: Service
     metadata:
@@ -186,7 +96,7 @@ operator matches the snapshot:
       selector:
         app: provider-operator
       type: ClusterIP
-  5: |
+  3: |
     apiVersion: rbac.authorization.k8s.io/v1
     kind: Role
     metadata:
@@ -212,7 +122,7 @@ operator matches the snapshot:
         verbs:
           - create
           - patch
-  6: |
+  4: |
     apiVersion: rbac.authorization.k8s.io/v1
     kind: RoleBinding
     metadata:
@@ -226,7 +136,7 @@ operator matches the snapshot:
       - kind: ServiceAccount
         name: provider-operator
         namespace: platform-mesh-system
-  7: |
+  5: |
     apiVersion: v1
     kind: ServiceAccount
     metadata:

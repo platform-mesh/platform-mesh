@@ -27,18 +27,3 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].args
           content: --kcp-front-proxy-port=8443
-  - it: grants no list or watch on Secrets
-    template: cluster-role.yaml
-    asserts:
-      - contains:
-          path: rules
-          content:
-            apiGroups:
-              - ""
-            resources:
-              - secrets
-            verbs:
-              - create
-              - delete
-              - get
-              - update
