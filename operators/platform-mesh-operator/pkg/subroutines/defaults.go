@@ -106,6 +106,16 @@ var DefaultProviderConnections = []pmcorev1alpha1.ProviderConnection{
 		AdminAuth: ptr.To(true),
 	},
 	{
+		// provider-operator reconciles Providers through the providers.platform-mesh.io
+		// APIExportEndpointSlice in this workspace. It is admin because it also creates
+		// workspaces under root:providers and ServiceAccounts, cluster-admin bindings and
+		// tokens inside them, which a scoped kubeconfig cannot grant to a ServiceAccount
+		// of another workspace.
+		Path:      "root:platform-mesh-system",
+		Secret:    "provider-operator-kubeconfig",
+		AdminAuth: ptr.To(true),
+	},
+	{
 		RawPath:   ptr.To("/services/marketplace"),
 		Secret:    "virtual-workspace-clusteraccess-kubeconfig",
 		AdminAuth: ptr.To(true),
