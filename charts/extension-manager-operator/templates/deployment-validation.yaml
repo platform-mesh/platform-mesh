@@ -9,7 +9,7 @@ metadata:
   annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
   {{- end }}
 spec:
-  revisionHistoryLimit: {{ include "common.getKeyValue" (dict "Values" .Values "key" "deployment.revisionHistoryLimit") }}
+  revisionHistoryLimit: {{ .Values.deployment.revisionHistoryLimit }}
   selector:
     matchLabels:
       service: {{ include "common.entity.name" . }}-validation
@@ -59,14 +59,32 @@ spec:
           {{- if .Values.entityTypeValidation.enabled }}
           - --entity-type-validation-enabled
           {{- end }}
-        {{- include "common.leaderElectArg" . | indent 10 }}
-        {{- include "common.observabilityArgs" . | nindent 10 }}
-        {{- include "common.extraArgs" . | nindent 10 }}
+          {{- if .Values.operator.leaderElect }}
+          - --leader-elect
+          {{- end }}
+          - --metrics-bind-address=:{{ .Values.metrics.port }}
+          - --health-probe-bind-address=:{{ .Values.health.port }}
+          - --log-level={{ .Values.log.level }}
+          {{- if .Values.log.noJson }}
+          - --no-json
+          {{- end }}
+          - --region={{ .Values.region }}
+          - --environment={{ .Values.environment }}
+          - --image-tag={{ include "common.image.tag" . }}
+          - --image-name="{{ include "common.image.name" . }}"
+          - --shutdown-timeout={{ .Values.operator.shutdownTimeout }}
+          - --max-concurrent-reconciles={{ .Values.operator.maxConcurrentReconciles }}
+          {{- if not .Values.enableHttp2 }}
+          - --enable-http2=false
+          {{- end }}
+          {{- with .Values.extraArgs }}
+          {{- toYaml . | nindent 10 }}
+          {{- end }}
         {{- if eq (include "common.tracingEnabled" .) "true" }}
           - --tracing-enabled={{ include "common.tracingEnabled" .}}
           - --tracing-config-service-name={{ include "common.entity.name" . }}-server.{{ .Release.Namespace}}
           - --tracing-config-service-version={{ include "common.image.tag" . }}
-          - --tracing-config-collector-endpoint={{ include "common.getKeyValue" (dict "Values" .Values "key" "tracing.collector.endpoint") }}
+          - --tracing-config-collector-endpoint={{ .Values.tracing.collector.endpoint }}
         {{- end }}
         env:
         {{- include "common.basicEnvironment" . | nindent 10 }}

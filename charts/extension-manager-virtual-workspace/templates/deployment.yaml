@@ -4,7 +4,7 @@ kind: Deployment
 metadata:
   name: {{ include "common.entity.name" . }}
 spec:
-  revisionHistoryLimit: {{ include "common.getKeyValue" (dict "Values" .Values "key" "deployment.revisionHistoryLimit") }}
+  revisionHistoryLimit: {{ .Values.deployment.revisionHistoryLimit }}
   selector:
     matchLabels:
       {{- include "common.labelMatcher" . | indent 6 }}

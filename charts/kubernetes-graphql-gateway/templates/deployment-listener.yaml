@@ -1,6 +1,6 @@
 {{- /* The listener role in a Deployment of its own. */ -}}
 {{- if eq .Values.roles.listener "standalone" }}
-{{- $noJson := include "common.getKeyValue" (dict "Values" .Values "key" "log.noJson") }}
+{{- $noJson := .Values.log.noJson }}
 {{- $provider := .Values.listener.provider | default "multi" }}
 {{- if eq $provider "kubernetes" }}
 {{- fail "listener.provider value 'kubernetes' is no longer supported. Use 'single' instead." }}
@@ -134,7 +134,7 @@ spec:
         {{- with .Values.listener.extraArgs }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
-        {{- if eq $noJson "true" }}
+        {{- if $noJson }}
         - --no-json
         {{- end }}
         ports:
