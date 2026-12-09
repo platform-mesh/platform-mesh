@@ -8,7 +8,6 @@ The PlatformMesh operator sets `authorizationMigration.pauseWriters` while
 replacing legacy authorization writers. For a standalone deployment, set it
 to `false` after the matching authorization controller and its permissions
 are ready.
-
 ## Values
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|

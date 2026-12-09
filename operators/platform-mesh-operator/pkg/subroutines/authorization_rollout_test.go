@@ -216,7 +216,8 @@ func TestAuthorizationInventoryBackfillsLegacyStoreIDs(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "account"},
 		Spec:       pmcorev1alpha1.AccountInfoSpec{Account: location, Organization: location},
 	}
-	orgs := fake.NewClientBuilder().WithScheme(scheme).WithObjects(account, workspace, store).Build()
+	pending := &pmcorev1alpha1.Account{ObjectMeta: metav1.ObjectMeta{Name: "new-request"}}
+	orgs := fake.NewClientBuilder().WithScheme(scheme).WithObjects(account, workspace, store, pending).Build()
 	child := fake.NewClientBuilder().WithScheme(scheme).WithObjects(info).Build()
 	helper := mocks.NewKcpHelper(t)
 	helper.EXPECT().NewKcpClient(mock.Anything, location.GeneratedClusterId).Return(child, nil)

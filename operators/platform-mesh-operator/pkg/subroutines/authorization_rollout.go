@@ -323,6 +323,13 @@ func (i *authorizationInventory) collect(ctx context.Context, helper KcpHelper, 
 		}
 		var workspace kcptenancyv1alpha1.Workspace
 		if err := parent.Get(ctx, ctrlruntimeclient.ObjectKey{Name: account.Name}, &workspace); err != nil {
+			if apierrors.IsNotFound(err) && len(account.Finalizers) == 0 &&
+				len(account.Status.Conditions) == 0 && account.Status.ObservedGeneration == 0 {
+				// Requests admitted while lifecycle writers are paused have
+				// no workspace or legacy grants. The account operator can
+				// finish provisioning them after activation.
+				continue
+			}
 			return fmt.Errorf("resolving the workspace of %s: %w", account.Name, err)
 		}
 		if workspace.Spec.Cluster == "" || workspace.Status.Phase != kcpcorev1alpha1.LogicalClusterPhaseReady {

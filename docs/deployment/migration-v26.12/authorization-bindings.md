@@ -61,3 +61,9 @@ It stops if an effective grant uses a conditional tuple, wildcard, or other
 assignee that a user binding cannot represent. Resolve the grant in the source
 store before retrying. Group subjects in kube bindings are supported by kcp and
 are specific to that backend.
+
+
+IAM lists labelled managed bindings. In kube installations, kcp also
+enforces other native bindings in the workspace. OpenFGA access follows
+binding reconciliation, so an Account's Ready condition can arrive before
+the creator's grant takes effect.
