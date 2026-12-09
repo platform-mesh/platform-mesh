@@ -1414,6 +1414,11 @@ func (in *ServicesConfiguration) DeepCopyInto(out *ServicesConfiguration) {
 		*out = new(ServiceConfiguration)
 		**out = **in
 	}
+	if in.ProviderOperator != nil {
+		in, out := &in.ProviderOperator, &out.ProviderOperator
+		*out = new(ServiceConfiguration)
+		**out = **in
+	}
 	if in.Infra != nil {
 		in, out := &in.Infra, &out.Infra
 		*out = new(ServiceConfiguration)
