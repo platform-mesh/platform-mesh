@@ -70,7 +70,7 @@ func (r *WaitPlatformMeshSubroutine) Process(ctx context.Context, obj ctrlruntim
 		return subroutines.OK(), gcerrors.Wrap(err, "failed to get PlatformMesh %s", pmName)
 	}
 
-	if !apimeta.IsStatusConditionTrue(pm.Status.Conditions, "Ready") {
+	if !pm.DeletionTimestamp.IsZero() || !apimeta.IsStatusConditionTrue(pm.Status.Conditions, "Ready") {
 		log.Info().Str("platformmesh", pmName).Msg("PlatformMesh not Ready yet, requeuing")
 		inst.Status.Phase = pmprovidersv1alpha1.ManagedProviderPhaseWaitingForPlatformMesh
 		return subroutines.StopWithRequeue(waitPlatformMeshRequeueDuration, "waiting for PlatformMesh to become Ready"), nil

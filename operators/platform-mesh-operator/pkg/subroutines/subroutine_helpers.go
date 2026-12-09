@@ -39,6 +39,7 @@ import (
 	"go.platform-mesh.io/golang-commons/errors"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/platform-mesh-operator/internal/config"
+	"go.platform-mesh.io/platform-mesh-operator/pkg/ownership"
 
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
@@ -71,6 +72,14 @@ type KcpHelper interface {
 type Helper struct {
 }
 
+func newOwnedKcpClient(helper KcpHelper, config *rest.Config, workspacePath string) (ctrlruntimeclient.Client, error) {
+	client, err := helper.NewKcpClient(config, workspacePath)
+	if err != nil {
+		return nil, err
+	}
+	return ownership.WrapClient(client, "kcp", workspacePath), nil
+}
+
 func (h *Helper) NewKcpClient(config *rest.Config, workspacePath string) (ctrlruntimeclient.Client, error) {
 	config.QPS = 1000.0
 	config.Burst = 2000.0
@@ -99,7 +108,7 @@ func (h *Helper) NewKcpClient(config *rest.Config, workspacePath string) (ctrlru
 	if err != nil {
 		return nil, fmt.Errorf("unable to create KCP client: %w", err)
 	}
-	return cl, nil
+	return ownership.WrapClient(cl, "kcp", workspacePath), nil
 }
 
 func GetSecret(client ctrlruntimeclient.Client, name string, namespace string) (*corev1.Secret, error) {
@@ -563,6 +572,7 @@ func ApplyManifestFromFile(
 	fsys fs.FS, path string, k8sClient ctrlruntimeclient.Client, templateData map[string]any, wsPath string, inst *pmcorev1alpha1.PlatformMesh,
 	ignoredResources []config.IgnoredResource,
 ) error {
+	k8sClient = ownership.WrapClient(k8sClient, "kcp", wsPath)
 	err := pmbootstrap.ApplyFile(ctx, fsys, path, wsPath, k8sClient, applyOptions(ctx, nil, templateData, inst, nil, ignoredResources))
 	if err != nil {
 		return errors.Wrap(err, "Failed to apply manifest file: %s", path)

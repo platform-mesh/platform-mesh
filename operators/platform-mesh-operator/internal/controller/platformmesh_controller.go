@@ -29,6 +29,7 @@ import (
 	"go.platform-mesh.io/golang-commons/controller/lifecycle/ratelimiter"
 	"go.platform-mesh.io/platform-mesh-operator/internal/config"
 	"go.platform-mesh.io/platform-mesh-operator/internal/metrics"
+	"go.platform-mesh.io/platform-mesh-operator/pkg/ownership"
 	pmsubs "go.platform-mesh.io/platform-mesh-operator/pkg/subroutines"
 	"go.platform-mesh.io/subroutines"
 	"go.platform-mesh.io/subroutines/conditions"
@@ -129,7 +130,7 @@ func (r *PlatformMeshReconciler) mapConfigMapToPlatformMesh(ctx context.Context,
 	return requests
 }
 
-func NewPlatformMeshReconciler(mgr mcmanager.Manager, cfg *config.OperatorConfig, commonCfg *pmconfig.CommonServiceConfig, clientInfra ctrlruntimeclient.Client, imageVersionStore *pmsubs.ImageVersionStore) (*PlatformMeshReconciler, error) {
+func NewPlatformMeshReconciler(mgr mcmanager.Manager, cfg *config.OperatorConfig, commonCfg *pmconfig.CommonServiceConfig, clientInfra ctrlruntimeclient.Client, imageVersionStore *pmsubs.ImageVersionStore, clusterServers ...string) (*PlatformMeshReconciler, error) {
 	kcpUrl := fmt.Sprintf("https://%s-front-proxy.%s:%s", cfg.KCP.FrontProxyName, cfg.KCP.Namespace, cfg.KCP.FrontProxyPort)
 	if cfg.KCP.Url != "" {
 		kcpUrl = cfg.KCP.Url
@@ -137,7 +138,7 @@ func NewPlatformMeshReconciler(mgr mcmanager.Manager, cfg *config.OperatorConfig
 
 	localCl := mgr.GetLocalManager().GetClient()
 
-	var subs []subroutines.Subroutine
+	subs := []subroutines.Subroutine{pmsubs.NewCleanup(localCl, clientInfra, &pmsubs.Helper{}, kcpUrl, clusterServers...)}
 	if cfg.Subroutines.Deployment.Enabled {
 		deploymentSub := pmsubs.NewDeploymentSubroutine(localCl, clientInfra, commonCfg, cfg)
 		deploymentSub.SetImageVersionStore(imageVersionStore)
@@ -168,7 +169,9 @@ func NewPlatformMeshReconciler(mgr mcmanager.Manager, cfg *config.OperatorConfig
 
 	lc := lifecycle.New(mgr, pmReconcilerName, func() ctrlruntimeclient.Object {
 		return &pmcorev1alpha1.PlatformMesh{}
-	}, subs...).WithConditions(conditions.NewManager())
+	}, subs...).WithConditions(conditions.NewManager()).WithPrepareContext(func(ctx context.Context, obj ctrlruntimeclient.Object) (context.Context, error) {
+		return ownership.WithOwner(ctx, obj.(*pmcorev1alpha1.PlatformMesh), localCl), nil
+	})
 
 	return &PlatformMeshReconciler{
 		lifecycle:   lc,

@@ -785,7 +785,7 @@ func (s *ProvidersecretTestSuite) TestErrorGettingSecret() {
 
 func (s *ProvidersecretTestSuite) TestFinalizers() {
 	res := s.testObj.Finalizers(s.getBaseInstance())
-	s.Assert().Equal(res, []string{ProvidersecretSubroutineFinalizer})
+	s.Assert().Empty(res)
 }
 
 func (s *ProvidersecretTestSuite) TestGetName() {
