@@ -29,6 +29,7 @@ import (
 
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/cluster"
@@ -41,6 +42,7 @@ import (
 
 	"github.com/kcp-dev/logicalcluster/v3"
 	kcpapisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
+	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 )
 
 // AccountReconciler synchronizes account authorization from workspace bindings.
@@ -174,6 +176,11 @@ func (r *AccountReconciler) bindingEvent(name multicluster.ClusterName, _ cluste
 		if binding.Labels[pmauthorization.ManagedLabel] != "true" {
 			return nil
 		}
+		if r.Backend == pmauthorization.BackendKube {
+			if req, ok := accountOwnerRequest(workspace, binding); ok {
+				return []mcreconcile.Request{req}
+			}
+		}
 		requests := []mcreconcile.Request{workspaceRequest(workspace)}
 		if role, _ := pmauthorization.RoleOf(binding); role == owner && r.Backend == pmauthorization.BackendKube {
 			descendants, err := descendantClusters(ctx, r.Accounts, workspace)
@@ -186,6 +193,66 @@ func (r *AccountReconciler) bindingEvent(name multicluster.ClusterName, _ cluste
 		}
 		return requests
 	})
+}
+
+const parentAccountRequestPrefix = "parent-account/"
+
+// accountOwnerRequest records the reference from the event so lookup failures
+// can be retried by Reconcile, including after the RBAC object has been deleted.
+func accountOwnerRequest(parent string, obj ctrlruntimeclient.Object) (mcreconcile.Request, bool) {
+	for _, ref := range obj.GetOwnerReferences() {
+		if ref.APIVersion != pmcorev1alpha1.SchemeGroupVersion.String() || ref.Kind != "Account" || ref.UID == "" {
+			continue
+		}
+		name := "platform-mesh:account:" + ref.Name + ":"
+		if obj.GetName() != name+owner && obj.GetName() != name+member {
+			continue
+		}
+		return mcreconcile.Request{
+			ClusterName: multicluster.ClusterName(parentAccountRequestPrefix + parent),
+			Request:     ctrl.Request{NamespacedName: ctrlruntimeclient.ObjectKey{Namespace: string(ref.UID), Name: ref.Name}},
+		}, true
+	}
+	return mcreconcile.Request{}, false
+}
+
+func accountRoleEvent(name multicluster.ClusterName, _ cluster.Cluster) handler.TypedEventHandler[ctrlruntimeclient.Object, mcreconcile.Request] {
+	_, workspace, _ := strings.Cut(string(name), "/")
+	return handler.TypedEnqueueRequestsFromMapFunc(func(_ context.Context, obj ctrlruntimeclient.Object) []mcreconcile.Request {
+		if obj.GetLabels()[pmauthorization.ManagedLabel] != "true" {
+			return nil
+		}
+		if req, ok := accountOwnerRequest(workspace, obj); ok {
+			return []mcreconcile.Request{req}
+		}
+		if obj.GetName() == pmauthorization.RoleName(owner) || obj.GetName() == pmauthorization.RoleName(member) {
+			return []mcreconcile.Request{workspaceRequest(workspace)}
+		}
+		return nil
+	})
+}
+
+func (r *AccountReconciler) reconcileAccountOwner(ctx context.Context, parent string, uid types.UID, name string) error {
+	core, err := r.Workspaces.Core(parent)
+	if err != nil {
+		return err
+	}
+	key := ctrlruntimeclient.ObjectKey{Name: name}
+	var account pmcorev1alpha1.Account
+	if err := core.Get(ctx, key, &account); err != nil {
+		return ctrlruntimeclient.IgnoreNotFound(err)
+	}
+	if account.UID != uid || !account.DeletionTimestamp.IsZero() {
+		return nil
+	}
+	var child kcptenancyv1alpha1.Workspace
+	if err := core.Get(ctx, key, &child); err != nil {
+		return ctrlruntimeclient.IgnoreNotFound(err)
+	}
+	if child.Spec.Cluster == "" || !child.DeletionTimestamp.IsZero() {
+		return nil
+	}
+	return r.reconcileWorkspace(ctx, child.Spec.Cluster)
 }
 
 func (r *AccountReconciler) permissionsEvent(name multicluster.ClusterName, _ cluster.Cluster) handler.TypedEventHandler[ctrlruntimeclient.Object, mcreconcile.Request] {
@@ -224,13 +291,18 @@ func (r *AccountReconciler) SetupWithManager(mgr mcmanager.Manager) error {
 		Watches(&pmcorev1alpha1.AccountInfo{}, workspaceEvent, core)
 	if r.Bindings != nil {
 		builder.Watches(&kcpapisv1alpha2.APIBinding{}, workspaceEvent, core).
+			Watches(&rbacv1.ClusterRole{}, accountRoleEvent, mcbuilder.WithClusterFilter(fromExport("assignments"))).
 			Watches(&pmprovidersv1alpha1.ProviderPermissions{}, r.permissionsEvent, mcbuilder.WithClusterFilter(fromExport("providers")), mcbuilder.WithPredicates(predicate.GenerationChangedPredicate{}))
 	}
 	return builder.Complete(r)
 }
 
 func (r *AccountReconciler) Reconcile(ctx context.Context, req mcreconcile.Request) (ctrl.Result, error) {
-	err := r.reconcileWorkspace(ctx, string(req.ClusterName))
+	workspace := string(req.ClusterName)
+	if parent, ok := strings.CutPrefix(workspace, parentAccountRequestPrefix); ok {
+		return ctrl.Result{}, r.reconcileAccountOwner(ctx, parent, types.UID(req.Namespace), req.Name)
+	}
+	err := r.reconcileWorkspace(ctx, workspace)
 	if errors.Is(err, errStorePending) {
 		return ctrl.Result{RequeueAfter: time.Second}, nil
 	}

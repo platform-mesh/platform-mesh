@@ -104,6 +104,24 @@ expect_bind() {
   echo "$1: expected bind=$3, got ${got:-no answer}" >&2
   return 1
 }
+# Delete a generated RBAC fixture and wait for its owner to recreate it.
+expect_rbac_repair() {
+  local workspace=$1 resource=$2
+  local original current deadline=$((SECONDS + 120))
+  original=$(kcp "$workspace" get "$resource" -o jsonpath='{.metadata.uid}')
+  kcp "$workspace" delete "$resource" --wait --timeout=90s >&2
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    current=$(kcp "$workspace" get "$resource" --ignore-not-found -o jsonpath='{.metadata.uid}')
+    if [ -n "$current" ] && [ "$current" != "$original" ]; then
+      echo "$workspace $resource recreated"
+      return 0
+    fi
+    sleep 2
+  done
+  echo "$resource was not recreated in $workspace" >&2
+  return 1
+}
+
 restore() { :; }
 trap restore EXIT
 case "$experiment" in
@@ -123,7 +141,11 @@ case "$experiment" in
   restart)
     probe healthy assignment true
     probe clear-restart-grant revoke false experiment-restart-grant
-    restore() { runtime scale deployment/authz-controller --replicas=1 >/dev/null; }
+    unsupported=experiment-unsupported-owner
+    restore() {
+      runtime scale deployment/authz-controller --replicas=1 >/dev/null
+      kcp root:orgs:org-a delete clusterrolebinding "$unsupported" --ignore-not-found >/dev/null
+    }
     runtime scale deployment/authz-controller --replicas=0
     runtime rollout status deployment/authz-controller --timeout=180s
     if [ "$backend" = kube ]; then
@@ -132,8 +154,18 @@ case "$experiment" in
     else
       probe grant-pending assignment false experiment-restart-grant
       probe revoke-pending revoke true
+      kcp root:orgs:org-a apply -f - <<YAML
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: $unsupported
+  labels:
+    authorization.platform-mesh.io/managed: "true"
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "platform-mesh:owner"}
+subjects: [{apiGroup: rbac.authorization.k8s.io, kind: User, name: "$(printf 'user%0512d' 0)"}]
+YAML
     fi
-    restore
+    runtime scale deployment/authz-controller --replicas=1 >/dev/null
     runtime rollout status deployment/authz-controller --timeout=180s
     probe grant-after-restart assignment true experiment-restart-grant
     probe revoke-after-restart revoke false
@@ -206,6 +238,10 @@ YAML
           (.metadata.name | startswith($role + ":")) and .roleRef.name == $role
         )) | .[].metadata.name
       ' >> "$out/provider-rbac.txt"
+    binding=$(sed -n '2p' "$out/provider-rbac.txt")
+    expect_rbac_repair "$provider" "clusterrolebinding/$binding" | tee "$out/drift-repair.txt"
+    expect_rbac_repair "$probe_parent" clusterrolebinding/platform-mesh:account:disposable:owner |
+      tee -a "$out/drift-repair.txt"
     kcp root:orgs delete "$policy_resource" "$policy" --wait --timeout=180s
     expect_bind org-a-revoked "$org_a" false
     expect_bind descendant-revoked "$disposable" false

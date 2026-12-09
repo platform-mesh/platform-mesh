@@ -32,10 +32,15 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/util/workqueue"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
+	mcreconcile "sigs.k8s.io/multicluster-runtime/pkg/reconcile"
+
+	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 )
 
 func testScheme(t *testing.T) *runtime.Scheme {
@@ -155,4 +160,33 @@ func TestPermissionsRefreshWithholdsVerbAndRecovers(t *testing.T) {
 	require.NoError(t, c.Get(ctx, key, &role))
 	require.True(t, allows(role.Rules, group, "items", "patch"))
 	require.NotContains(t, role.Annotations, notExpressibleAnnotation)
+}
+
+func TestGeneratedAccountBindingEventRepairsParentWorkspace(t *testing.T) {
+	ctx := t.Context()
+	s := testScheme(t)
+	require.NoError(t, kcptenancyv1alpha1.AddToScheme(s))
+	account := &pmcorev1alpha1.Account{ObjectMeta: metav1.ObjectMeta{Name: "child", UID: "account-uid"}}
+	workspace := &kcptenancyv1alpha1.Workspace{ObjectMeta: metav1.ObjectMeta{Name: account.Name}}
+	workspace.Spec.Cluster = "child"
+	parent := accountWorkspace(s, "parent", "", account, workspace)
+	child := accountWorkspace(s, "child", "parent", pmauthorization.NewBinding("alice", owner, "alice"))
+	r := AccountReconciler{Backend: pmauthorization.BackendKube, Workspaces: allFrom(reach(map[string]ctrlruntimeclient.Client{"parent": parent, "child": child}))}
+	require.NoError(t, r.reconcileWorkspace(ctx, "child"))
+
+	var binding rbacv1.ClusterRoleBinding
+	key := ctrlruntimeclient.ObjectKey{Name: "platform-mesh:account:child:owner"}
+	require.NoError(t, parent.Get(ctx, key, &binding))
+	require.NoError(t, parent.Delete(ctx, &binding))
+
+	q := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[mcreconcile.Request]())
+	defer q.ShutDown()
+	r.bindingEvent("assignments/parent", nil).Delete(ctx, event.TypedDeleteEvent[ctrlruntimeclient.Object]{Object: &binding}, q)
+	require.Equal(t, 1, q.Len())
+	req, _ := q.Get()
+	defer q.Done(req)
+	_, err := r.Reconcile(ctx, req)
+	require.NoError(t, err)
+	require.NoError(t, parent.Get(ctx, key, &binding))
+	require.Equal(t, []rbacv1.Subject{{Kind: rbacv1.UserKind, APIGroup: rbacv1.GroupName, Name: "alice"}}, binding.Subjects)
 }

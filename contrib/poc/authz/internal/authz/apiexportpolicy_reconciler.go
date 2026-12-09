@@ -61,7 +61,10 @@ const policyFinalizer = pmauthorization.GroupName + "/apiexportpolicy"
 
 var errUnsupportedCapability = errors.New("UnsupportedCapability")
 
-const systemExport = "system"
+const (
+	systemExport      = "system"
+	policyRBACRequest = "policy-rbac"
+)
 
 // APIExportPolicyReconciler reconciles exporter-side bind permission in kube mode.
 type APIExportPolicyReconciler struct {
@@ -70,7 +73,10 @@ type APIExportPolicyReconciler struct {
 }
 
 func (r *APIExportPolicyReconciler) SetupWithManager(mgr mcmanager.Manager) error {
+	authorization := mcbuilder.WithClusterFilter(fromExport("assignments"))
 	return mcbuilder.ControllerManagedBy(mgr).Named("api-export-policy").
+		Watches(&rbacv1.ClusterRole{}, policyRBACEvent, authorization).
+		Watches(&rbacv1.ClusterRoleBinding{}, policyRBACEvent, authorization).
 		For(&apiExportPolicy{}, mcbuilder.WithClusterFilter(fromExport(systemExport))).
 		Watches(&pmcorev1alpha1.AccountInfo{}, r.accountInfoEvent, mcbuilder.WithClusterFilter(fromExport("core"))).
 		Watches(&kcpcorev1alpha1.LogicalCluster{}, r.accountInfoEvent, mcbuilder.WithClusterFilter(fromExport("core"))).
@@ -98,7 +104,46 @@ func (r *APIExportPolicyReconciler) accountInfoEvent(_ multicluster.ClusterName,
 	})
 }
 
+func policyRBACEvent(_ multicluster.ClusterName, _ cluster.Cluster) handler.TypedEventHandler[ctrlruntimeclient.Object, mcreconcile.Request] {
+	return handler.TypedEnqueueRequestsFromMapFunc(func(_ context.Context, obj ctrlruntimeclient.Object) []mcreconcile.Request {
+		uid := obj.GetLabels()[pmauthorization.PolicyLabel]
+		if uid == "" || obj.GetLabels()[pmauthorization.ManagedLabel] != "true" {
+			return nil
+		}
+		return []mcreconcile.Request{{
+			ClusterName: policyRBACRequest,
+			Request:     ctrl.Request{NamespacedName: ctrlruntimeclient.ObjectKey{Name: uid}},
+		}}
+	})
+}
+
+func (r *APIExportPolicyReconciler) policyRequestForUID(ctx context.Context, uid string) (mcreconcile.Request, error) {
+	var policies apiExportPolicyList
+	if err := r.Policies.List(ctx, &policies); err != nil {
+		return mcreconcile.Request{}, fmt.Errorf("finding policy with UID %s: %w", uid, err)
+	}
+	for i := range policies.Items {
+		policy := &policies.Items[i]
+		if string(policy.UID) == uid {
+			return mcreconcile.Request{
+				ClusterName: multicluster.ClusterName(systemExport + "/" + logicalcluster.From(policy).String()),
+				Request:     ctrl.Request{NamespacedName: ctrlruntimeclient.ObjectKeyFromObject(policy)},
+			}, nil
+		}
+	}
+	return mcreconcile.Request{}, nil
+}
+
 func (r *APIExportPolicyReconciler) Reconcile(ctx context.Context, req mcreconcile.Request) (ctrl.Result, error) {
+	var expectedUID string
+	if req.ClusterName == policyRBACRequest {
+		expectedUID = req.Name
+		var err error
+		req, err = r.policyRequestForUID(ctx, expectedUID)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+	}
 	workspace, ok := strings.CutPrefix(string(req.ClusterName), systemExport+"/")
 	if !ok || workspace == "" {
 		return ctrl.Result{}, nil
@@ -110,6 +155,9 @@ func (r *APIExportPolicyReconciler) Reconcile(ctx context.Context, req mcreconci
 	var policy apiExportPolicy
 	if err := system.Get(ctx, req.NamespacedName, &policy); err != nil {
 		return ctrl.Result{}, ctrlruntimeclient.IgnoreNotFound(err)
+	}
+	if expectedUID != "" && string(policy.UID) != expectedUID {
+		return ctrl.Result{}, nil
 	}
 	err = r.reconcilePolicy(ctx, system, &policy)
 	if err == nil {
@@ -358,20 +406,14 @@ func syncBindings(ctx context.Context, provider ctrlruntimeclient.Client, p *api
 	var errs []error
 	for key, want := range subjects {
 		bindingName := name + ":" + key
-		binding, ok := have[bindingName]
 		delete(have, bindingName)
-		if !ok {
-			errs = append(errs, provider.Create(ctx, &rbacv1.ClusterRoleBinding{
-				ObjectMeta: metav1.ObjectMeta{Name: bindingName, Labels: labels},
-				RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: name},
-				Subjects:   want,
-			}))
-			continue
-		}
-		if !slices.Equal(binding.Subjects, want) {
+		binding := &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: bindingName}}
+		errs = append(errs, ensureRBACObject(ctx, provider, binding, func() error {
+			binding.Labels = labels
+			binding.RoleRef = rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: name}
 			binding.Subjects = want
-			errs = append(errs, provider.Update(ctx, binding))
-		}
+			return nil
+		}))
 	}
 	if prune {
 		for _, stale := range have {

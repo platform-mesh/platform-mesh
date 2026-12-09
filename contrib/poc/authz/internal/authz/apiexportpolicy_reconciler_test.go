@@ -25,9 +25,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/kcp-dev/logicalcluster/v3"
-	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
-
 	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
@@ -43,6 +40,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 	mcreconcile "sigs.k8s.io/multicluster-runtime/pkg/reconcile"
+
+	"github.com/kcp-dev/logicalcluster/v3"
+	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 )
 
 func TestParseAllowExpression(t *testing.T) {
@@ -148,7 +148,7 @@ func newPolicyFixture(t *testing.T, expressions []string, infos ...pmcorev1alpha
 	_ = pmcorev1alpha1.AddToScheme(s)
 	_ = rbacv1.AddToScheme(s)
 	require.NoError(t, kcpcorev1alpha1.AddToScheme(s))
-	policy := &apiExportPolicy{ObjectMeta: metav1.ObjectMeta{Name: "provider", UID: "policy"}, Spec: pmcorev1alpha1.APIExportPolicySpec{APIExportRef: pmcorev1alpha1.APIExportRef{ClusterPath: "provider", Name: "export"}, AllowPathExpressions: expressions}}
+	policy := &apiExportPolicy{ObjectMeta: metav1.ObjectMeta{Name: "provider", UID: "policy", Annotations: map[string]string{logicalcluster.AnnotationKey: "orgs"}}, Spec: pmcorev1alpha1.APIExportPolicySpec{APIExportRef: pmcorev1alpha1.APIExportRef{ClusterPath: "provider", Name: "export"}, AllowPathExpressions: expressions}}
 	f := &policyFixture{t: t, scheme: s, policy: policy}
 	f.source = fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(policy).WithObjects(policy).Build()
 	f.provider = fake.NewClientBuilder().WithScheme(s).Build()
@@ -521,4 +521,50 @@ func TestAccountInfoEventEnqueuesPoliciesInTheirWorkspaces(t *testing.T) {
 	var roles rbacv1.ClusterRoleList
 	require.NoError(t, provider.List(t.Context(), &roles))
 	require.Len(t, roles.Items, 2, "one bind role per policy")
+}
+
+func TestPolicyRBACEventsRepairDrift(t *testing.T) {
+	f := newPolicyFixture(t, []string{":root:orgs:*"}, info("a", "root:orgs:a", "c-a"))
+	require.NoError(t, f.reconcile())
+	ctx := t.Context()
+	q := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[mcreconcile.Request]())
+	defer q.ShutDown()
+	handler := policyRBACEvent("assignments/provider", nil)
+	reconcileNext := func() {
+		t.Helper()
+		require.Equal(t, 1, q.Len())
+		req, _ := q.Get()
+		defer q.Done(req)
+		_, err := f.r.Reconcile(ctx, req)
+		require.NoError(t, err)
+	}
+
+	var bindings rbacv1.ClusterRoleBindingList
+	require.NoError(t, f.provider.List(ctx, &bindings))
+	require.Len(t, bindings.Items, 1)
+	binding := &bindings.Items[0]
+	before := binding.DeepCopy()
+	delete(binding.Labels, pmauthorization.PolicyLabel)
+	binding.Subjects = nil
+	require.NoError(t, f.provider.Update(ctx, binding))
+	handler.Update(ctx, event.TypedUpdateEvent[ctrlruntimeclient.Object]{ObjectOld: before, ObjectNew: binding}, q)
+	reconcileNext()
+	require.NoError(t, f.provider.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(binding), binding))
+	require.Equal(t, "policy", binding.Labels[pmauthorization.PolicyLabel])
+	require.Equal(t, []string{"system:cluster:c-a"}, f.subjects())
+
+	require.NoError(t, f.provider.Delete(ctx, binding))
+	handler.Delete(ctx, event.TypedDeleteEvent[ctrlruntimeclient.Object]{Object: binding}, q)
+	reconcileNext()
+	require.Equal(t, []string{"system:cluster:c-a"}, f.subjects())
+
+	role := &rbacv1.ClusterRole{}
+	roleKey := ctrlruntimeclient.ObjectKey{Name: policyObjectName(f.policy)}
+	require.NoError(t, f.provider.Get(ctx, roleKey, role))
+	require.NoError(t, f.provider.Delete(ctx, role))
+	handler.Delete(ctx, event.TypedDeleteEvent[ctrlruntimeclient.Object]{Object: role}, q)
+	reconcileNext()
+	require.NoError(t, f.provider.Get(ctx, roleKey, role))
+	require.Len(t, role.Rules, 1)
+	require.Equal(t, []string{"bind"}, role.Rules[0].Verbs)
 }
