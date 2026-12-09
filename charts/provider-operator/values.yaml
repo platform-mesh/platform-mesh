@@ -22,3 +22,9 @@ extraArgs: []
 hostAliases:
   enabled: false
   entries: []
+
+deployment:
+  revisionHistoryLimit: 3
+
+metrics:
+  port: 9090

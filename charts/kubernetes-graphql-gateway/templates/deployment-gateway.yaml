@@ -1,6 +1,6 @@
 {{- /* The gateway role in a Deployment of its own. */ -}}
 {{- if eq .Values.roles.gateway "standalone" }}
-{{- $noJson := include "common.getKeyValue" (dict "Values" .Values "key" "log.noJson") }}
+{{- $noJson := .Values.log.noJson }}
 {{- $deploy := default dict .Values.deployment }}
 {{- $override := default dict .Values.gateway.deployment }}
 apiVersion: apps/v1
@@ -80,14 +80,19 @@ spec:
         {{- else if eq .Values.schemaHandler.type "file" }}
         - --schemas-dir={{ .Values.schemaHandler.schemasDir }}
         {{- end }}
-        {{- include "common.collectorArgs" . | nindent 8 }}
+        {{- if eq (include "common.tracingEnabled" .) "true" }}
+        - --tracing-enabled=true
+        - --tracing-config-service-name={{ include "common.entity.name" . }}.{{ .Release.Namespace }}
+        - --tracing-config-service-version={{ include "common.image.tag" . }}
+        - --tracing-config-collector-endpoint={{ .Values.tracing.collector.endpoint }}
+        {{- end }}
         {{- if .Values.gateway.playground }}
         - --enable-playground
         {{- end }}
         {{- with .Values.gateway.extraArgs }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
-        {{- if eq $noJson "true" }}
+        {{- if $noJson }}
         - --no-json
         {{- end }}
         ports:

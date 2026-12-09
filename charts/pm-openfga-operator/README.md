@@ -15,9 +15,11 @@ Manages OpenFGA authorization of a Platform Mesh installation (openfga.platform-
 | deployment.resources.requests.cpu | string | `"150m"` |  |
 | deployment.resources.requests.memory | string | `"128Mi"` |  |
 | deployment.revisionHistoryLimit | int | `3` | Number of old ReplicaSets to retain for rollback |
+| enableHttp2 | bool | `true` |  |
 | environment | string | `""` | environment indicator, used for logging and observability |
 | featureGates | object | `{}` |  |
 | generator.extraArgs | list | `[]` | Extra arguments passed to the generator binary |
+| health.port | int | `8090` |  |
 | hostAliases.enabled | bool | `false` |  |
 | image.digest | string | `""` | The image digest (when set, overrides tag: registry/repository@digest) |
 | image.registry | string | `"ghcr.io"` | The image registry |
@@ -29,9 +31,13 @@ Manages OpenFGA authorization of a Platform Mesh installation (openfga.platform-
 | kubeconfigSecret | string | `"pm-openfga-operator-kubeconfig"` | The kubeconfig secret of the roles that have none of their own |
 | log.level | string | `"info"` | Log level |
 | log.noJson | bool | `true` | Disable JSON log formatting |
+| metrics.port | int | `9090` |  |
 | openfga.endpoint | string | `"openfga.platform-mesh-system.svc.cluster.local:8081"` | OpenFGA gRPC endpoint (host:port) |
 | openfga.storeIDCacheTTL | string | `""` | TTL for the OpenFGA store ID cache (e.g. 5m, 1h). Empty uses app default (5m). |
 | operator.extraArgs | list | `[]` |  |
+| operator.leaderElect | bool | `true` |  |
+| operator.maxConcurrentReconciles | int | `10` |  |
+| operator.shutdownTimeout | string | `"1m"` |  |
 | region | string | `""` | region indicator, used for logging and observability |
 | roles | object | `{"controller":"shared","generator":"shared","initializer":"shared","system":"shared","terminator":"shared"}` | Where each role of the operator runs: `shared` in the shared Deployment together with every other shared role, `standalone` in a Deployment of its own, `disabled` not at all |
 | roles.controller | string | `"shared"` | Writes Stores, AuthorizationModels and account tuples to OpenFGA |
@@ -43,6 +49,7 @@ Manages OpenFGA authorization of a Platform Mesh installation (openfga.platform-
 | system.kubeconfigSecret | string | `""` | The kubeconfig secret for the system role, mounted into whichever Deployment runs it. Empty uses kubeconfigSecret |
 | terminator.extraArgs | list | `[]` |  |
 | terminator.kubeconfigSecret | string | `"openfga-terminator-kubeconfig"` | The kubeconfig secret for the terminator role, mounted into whichever Deployment runs it. Empty uses kubeconfigSecret, whose credentials must then reach the workspace of the WorkspaceType |
+| tracing.collector.endpoint | string | `"observability-opentelemetry-collector.platform-mesh-observability.svc.cluster.local:4317"` |  |
 
 ## Overriding Values
 

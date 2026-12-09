@@ -85,6 +85,7 @@ security:
   mountServiceAccountToken: true
 
 deployment:
+  revisionHistoryLimit: 3
   # -- Pod affinity of the Deployment pods.
   affinity: {}
   # -- Topology spread constraints of the Deployment pods, for example over zones.
@@ -128,3 +129,6 @@ clusterScopedName:
 init:
   # -- Install what the component owns in kcp (its APIExports, schemas, bindings and webhooks in root:platform-mesh-system) in an init container running the image's `init` command, with the component's own kcp kubeconfig. Needs the platform-mesh-operator to run with `componentsInit`, which then leaves these objects to the component and makes that kubeconfig admin of the component's workspace only
   enabled: false
+
+metrics:
+  port: 9090

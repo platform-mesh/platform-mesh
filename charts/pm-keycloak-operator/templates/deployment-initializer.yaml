@@ -62,7 +62,33 @@ spec:
           {{- with .Values.initializer.extraArgs }}
           {{ toYaml . | nindent 10}}
           {{- end }}
-          {{- include "common.commonOperatorArgs" . | indent 8 }}
+          {{- if .Values.operator.leaderElect }}
+          - --leader-elect
+          {{- end }}
+          - --metrics-bind-address=:{{ .Values.metrics.port }}
+          - --health-probe-bind-address=:{{ .Values.health.port }}
+          - --log-level={{ .Values.log.level }}
+          {{- if .Values.log.noJson }}
+          - --no-json
+          {{- end }}
+          - --region={{ .Values.region }}
+          - --environment={{ .Values.environment }}
+          - --image-tag={{ include "common.image.tag" . }}
+          - --image-name="{{ include "common.image.name" . }}"
+          - --shutdown-timeout={{ .Values.operator.shutdownTimeout }}
+          - --max-concurrent-reconciles={{ .Values.operator.maxConcurrentReconciles }}
+          {{- if not .Values.enableHttp2 }}
+          - --enable-http2=false
+          {{- end }}
+          {{- if eq (include "common.tracingEnabled" .) "true" }}
+          - --tracing-enabled=true
+          - --tracing-config-service-name={{ include "common.entity.name" . }}.{{ .Release.Namespace }}
+          - --tracing-config-service-version={{ include "common.image.tag" . }}
+          - --tracing-config-collector-endpoint={{ .Values.tracing.collector.endpoint }}
+          {{- end }}
+          {{- with .Values.extraArgs }}
+          {{- toYaml . | nindent 10 }}
+          {{- end }}
         env:
         {{- include "common.basicEnvironment" . | nindent 10 }}
         volumeMounts:

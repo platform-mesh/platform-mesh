@@ -196,3 +196,10 @@ clusterScopedName:
   prefix: ""
   # -- Suffix for the names of cluster-scoped resources
   suffix: ""
+
+log:
+  noJson: false
+
+tracing:
+  collector:
+    endpoint: "observability-opentelemetry-collector.platform-mesh-observability.svc.cluster.local:4317"

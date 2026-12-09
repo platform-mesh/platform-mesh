@@ -63,6 +63,7 @@ security:
   mountServiceAccountToken: true
 
 deployment:
+  revisionHistoryLimit: 3
   specTemplate:
     # -- The annotations for the deployment
     annotations: {}

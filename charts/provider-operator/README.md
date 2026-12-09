@@ -6,6 +6,7 @@ Onboards providers into Platform Mesh (providers.platform-mesh.io)
 ## Values
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
+| deployment.revisionHistoryLimit | int | `3` |  |
 | exposure.baseDomain | string | `""` | Public hostname without protocol or port. Required. |
 | exposure.port | int | `443` | Public port. |
 | extraArgs | list | `[]` |  |
@@ -14,6 +15,7 @@ Onboards providers into Platform Mesh (providers.platform-mesh.io)
 | image.registry | string | `"ghcr.io"` |  |
 | image.repository | string | `"platform-mesh/platform-mesh/provider-operator"` |  |
 | kubeconfigSecret | string | `"provider-operator-kubeconfig"` | Secret holding the operator's kcp kubeconfig (key: kubeconfig), mounted at /kcp-kubeconfig. platform-mesh-operator creates it |
+| metrics.port | int | `9090` |  |
 
 ## Overriding Values
 

@@ -15,12 +15,14 @@ Manages the Keycloak identity provider of a Platform Mesh installation (keycloak
 | deployment.resources.requests.memory | string | `"128Mi"` |  |
 | deployment.revisionHistoryLimit | int | `3` | Number of old ReplicaSets to retain for rollback |
 | domainCALookup | bool | `true` | Enable domain CA lookup for TLS verification on kcp side |
+| enableHttp2 | bool | `true` |  |
 | environment | string | `""` | environment indicator, used for logging and observability |
 | exposure.baseDomain | string | `""` | Public hostname without protocol or port; empty preserves standalone behavior. Operator-owned in Platform Mesh. |
 | exposure.normalizedPort | string | `""` | URL port string derived by the platform-mesh operator from protocol and port: empty for HTTP/80 or HTTPS/443, otherwise ":<port>". |
 | exposure.port | int | `443` | Public port. |
 | exposure.protocol | string | `"https"` | Public URL protocol. Operator-owned in Platform Mesh. |
 | featureGates | object | `{}` |  |
+| health.port | int | `8090` |  |
 | hostAliases.enabled | bool | `false` |  |
 | idp.additionalRedirectUrls | list | `[]` | Additional redirect URLs to allow for OAuth clients (e.g. for local development callbacks) |
 | idp.allowUnverifiedEmails | Development only | `false` | Allow login without email verification. Must be false in production. |
@@ -55,7 +57,11 @@ Manages the Keycloak identity provider of a Platform Mesh installation (keycloak
 | kubeconfigSecret | string | `"pm-keycloak-operator-kubeconfig"` | The kubeconfig secret for the operator |
 | log.level | string | `"info"` | Log level |
 | log.noJson | bool | `true` | Disable JSON log formatting |
+| metrics.port | int | `9090` |  |
 | operator.extraArgs | list | `[]` |  |
+| operator.leaderElect | bool | `true` |  |
+| operator.maxConcurrentReconciles | int | `10` |  |
+| operator.shutdownTimeout | string | `"1m"` |  |
 | region | string | `""` | region indicator, used for logging and observability |
 | roles | object | `{"controller":"shared","initializer":"shared","terminator":"shared"}` | Where each role of the operator runs: `shared` in the shared Deployment together with every other shared role, `standalone` in a Deployment of its own, `disabled` not at all |
 | roles.controller | string | `"shared"` | Reconciles IdentityProviderConfigurations, Invites and the identity setup of organizations against Keycloak; runs the init containers and the webhook |
@@ -63,6 +69,7 @@ Manages the Keycloak identity provider of a Platform Mesh installation (keycloak
 | roles.terminator | string | `"shared"` | Cleans up after organization workspaces in deletion |
 | terminator.extraArgs | list | `[]` |  |
 | terminator.kubeconfigSecret | string | `"keycloak-terminator-kubeconfig"` | The kubeconfig secret for the terminator role, mounted into whichever Deployment runs it. Empty uses kubeconfigSecret, whose credentials must then reach the workspace of the WorkspaceType |
+| tracing.collector.endpoint | string | `"observability-opentelemetry-collector.platform-mesh-observability.svc.cluster.local:4317"` |  |
 | webhooks.caDuration | string | `"2160h"` | CA certificate duration (default: 3 months) |
 | webhooks.caRenewBefore | string | `"720h"` | CA certificate renewal time before expiration (default: 30 days) |
 | webhooks.certDir | string | `"/certs"` | The directory for webhook certificates (mounted from the serving cert secret) |

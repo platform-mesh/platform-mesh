@@ -10,6 +10,6 @@ spec:
     {{- include "common.labelMatcher" . | nindent 4 }}
   ports:
     - name: metrics
-      port: {{ include "common.getKeyValue" (dict "Values" .Values "key" "metrics.port") }}
+      port: {{ .Values.metrics.port }}
       targetPort: metrics
       protocol: TCP
