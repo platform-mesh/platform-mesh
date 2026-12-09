@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmconfig "go.platform-mesh.io/golang-commons/config"
 	"go.platform-mesh.io/golang-commons/errors"
@@ -116,7 +117,9 @@ func getPolicyRulesFromAPIExport(export *kcpapisv1alpha2.APIExport, readOnly boo
 	for _, claim := range export.Spec.PermissionClaims {
 		group := claim.Group
 		resource := claim.Resource
-		if readOnly || resource == "" {
+		// The authorization export's selector is enforced only in the virtual
+		// workspace. Ordinary issuer RBAC cannot limit these verbs by label.
+		if readOnly || resource == "" || export.Name == pmauthorization.GroupName {
 			continue
 		}
 		verbs := claim.Verbs

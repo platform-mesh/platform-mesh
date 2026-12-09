@@ -818,9 +818,10 @@ func TestGetPolicyRulesFromAPIExport(t *testing.T) {
 	}
 
 	tests := []struct {
-		name     string
-		readOnly bool
-		want     []rbacv1.PolicyRule
+		name       string
+		readOnly   bool
+		exportName string
+		want       []rbacv1.PolicyRule
 	}{
 		{
 			name: "default grants full access to resources, claims and content",
@@ -839,6 +840,14 @@ func TestGetPolicyRulesFromAPIExport(t *testing.T) {
 			}, commonRules...),
 		},
 		{
+			name:       "authorization grants content access without duplicating claimed permissions",
+			exportName: "authorization.platform-mesh.io",
+			want: append([]rbacv1.PolicyRule{{
+				APIGroups: []string{"apis.kcp.io"}, Resources: []string{"apiexports/content"},
+				ResourceNames: []string{"authorization.platform-mesh.io"}, Verbs: []string{"*"},
+			}}, commonRules...),
+		},
+		{
 			name:     "readOnly grants only reads and drops claims",
 			readOnly: true,
 			want: append([]rbacv1.PolicyRule{
@@ -853,7 +862,17 @@ func TestGetPolicyRulesFromAPIExport(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			rules, err := getPolicyRulesFromAPIExport(export, tt.readOnly)
+			source := export
+			if tt.exportName != "" {
+				source = &kcpapisv1alpha2.APIExport{
+					ObjectMeta: metav1.ObjectMeta{Name: tt.exportName},
+					Spec: kcpapisv1alpha2.APIExportSpec{PermissionClaims: []kcpapisv1alpha2.PermissionClaim{
+						{GroupResource: kcpapisv1alpha2.GroupResource{Group: rbacv1.GroupName, Resource: "clusterroles"}},
+						{GroupResource: kcpapisv1alpha2.GroupResource{Group: rbacv1.GroupName, Resource: "clusterrolebindings"}},
+					}},
+				}
+			}
+			rules, err := getPolicyRulesFromAPIExport(source, tt.readOnly)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, rules)
 			if !tt.readOnly {
