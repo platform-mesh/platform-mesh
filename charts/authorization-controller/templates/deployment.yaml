@@ -15,6 +15,7 @@ spec:
       labels: {{- include "common.labelMatcher" . | nindent 8 }}
     spec:
       automountServiceAccountToken: false
+      {{- include "common.hostAliases" . | nindent 6 }}
       {{- include "common.imagePullSecret" . | indent 6 }}
       containers:
         - {{- include "common.podBasics" . | indent 10 }}

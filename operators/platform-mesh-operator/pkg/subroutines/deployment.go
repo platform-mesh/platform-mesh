@@ -471,6 +471,8 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 		return nil, nil, err
 	}
 
+	configureAuthorizationController(inst, mergedServices)
+
 	// Validate before operator-owned values override explicit configuration.
 	if conflicts := featureToggleConflicts(inst, mergedServices); len(conflicts) > 0 {
 		return nil, nil, errors.New("Configuration enables what a feature toggle disables: %s", strings.Join(conflicts, ", "))
