@@ -18,9 +18,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -102,16 +104,17 @@ func unavailable(export string) authz.ClientFor {
 }
 
 type options struct {
-	kubeconfig       string
-	readKubeconfig   string
-	backendName      string
-	backend          pmauthorization.Backend
-	fgaAddr          string
-	objectType       string
-	healthAddr       string
-	exportWorkspace  string
-	endpointSlice    string
-	importWorkspaces []string
+	kubeconfig          string
+	readKubeconfig      string
+	backendName         string
+	backend             pmauthorization.Backend
+	fgaAddr             string
+	objectType          string
+	healthAddr          string
+	exportWorkspace     string
+	endpointSlice       string
+	importWorkspaces    []pmauthorization.LegacyWorkspace
+	importWorkspaceFile string
 }
 
 func (o *options) addFlags(command *cobra.Command) {
@@ -124,7 +127,7 @@ func (o *options) addFlags(command *cobra.Command) {
 	f.StringVar(&o.endpointSlice, "api-export-endpoint-slice-name", "authorization.platform-mesh.io", "APIExportEndpointSlice claiming labelled RBAC")
 	f.StringVar(&o.fgaAddr, "fga-target", "localhost:8081", "OpenFGA gRPC address, the server pm-openfga-operator manages")
 	f.StringVar(&o.objectType, "fga-object-type", authz.DefaultObjectType, "OpenFGA type of an account, as pm-openfga-operator's --fga-object-type")
-	f.StringSliceVar(&o.importWorkspaces, "import-legacy-workspaces", nil, "copy legacy grants for these logical cluster IDs after legacy writers are stopped")
+	f.StringVar(&o.importWorkspaceFile, "import-legacy-workspace-file", "", "JSON inventory of account workspaces and stores for the legacy grant import")
 }
 
 func (o *options) validate() error {
@@ -132,14 +135,30 @@ func (o *options) validate() error {
 	if err != nil {
 		return err
 	}
+	if o.importWorkspaceFile != "" {
+		data, err := os.ReadFile(o.importWorkspaceFile)
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(data, &o.importWorkspaces); err != nil {
+			return fmt.Errorf("decoding the legacy workspace inventory: %w", err)
+		}
+		if len(o.importWorkspaces) == 0 {
+			return fmt.Errorf("legacy workspace inventory is empty")
+		}
+	}
+
 	o.backend = backend
 	if len(o.importWorkspaces) > 0 && backend != pmauthorization.BackendOpenFGA {
 		return fmt.Errorf("legacy grants can only be imported from OpenFGA")
 	}
+	seen := make(map[string]bool, len(o.importWorkspaces))
 	for _, workspace := range o.importWorkspaces {
-		if workspace == "" || strings.ContainsAny(workspace, ":/") {
-			return fmt.Errorf("expected a logical cluster ID for legacy grant import, got %q", workspace)
+		if workspace.Cluster == "" || strings.ContainsAny(workspace.Cluster, ":/") ||
+			workspace.Origin == "" || workspace.Name == "" || workspace.StoreID == "" || seen[workspace.Cluster] {
+			return fmt.Errorf("invalid legacy workspace inventory entry for %q", workspace.Cluster)
 		}
+		seen[workspace.Cluster] = true
 	}
 	if o.kubeconfig == "" {
 		return fmt.Errorf("--kcp-kubeconfig is required")

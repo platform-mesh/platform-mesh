@@ -5,6 +5,7 @@ A Helm chart for Kubernetes
 ## Values
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
+| authorizationMigration.pauseWriters | bool | `false` | Pause legacy authorization writers during a platform upgrade. |
 | caSecret | string | `"domain-certificate"` |  |
 | cors.allowedOrigins | list | `[]` | Origins that may call the service cross-origin, "*" in an entry is a wildcard (http://*.example.com). Empty leaves CORS handling off: behind the gateway the portal pages and the service share an origin. |
 | deployment.affinity | object | `{}` | Pod affinity of the Deployment pods. |

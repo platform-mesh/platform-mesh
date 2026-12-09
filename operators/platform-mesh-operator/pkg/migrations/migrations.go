@@ -65,10 +65,10 @@ func hasFeatureToggle(inst *pmcorev1alpha1.PlatformMesh, name string) bool {
 }
 
 func openFGADisabled(inst *pmcorev1alpha1.PlatformMesh) bool {
-	if inst.AuthorizationBindingsReady() {
-		return inst.AuthorizationBackend() == pmauthorization.BackendKube
+	if status := inst.Status.Authorization; status != nil {
+		return status.Backend == pmauthorization.BackendKube
 	}
-	return hasFeatureToggle(inst, featureDisableOpenFGA)
+	return inst.AuthorizationBackend() == pmauthorization.BackendKube
 }
 
 // Runner runs a fixed, ordered list of steps.

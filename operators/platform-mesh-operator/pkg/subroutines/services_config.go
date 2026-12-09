@@ -114,7 +114,40 @@ func configureAuthorizationRollout(instance *pmcorev1alpha1.PlatformMesh, servic
 			}
 		}
 	}
-	if enabled && instance.AuthorizationBackend() == pmauthorization.BackendKube {
+	if service, ok := services[string(pmcorev1alpha1.PMOpenFGAOperator)].(map[string]any); ok && service != nil {
+		if err := unstructured.SetNestedField(service, enabled, "values", "authorizationMigration", "creatorBindings"); err != nil {
+			return err
+		}
+	}
+
+	if status := instance.Status.Authorization; status != nil {
+		paused := status.Phase == pmcorev1alpha1.AuthorizationQuiescing ||
+			status.Phase == pmcorev1alpha1.AuthorizationImporting ||
+			status.Phase == pmcorev1alpha1.AuthorizationActivating
+		for _, name := range []pmcorev1alpha1.ServiceName{pmcorev1alpha1.IAMService, pmcorev1alpha1.AccountOperator, pmcorev1alpha1.PMOpenFGAOperator} {
+			config, ok := services[string(name)].(map[string]any)
+			if ok && config != nil {
+				if err := unstructured.SetNestedField(config, paused, "values", "authorizationMigration", "pauseWriters"); err != nil {
+					return err
+				}
+			}
+		}
+		if controller, ok := services[string(pmcorev1alpha1.AuthorizationController)].(map[string]any); ok && controller != nil {
+			if err := unstructured.SetNestedField(controller, "", "values", "migration", "inventory"); err != nil {
+				return err
+			}
+			if status.Phase == pmcorev1alpha1.AuthorizationImporting {
+				controller["enabled"] = true
+				if err := unstructured.SetNestedField(controller, authorizationInventoryName(instance), "values", "migration", "inventory"); err != nil {
+					return err
+				}
+				if err := unstructured.SetNestedField(controller, string(instance.UID), "values", "migration", "owner"); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if openFGADisabled(instance) {
 		for _, name := range []pmcorev1alpha1.ServiceName{pmcorev1alpha1.OpenFGA, pmcorev1alpha1.PMOpenFGAOperator, pmcorev1alpha1.PMOpenFGAAuthzWebhook} {
 			if service, ok := services[string(name)].(map[string]any); ok && service != nil {
 				service["enabled"] = false
@@ -131,18 +164,31 @@ func configureAuthorizationRollout(instance *pmcorev1alpha1.PlatformMesh, servic
 
 // openFGADisabled reflects the active backend during and after the migration.
 func openFGADisabled(instance *pmcorev1alpha1.PlatformMesh) bool {
-	if instance.AuthorizationBindingsReady() {
-		return instance.AuthorizationBackend() == pmauthorization.BackendKube
+	if status := instance.Status.Authorization; status != nil {
+		return status.Backend == pmauthorization.BackendKube
 	}
-	return HasFeatureToggle(instance, FeatureDisableOpenFGA)
+	return instance.AuthorizationBackend() == pmauthorization.BackendKube
 }
 
 // validateAuthorizationBackend rejects contradictory settings before their
 // derived services and manifests can change the active authorizer.
 func validateAuthorizationBackend(instance *pmcorev1alpha1.PlatformMesh) error {
-	if (instance.Spec.Authorization != nil || instance.AuthorizationBindingsReady()) && HasFeatureToggle(instance, FeatureDisableOpenFGA) {
+	if HasFeatureToggle(instance, "feature-disable-openfga") {
 		return fmt.Errorf("feature-disable-openfga was replaced by spec.authorization.backend: kube")
+	}
+	if status := instance.Status.Authorization; status != nil {
+		if instance.AuthorizationBackend() != status.Backend {
+			return fmt.Errorf("authorization backend is fixed at %s for this installation, requested %s", status.Backend, instance.AuthorizationBackend())
+		}
+		if !authorizationRolloutRequested(instance) {
+			return fmt.Errorf("spec.services.authorization-controller must stay enabled after authorization rollout starts")
+		}
 	}
 	_, err := pmauthorization.ParseBackend(string(instance.AuthorizationBackend()))
 	return err
+}
+
+func authorizationRolloutRequested(instance *pmcorev1alpha1.PlatformMesh) bool {
+	services := instance.Spec.Services
+	return services != nil && services.AuthorizationController != nil && services.AuthorizationController.Enabled
 }

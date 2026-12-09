@@ -111,3 +111,7 @@ deployment:
     minAvailable: null
     # -- Maximum number or percentage of unavailable pods. Set this or minAvailable, not both.
     maxUnavailable: null
+
+authorizationMigration:
+  # -- Pause legacy authorization writers during a platform upgrade.
+  pauseWriters: false

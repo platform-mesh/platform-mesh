@@ -126,6 +126,12 @@ func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlrunti
 	if err = validateAuthorizationBackend(inst); err != nil {
 		return subroutines.OK(), err
 	}
+	if authorizationRolloutRequested(inst) && inst.Status.Authorization == nil {
+		if err = r.recordAuthorizationBackend(ctx, inst); err != nil {
+			return subroutines.OK(), err
+		}
+		return subroutines.StopWithRequeue(DefaultRequeueInterval, "persisting installation authorization backend"), nil
+	}
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
 
@@ -300,6 +306,9 @@ func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlrunti
 	err = r.clientRuntime.Get(ctx, types.NamespacedName{Name: operatorCfg.KCP.FrontProxyName, Namespace: operatorCfg.KCP.Namespace}, frontProxy)
 	if err != nil || !matchesConditionWithStatus(frontProxy, "Available", "True") {
 		return subroutines.StopWithRequeue(DefaultRequeueInterval, "FrontProxy is not ready"), nil
+	}
+	if result, err := r.advanceAuthorizationRollout(ctx, inst); err != nil || result.Requeue() > 0 {
+		return result, err
 	}
 	return webhookResult, nil
 }

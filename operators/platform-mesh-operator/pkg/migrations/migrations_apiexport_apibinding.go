@@ -42,8 +42,6 @@ const (
 	fgaPlatformMeshIOExport         = "fga.platform-mesh.io"
 	providerFgaPlatformMeshIOExport = "provider-fga.platform-mesh.io"
 	uiPlatformMeshIOExport          = "ui.platform-mesh.io"
-	// featureDisableOpenFGA mirrors subroutines.FeatureDisableOpenFGA (import cycle).
-	featureDisableOpenFGA = "feature-disable-openfga"
 )
 
 // uiBindingClaims accepts the claims of ui.platform-mesh.io, which marketplace
@@ -273,7 +271,7 @@ func (providerAPIExportSplit) Run(ctx context.Context, deps Deps) error {
 // migrateLegacyProviderBinding swaps a single provider workspace off the old, pre-split
 // core.platform-mesh.io binding. If opted into ui.platform-mesh.io, it shares identity and kcp
 // adopts the instances automatically; otherwise they're deleted as before.
-// openFGA is false when the provider-fga export is not applied (feature-disable-openfga).
+// openFGA is false when the provider-fga export is not applied (kube backend).
 func migrateLegacyProviderBinding(
 	ctx context.Context, kcpHelper KcpClientFactory, config *rest.Config, providerName, uiPath string, uiOptedIn, openFGA bool,
 ) error {

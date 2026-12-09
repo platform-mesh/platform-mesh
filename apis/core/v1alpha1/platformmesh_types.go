@@ -337,11 +337,31 @@ type ProviderConnection struct {
 
 // PlatformMeshStatus defines the observed state of PlatformMesh
 type PlatformMeshStatus struct {
-	Conditions         []metav1.Condition `json:"conditions,omitempty"`
-	ObservedGeneration int64              `json:"observedGeneration,omitempty" protobuf:"varint,3,opt,name=observedGeneration"`
-	NextReconcileTime  metav1.Time        `json:"nextReconcileTime,omitempty"`
-	KcpWorkspaces      []KcpWorkspace     `json:"kcpWorkspaces,omitempty"`
+	Authorization      *AuthorizationStatus `json:"authorization,omitempty"`
+	Conditions         []metav1.Condition   `json:"conditions,omitempty"`
+	ObservedGeneration int64                `json:"observedGeneration,omitempty" protobuf:"varint,3,opt,name=observedGeneration"`
+	NextReconcileTime  metav1.Time          `json:"nextReconcileTime,omitempty"`
+	KcpWorkspaces      []KcpWorkspace       `json:"kcpWorkspaces,omitempty"`
 }
+
+// AuthorizationStatus records the selected backend before deployment changes.
+type AuthorizationStatus struct {
+	Backend pmauthorization.Backend `json:"backend"`
+	// Existing identifies an installation whose authorization predates bindings.
+	Existing bool                        `json:"existing,omitempty"`
+	Phase    AuthorizationMigrationPhase `json:"phase"`
+}
+
+// AuthorizationMigrationPhase tracks durable cutover milestones.
+type AuthorizationMigrationPhase string
+
+const (
+	AuthorizationPreparing  AuthorizationMigrationPhase = "Preparing"
+	AuthorizationQuiescing  AuthorizationMigrationPhase = "Quiescing"
+	AuthorizationImporting  AuthorizationMigrationPhase = "Importing"
+	AuthorizationActivating AuthorizationMigrationPhase = "Activating"
+	AuthorizationActive     AuthorizationMigrationPhase = "Active"
+)
 
 type KcpWorkspace struct {
 	Name  string `json:"name"`

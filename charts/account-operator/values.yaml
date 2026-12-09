@@ -135,3 +135,7 @@ init:
 
 metrics:
   port: 9090
+
+authorizationMigration:
+  # -- Pause legacy authorization writers during a platform upgrade.
+  pauseWriters: false

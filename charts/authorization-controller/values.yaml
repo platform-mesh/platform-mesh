@@ -32,3 +32,9 @@ deployment:
     requests:
       cpu: "40m"
       memory: "50Mi"
+
+migration:
+  # -- ConfigMap with the verified workspace inventory for an OpenFGA upgrade.
+  inventory: ""
+  # -- UID of the PlatformMesh object that owns the import.
+  owner: ""

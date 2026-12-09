@@ -5,10 +5,14 @@ Reconciles Platform Mesh role bindings and API export policies
 ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)
 ## Backend configuration
 
-Tilt installs this chart and sets `authorization.backend` to match
-`spec.authorization.backend` on the PlatformMesh instance. The PlatformMesh
-operator provisions both scoped kubeconfig secrets. The chart uses
+The PlatformMesh operator installs this chart and sets `authorization.backend` to match
+`spec.authorization.backend` on the PlatformMesh instance. Tilt sets the same value in
+local development. The operator provisions both scoped kubeconfig secrets. The chart uses
 `openfga.endpoint` only with the OpenFGA backend.
+
+During an OpenFGA upgrade the operator supplies `migration.inventory` and `migration.owner`
+to run the import Job in place of the controller Deployment. The controller starts after
+the operator verifies the import.
 ## Values
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
@@ -23,6 +27,8 @@ operator provisions both scoped kubeconfig secrets. The chart uses
 | image.tag | string | `""` | Image tag. Defaults to the chart appVersion. |
 | kcp.kubeconfig.secret | string | `"authorization-controller-kubeconfig"` | Secret for read-write access to the authorization and system APIExports. |
 | kcp.readKubeconfig.secret | string | `"authorization-controller-read-kubeconfig"` | Secret for read-only access to the core and providers APIExports. |
+| migration.inventory | string | `""` | ConfigMap with the verified workspace inventory for an OpenFGA upgrade. |
+| migration.owner | string | `""` | UID of the PlatformMesh object that owns the import. |
 | openfga.endpoint | string | `"openfga.platform-mesh-system.svc.cluster.local:8081"` | OpenFGA gRPC endpoint used with the openfga backend. |
 
 ## Overriding Values

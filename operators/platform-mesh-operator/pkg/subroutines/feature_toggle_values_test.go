@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -31,7 +32,8 @@ import (
 
 func Test_injectInfraFeatureOverrides(t *testing.T) {
 	inst := &pmcorev1alpha1.PlatformMesh{Spec: pmcorev1alpha1.PlatformMeshSpec{
-		FeatureToggles: []pmcorev1alpha1.FeatureToggle{{Name: FeatureDisableOpenFGA}, {Name: FeatureDisableKeycloak}},
+		Authorization:  &pmcorev1alpha1.Authorization{Backend: pmauthorization.BackendKube},
+		FeatureToggles: []pmcorev1alpha1.FeatureToggle{{Name: FeatureDisableKeycloak}},
 	}}
 	for _, tc := range []struct {
 		name    string
@@ -98,7 +100,7 @@ func Test_injectInfraFeatureOverrides(t *testing.T) {
 
 func Test_injectInfraFeatureOverrides_AbsentInfra(t *testing.T) {
 	inst := &pmcorev1alpha1.PlatformMesh{Spec: pmcorev1alpha1.PlatformMeshSpec{
-		FeatureToggles: []pmcorev1alpha1.FeatureToggle{{Name: FeatureDisableOpenFGA}},
+		Authorization: &pmcorev1alpha1.Authorization{Backend: pmauthorization.BackendKube},
 	}}
 	for _, services := range []map[string]any{
 		nil,
@@ -126,12 +128,15 @@ func Test_injectInfraFeatureOverrides_ActiveToggles(t *testing.T) {
 		keycloak bool
 	}{
 		{name: "no toggles"},
-		{name: "OpenFGA only", toggles: []pmcorev1alpha1.FeatureToggle{{Name: FeatureDisableOpenFGA}}, openFGA: true},
+		{name: "kube backend", openFGA: true},
 		{name: "Keycloak only", toggles: []pmcorev1alpha1.FeatureToggle{{Name: FeatureDisableKeycloak}}, keycloak: true},
-		{name: "both", toggles: []pmcorev1alpha1.FeatureToggle{{Name: FeatureDisableOpenFGA}, {Name: FeatureDisableKeycloak}}, openFGA: true, keycloak: true},
+		{name: "kube backend and Keycloak disabled", toggles: []pmcorev1alpha1.FeatureToggle{{Name: FeatureDisableKeycloak}}, openFGA: true, keycloak: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			inst := &pmcorev1alpha1.PlatformMesh{Spec: pmcorev1alpha1.PlatformMeshSpec{FeatureToggles: tc.toggles}}
+			if tc.openFGA {
+				inst.Spec.Authorization = &pmcorev1alpha1.Authorization{Backend: pmauthorization.BackendKube}
+			}
 			services := map[string]any{
 				"infra": map[string]any{"enabled": true, "values": map[string]any{"environment": "custom"}},
 			}
@@ -151,7 +156,7 @@ func Test_injectInfraFeatureOverrides_ActiveToggles(t *testing.T) {
 				assert.Equal(t, flag.want, found, flag.path)
 				assert.False(t, enabled, flag.path)
 			}
-			if len(tc.toggles) == 0 {
+			if !tc.openFGA && !tc.keycloak {
 				assert.Equal(t, before, resolved, "without toggles Helm defaults remain in control")
 			}
 		})
@@ -167,30 +172,30 @@ services:
 	for _, tc := range []struct {
 		name          string
 		override      string
-		wantErr       bool
 		disabledInfra bool
 	}{
 		{name: "missing flags"},
 		{name: "explicit false", override: `{"services":{"infra":{"values":{"kcp":{"webhook":{"enabled":false}}}}}}`},
-		{name: "explicit true", override: `{"services":{"infra":{"values":{"kcp":{"webhook":{"enabled":true}}}}}}`, wantErr: true},
-		{name: "disabled infra still conflicts", override: `{"services":{"infra":{"values":{"kcp":{"webhook":{"enabled":true}}}}}}`, wantErr: true, disabledInfra: true},
-		{name: "malformed flag", override: `{"services":{"infra":{"values":{"kcp":{"webhook":{"enabled":"false"}}}}}}`, wantErr: true},
+		{name: "explicit true", override: `{"services":{"infra":{"values":{"kcp":{"webhook":{"enabled":true}}}}}}`},
+		{name: "disabled infra", override: `{"services":{"infra":{"values":{"kcp":{"webhook":{"enabled":true}}}}}}`, disabledInfra: true},
+		{name: "malformed flag", override: `{"services":{"infra":{"values":{"kcp":{"webhook":{"enabled":"false"}}}}}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sub, inst := newSubroutineForServices(t, configuration, platformMeshNamespace)
 			inst.Spec.Services = &pmcorev1alpha1.ServicesConfiguration{
 				Infra: &pmcorev1alpha1.ServiceConfiguration{Enabled: !tc.disabledInfra},
 			}
-			inst.Spec.FeatureToggles = []pmcorev1alpha1.FeatureToggle{{Name: FeatureDisableOpenFGA}, {Name: FeatureDisableKeycloak}}
+			inst.Spec.FeatureToggles = []pmcorev1alpha1.FeatureToggle{{Name: FeatureDisableKeycloak}}
+			inst.Spec.Authorization = &pmcorev1alpha1.Authorization{Backend: pmauthorization.BackendKube}
 			inst.Spec.Values.Raw = []byte(tc.override)
 			vars, _, err := sub.buildComponentsTemplateVars(context.Background(), inst)
-			if tc.wantErr {
-				require.ErrorContains(t, err, "services.infra.values.kcp.webhook.enabled")
-				return
-			}
 			require.NoError(t, err)
 			objs, err := sub.renderTemplateFile("components/infra/helmreleases.yaml", vars, testLogger(t))
 			require.NoError(t, err)
+			if tc.disabledInfra {
+				require.Empty(t, objs)
+				return
+			}
 			require.Len(t, objs, 1)
 			for _, path := range [][]string{
 				{"spec", "values", "kcp", "webhook", "enabled"},

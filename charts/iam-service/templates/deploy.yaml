@@ -11,8 +11,12 @@ metadata:
   labels:
     app: {{ include "common.entity.name" . }}
 spec:
+  {{- if .Values.authorizationMigration.pauseWriters }}
+  replicas: 0
+  {{- else }}
   {{- with include "common.replicas" . }}
   {{- . | nindent 2 }}
+  {{- end }}
   {{- end }}
   selector:
     matchLabels:

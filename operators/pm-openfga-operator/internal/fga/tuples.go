@@ -52,12 +52,19 @@ func InitialTuplesForAccount(in InitialTuplesForAccountInput) ([]pmopenfgav1alph
 	if err != nil {
 		return nil, err
 	}
-	tuples := append(base, pmopenfgav1alpha1.Tuple{
-		User:     renderAccountEntity(in.ObjectType, in.ParentOriginClusterID, in.ParentName),
-		Relation: in.ParentRelation,
-		Object:   renderAccountEntity(in.ObjectType, in.AccountOriginClusterID, in.AccountName),
-	})
+	tuples := append(base, ParentTupleForAccount(in.ObjectType, in.AccountOriginClusterID, in.AccountName,
+		in.ParentOriginClusterID, in.ParentName, in.ParentRelation))
 	return tuples, nil
+}
+
+// ParentTupleForAccount preserves account inheritance when creator assignments
+// are managed through bindings.
+func ParentTupleForAccount(objectType, origin, name, parentOrigin, parentName, relation string) pmopenfgav1alpha1.Tuple {
+	return pmopenfgav1alpha1.Tuple{
+		User:     renderAccountEntity(objectType, parentOrigin, parentName),
+		Relation: relation,
+		Object:   renderAccountEntity(objectType, origin, name),
+	}
 }
 
 // TuplesForOrganization returns FGA tuples for an Account of type organization.

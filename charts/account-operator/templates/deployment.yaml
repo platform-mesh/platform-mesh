@@ -11,7 +11,11 @@ spec:
   selector:
     matchLabels:
       {{- include "common.labelMatcher" . | indent 6 }}
+  {{- if .Values.authorizationMigration.pauseWriters }}
+  replicas: 0
+  {{- else }}
   replicas: {{ .Values.deployment.replicas }}
+  {{- end }}
   template:
     metadata:
       labels:

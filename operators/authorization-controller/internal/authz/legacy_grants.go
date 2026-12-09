@@ -45,7 +45,7 @@ type legacyGrant struct {
 
 // ImportLegacyGrants copies the grants for an explicit workspace inventory.
 // The caller supplies the inventory after quiescing the legacy writers.
-func ImportLegacyGrants(ctx context.Context, client fga.OpenFGAServiceClient, objectType string, workspaces Workspaces, inventory []string) error {
+func ImportLegacyGrants(ctx context.Context, client fga.OpenFGAServiceClient, objectType string, workspaces Workspaces, inventory []pmauthorization.LegacyWorkspace) error {
 	if objectType == "" {
 		objectType = DefaultObjectType
 	}
@@ -59,18 +59,18 @@ func ImportLegacyGrants(ctx context.Context, client fga.OpenFGAServiceClient, ob
 			return err == nil, err
 		})
 		if err != nil {
-			return fmt.Errorf("importing legacy grants for workspace %s: %w", workspace, err)
+			return fmt.Errorf("importing legacy grants for workspace %s: %w", workspace.Cluster, err)
 		}
 	}
 	return nil
 }
 
-func (b *openFGA) importWorkspace(ctx context.Context, workspaces Workspaces, workspace string) error {
-	core, err := workspaces.Core(workspace)
+func (b *openFGA) importWorkspace(ctx context.Context, workspaces Workspaces, workspace pmauthorization.LegacyWorkspace) error {
+	core, err := workspaces.Core(workspace.Cluster)
 	if err != nil {
 		return err
 	}
-	authorization, err := workspaces.Authorization(workspace)
+	authorization, err := workspaces.Authorization(workspace.Cluster)
 	if err != nil {
 		return err
 	}
@@ -78,8 +78,12 @@ func (b *openFGA) importWorkspace(ctx context.Context, workspaces Workspaces, wo
 	if err := core.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "account"}, &info); err != nil {
 		return err
 	}
-	if info.Spec.Account.GeneratedClusterId != workspace || !info.DeletionTimestamp.IsZero() {
-		return fmt.Errorf("AccountInfo does not identify an active account in the workspace")
+	if !info.DeletionTimestamp.IsZero() || info.Spec.Account.GeneratedClusterId != workspace.Cluster ||
+		info.Spec.Account.OriginClusterId != workspace.Origin || info.Spec.Account.Name != workspace.Name {
+		return fmt.Errorf("AccountInfo does not identify the account in the legacy inventory")
+	}
+	if info.Spec.FGA.Store.Id != workspace.StoreID {
+		return fmt.Errorf("AccountInfo refers to a different store than the legacy inventory")
 	}
 	return b.importLegacyGrants(ctx, &info, authorization)
 }
