@@ -16,7 +16,7 @@
 #   docker build -f operators/kro-composition-operator/Dockerfile .
 # This operator depends only on external modules (kro, kcp SDK,
 # controller-runtime), not the shared ./apis.
-FROM --platform=$BUILDPLATFORM golang:1.27.4@sha256:5e8afd493a7124a8586e134d9b532731161d4b9becf9dee5a5956b107426f93d AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4 AS builder
 ARG TARGETOS
 ARG TARGETARCH
 
