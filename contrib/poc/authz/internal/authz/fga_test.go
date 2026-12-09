@@ -94,6 +94,11 @@ func storeTupleID(store string, k *fga.TupleKey) string {
 }
 
 func (m *recordingOrgStore) Write(_ context.Context, req *fga.WriteRequest, _ ...grpc.CallOption) (*fga.WriteResponse, error) {
+	for _, k := range req.GetWrites().GetTupleKeys() {
+		if err := k.Validate(); err != nil {
+			return nil, err
+		}
+	}
 	m.requests = append(m.requests, req)
 	for _, k := range req.GetWrites().GetTupleKeys() {
 		m.tuples[storeTupleID(req.StoreId, k)] = k
@@ -144,6 +149,7 @@ func TestFGASyncBindingChanges(t *testing.T) {
 		rbacv1.Subject{Kind: rbacv1.UserKind, Name: "*"},
 		rbacv1.Subject{Kind: rbacv1.UserKind, Name: "team#member"},
 	)
+	unsupportedOwner := pmauthorization.NewBinding("unsupported", owner, strings.Repeat("x", 512))
 	inherited := pmauthorization.NewBinding("inherited", member, "ignored")
 	inherited.Labels[pmauthorization.InheritedLabel] = "true"
 	foreign := &fga.TupleKey{User: "team:external#member", Relation: "assignee", Object: memberRole}
@@ -156,7 +162,7 @@ func TestFGASyncBindingChanges(t *testing.T) {
 		linked     bool
 	}{
 		{name: "multi-subject and overlap", bindings: []rbacv1.ClusterRoleBinding{*alice, *multi, *inherited}, assignees: []string{"user:alice", "user:bob"}, linked: true},
-		{name: "revoke one binding", bindings: []rbacv1.ClusterRoleBinding{*alice}, assignees: []string{"user:alice"}, linked: true},
+		{name: "revoke one member with an unsupported owner subject", bindings: []rbacv1.ClusterRoleBinding{*alice, *unsupportedOwner}, assignees: []string{"user:alice"}, linked: true},
 		{name: "preserve foreign assignee and link", addForeign: true, assignees: []string{foreign.User}, linked: true},
 		{name: "remove empty role link"},
 	} {

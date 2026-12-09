@@ -113,15 +113,20 @@ func (b *openFGA) Sync(ctx context.Context, info *pmcorev1alpha1.AccountInfo, as
 				continue
 			}
 			tuple, _ := b.tuples(account, subject.Name, role)
+			if err := tuple.Validate(); err != nil {
+				ctrl.LoggerFrom(ctx).Info("Skipping unsupported OpenFGA user", "binding", binding.Name, "reason", err.Error())
+				continue
+			}
 			desired[role][tuple.User] = tuple
 		}
 	}
+	var errs []error
 	for _, role := range []string{owner, member} {
 		if err := b.syncRole(ctx, account, role, desired[role]); err != nil {
-			return fmt.Errorf("syncing %s role: %w", role, err)
+			errs = append(errs, fmt.Errorf("syncing %s role: %w", role, err))
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func (b *openFGA) syncRole(ctx context.Context, account fgaAccount, role string, desired map[string]*fga.TupleKey) error {
