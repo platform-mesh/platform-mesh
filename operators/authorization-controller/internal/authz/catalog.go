@@ -81,10 +81,12 @@ func coreRules() map[string][]rbacv1.PolicyRule {
 		{APIGroups: []string{"core.platform-mesh.io"}, Resources: []string{"accountinfos"}, Verbs: []string{"get", "list", "watch", "create"}},
 		{APIGroups: []string{"core.kcp.io"}, Resources: []string{"logicalclusters"}, Verbs: read},
 		{APIGroups: []string{rbacv1.GroupName}, Resources: []string{"clusterrolebindings"}, Verbs: read},
+		{APIGroups: []string{rbacv1.GroupName}, Resources: []string{"rolebindings"}, Verbs: []string{"get_iam_roles", "get_iam_users"}},
 		// iam-service authorizes its GraphQL operations with these custom verbs.
 		{APIGroups: []string{"core.platform-mesh.io"}, Resources: []string{"accounts"}, Verbs: []string{"get_iam_roles", "get_iam_users"}},
 	}
 	ownerRules := append(slices.Clone(memberRules),
+		rbacv1.PolicyRule{APIGroups: []string{rbacv1.GroupName}, Resources: []string{"rolebindings"}, Verbs: []string{"manage_iam_roles"}},
 		rbacv1.PolicyRule{APIGroups: []string{rbacv1.GroupName}, Resources: []string{"clusterrolebindings"}, Verbs: []string{"create", "update", "patch", "delete"}},
 		rbacv1.PolicyRule{APIGroups: []string{rbacv1.GroupName}, Resources: []string{"clusterroles"}, ResourceNames: []string{pmauthorization.RoleName(owner), pmauthorization.RoleName(member)}, Verbs: []string{"bind"}},
 		rbacv1.PolicyRule{APIGroups: []string{"core.platform-mesh.io"}, Resources: []string{"accounts"}, Verbs: []string{"get", "update", "patch", "delete"}},

@@ -438,7 +438,7 @@ func newRouter(
 		wsClient,
 		rootCfg,
 		log,
-	)
+	).WithRoleBindings(serviceCfg.RoleBindingsEnabled)
 	dr := graph.DirectiveRoot{
 		Authorized: ad.Authorized,
 	}

@@ -121,7 +121,10 @@ func (r *AccountReconciler) reconcileWorkspace(ctx context.Context, cluster stri
 	case pmauthorization.BackendKube:
 		return r.syncRBAC(ctx, target, cluster, &info, parentAccount, assignments, namespaceBindings.Items)
 	case pmauthorization.BackendOpenFGA:
-		return r.FGA.Sync(ctx, &info, assignments, namespaceBindings.Items)
+		return errors.Join(
+			r.FGA.Sync(ctx, &info, assignments, namespaceBindings.Items),
+			(&rbac{client: target}).syncNamespaceWorkspaceAccess(ctx, namespaceBindings.Items, true),
+		)
 	default:
 		return fmt.Errorf("invalid backend %q", r.Backend)
 	}
@@ -302,9 +305,9 @@ func (r *AccountReconciler) SetupWithManager(mgr mcmanager.Manager) error {
 		Watches(&rbacv1.ClusterRoleBinding{}, r.bindingEvent, mcbuilder.WithClusterFilter(fromExport("assignments"))).
 		Watches(&pmcorev1alpha1.AccountInfo{}, workspaceEvent, core)
 	builder.Watches(&rbacv1.RoleBinding{}, workspaceEvent, mcbuilder.WithClusterFilter(fromExport("assignments")))
+	builder.Watches(&rbacv1.ClusterRole{}, accountRoleEvent, mcbuilder.WithClusterFilter(fromExport("assignments")))
 	if r.Bindings != nil {
 		builder.Watches(&kcpapisv1alpha2.APIBinding{}, workspaceEvent, core).
-			Watches(&rbacv1.ClusterRole{}, accountRoleEvent, mcbuilder.WithClusterFilter(fromExport("assignments"))).
 			Watches(&pmprovidersv1alpha1.ProviderPermissions{}, r.permissionsEvent, mcbuilder.WithClusterFilter(fromExport("providers")), mcbuilder.WithPredicates(predicate.GenerationChangedPredicate{}))
 	}
 	return builder.Complete(r)
