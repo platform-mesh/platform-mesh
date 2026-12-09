@@ -17,37 +17,69 @@ limitations under the License.
 package config
 
 import (
+	"errors"
+	"time"
+
 	"github.com/spf13/pflag"
 )
 
-type KCPConfig struct {
-	Url                    string
-	Namespace              string
-	FrontProxyName         string
-	FrontProxyPort         string
-	ClusterAdminSecretName string
+// OperatorConfig holds the provider-operator flags.
+type OperatorConfig struct {
+	KCP       KCPConfig
+	Providers ProvidersConfig
 }
 
-// OperatorConfig struct to hold the app config
-type OperatorConfig struct {
-	KCP KCPConfig
+// KCPConfig configures how the operator reaches kcp.
+type KCPConfig struct {
+	// Kubeconfig is the path of the operator's kcp kubeconfig. Its server must point at
+	// the workspace holding the APIExportEndpointSlice (root:platform-mesh-system).
+	Kubeconfig string
+}
+
+// ProvidersConfig configures the Provider controller.
+type ProvidersConfig struct {
+	// APIExportEndpointSliceName is the providers.platform-mesh.io APIExportEndpointSlice
+	// in the workspace KCP.Kubeconfig points at.
+	APIExportEndpointSliceName string
+
+	// KubeconfigServerURL is the kcp base URL written into provider kubeconfigs, without
+	// a /clusters path. Empty uses the server of KCP.Kubeconfig. Provider.spec.hostOverride
+	// takes precedence.
+	KubeconfigServerURL string
+
+	// KubeconfigTokenExpiration is the requested lifetime of the token in a provider
+	// kubeconfig. The token is renewed after two thirds of it.
+	KubeconfigTokenExpiration time.Duration
 }
 
 func NewOperatorConfig() OperatorConfig {
 	return OperatorConfig{
-		KCP: KCPConfig{
-			Namespace:              "platform-mesh-system",
-			FrontProxyName:         "frontproxy",
-			FrontProxyPort:         "8443",
-			ClusterAdminSecretName: "kcp-cluster-admin-client-cert",
+		Providers: ProvidersConfig{
+			APIExportEndpointSliceName: "providers.platform-mesh.io",
+			KubeconfigTokenExpiration:  time.Hour,
 		},
 	}
 }
 
 func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
-	fs.StringVar(&c.KCP.Url, "kcp-url", c.KCP.Url, "Set KCP URL")
-	fs.StringVar(&c.KCP.Namespace, "kcp-namespace", c.KCP.Namespace, "Set KCP namespace")
-	fs.StringVar(&c.KCP.FrontProxyName, "kcp-front-proxy-name", c.KCP.FrontProxyName, "Set KCP front-proxy name")
-	fs.StringVar(&c.KCP.FrontProxyPort, "kcp-front-proxy-port", c.KCP.FrontProxyPort, "Set KCP front-proxy port")
-	fs.StringVar(&c.KCP.ClusterAdminSecretName, "kcp-cluster-admin-secret-name", c.KCP.ClusterAdminSecretName, "Set cluster-admin secret name")
+	fs.StringVar(&c.KCP.Kubeconfig, "kcp-kubeconfig", c.KCP.Kubeconfig, "Path of the kcp kubeconfig. Its server must point at the workspace of the providers APIExportEndpointSlice")
+
+	fs.StringVar(&c.Providers.APIExportEndpointSliceName, "providers-apiexport-endpointslice-name", c.Providers.APIExportEndpointSliceName, "Name of the providers.platform-mesh.io APIExportEndpointSlice")
+	fs.StringVar(&c.Providers.KubeconfigServerURL, "provider-kubeconfig-server-url", c.Providers.KubeconfigServerURL, "kcp base URL written into provider kubeconfigs (default: the server of --kcp-kubeconfig)")
+	fs.DurationVar(&c.Providers.KubeconfigTokenExpiration, "provider-kubeconfig-token-expiration", c.Providers.KubeconfigTokenExpiration, "Lifetime of the token in provider kubeconfigs; it is renewed after two thirds of it")
+}
+
+// Validate reports flags that are missing or out of range.
+func (c *OperatorConfig) Validate() error {
+	var errs []error
+	if c.KCP.Kubeconfig == "" {
+		errs = append(errs, errors.New("--kcp-kubeconfig is required"))
+	}
+	if c.Providers.APIExportEndpointSliceName == "" {
+		errs = append(errs, errors.New("--providers-apiexport-endpointslice-name must not be empty"))
+	}
+	if c.Providers.KubeconfigTokenExpiration < 10*time.Minute {
+		errs = append(errs, errors.New("--provider-kubeconfig-token-expiration must be at least 10m"))
+	}
+	return errors.Join(errs...)
 }

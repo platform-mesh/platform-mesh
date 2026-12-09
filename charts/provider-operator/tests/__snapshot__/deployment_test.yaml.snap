@@ -20,8 +20,7 @@ operator matches the snapshot:
           containers:
             - args:
                 - operator
-                - --kcp-namespace=platform-mesh-system
-                - --kcp-front-proxy-port=443
+                - --kcp-kubeconfig=/kcp-kubeconfig/kubeconfig
                 - --leader-elect
                 - --metrics-bind-address=:9090
                 - --health-probe-bind-address=:8090
@@ -72,14 +71,20 @@ operator matches the snapshot:
                   path: /readyz
                   port: 8090
                 periodSeconds: 10
-              volumeMounts: null
+              volumeMounts:
+                - mountPath: /kcp-kubeconfig
+                  name: kcp-kubeconfig
+                  readOnly: true
           securityContext:
             runAsNonRoot: true
             seccompProfile:
               type: RuntimeDefault
           serviceAccountName: provider-operator
           terminationGracePeriodSeconds: 10
-          volumes: null
+          volumes:
+            - name: kcp-kubeconfig
+              secret:
+                secretName: provider-operator-kubeconfig
   2: |
     apiVersion: v1
     kind: Service

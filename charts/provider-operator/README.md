@@ -10,7 +10,7 @@ Onboards providers into Platform Mesh (providers.platform-mesh.io)
 | image.digest | string | `""` | When set, the image is pulled by digest instead of by tag |
 | image.registry | string | `"ghcr.io"` |  |
 | image.repository | string | `"platform-mesh/platform-mesh/provider-operator"` |  |
-| kcp.frontProxyPort | int | `443` | Port of the kcp front-proxy Service in the release namespace: 443 in production, 8443 on kind |
+| kubeconfigSecret | string | `"provider-operator-kubeconfig"` | Secret holding the operator's kcp kubeconfig (key: kubeconfig), mounted at /kcp-kubeconfig. platform-mesh-operator creates it |
 
 ## Overriding Values
 

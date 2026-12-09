@@ -9,22 +9,58 @@ provider-operator onboards providers into Platform Mesh. It is being split out o
 [platform-mesh-operator](../platform-mesh-operator). It has a Helm chart
 ([charts/provider-operator](../../charts/provider-operator)), but no profile installs it yet.
 
+## kcp access
+
+The operator works on kcp only. It reaches kcp through one kubeconfig, passed with
+`--kcp-kubeconfig` (required), whose server points at `root:platform-mesh-system`.
+platform-mesh-operator writes it into the `provider-operator-kubeconfig` Secret (see
+`DefaultProviderConnections`); the chart mounts it at `/kcp-kubeconfig/kubeconfig`. The
+cluster the operator runs in is used only for leader election.
+
+The kubeconfig is an admin one. The operator creates workspaces under `root:providers`, and
+ServiceAccounts, cluster-admin bindings and tokens inside them. A scoped kubeconfig can't
+grant that: in other workspaces, kcp authorizes a ServiceAccount of `root:platform-mesh-system`
+as `system:kcp:serviceaccount:<logical cluster>:<namespace>:<name>`. Binding that identity
+needs the logical cluster name of `root:platform-mesh-system`, which static manifests
+don't know, and kcp's owner binding in new workspaces names the plain ServiceAccount user.
+
 ## API description
 
-- **Provider** - a provider in kcp. The reconciler creates its workspace under
-  `root:providers` and a kubeconfig scoped to that workspace. Not moved yet:
-  platform-mesh-operator still reconciles it.
+- **Provider** - a provider in kcp, created in any workspace that binds the
+  `providers.platform-mesh.io` APIExport. The operator watches it through that APIExport's
+  endpoint slice (`--providers-apiexport-endpointslice-name`). For each Provider it
+  - creates the workspace `root:providers:<name>-<logical cluster>` of type `root:provider`;
+  - creates the ServiceAccount `<name>-provider` in it, bound to cluster-admin;
+  - writes a kubeconfig for that ServiceAccount into a Secret in the user's workspace
+    (`spec.providerKubeconfigSecret`, default `default/<name>-provider-kubeconfig`), and
+    renews its token after two thirds of `--provider-kubeconfig-token-expiration`.
+
+  On deletion it deletes the Secret and the workspace. Status:
+
+  | Condition         | True when                                                    |
+  |-------------------|--------------------------------------------------------------|
+  | `WorkspaceReady`  | the provider workspace exists and is Ready                   |
+  | `KubeconfigReady` | the kubeconfig Secret holds an unexpired token for it        |
+  | `Ready`           | both of the above; its message names what is missing         |
+
+  `status.phase` follows the conditions, with the values platform-mesh-operator used:
+  `Pending` before the workspace is reconciled, `ProvisioningWorkspace`,
+  `ProvisioningKubeconfig`, `Ready`, and `Deleting`.
 
 ## Status
 
-- The operator has no controllers yet; the Provider controller moves here next.
-- `ManagedProvider` is not reconciled here, and the API is going away.
-  platform-mesh-operator keeps reconciling ManagedProviders.
+- `ManagedProvider` is not reconciled here, and the API is going away. platform-mesh-operator
+  keeps reconciling ManagedProviders, also where this operator runs: the ManagedProvider
+  controller creates the Provider and waits for it to be `Ready`, whichever operator
+  reconciles it.
+- platform-mesh-operator still runs its own Provider controller by default. Only one of the
+  two may run: when deploying this operator, start platform-mesh-operator with
+  `--controllers-provider-enabled=false`. With Tilt, `--with=provider-operator` does that.
 
 ## Getting started
 
 - For running and building the operator, please refer to the [CONTRIBUTING.md](CONTRIBUTING.md) file.
-- `go run . operator --help` lists the flags. Names and defaults are the same as in platform-mesh-operator.
+- `go run . operator --help` lists the flags.
 
 ## Requirements
 
