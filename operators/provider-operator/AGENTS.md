@@ -18,7 +18,7 @@
 - `main.go`: entry point, calls `cmd.Execute()`.
 - `cmd`: cobra root command, common flags and the `operator` subcommand that wires the manager.
 - `internal/config`: operator configuration and its flags (`--kcp-*`).
-- `config`: kustomize manifests for local use (manager, leader election and metrics RBAC). Production deploys through the Helm chart in `charts/provider-operator`.
+- `config`: kustomize manifests for local use (manager, leader election and metrics RBAC). `config/crd` holds the generated providers.platform-mesh.io CRDs served from kcp (not ManagedProvider), the input of apigen. Production deploys through the Helm chart in `charts/provider-operator`.
 
 ## Architecture
 This is not a plain single-cluster controller-runtime operator.
@@ -34,7 +34,7 @@ Run from this directory:
 - `task test`: run unit tests.
 - `task cover`: run tests with coverage output.
 - `task build`: compile all packages.
-- `task generate`: nothing to generate yet.
+- `task generate`: generates the providers.platform-mesh.io CRDs into `config/crd` and, with apigen, the APIExport and APIResourceSchemas into `apis/static-assets/resources/provider-operator`, then copies the permission claims of the deployed export (`apis/static-assets/components/provider-operator/manifests/01-platform-mesh-system/apiexport-providers.platform-mesh.io.yaml`) into the generated one. The deployed export and schemas in `apis/static-assets/components/provider-operator/manifests/` are curated by hand from that output.
 - `task docker-build`: build the image (build context is the repository root).
 
 Run from the repository root:
