@@ -37,8 +37,9 @@ def _deploy(c, ctx):
     )
 
 
-# Opt-in (--with=provider-operator): reconciles Providers instead of
-# platform-mesh-operator, which keeps reconciling ManagedProviders.
+# Part of the core group: reconciles Providers; platform-mesh-operator keeps
+# reconciling ManagedProviders. --without=provider-operator hands Providers back
+# to platform-mesh-operator's legacy controller.
 COMPONENT = component(
     name="provider-operator",
     label="core",

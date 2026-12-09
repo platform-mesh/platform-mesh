@@ -6,7 +6,7 @@
 
 ## Status
 - `ManagedProvider` is not reconciled here, and the API is going away. platform-mesh-operator keeps reconciling ManagedProviders, also where this operator runs.
-- platform-mesh-operator still runs its own Provider controller by default. Never run both against the same kcp: both would reconcile every Provider. Start platform-mesh-operator with `--controllers-provider-enabled=false` when deploying this operator (Tilt's `--with=provider-operator` does that). No profile installs this operator yet.
+- platform-mesh-operator installs this operator as the `provider-operator` service (`spec.services`). It still has its legacy Provider controller, off by default (`--controllers-provider-enabled`). Never run both against the same kcp: both would reconcile every Provider. To go back to the legacy controller, disable the service and start platform-mesh-operator with `--controllers-provider-enabled=true`; with Tilt, `--without=provider-operator` does both.
 - `Provider.status.phase` is set from the conditions (`Pending`, `ProvisioningWorkspace`, `ProvisioningKubeconfig`, `Ready`, `Deleting`), with the values platform-mesh-operator used.
 
 ## Core Principles

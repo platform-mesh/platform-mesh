@@ -134,8 +134,8 @@ func TestOperatorConfigProviderController(t *testing.T) {
 		args   []string
 		expect bool
 	}{
-		{name: "enabled by default when no flag is passed", args: nil, expect: true},
-		{name: "is switched off via the flag", args: []string{"--controllers-provider-enabled=false"}, expect: false},
+		{name: "disabled by default when no flag is passed", args: nil, expect: false},
+		{name: "is switched on via the flag", args: []string{"--controllers-provider-enabled=true"}, expect: true},
 	}
 
 	for _, tc := range tests {

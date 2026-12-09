@@ -150,7 +150,7 @@ repeatedly apply install-mode renders must manage the profile separately.
 | services.pm-openfga-operator.values | object | `{}` | Chart values stored in the values-pm-openfga-operator Secret. |
 | services.portal.enabled | bool | `true` |  |
 | services.portal.values | object | `{}` | Chart values stored in the values-portal Secret. |
-| services.provider-operator.enabled | bool | `false` |  |
+| services.provider-operator.enabled | bool | `true` |  |
 | services.provider-operator.values | object | `{}` | Chart values stored in the values-provider-operator Secret. |
 | services.terminal-controller-manager.enabled | bool | `false` |  |
 | services.terminal-controller-manager.values | object | `{}` | Chart values stored in the values-terminal-controller-manager Secret. |

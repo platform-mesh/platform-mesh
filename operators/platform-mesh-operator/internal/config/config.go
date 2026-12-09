@@ -179,7 +179,8 @@ func NewOperatorConfig() OperatorConfig {
 		},
 		Providers: NewProvidersConfig(),
 		Controllers: ControllersConfig{
-			Provider: ControllerConfig{Enabled: true},
+			// provider-operator reconciles Providers; it is installed as a service.
+			Provider: ControllerConfig{Enabled: false},
 		},
 		Subroutines: SubroutinesConfig{
 			Deployment: DeploymentSubroutineConfig{
@@ -237,7 +238,7 @@ func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.StringSliceVar(&c.IDP.WelcomeAdditionalPostLogoutRedirectUris, "idp-welcome-additional-post-logout-redirect-uris", c.IDP.WelcomeAdditionalPostLogoutRedirectUris, "Additional post-logout redirect URIs for the welcome client (comma-separated)")
 	fs.StringVar(&c.IDP.UserClaim, "user-claim", c.IDP.UserClaim, "Set the ID token user claim for workspace authentication")
 
-	fs.BoolVar(&c.Controllers.Provider.Enabled, "controllers-provider-enabled", c.Controllers.Provider.Enabled, "Run the Provider controller and its providers APIExport engagement; switch it off when provider-operator reconciles Providers")
+	fs.BoolVar(&c.Controllers.Provider.Enabled, "controllers-provider-enabled", c.Controllers.Provider.Enabled, "Run the legacy Provider controller and its providers APIExport engagement instead of provider-operator; leave it off while provider-operator runs")
 
 	fs.BoolVar(&c.Subroutines.Deployment.Enabled, "subroutines-deployment-enabled", c.Subroutines.Deployment.Enabled, "Enable deployment subroutine")
 	fs.StringVar(&c.Subroutines.Deployment.AuthorizationWebhookSecretName, "authorization-webhook-secret-name", c.Subroutines.Deployment.AuthorizationWebhookSecretName, "Authorization webhook secret name")

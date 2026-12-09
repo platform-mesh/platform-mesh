@@ -6,8 +6,9 @@
 ## Description
 
 provider-operator onboards providers into Platform Mesh. It is being split out of
-[platform-mesh-operator](../platform-mesh-operator). It has a Helm chart
-([charts/provider-operator](../../charts/provider-operator)), but no profile installs it yet.
+[platform-mesh-operator](../platform-mesh-operator). platform-mesh-operator installs it as the
+`provider-operator` service (`spec.services`, chart
+[charts/provider-operator](../../charts/provider-operator)).
 
 ## kcp access
 
@@ -53,9 +54,11 @@ don't know, and kcp's owner binding in new workspaces names the plain ServiceAcc
   keeps reconciling ManagedProviders, also where this operator runs: the ManagedProvider
   controller creates the Provider and waits for it to be `Ready`, whichever operator
   reconciles it.
-- platform-mesh-operator still runs its own Provider controller by default. Only one of the
-  two may run: when deploying this operator, start platform-mesh-operator with
-  `--controllers-provider-enabled=false`. With Tilt, `--with=provider-operator` does that.
+- platform-mesh-operator still has its legacy Provider controller, off by default
+  (`--controllers-provider-enabled`). Only one of the two may run: to go back to the
+  legacy controller, disable the `provider-operator` service and start
+  platform-mesh-operator with `--controllers-provider-enabled=true`. With Tilt,
+  `--without=provider-operator` does both.
 
 ## Getting started
 

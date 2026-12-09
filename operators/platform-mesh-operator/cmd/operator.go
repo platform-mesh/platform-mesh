@@ -208,8 +208,8 @@ func RunController(_ *cobra.Command, _ []string) { // coverage-ignore
 		os.Exit(1)
 	}
 
-	// Off when provider-operator reconciles Providers: then the providers APIExport is
-	// never engaged and no Provider reconciler is registered.
+	// Off by default: provider-operator reconciles Providers. When off, the providers
+	// APIExport is never engaged and no Provider reconciler is registered.
 	if operatorCfg.Controllers.Provider.Enabled {
 		go startProvidersOperator(ctx, runtimeClient, mgr)
 	} else {

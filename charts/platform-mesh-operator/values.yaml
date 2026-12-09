@@ -168,7 +168,7 @@ services:
     # -- Chart values stored in the values-pm-openfga-operator Secret.
     values: {}
   provider-operator:
-    enabled: false
+    enabled: true
     # -- Chart values stored in the values-provider-operator Secret.
     values: {}
 
