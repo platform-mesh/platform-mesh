@@ -449,3 +449,19 @@ tests:
           path: spec.ocm.repo.name
           value: custom-repo
         documentIndex: 3
+
+  - it: renders the requested authorization backend
+    set:
+      ocm.enabled: true
+      gateway.baseDomain: mesh.example.com
+      platformMesh.authorization.backend: kube
+    documentSelector:
+      path: kind
+      value: PlatformMesh
+    asserts:
+      - equal:
+          path: spec.authorization.backend
+          value: kube
+      - equal:
+          path: spec.services.authorization-controller.enabled
+          value: true

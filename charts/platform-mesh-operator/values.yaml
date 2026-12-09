@@ -50,6 +50,8 @@ platformMesh:
   extraFeatureToggles: []
   # -- `spec.authentication` of the PlatformMesh resource: the OIDC issuer kcp and the portal use instead of Keycloak. Needs the `feature-disable-keycloak` toggle.
   authentication: {}
+  # -- Authorization backend for this installation. Defaults to openfga.
+  authorization: {}
   # -- `spec.values` of the PlatformMesh resource: component chart values and deployment settings merged over service values Secrets and built-in metadata. Set service enabled flags in the top-level services map; they become spec.services.
   values: {}
 
@@ -148,6 +150,10 @@ clusterScopedName:
 # The operator resolves supported {{ ... }} substitutions; Helm does not evaluate them.
 services:
   # operators
+  authorization-controller:
+    enabled: true
+    # -- Chart values stored in the values-authorization-controller Secret.
+    values: {}
   account-operator:
     enabled: true
     # -- Chart values stored in the values-account-operator Secret.

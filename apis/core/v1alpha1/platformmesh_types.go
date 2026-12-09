@@ -37,7 +37,7 @@ type PlatformMeshSpec struct {
 	// Only entries with enabled=true are selected; omitted services are disabled.
 	// An absent or empty object selects no component services. Service enablement
 	// flags in spec.values are ignored.
-	// Available services: account-operator, extension-manager-operator,
+	// Available services: account-operator, authorization-controller, extension-manager-operator,
 	// pm-keycloak-operator, pm-openfga-operator, provider-operator, infra, kubernetes-graphql-gateway,
 	// iam-service, pm-openfga-authz-webhook, extension-manager-virtual-workspace,
 	// marketplace, portal, marketplace-ui, iam-ui, openfga, kcp-operator,
@@ -59,6 +59,7 @@ type ServiceName string
 
 const (
 	AccountOperator                  ServiceName = "account-operator"
+	AuthorizationController          ServiceName = "authorization-controller"
 	ExtensionManagerOperator         ServiceName = "extension-manager-operator"
 	PMKeycloakOperator               ServiceName = "pm-keycloak-operator"
 	PMOpenFGAOperator                ServiceName = "pm-openfga-operator"
@@ -84,6 +85,8 @@ const (
 type ServicesConfiguration struct {
 	// +optional
 	AccountOperator *ServiceConfiguration `json:"account-operator,omitempty"`
+	// +optional
+	AuthorizationController *ServiceConfiguration `json:"authorization-controller,omitempty"`
 	// +optional
 	ExtensionManagerOperator *ServiceConfiguration `json:"extension-manager-operator,omitempty"`
 	// +optional

@@ -19,6 +19,8 @@ package subroutines
 import (
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	"go.platform-mesh.io/golang-commons/errors"
+
+	"k8s.io/apimachinery/pkg/api/meta"
 )
 
 type namedServiceConfiguration struct {
@@ -35,6 +37,7 @@ func applyServiceEnablement(services map[string]any, servicesConfig *pmcorev1alp
 
 	configurations := [...]namedServiceConfiguration{
 		{name: pmcorev1alpha1.AccountOperator, configuration: servicesConfig.AccountOperator},
+		{name: pmcorev1alpha1.AuthorizationController, configuration: servicesConfig.AuthorizationController},
 		{name: pmcorev1alpha1.ExtensionManagerOperator, configuration: servicesConfig.ExtensionManagerOperator},
 		{name: pmcorev1alpha1.PMKeycloakOperator, configuration: servicesConfig.PMKeycloakOperator},
 		{name: pmcorev1alpha1.PMOpenFGAOperator, configuration: servicesConfig.PMOpenFGAOperator},
@@ -79,4 +82,24 @@ func applyServiceEnablement(services map[string]any, servicesConfig *pmcorev1alp
 		}
 	}
 	return services, nil
+}
+
+const authorizationBindingsMigrated = "AuthorizationBindingsMigrated"
+
+// configureAuthorizationController keeps tuple reconciliation behind the
+// installation's migration condition. Deployment runs before kcp setup.
+func configureAuthorizationController(instance *pmcorev1alpha1.PlatformMesh, services map[string]any) {
+	service, ok := services[string(pmcorev1alpha1.AuthorizationController)].(map[string]any)
+	if !ok || service == nil {
+		return
+	}
+	if !meta.IsStatusConditionTrue(instance.Status.Conditions, authorizationBindingsMigrated) {
+		service["enabled"] = false
+	}
+	values, ok := service["values"].(map[string]any)
+	if !ok || values == nil {
+		values = map[string]any{}
+		service["values"] = values
+	}
+	values["authorization"] = map[string]any{"backend": string(instance.AuthorizationBackend())}
 }

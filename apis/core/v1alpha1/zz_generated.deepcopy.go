@@ -1399,6 +1399,11 @@ func (in *ServicesConfiguration) DeepCopyInto(out *ServicesConfiguration) {
 		*out = new(ServiceConfiguration)
 		**out = **in
 	}
+	if in.AuthorizationController != nil {
+		in, out := &in.AuthorizationController, &out.AuthorizationController
+		*out = new(ServiceConfiguration)
+		**out = **in
+	}
 	if in.ExtensionManagerOperator != nil {
 		in, out := &in.ExtensionManagerOperator, &out.ExtensionManagerOperator
 		*out = new(ServiceConfiguration)
