@@ -35,11 +35,6 @@ type CORSConfig struct {
 	AllowedOrigins []string
 }
 
-type OpenFGAConfig struct {
-	GRPCAddr      string
-	StoreCacheTTL time.Duration
-}
-
 type JWTConfig struct {
 	UserIDClaim string
 }
@@ -80,25 +75,19 @@ type ServiceConfig struct {
 	// KCPWorkspace is the workspace the component runs against in kcp: the rest
 	// config, and with it the APIExportEndpointSlices and the local manager
 	// client, is pointed at it. Empty keeps the workspace of the kubeconfig.
-	KCPWorkspace        string
-	CORS                CORSConfig
-	OpenFGA             OpenFGAConfig
-	JWT                 JWTConfig
-	IDM                 IDMConfig
-	Keycloak            KeycloakConfig
-	Pagination          PaginationConfig
-	Sorting             SortingConfig
-	Roles               RolesConfig
-	RoleBindingsEnabled bool
+	KCPWorkspace string
+	CORS         CORSConfig
+	JWT          JWTConfig
+	IDM          IDMConfig
+	Keycloak     KeycloakConfig
+	Pagination   PaginationConfig
+	Sorting      SortingConfig
+	Roles        RolesConfig
 }
 
 func NewServiceConfig() *ServiceConfig {
 	return &ServiceConfig{
 		Port: 8080,
-		OpenFGA: OpenFGAConfig{
-			GRPCAddr:      "openfga:8081",
-			StoreCacheTTL: 5 * time.Minute,
-		},
 		JWT: JWTConfig{
 			UserIDClaim: "sub",
 		},
@@ -135,10 +124,6 @@ func (c *ServiceConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.ListenAddress, "listen-address", c.ListenAddress, "Set the address (host:port) the service binds to, overrides --port")
 	fs.StringVar(&c.KCPWorkspace, "kcp-workspace", c.KCPWorkspace, "Workspace the component runs against in kcp, replacing the path of the kubeconfig; empty keeps the workspace the kubeconfig points at")
 	fs.StringSliceVar(&c.CORS.AllowedOrigins, "cors-allowed-origins", c.CORS.AllowedOrigins, "Set the origins that may call the service cross-origin, \"*\" is a wildcard, empty disables CORS handling")
-
-	fs.BoolVar(&c.RoleBindingsEnabled, "role-bindings-enabled", c.RoleBindingsEnabled, "Use role bindings after authorization migration")
-	fs.StringVar(&c.OpenFGA.GRPCAddr, "openfga-grpc-addr", c.OpenFGA.GRPCAddr, "Set OpenFGA gRPC address")
-	fs.DurationVar(&c.OpenFGA.StoreCacheTTL, "openfga-store-cache-ttl", c.OpenFGA.StoreCacheTTL, "Set OpenFGA store cache TTL")
 
 	fs.StringVar(&c.JWT.UserIDClaim, "jwt-user-id-claim", c.JWT.UserIDClaim, "Set JWT user id claim")
 	fs.StringVar(&c.IDM.Provider, "idm-provider", c.IDM.Provider, "Set the identity provider integration: keycloak, or none to run without a user directory")

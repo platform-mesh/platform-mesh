@@ -219,14 +219,12 @@ func TestNamespaceBindingPermissionsUseTheTargetNamespace(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name      string
-		bindings  bool
 		namespace string
 		reviews   int
 		allowed   bool
 	}{
-		{name: "namespace owner", bindings: true, namespace: "owned", reviews: 2, allowed: true},
-		{name: "sibling namespace", bindings: true, namespace: "other", reviews: 2},
-		{name: "legacy source", namespace: "owned", reviews: 1},
+		{name: "namespace owner", namespace: "owned", reviews: 2, allowed: true},
+		{name: "sibling namespace", namespace: "other", reviews: 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rm := meta.NewDefaultRESTMapper([]schema.GroupVersion{{Version: "v1"}})
@@ -234,13 +232,13 @@ func TestNamespaceBindingPermissionsUseTheTargetNamespace(t *testing.T) {
 			wsClient := fake.NewClientBuilder().WithRESTMapper(rm).Build()
 			ctx := &graph.ResourceContext{Kind: "Namespace", Resource: &graph.Resource{Name: tc.namespace}}
 			var reviews []*authorizationv1.ResourceAttributes
-			directive := (&AuthorizedDirective{ssar: func(_ context.Context, workspacePath, header string, attrs *authorizationv1.ResourceAttributes) (bool, error) {
+			directive := &AuthorizedDirective{ssar: func(_ context.Context, workspacePath, header string, attrs *authorizationv1.ResourceAttributes) (bool, error) {
 				require.Equal(t, "root:orgs:test", workspacePath)
 				require.Equal(t, testAuthHeader, header)
 				reviews = append(reviews, attrs)
 				return attrs.Resource == "rolebindings" && attrs.Namespace == "owned", nil
-			}}).WithRoleBindings(tc.bindings)
-			allowed, err := directive.testIfAllowed(t.Context(), ctx, "manage_iam_roles", "root:orgs:test", testAuthHeader, wsClient)
+			}}
+			allowed, err := directive.testIfAllowed(t.Context(), ctx, "manage_iam_roles", "root:orgs:test", testAuthHeader, wsClient.RESTMapper())
 			require.NoError(t, err)
 			require.Equal(t, tc.allowed, allowed)
 			require.Len(t, reviews, tc.reviews)
@@ -724,7 +722,7 @@ func TestTestIfAllowed(t *testing.T) {
 
 			directive := NewAuthorizedDirectiveWithReviewer(accountInfoRetriever, wsClient, tt.reviewer.review, log)
 
-			result, err := directive.testIfAllowed(ctx, tt.resourceCtx, tt.permission, tt.workspacePath, testAuthHeader, fakeClient)
+			result, err := directive.testIfAllowed(ctx, tt.resourceCtx, tt.permission, tt.workspacePath, testAuthHeader, fakeClient.RESTMapper())
 
 			if tt.expectedError != "" {
 				assert.Error(t, err)
@@ -855,7 +853,7 @@ func TestTestIfResourceExists(t *testing.T) {
 					Namespace: ptr.To("test-namespace"),
 				},
 			},
-			expectedError: "failed to get GVR for resource",
+			expectedError: "failed to resolve resource kind",
 		},
 	}
 

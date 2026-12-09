@@ -17,7 +17,7 @@ load("../../contrib/tilt/lib/settings.Tiltfile", "DEX_CLIENT_ID", "DEX_ISSUER", 
 
 
 def _deploy(c, ctx):
-    overrides = {}
+    overrides = {"authorizationMigration": {"pauseWriters": False}}
     if ctx.selected("dex"):
         # What platform-mesh-operator derives from spec.authentication.oidc: the
         # issuer every AccountInfo has, read by the portal for its kubeconfigs.

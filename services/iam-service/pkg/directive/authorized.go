@@ -27,6 +27,7 @@ import (
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/vektah/gqlparser/v2/gqlerror"
 
+	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmcontext "go.platform-mesh.io/golang-commons/context"
 	"go.platform-mesh.io/golang-commons/errors"
 	"go.platform-mesh.io/golang-commons/logger"
@@ -38,11 +39,13 @@ import (
 
 	authorizationv1 "k8s.io/api/authorization/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	k8smeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	authorizationv1client "k8s.io/client-go/kubernetes/typed/authorization/v1"
+	coreclient "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/rest"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
@@ -54,41 +57,31 @@ import (
 type selfSubjectAccessReviewer func(ctx context.Context, workspacePath, authHeader string, attrs *authorizationv1.ResourceAttributes) (bool, error)
 
 type AuthorizedDirective struct {
-	air                 accountinfo.Retriever
-	wcClient            workspace.ClientFactory
-	ssar                selfSubjectAccessReviewer
-	log                 *logger.Logger
-	roleBindingsEnabled bool
+	air        accountinfo.Retriever
+	wcClient   workspace.ClientFactory
+	coreClient workspace.ClientFactory
+	restCfg    *rest.Config
+	ssar       selfSubjectAccessReviewer
+	log        *logger.Logger
 }
 
 // NewAuthorizedDirective creates the directive that authorizes GraphQL fields by
 // issuing a native SelfSubjectAccessReview (SSAR) against the user's workspace.
 // The check flows kcp -> pm-openfga-authz-webhook -> OpenFGA, so OpenFGA stays an
 // implementation detail rather than a direct dependency of iam-service.
-func NewAuthorizedDirective(air accountinfo.Retriever, cf workspace.ClientFactory, restCfg *rest.Config, log *logger.Logger) *AuthorizedDirective {
+func NewAuthorizedDirective(air accountinfo.Retriever, cf, coreClient workspace.ClientFactory, restCfg *rest.Config, log *logger.Logger) *AuthorizedDirective {
 	d := &AuthorizedDirective{
-		air:      air,
-		wcClient: cf,
-		log:      log,
+		air: air, wcClient: cf, coreClient: coreClient, restCfg: restCfg, log: log,
 	}
 	d.ssar = newRESTSelfSubjectAccessReviewer(restCfg, log)
 	return d
-}
-
-// WithRoleBindings checks Namespace IAM permissions within the target namespace.
-func (a *AuthorizedDirective) WithRoleBindings(enabled bool) *AuthorizedDirective {
-	a.roleBindingsEnabled = enabled
-	return a
 }
 
 // NewAuthorizedDirectiveWithReviewer creates a directive with a custom SSAR
 // implementation. Intended for testing with a fake reviewer.
 func NewAuthorizedDirectiveWithReviewer(air accountinfo.Retriever, cf workspace.ClientFactory, ssar selfSubjectAccessReviewer, log *logger.Logger) *AuthorizedDirective {
 	return &AuthorizedDirective{
-		air:      air,
-		wcClient: cf,
-		ssar:     ssar,
-		log:      log,
+		air: air, wcClient: cf, coreClient: cf, ssar: ssar, log: log,
 	}
 }
 
@@ -147,24 +140,37 @@ func (a AuthorizedDirective) Authorized(ctx context.Context, _ any, next graphql
 	}
 	ctx = appcontext.SetClusterId(ctx, clusterId)
 
-	// Test if resource exists
-	wsClient, err := a.wcClient.New(ctx, multicluster.ClusterName(rctx.AccountPath))
-	if err != nil { // coverage-ignore
-		return nil, errors.Wrap(err, "failed to get workspace client")
-	}
-	exists, err := a.testIfResourceExists(ctx, rctx, wsClient)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to test if resource exists")
-	}
-	if !exists {
-		return nil, gqlerror.Errorf("resource does not exist")
+	var mapper k8smeta.RESTMapper
+	if isNamespace(rctx) {
+		// The namespace is a builtin resource. Look it up using the caller
+		// instead of the service's scoped APIExport credentials.
+		exists, err := a.namespaceExists(ctx, rctx, authHeader)
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to check namespace existence")
+		}
+		if !exists {
+			return nil, gqlerror.Errorf("resource does not exist")
+		}
+	} else {
+		factory, target := a.wcClient, rctx.AccountPath
+		if rctx.Group == pmcorev1alpha1.GroupName {
+			factory, target = a.coreClient, clusterId
+		}
+		wsClient, err := factory.New(ctx, multicluster.ClusterName(target))
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to get workspace client")
+		}
+		exists, err := a.testIfResourceExists(ctx, rctx, wsClient)
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to test if resource exists")
+		}
+		if !exists {
+			return nil, gqlerror.Errorf("resource does not exist")
+		}
+		mapper = wsClient.RESTMapper()
 	}
 
-	// Authorize via a native SelfSubjectAccessReview against the account's own
-	// workspace. kcp routes this through the pm-openfga-authz-webhook, which derives
-	// the OpenFGA account object from that workspace's LogicalCluster, so no
-	// special-casing of the Account resource's cluster is required here.
-	allowed, err := a.testIfAllowed(ctx, rctx, permission, path, authHeader, wsClient)
+	allowed, err := a.testIfAllowed(ctx, rctx, permission, path, authHeader, mapper)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to test if action is allowed")
 	}
@@ -179,13 +185,13 @@ func (a AuthorizedDirective) Authorized(ctx context.Context, _ any, next graphql
 // caller's identity (authHeader), with the permission carried verbatim as the
 // SAR verb. The webhook resolves the same OpenFGA relation as the permission
 // string, matching the previous direct-Check semantics.
-func (a AuthorizedDirective) testIfAllowed(ctx context.Context, rctx *graph.ResourceContext, permission, workspacePath, authHeader string, wsClient ctrlruntimeclient.Client) (bool, error) {
+func (a AuthorizedDirective) testIfAllowed(ctx context.Context, rctx *graph.ResourceContext, permission, workspacePath, authHeader string, mapper k8smeta.RESTMapper) (bool, error) {
 	start := time.Now()
 	defer func() {
 		metrics.AuthorizationDuration.WithLabelValues(permission).Observe(time.Since(start).Seconds())
 	}()
 
-	attrs, err := resourceAttributes(rctx, permission, wsClient.RESTMapper())
+	attrs, err := resourceAttributes(rctx, permission, mapper)
 	if err != nil {
 		metrics.AuthorizationChecks.WithLabelValues("error").Inc()
 		return false, err
@@ -197,8 +203,7 @@ func (a AuthorizedDirective) testIfAllowed(ctx context.Context, rctx *graph.Reso
 		return false, errors.Wrap(err, "failed to perform self subject access review")
 	}
 
-	if !allowed && a.roleBindingsEnabled && rctx.Group == "" && rctx.Kind == "Namespace" &&
-		rctx.Resource != nil && rctx.Resource.Name != "" && rctx.Resource.Namespace == nil {
+	if !allowed && isNamespace(rctx) {
 		// Native RBAC can grant these custom verbs on the namespaced
 		// RoleBinding resource. The existing Namespace review covers OpenFGA.
 		allowed, err = a.ssar(ctx, workspacePath, authHeader, &authorizationv1.ResourceAttributes{
@@ -219,8 +224,35 @@ func (a AuthorizedDirective) testIfAllowed(ctx context.Context, rctx *graph.Reso
 	return allowed, nil
 }
 
+func isNamespace(rctx *graph.ResourceContext) bool {
+	return rctx.Group == "" && rctx.Kind == "Namespace" &&
+		rctx.Resource != nil && rctx.Resource.Name != "" && rctx.Resource.Namespace == nil
+}
+
+func (a AuthorizedDirective) namespaceExists(ctx context.Context, rctx *graph.ResourceContext, authHeader string) (bool, error) {
+	cfg, err := workspaceConfig(a.restCfg, rctx.AccountPath, authHeader)
+	if err != nil {
+		return false, err
+	}
+	client, err := coreclient.NewForConfig(cfg)
+	if err != nil {
+		return false, err
+	}
+	_, err = client.Namespaces().Get(ctx, rctx.Resource.Name, metav1.GetOptions{})
+	// A namespaced binding can authorize managing its namespace's roles
+	// independently of the cluster-scoped namespace object. The subsequent
+	// access review still has to authorize the requested permission.
+	if apierrors.IsForbidden(err) {
+		return true, nil
+	}
+	return err == nil, ctrlruntimeclient.IgnoreNotFound(err)
+}
+
 // resourceAttributes maps a GraphQL ResourceContext to SAR ResourceAttributes.
 func resourceAttributes(rctx *graph.ResourceContext, permission string, mapper k8smeta.RESTMapper) (*authorizationv1.ResourceAttributes, error) {
+	if isNamespace(rctx) {
+		return &authorizationv1.ResourceAttributes{Verb: permission, Version: "v1", Resource: "namespaces", Name: rctx.Resource.Name}, nil
+	}
 	mapping, err := mapper.RESTMapping(schema.GroupKind{Group: rctx.Group, Kind: rctx.Kind})
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to resolve REST mapping for %s/%s", rctx.Group, rctx.Kind)
@@ -328,23 +360,12 @@ func (t *authHeaderRoundTripper) RoundTrip(req *http.Request) (*http.Response, e
 }
 
 func (a AuthorizedDirective) testIfResourceExists(ctx context.Context, rctx *graph.ResourceContext, wsClient ctrlruntimeclient.Client) (bool, error) {
-	gvr := schema.GroupVersionResource{
-		Group:    rctx.Group,
-		Resource: rctx.Kind,
-	}
-
-	gvr, err := wsClient.RESTMapper().ResourceFor(gvr)
+	mapping, err := wsClient.RESTMapper().RESTMapping(schema.GroupKind{Group: rctx.Group, Kind: rctx.Kind})
 	if err != nil {
-		return false, errors.Wrap(err, "failed to get GVR for resource")
+		return false, errors.Wrap(err, "failed to resolve resource kind")
 	}
-
-	gvk, err := wsClient.RESTMapper().KindFor(gvr)
-	if err != nil { // coverage-ignore
-		return false, errors.Wrap(err, "failed to get GVK for resource")
-	}
-
 	resource := &unstructured.Unstructured{}
-	resource.SetGroupVersionKind(gvk)
+	resource.SetGroupVersionKind(mapping.GroupVersionKind)
 
 	// Try to get the resource
 	clObj := ctrlruntimeclient.ObjectKey{Name: rctx.Resource.Name}
@@ -352,12 +373,7 @@ func (a AuthorizedDirective) testIfResourceExists(ctx context.Context, rctx *gra
 		clObj.Namespace = *rctx.Resource.Namespace
 	}
 	err = wsClient.Get(ctx, clObj, resource)
-	if err != nil {
-		if ctrlruntimeclient.IgnoreNotFound(err) == nil {
-			return false, nil
-		}
-	}
-	return true, nil
+	return err == nil, ctrlruntimeclient.IgnoreNotFound(err)
 }
 
 const resourceContextParamName = "context"

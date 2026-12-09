@@ -17,7 +17,6 @@ limitations under the License.
 package fga
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -26,50 +25,22 @@ import (
 	pmopenfgav1alpha1 "go.platform-mesh.io/apis/openfga/v1alpha1"
 )
 
-type BaseTuplesInput struct {
-	Creator                string
+type InitialTuplesForAccountInput struct {
 	AccountOriginClusterID string
 	AccountName            string
-	CreatorRelation        string
 	ObjectType             string
+	ParentOriginClusterID  string
+	ParentName             string
+	ParentRelation         string
 }
 
-type TuplesForOrganizationInput struct {
-	BaseTuplesInput
-}
-
-type InitialTuplesForAccountInput struct {
-	BaseTuplesInput
-	ParentOriginClusterID string
-	ParentName            string
-	ParentRelation        string
-}
-
-// InitialTuplesForAccount returns FGA tuples for an account not of type
-// organization.
-func InitialTuplesForAccount(in InitialTuplesForAccountInput) ([]pmopenfgav1alpha1.Tuple, error) {
-	base, err := baseTuples(in.BaseTuplesInput)
-	if err != nil {
-		return nil, err
-	}
-	tuples := append(base, ParentTupleForAccount(in.ObjectType, in.AccountOriginClusterID, in.AccountName,
-		in.ParentOriginClusterID, in.ParentName, in.ParentRelation))
-	return tuples, nil
-}
-
-// ParentTupleForAccount preserves account inheritance when creator assignments
-// are managed through bindings.
-func ParentTupleForAccount(objectType, origin, name, parentOrigin, parentName, relation string) pmopenfgav1alpha1.Tuple {
-	return pmopenfgav1alpha1.Tuple{
-		User:     renderAccountEntity(objectType, parentOrigin, parentName),
-		Relation: relation,
-		Object:   renderAccountEntity(objectType, origin, name),
-	}
-}
-
-// TuplesForOrganization returns FGA tuples for an Account of type organization.
-func TuplesForOrganization(in TuplesForOrganizationInput) ([]pmopenfgav1alpha1.Tuple, error) {
-	return baseTuples(in.BaseTuplesInput)
+// InitialTuplesForAccount returns the parent relation for a child account.
+func InitialTuplesForAccount(in InitialTuplesForAccountInput) []pmopenfgav1alpha1.Tuple {
+	return []pmopenfgav1alpha1.Tuple{{
+		User:     renderAccountEntity(in.ObjectType, in.ParentOriginClusterID, in.ParentName),
+		Relation: in.ParentRelation,
+		Object:   renderAccountEntity(in.ObjectType, in.AccountOriginClusterID, in.AccountName),
+	}}
 }
 
 // IsTupleOfAccountFilter returns a filter determining whether a tuple is tied
@@ -86,35 +57,6 @@ func ReferencingAccountTupleKey(objectType, accountOriginClusterID, accountName 
 	return &openfgav1.ReadRequestTupleKey{
 		Object: renderAccountEntity(objectType, accountOriginClusterID, accountName),
 	}
-}
-
-func baseTuples(in BaseTuplesInput) ([]pmopenfgav1alpha1.Tuple, error) {
-	if in.Creator == "" {
-		return nil, errors.New("account creator is empty")
-	}
-
-	return []pmopenfgav1alpha1.Tuple{
-		{
-			User:     renderCreatorUser(in.Creator),
-			Relation: "assignee",
-			Object:   renderOwnerRole(in.ObjectType, in.AccountOriginClusterID, in.AccountName),
-		},
-		{
-			User:     renderOwnerRoleAssigneeGroup(in.ObjectType, in.AccountOriginClusterID, in.AccountName),
-			Relation: in.CreatorRelation,
-			Object:   renderAccountEntity(in.ObjectType, in.AccountOriginClusterID, in.AccountName),
-		},
-	}, nil
-}
-
-// formatUser formats a user to be stored in an FGA tuple, i.e. replaces colons
-// with dots.
-//
-// The access virtual workspace reads these tuples and repeats the convention:
-// fgaUser in operators/account-operator/virtual-workspace/pkg/openfgaprovider/resolver.go
-// has to change with it.
-func formatUser(user string) string {
-	return strings.ReplaceAll(user, ":", ".")
 }
 
 // AccountKey is the structured form of the two FGA key shapes that embed an
@@ -202,26 +144,8 @@ func renderAccountEntity(objectType, originClusterID, name string) string {
 	return AccountKey{ObjectType: objectType, ClusterID: originClusterID, Name: name}.String()
 }
 
-func renderCreatorUser(creator string) string {
-	return fmt.Sprintf("user:%s", formatUser(creator))
-}
-
 // RenderRolePrefix returns the prefix for role User strings that reference an
 // Account's roles (e.g. "role:objectType/originClusterID/name/").
 func RenderRolePrefix(objectType, originClusterID, name string) string {
 	return AccountKey{ObjectType: objectType, ClusterID: originClusterID, Name: name}.RolePrefix()
-}
-
-func renderOwnerRole(objectType, originClusterID, name string) string {
-	return AccountKey{ObjectType: objectType, ClusterID: originClusterID, Name: name, Role: "owner"}.String()
-}
-
-func renderOwnerRoleAssigneeGroup(objectType, originClusterID, name string) string {
-	return AccountKey{
-		ObjectType: objectType,
-		ClusterID:  originClusterID,
-		Name:       name,
-		Role:       "owner",
-		Relation:   "assignee",
-	}.String()
 }

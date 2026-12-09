@@ -2,10 +2,17 @@
 
 A Helm chart for Kubernetes
 
+## Authorization rollout
+
+The PlatformMesh operator sets `authorizationMigration.pauseWriters` while
+replacing legacy authorization writers. For a standalone deployment, set it
+to `false` after the matching authorization controller and its permissions
+are ready.
+
 ## Values
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| authorizationMigration.pauseWriters | bool | `false` | Pause legacy authorization writers during a platform upgrade. |
+| authorizationMigration.pauseWriters | bool | `true` | Keep IAM paused until Platform Mesh has activated binding authorization. |
 | caSecret | string | `"domain-certificate"` |  |
 | cors.allowedOrigins | list | `[]` | Origins that may call the service cross-origin, "*" in an entry is a wildcard (http://*.example.com). Empty leaves CORS handling off: behind the gateway the portal pages and the service share an origin. |
 | deployment.affinity | object | `{}` | Pod affinity of the Deployment pods. |
@@ -36,9 +43,7 @@ A Helm chart for Kubernetes
 | keycloak.client.secret.key | string | `"client_secret"` |  |
 | keycloak.client.secret.name | string | `"iam-client-secret"` |  |
 | log.noJson | bool | `true` | Disable JSON log formatting |
-| openfga.endpoint | string | `"openfga.platform-mesh-system.svc.cluster.local:8081"` |  |
 | port | int | `8080` |  |
-| roleBindings.enabled | bool | `false` | Use Kubernetes role bindings after the authorization migration. |
 | roles.raw.roles[0].groupResource | string | `"core.platform-mesh.io/Account"` |  |
 | roles.raw.roles[0].roles[0].description | string | `"Full access to all resources within the account."` |  |
 | roles.raw.roles[0].roles[0].displayName | string | `"Owner"` |  |

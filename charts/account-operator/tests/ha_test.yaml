@@ -21,6 +21,7 @@ tests:
   - it: passes replicas and placement to the Deployment
     template: deployment.yaml
     set:
+      authorizationMigration.pauseWriters: false
       deployment.replicas: 3
       deployment.topologySpreadConstraints:
         - maxSkew: 1

@@ -28,7 +28,6 @@ import (
 	pmopenfgav1alpha1 "go.platform-mesh.io/apis/openfga/v1alpha1"
 	pmopenfgaoperator "go.platform-mesh.io/apis/static-assets/components/pm-openfga-operator"
 	iclient "go.platform-mesh.io/pm-openfga-operator/internal/client"
-	"go.platform-mesh.io/pm-openfga-operator/internal/fga"
 	"go.platform-mesh.io/pm-openfga-operator/pkg/config"
 	"go.platform-mesh.io/subroutines"
 
@@ -44,7 +43,7 @@ import (
 
 // NewWorkspaceInitializer reads the core module from cfg.CoreModulePath; without a path it is the one built into the
 // component (pmopenfgaoperator.CoreModule).
-func NewWorkspaceInitializer(cfg config.Config, mgr mcmanager.Manager, kcpClientGetter iclient.KCPClientGetter, creatorRelation, objectType string, kcpHelper iclient.KCPClientGetter) (*workspaceInitializer, error) {
+func NewWorkspaceInitializer(cfg config.Config, mgr mcmanager.Manager, kcpClientGetter iclient.KCPClientGetter) (*workspaceInitializer, error) {
 	res := []byte(pmopenfgaoperator.CoreModule)
 	if cfg.CoreModulePath != "" {
 		var err error
@@ -60,8 +59,6 @@ func NewWorkspaceInitializer(cfg config.Config, mgr mcmanager.Manager, kcpClient
 		initializerName: cfg.InitializerName(),
 		mgr:             mgr,
 		cfg:             cfg,
-		creatorRelation: creatorRelation,
-		objectType:      objectType,
 	}, nil
 }
 
@@ -77,9 +74,6 @@ type workspaceInitializer struct {
 	cfg             config.Config
 	coreModule      string
 	initializerName string
-
-	objectType      string
-	creatorRelation string
 }
 
 func (w *workspaceInitializer) GetName() string { return "WorkspaceInitializer" }
@@ -121,30 +115,6 @@ func (w *workspaceInitializer) reconcile(ctx context.Context, obj ctrlruntimecli
 	}
 
 	var tuples []pmopenfgav1alpha1.Tuple
-	if !w.cfg.FGA.CreatorBindingsEnabled {
-		var acc pmcorev1alpha1.Account
-		if err := orgsClient.Get(ctx, ctrlruntimeclient.ObjectKey{
-			Name: ai.Spec.Account.Name,
-		}, &acc); err != nil {
-			return subroutines.OK(), fmt.Errorf("getting Account in platform-mesh-system: %w", err)
-		}
-
-		if acc.Spec.Creator == nil || *acc.Spec.Creator == "" {
-			return subroutines.OK(), fmt.Errorf("account creator is nil or empty")
-		}
-		tuples, err = fga.TuplesForOrganization(fga.TuplesForOrganizationInput{
-			BaseTuplesInput: fga.BaseTuplesInput{
-				Creator:                *acc.Spec.Creator,
-				AccountOriginClusterID: ai.Spec.Account.OriginClusterId,
-				AccountName:            ai.Spec.Account.Name,
-				CreatorRelation:        w.creatorRelation,
-				ObjectType:             w.objectType,
-			},
-		})
-		if err != nil {
-			return subroutines.OK(), fmt.Errorf("building tuples for organization: %w", err)
-		}
-	}
 	if w.cfg.AllowMemberTuplesEnabled { // TODO: remove this flag once the feature is tested and stable
 		tuples = append(tuples, []pmopenfgav1alpha1.Tuple{
 			{
@@ -162,8 +132,12 @@ func (w *workspaceInitializer) reconcile(ctx context.Context, obj ctrlruntimecli
 
 	if result, err := controllerutil.CreateOrUpdate(ctx, orgsClient, &store, func() error {
 		store.Spec.CoreModule = w.coreModule
-		if !w.cfg.FGA.CreatorBindingsEnabled || store.ResourceVersion == "" {
-			store.Spec.Tuples = tuples
+		// Preserve tuples already managed by the Store. Only add the optional
+		// authenticated grants owned by this initializer.
+		for _, tuple := range tuples {
+			if !slices.Contains(store.Spec.Tuples, tuple) {
+				store.Spec.Tuples = append(store.Spec.Tuples, tuple)
+			}
 		}
 
 		return nil
@@ -185,6 +159,13 @@ func (w *workspaceInitializer) reconcile(ctx context.Context, obj ctrlruntimecli
 		return subroutines.StopWithRequeue(5*time.Second, "store id is empty"), nil
 	}
 
+	if ai.Spec.FGA.Store.Id != store.Status.StoreID {
+		before := ai.DeepCopy()
+		ai.Spec.FGA.Store.Id = store.Status.StoreID
+		if err := cluster.GetClient().Patch(ctx, &ai, ctrlruntimeclient.MergeFrom(before)); err != nil {
+			return subroutines.OK(), fmt.Errorf("publishing the organization’s store ID: %w", err)
+		}
+	}
 	return subroutines.OK(), nil
 }
 

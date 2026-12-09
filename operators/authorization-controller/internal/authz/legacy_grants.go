@@ -124,6 +124,7 @@ func (b *openFGA) legacyGrants(ctx context.Context, account fgaAccount, cluster 
 		accountRoles[assignment.Object] = link
 	}
 	links := make(map[string]legacyRole)
+	var unsupportedAccountLink string
 	prefix := "role:core_namespace/" + cluster + "/"
 	if err := b.forEachTuple(ctx, account.StoreID, nil, func(tuple *fga.TupleKey) {
 		roleObject, ok := strings.CutSuffix(tuple.GetUser(), "#assignee")
@@ -132,6 +133,15 @@ func (b *openFGA) legacyGrants(ctx context.Context, account fgaAccount, cluster 
 		}
 		if link := accountRoles[roleObject]; link != nil && link.GetRelation() == tuple.GetRelation() && link.GetObject() == tuple.GetObject() {
 			links[roleObject] = legacyRole{role: link.GetRelation(), conditional: tuple.GetCondition() != nil}
+			return
+		}
+		// A direct account role for the same object with custom tuple
+		// keys would be lost if the standard reconciler took ownership.
+		pieces := strings.Split(roleObject, "/")
+		if len(pieces) == 4 && pieces[1] == account.Origin && pieces[2] == account.Name &&
+			(pieces[3] == owner || pieces[3] == member) &&
+			tuple.GetObject() == strings.TrimPrefix(pieces[0], "role:")+":"+account.Origin+"/"+account.Name {
+			unsupportedAccountLink = roleObject
 			return
 		}
 		scope, ok := strings.CutPrefix(roleObject, prefix)
@@ -147,6 +157,10 @@ func (b *openFGA) legacyGrants(ctx context.Context, account fgaAccount, cluster 
 		}
 	}); err != nil {
 		return nil, fmt.Errorf("reading legacy role links: %w", err)
+	}
+
+	if unsupportedAccountLink != "" {
+		return nil, fmt.Errorf("legacy account role link %s uses an unsupported object type or relation", unsupportedAccountLink)
 	}
 
 	var grants []legacyGrant

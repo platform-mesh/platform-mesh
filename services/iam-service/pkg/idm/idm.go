@@ -27,7 +27,7 @@ const (
 	// ProviderKeycloak looks users up in Keycloak. This is the default.
 	ProviderKeycloak = "keycloak"
 	// ProviderNone runs without a user directory: users are known only by the
-	// identifier found in tokens and OpenFGA tuples.
+	// identifier found in tokens and role bindings.
 	ProviderNone = "none"
 )
 

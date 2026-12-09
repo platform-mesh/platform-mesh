@@ -3,6 +3,12 @@
 A Helm chart to deploy platform-mesh Account-Operator
 
 ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)
+## Authorization rollout
+
+The PlatformMesh operator sets `authorizationMigration.pauseWriters` while
+replacing legacy authorization writers. For a standalone deployment, set it
+to `false` after the matching authorization controller and its permissions
+are ready.
 
 ## Requirements
 
@@ -12,7 +18,7 @@ A Helm chart to deploy platform-mesh Account-Operator
 ## Values
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| authorizationMigration.pauseWriters | bool | `false` | Pause legacy authorization writers during a platform upgrade. |
+| authorizationMigration.pauseWriters | bool | `true` | Keep the controller paused during the installation’s authorization handoff. |
 | clusterScopedName.prefix | string | `""` | Prefix for the names of cluster-scoped resources (ClusterRoles, ClusterRoleBindings, webhook configurations), so several installations can share a cluster. A global.clusterScopedName value takes precedence over this one |
 | clusterScopedName.suffix | string | `""` | Suffix for the names of cluster-scoped resources |
 | controllers.accountInfo.enabled | bool | `true` | Enable AccountInfo controller |
@@ -46,7 +52,6 @@ A Helm chart to deploy platform-mesh Account-Operator
 | operator.leaderElect | bool | `true` |  |
 | security.mountServiceAccountToken | bool | `true` | Mount the service account token |
 | subroutines.accountInfo.enabled | bool | `true` | Enable AccountInfo subroutine |
-| subroutines.creatorBinding.enabled | bool | `false` | Publish creator bindings after the authorization migration. |
 | subroutines.workspace.enabled | bool | `true` | Enable workspace subroutine |
 | subroutines.workspaceReady.enabled | bool | `true` | Enable workspace ready subroutine |
 | subroutines.workspaceType.enabled | bool | `true` | Enable workspace type subroutine |

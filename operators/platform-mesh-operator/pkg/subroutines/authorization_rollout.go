@@ -89,7 +89,7 @@ func authorizationInventoryName(instance *pmcorev1alpha1.PlatformMesh) string {
 	return instance.Name + "-authorization-migration"
 }
 
-func (r *DeploymentSubroutine) advanceAuthorizationRollout(ctx context.Context, instance *pmcorev1alpha1.PlatformMesh) (_ subroutines.Result, err error) {
+func (r *DeploymentSubroutine) advanceAuthorizationRollout(ctx context.Context, instance *pmcorev1alpha1.PlatformMesh) (result subroutines.Result, err error) {
 	status := instance.Status.Authorization
 	if status == nil || status.Phase == pmcorev1alpha1.AuthorizationActive {
 		return subroutines.OK(), nil
@@ -104,7 +104,7 @@ func (r *DeploymentSubroutine) advanceAuthorizationRollout(ctx context.Context, 
 		}
 		condition := metav1.Condition{
 			Type: pmcorev1alpha1.AuthorizationBindingsMigrated, Status: metav1.ConditionFalse,
-			ObservedGeneration: instance.Generation, Reason: string(status.Phase), Message: pending.Message(),
+			ObservedGeneration: instance.Generation, Reason: string(status.Phase), Message: result.Message(),
 		}
 		if err != nil {
 			condition.Message = err.Error()
@@ -133,7 +133,8 @@ func (r *DeploymentSubroutine) advanceAuthorizationRollout(ctx context.Context, 
 		}
 		// Check the inventory while the old account operators still run.
 		if _, err := r.loadAuthorizationInventory(ctx, instance); err != nil {
-			return pending, err
+			// kcp setup and API migrations may still be preparing the Stores.
+			return subroutines.Pending(DefaultRequeueInterval, err.Error()), nil
 		}
 		status.Phase = pmcorev1alpha1.AuthorizationQuiescing
 
@@ -299,13 +300,18 @@ func (r *DeploymentSubroutine) loadAuthorizationInventory(ctx context.Context, i
 		return nil, err
 	}
 	inventory := &authorizationInventory{orgs: orgs}
-	if err := inventory.collect(ctx, helper, cfg, orgs, instance.Status.Authorization.Backend == pmauthorization.BackendOpenFGA); err != nil {
+	if err := inventory.collect(ctx, helper, cfg, orgs, instance.Status.Authorization.Backend == pmauthorization.BackendOpenFGA, migrationOrganization{}); err != nil {
 		return nil, err
 	}
 	return inventory, nil
 }
 
-func (i *authorizationInventory) collect(ctx context.Context, helper KcpHelper, cfg *rest.Config, parent ctrlruntimeclient.Client, requireStore bool) error {
+type migrationOrganization struct {
+	name    string
+	storeID string
+}
+
+func (i *authorizationInventory) collect(ctx context.Context, helper KcpHelper, cfg *rest.Config, parent ctrlruntimeclient.Client, requireStore bool, organization migrationOrganization) error {
 	var accounts pmcorev1alpha1.AccountList
 	if err := parent.List(ctx, &accounts); err != nil {
 		return err
@@ -330,14 +336,38 @@ func (i *authorizationInventory) collect(ctx context.Context, helper KcpHelper, 
 		if err := child.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "account"}, &info); err != nil {
 			return err
 		}
-		if info.Spec.Account.GeneratedClusterId != workspace.Spec.Cluster || info.Spec.Account.Name != account.Name || info.Spec.Account.OriginClusterId == "" {
+		if info.Spec.Account.GeneratedClusterId != workspace.Spec.Cluster || info.Spec.Account.Name != account.Name ||
+			info.Spec.Account.OriginClusterId == "" || info.Spec.Account.Type != account.Spec.Type {
 			return fmt.Errorf("workspace %s does not identify account %q", workspace.Spec.Cluster, account.Name)
 		}
-		if requireStore && info.Spec.FGA.Store.Id == "" {
-			return fmt.Errorf("account %q has no OpenFGA store yet", account.Name)
+		org := organization
+		if requireStore {
+			if org.name == "" {
+				var store pmopenfgav1alpha1.Store
+				if err := i.orgs.Get(ctx, ctrlruntimeclient.ObjectKey{Name: account.Name}, &store); err != nil {
+					return fmt.Errorf("resolving the OpenFGA store of %s: %w", account.Name, err)
+				}
+				if !store.DeletionTimestamp.IsZero() || store.Status.StoreID == "" {
+					return fmt.Errorf("organization %q has no active OpenFGA store yet", account.Name)
+				}
+				org = migrationOrganization{name: account.Name, storeID: store.Status.StoreID}
+			}
+			if info.Spec.Organization.Name != org.name {
+				return fmt.Errorf("account %q has an unexpected organization", account.Name)
+			}
+			// Older initializers did not populate this field. Pin it to the
+			// Store of the organization that owns the account tree.
+			if info.Spec.FGA.Store.Id != org.storeID {
+				before := info.DeepCopy()
+				info.Spec.FGA.Store.Id = org.storeID
+				patch := ctrlruntimeclient.MergeFromWithOptions(before, ctrlruntimeclient.MergeFromWithOptimisticLock{})
+				if err := child.Patch(ctx, &info, patch); err != nil {
+					return fmt.Errorf("publishing the store ID for account %s: %w", account.Name, err)
+				}
+			}
 		}
-		i.accounts = append(i.accounts, migrationAccount{parent: parent, account: account, info: info.Spec.Account, storeID: info.Spec.FGA.Store.Id})
-		if err := i.collect(ctx, helper, cfg, child, requireStore); err != nil {
+		i.accounts = append(i.accounts, migrationAccount{parent: parent, account: account, info: info.Spec.Account, storeID: org.storeID})
+		if err := i.collect(ctx, helper, cfg, child, requireStore, org); err != nil {
 			return err
 		}
 	}

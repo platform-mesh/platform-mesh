@@ -49,9 +49,6 @@ caSecret: "domain-certificate"
 hostAliases:
   enabled: false
 
-openfga:
-  endpoint: openfga.platform-mesh-system.svc.cluster.local:8081
-
 cors:
   # -- Origins that may call the service cross-origin, "*" in an entry is a wildcard (http://*.example.com). Empty leaves CORS handling off: behind the gateway the portal pages and the service share an origin.
   allowedOrigins: []
@@ -72,10 +69,6 @@ keycloak:
 # JWT configuration
 jwt:
   userIdClaim: "email"
-
-roleBindings:
-  # -- Use Kubernetes role bindings after the authorization migration.
-  enabled: false
 
 roles:
   raw:
@@ -113,5 +106,5 @@ deployment:
     maxUnavailable: null
 
 authorizationMigration:
-  # -- Pause legacy authorization writers during a platform upgrade.
-  pauseWriters: false
+  # -- Keep IAM paused until Platform Mesh has activated binding authorization.
+  pauseWriters: true

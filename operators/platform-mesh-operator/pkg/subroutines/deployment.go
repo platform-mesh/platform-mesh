@@ -132,6 +132,12 @@ func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlrunti
 		}
 		return subroutines.StopWithRequeue(DefaultRequeueInterval, "persisting installation authorization backend"), nil
 	}
+	// Leave the installed releases in place while kcp setup and scoped
+	// credentials finish. Legacy account initializers can finish pending
+	// work before their replacement charts scale to zero.
+	if status := inst.Status.Authorization; status != nil && status.Existing && status.Phase == pmcorev1alpha1.AuthorizationPreparing {
+		return r.advanceAuthorizationRollout(ctx, inst)
+	}
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
 

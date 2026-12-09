@@ -83,6 +83,7 @@ tests:
   - it: multi-pod leader election
     template: deployment.yaml
     set:
+      authorizationMigration.pauseWriters: false
       deployment:
         replicas: 2
       operator:

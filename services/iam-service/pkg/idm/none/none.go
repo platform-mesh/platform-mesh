@@ -16,7 +16,7 @@ limitations under the License.
 // Package none implements the identity provider integration for installations
 // that have no user directory to query, e.g. a plain OIDC issuer without an
 // admin API. Users are known only by the identifier that is found in their
-// tokens and in OpenFGA tuples, which is the email address.
+// tokens and in role bindings, which is the email address.
 package none
 
 import (
@@ -24,15 +24,11 @@ import (
 	"sort"
 	"strings"
 
-	openfgav1 "github.com/openfga/api/proto/openfga/v1"
-	"google.golang.org/protobuf/types/known/wrapperspb"
-
 	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmcontext "go.platform-mesh.io/golang-commons/context"
 	"go.platform-mesh.io/golang-commons/errors"
 	appcontext "go.platform-mesh.io/iam-service/pkg/context"
-	"go.platform-mesh.io/iam-service/pkg/fga/store"
 	"go.platform-mesh.io/iam-service/pkg/graph"
 	"go.platform-mesh.io/iam-service/pkg/idm"
 	idmmw "go.platform-mesh.io/iam-service/pkg/middleware/idm"
@@ -45,13 +41,6 @@ import (
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 )
 
-const (
-	userPrefix       = "user:"
-	rolePrefix       = "role:"
-	assigneeRelation = "assignee"
-	readPageSize     = 100
-)
-
 var (
 	_ idm.UserDirectory        = (*Directory)(nil)
 	_ idmmw.IDMTenantRetriever = TenantRetriever{}
@@ -59,15 +48,7 @@ var (
 
 // Directory is a idm.UserDirectory that is not backed by an identity provider.
 type Directory struct {
-	fga                            openfgav1.OpenFGAServiceClient
-	stores                         store.StoreHelper
 	coreClients, assignmentClients workspace.ClientFactory
-}
-
-// New returns a Directory. The OpenFGA client and store helper are used to
-// derive the known users of an organization from its role assignments.
-func New(fga openfgav1.OpenFGAServiceClient, stores store.StoreHelper) *Directory {
-	return &Directory{fga: fga, stores: stores}
 }
 
 // NewFromRoleAssignments discovers users from bindings in the organization and its accounts.
@@ -90,8 +71,7 @@ func (d *Directory) UserByMail(_ context.Context, email string) (*graph.User, er
 }
 
 // GetUsers returns the users that can be derived without a directory: every
-// user that has a role assigned in the OpenFGA store of the request's
-// organization, and the caller.
+// user with a role binding in the request's organization, and the caller.
 func (d *Directory) GetUsers(ctx context.Context) ([]*graph.User, error) {
 	kctx, err := appcontext.GetKCPContext(ctx)
 	if err != nil {
@@ -103,14 +83,8 @@ func (d *Directory) GetUsers(ctx context.Context) ([]*graph.User, error) {
 		emails[webToken.Mail] = struct{}{}
 	}
 
-	var collectErr error
-	if d.assignmentClients != nil {
-		collectErr = d.assignmentUsers(ctx, kctx.OrganizationName, emails)
-	} else {
-		collectErr = d.tupleUsers(ctx, kctx.OrganizationName, emails)
-	}
-	if collectErr != nil {
-		return nil, collectErr
+	if err := d.assignmentUsers(ctx, kctx.OrganizationName, emails); err != nil {
+		return nil, err
 	}
 	users := make([]*graph.User, 0, len(emails))
 	for email := range emails {
@@ -119,40 +93,6 @@ func (d *Directory) GetUsers(ctx context.Context) ([]*graph.User, error) {
 	sort.Slice(users, func(i, j int) bool { return users[i].Email < users[j].Email })
 
 	return users, nil
-}
-
-func (d *Directory) tupleUsers(ctx context.Context, organization string, emails map[string]struct{}) error {
-	storeID, err := d.stores.GetStoreID(ctx, d.fga, organization)
-	if err != nil {
-		return errors.Wrap(err, "failed to get store ID for organization %s", organization)
-	}
-
-	// OpenFGA cannot filter tuples by object type alone, so all tuples of the
-	// store are read and filtered here.
-	continuationToken := ""
-	for {
-		res, err := d.fga.Read(ctx, &openfgav1.ReadRequest{
-			StoreId:           storeID,
-			PageSize:          wrapperspb.Int32(readPageSize),
-			ContinuationToken: continuationToken,
-		})
-		if err != nil {
-			return errors.Wrap(err, "failed to read role assignments of organization %s", organization)
-		}
-
-		for _, tuple := range res.GetTuples() {
-			if email, ok := assignee(tuple.GetKey()); ok {
-				emails[email] = struct{}{}
-			}
-		}
-
-		continuationToken = res.GetContinuationToken()
-		if continuationToken == "" {
-			break
-		}
-	}
-
-	return nil
 }
 
 func (d *Directory) assignmentUsers(ctx context.Context, org string, emails map[string]struct{}) error {
@@ -227,21 +167,6 @@ func (d *Directory) EnrichUserRoles(_ context.Context, userRoles []*graph.UserRo
 	}
 
 	return nil
-}
-
-// assignee returns the user of a role assignment tuple (user:<email> assignee
-// role:<...>). Tuples of another shape, and the wildcard user, are skipped.
-func assignee(key *openfgav1.TupleKey) (string, bool) {
-	if key.GetRelation() != assigneeRelation || !strings.HasPrefix(key.GetObject(), rolePrefix) {
-		return "", false
-	}
-
-	email, ok := strings.CutPrefix(key.GetUser(), userPrefix)
-	if !ok || email == "" || email == "*" || strings.Contains(email, "#") {
-		return "", false
-	}
-
-	return email, true
 }
 
 func newUser(email string) *graph.User {

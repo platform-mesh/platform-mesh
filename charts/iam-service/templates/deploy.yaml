@@ -54,11 +54,6 @@ spec:
           {{- end }}
           - --roles-file-path=/roles/roles.yaml
           - --jwt-user-id-claim={{ .Values.jwt.userIdClaim  }}
-          {{- if .Values.roleBindings.enabled }}
-          - --role-bindings-enabled
-          {{- else }}
-          - --openfga-grpc-addr={{ .Values.openfga.endpoint }}
-          {{- end }}
           {{- if .Values.log.noJson }}
           - --no-json
           {{- end }}
