@@ -123,6 +123,9 @@ func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlrunti
 		metrics.SubroutineDuration.WithLabelValues(r.GetName()).Observe(time.Since(start).Seconds())
 	}()
 	inst := runtimeObj.(*pmcorev1alpha1.PlatformMesh)
+	if err = validateAuthorizationBackend(inst); err != nil {
+		return subroutines.OK(), err
+	}
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
 

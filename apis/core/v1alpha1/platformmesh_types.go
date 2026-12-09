@@ -20,6 +20,7 @@ import (
 	pmauthorization "go.platform-mesh.io/apis/authorization"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -155,6 +156,14 @@ func (i *PlatformMesh) AuthorizationBackend() pmauthorization.Backend {
 		return pmauthorization.BackendOpenFGA
 	}
 	return i.Spec.Authorization.Backend
+}
+
+// AuthorizationBindingsMigrated is the condition recorded after legacy grants
+// have been verified in their bindings and the legacy writers have stopped.
+const AuthorizationBindingsMigrated = "AuthorizationBindingsMigrated"
+
+func (i *PlatformMesh) AuthorizationBindingsReady() bool {
+	return meta.IsStatusConditionTrue(i.Status.Conditions, AuthorizationBindingsMigrated)
 }
 
 // OIDCAuthentication names one OIDC issuer with the flag-style settings of kube-apiserver.

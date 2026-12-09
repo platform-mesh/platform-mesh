@@ -54,7 +54,7 @@ type openfgaAPIGroupSplit struct{}
 func (openfgaAPIGroupSplit) Name() string { return "openfga-apigroup-split" }
 
 func (m openfgaAPIGroupSplit) Run(ctx context.Context, deps Deps) error {
-	if hasFeatureToggle(deps.Instance, featureDisableOpenFGA) {
+	if openFGADisabled(deps.Instance) {
 		return nil
 	}
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("migration", m.Name())

@@ -22,6 +22,7 @@ import (
 	"context"
 	"slices"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	gcerrors "go.platform-mesh.io/golang-commons/errors"
 	"go.platform-mesh.io/golang-commons/logger"
@@ -61,6 +62,13 @@ func hasFeatureToggle(inst *pmcorev1alpha1.PlatformMesh, name string) bool {
 	return slices.ContainsFunc(inst.Spec.FeatureToggles, func(ft pmcorev1alpha1.FeatureToggle) bool {
 		return ft.Name == name
 	})
+}
+
+func openFGADisabled(inst *pmcorev1alpha1.PlatformMesh) bool {
+	if inst.AuthorizationBindingsReady() {
+		return inst.AuthorizationBackend() == pmauthorization.BackendKube
+	}
+	return hasFeatureToggle(inst, featureDisableOpenFGA)
 }
 
 // Runner runs a fixed, ordered list of steps.

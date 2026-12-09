@@ -17,10 +17,12 @@ limitations under the License.
 package subroutines
 
 import (
+	"fmt"
+
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	"go.platform-mesh.io/golang-commons/errors"
 
-	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
@@ -85,12 +87,10 @@ func applyServiceEnablement(services map[string]any, servicesConfig *pmcorev1alp
 	return services, nil
 }
 
-const authorizationBindingsMigrated = "AuthorizationBindingsMigrated"
-
 // configureAuthorizationRollout keeps reconcilers and writers on the same side
 // of the installation's migration condition.
 func configureAuthorizationRollout(instance *pmcorev1alpha1.PlatformMesh, services map[string]any) error {
-	enabled := meta.IsStatusConditionTrue(instance.Status.Conditions, authorizationBindingsMigrated)
+	enabled := instance.AuthorizationBindingsReady()
 	if controller, ok := services[string(pmcorev1alpha1.AuthorizationController)].(map[string]any); ok && controller != nil {
 		if !enabled {
 			controller["enabled"] = false
@@ -114,5 +114,35 @@ func configureAuthorizationRollout(instance *pmcorev1alpha1.PlatformMesh, servic
 			}
 		}
 	}
+	if enabled && instance.AuthorizationBackend() == pmauthorization.BackendKube {
+		for _, name := range []pmcorev1alpha1.ServiceName{pmcorev1alpha1.OpenFGA, pmcorev1alpha1.PMOpenFGAOperator, pmcorev1alpha1.PMOpenFGAAuthzWebhook} {
+			if service, ok := services[string(name)].(map[string]any); ok && service != nil {
+				service["enabled"] = false
+			}
+		}
+		if service, ok := services["access-virtual-workspace"].(map[string]any); ok && service != nil {
+			if err := unstructured.SetNestedField(service, "rbac", "values", "provider"); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
+}
+
+// openFGADisabled reflects the active backend during and after the migration.
+func openFGADisabled(instance *pmcorev1alpha1.PlatformMesh) bool {
+	if instance.AuthorizationBindingsReady() {
+		return instance.AuthorizationBackend() == pmauthorization.BackendKube
+	}
+	return HasFeatureToggle(instance, FeatureDisableOpenFGA)
+}
+
+// validateAuthorizationBackend rejects contradictory settings before their
+// derived services and manifests can change the active authorizer.
+func validateAuthorizationBackend(instance *pmcorev1alpha1.PlatformMesh) error {
+	if (instance.Spec.Authorization != nil || instance.AuthorizationBindingsReady()) && HasFeatureToggle(instance, FeatureDisableOpenFGA) {
+		return fmt.Errorf("feature-disable-openfga was replaced by spec.authorization.backend: kube")
+	}
+	_, err := pmauthorization.ParseBackend(string(instance.AuthorizationBackend()))
+	return err
 }
