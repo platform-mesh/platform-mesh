@@ -44,6 +44,10 @@ func init() {
 	cfg.AddFlags(startCmd.Flags())
 	serverOpts.AddFlags(startCmd.Flags())
 
+	rootCmd.AddCommand(controllerCmd)
+	controllerCmd.Flags().StringVar(&controllerKubeconfig, "kubeconfig", "", "Set the kubeconfig file path; empty means the in-cluster config")
+	controllerCmd.Flags().BoolVar(&leaderElect, "leader-elect", false, "Run only while holding the leader election lease")
+
 	klogFlagSet := flag.NewFlagSet("klog", flag.ExitOnError)
 	klog.InitFlags(klogFlagSet)
 	pflag.CommandLine.AddGoFlagSet(klogFlagSet)
