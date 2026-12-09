@@ -63,6 +63,7 @@ vars:
 
     # operators
     - account-operator
+    - authorization-controller
     - backup-operator
     - access-virtual-workspace
     - extension-manager-operator
