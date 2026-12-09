@@ -18,7 +18,7 @@ are ready.
 ## Values
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| authorizationMigration.pauseWriters | bool | `true` | Keep the controller paused during the installation’s authorization handoff. |
+| authorizationMigration.pauseWriters | bool | `true` | Pause reconcilers and continue serving enabled webhooks during the authorization handoff. |
 | clusterScopedName.prefix | string | `""` | Prefix for the names of cluster-scoped resources (ClusterRoles, ClusterRoleBindings, webhook configurations), so several installations can share a cluster. A global.clusterScopedName value takes precedence over this one |
 | clusterScopedName.suffix | string | `""` | Suffix for the names of cluster-scoped resources |
 | controllers.accountInfo.enabled | bool | `true` | Enable AccountInfo controller |

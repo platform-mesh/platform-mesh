@@ -160,6 +160,50 @@ func TestAuthorizationMigrationWaitsForWriterPods(t *testing.T) {
 	require.True(t, drained)
 }
 
+func TestAuthorizationMigrationKeepsAccountAdmission(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		podArgs   []string
+		available int32
+		want      bool
+	}{
+		{name: "serving paused webhook", podArgs: []string{"--migration-webhooks-only"}, available: 1, want: true},
+		{name: "old pod still running", available: 1},
+		{name: "webhook starting", podArgs: []string{"--migration-webhooks-only"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			instance := &pmcorev1alpha1.PlatformMesh{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "mesh"},
+				Spec: pmcorev1alpha1.PlatformMeshSpec{Services: &pmcorev1alpha1.ServicesConfiguration{
+					AccountOperator: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+				}},
+			}
+			labels := map[string]string{"app": "account-operator"}
+			deployment := &appsv1.Deployment{
+				ObjectMeta: metav1.ObjectMeta{Name: "account-operator", Namespace: instance.Namespace, Generation: 2},
+				Spec: appsv1.DeploymentSpec{
+					Replicas: ptr.To(int32(1)),
+					Selector: &metav1.LabelSelector{MatchLabels: labels},
+					Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{
+						{Name: "account-operator", Args: []string{"--webhooks-enabled", "--migration-webhooks-only"}},
+					}}},
+				},
+				Status: appsv1.DeploymentStatus{ObservedGeneration: 2, AvailableReplicas: tc.available},
+			}
+			pod := &corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{Name: "account-operator-pod", Namespace: instance.Namespace, Labels: labels},
+				Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "account-operator", Args: tc.podArgs}}},
+			}
+			c := fake.NewClientBuilder().WithScheme(rolloutScheme(t)).WithObjects(deployment, pod).Build()
+			r := &DeploymentSubroutine{clientRuntime: c}
+			drained, err := r.authorizationWritersDrained(t.Context(), instance)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, drained)
+		})
+	}
+}
+
 func TestAuthorizationCreatorHandoffPreservesUnrelatedTuples(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

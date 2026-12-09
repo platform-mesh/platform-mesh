@@ -7,7 +7,7 @@ deployment with tracing:
         cert-manager.io/inject-ca-from: NAMESPACE/account-operator-serving-cert
       name: account-operator
     spec:
-      replicas: 0
+      replicas: 1
       revisionHistoryLimit: 3
       selector:
         matchLabels:
@@ -45,6 +45,7 @@ deployment with tracing:
                 - --controllers-account-info-enabled=true
                 - --kcp-api-export-endpoint-slice-name=core.platform-mesh.io
                 - --webhooks-enabled
+                - --migration-webhooks-only
                 - --webhooks-cert-dir=/certs
                 - --webhooks-deny-list=admin,root,system,www
                 - --webhooks-additional-account-types=account
@@ -191,7 +192,7 @@ disable istio:
         cert-manager.io/inject-ca-from: NAMESPACE/account-operator-serving-cert
       name: account-operator
     spec:
-      replicas: 0
+      replicas: 1
       revisionHistoryLimit: 3
       selector:
         matchLabels:
@@ -225,6 +226,7 @@ disable istio:
                 - --controllers-account-info-enabled=true
                 - --kcp-api-export-endpoint-slice-name=core.platform-mesh.io
                 - --webhooks-enabled
+                - --migration-webhooks-only
                 - --webhooks-cert-dir=/certs
                 - --webhooks-deny-list=admin,root,system,www
                 - --webhooks-additional-account-types=account
@@ -448,7 +450,7 @@ operator match the snapshot:
         cert-manager.io/inject-ca-from: NAMESPACE/account-operator-serving-cert
       name: account-operator
     spec:
-      replicas: 0
+      replicas: 1
       revisionHistoryLimit: 3
       selector:
         matchLabels:
@@ -482,6 +484,7 @@ operator match the snapshot:
                 - --controllers-account-info-enabled=true
                 - --kcp-api-export-endpoint-slice-name=core.platform-mesh.io
                 - --webhooks-enabled
+                - --migration-webhooks-only
                 - --webhooks-cert-dir=/certs
                 - --webhooks-deny-list=admin,root,system,www
                 - --webhooks-additional-account-types=my-type,my-other-type
@@ -706,7 +709,7 @@ operator match the snapshot (with kubeconfigSecret):
         cert-manager.io/inject-ca-from: NAMESPACE/account-operator-serving-cert
       name: account-operator
     spec:
-      replicas: 0
+      replicas: 1
       revisionHistoryLimit: 3
       selector:
         matchLabels:
@@ -740,6 +743,7 @@ operator match the snapshot (with kubeconfigSecret):
                 - --controllers-account-info-enabled=true
                 - --kcp-api-export-endpoint-slice-name=core.platform-mesh.io
                 - --webhooks-enabled
+                - --migration-webhooks-only
                 - --webhooks-cert-dir=/certs
                 - --webhooks-deny-list=admin,root,system,www
                 - --webhooks-additional-account-types=account
@@ -963,7 +967,7 @@ operator match the snapshot with webhook enabled:
         cert-manager.io/inject-ca-from: NAMESPACE/account-operator-serving-cert
       name: account-operator
     spec:
-      replicas: 0
+      replicas: 1
       revisionHistoryLimit: 3
       selector:
         matchLabels:
@@ -997,6 +1001,7 @@ operator match the snapshot with webhook enabled:
                 - --controllers-account-info-enabled=true
                 - --kcp-api-export-endpoint-slice-name=core.platform-mesh.io
                 - --webhooks-enabled
+                - --migration-webhooks-only
                 - --webhooks-cert-dir=/certs
                 - --webhooks-deny-list=admin,root,system,www
                 - --webhooks-additional-account-types=account

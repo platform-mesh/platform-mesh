@@ -238,8 +238,10 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg config.OperatorConfig, de
 		return fmt.Errorf("creating manager: %w", err)
 	}
 
-	if err := SetupControllers(mgr, cfg, deps); err != nil {
-		return err
+	if !cfg.MigrationWebhooksOnly {
+		if err := SetupControllers(mgr, cfg, deps); err != nil {
+			return err
+		}
 	}
 	if err := SetupWebhooks(mgr, cfg, deps); err != nil {
 		return err
@@ -250,6 +252,12 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg config.OperatorConfig, de
 	}
 	if err := mgr.AddReadyzCheck("readyz", healthz.Ping); err != nil {
 		return fmt.Errorf("setting up ready check: %w", err)
+	}
+
+	if cfg.Webhooks.Enabled {
+		if err := mgr.AddReadyzCheck("webhook", webhookServer.StartedChecker()); err != nil {
+			return fmt.Errorf("setting up webhook readiness check: %w", err)
+		}
 	}
 
 	log.Info().Msg("starting manager")
