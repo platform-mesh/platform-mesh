@@ -36,7 +36,9 @@ spec:
         ports:
         {{- include "common.PortsMetricsHealth" . | nindent 10 }}
         args:
-          - operator
+          - server
+          # The validation endpoint runs in a Deployment of its own.
+          - --roles=controller
           {{- if .Values.kcp.apiExportEndpointSliceName }}
           - --kcp-api-export-endpoint-slice-name={{ .Values.kcp.apiExportEndpointSliceName }}
           {{- end }}

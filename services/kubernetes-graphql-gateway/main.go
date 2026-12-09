@@ -23,6 +23,7 @@ import (
 
 	"go.platform-mesh.io/kubernetes-graphql-gateway/cmd/gateway"
 	"go.platform-mesh.io/kubernetes-graphql-gateway/cmd/listener"
+	"go.platform-mesh.io/kubernetes-graphql-gateway/cmd/server"
 
 	"k8s.io/klog/v2"
 
@@ -35,6 +36,7 @@ func main() {
 		Short: "Kubernetes GraphQL Gateway",
 	}
 
+	rootCmd.AddCommand(server.NewCommand())
 	rootCmd.AddCommand(listener.NewCommand())
 	rootCmd.AddCommand(gateway.NewCommand())
 

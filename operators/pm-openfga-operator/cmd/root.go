@@ -23,6 +23,7 @@ import (
 
 	platformeshconfig "go.platform-mesh.io/golang-commons/config"
 	"go.platform-mesh.io/golang-commons/logger"
+	"go.platform-mesh.io/pm-openfga-operator/pkg/app"
 	"go.platform-mesh.io/pm-openfga-operator/pkg/config"
 
 	"k8s.io/client-go/rest"
@@ -31,13 +32,11 @@ import (
 )
 
 var (
-	defaultCfg     *platformeshconfig.CommonServiceConfig
-	initializerCfg config.Config
-	terminatorCfg  config.Config
-	operatorCfg    config.Config
-	generatorCfg   config.Config
-	systemCfg      config.Config
-	log            *logger.Logger
+	defaultCfg *platformeshconfig.CommonServiceConfig
+	// operatorCfg is the config of whichever command runs: every command
+	// binds its flags to it.
+	operatorCfg config.Config
+	log         *logger.Logger
 )
 
 var rootCmd = &cobra.Command{
@@ -45,27 +44,35 @@ var rootCmd = &cobra.Command{
 }
 
 func init() {
-	rootCmd.AddCommand(initializerCmd)
-	rootCmd.AddCommand(terminatorCmd)
-	rootCmd.AddCommand(operatorCmd)
-	rootCmd.AddCommand(modelGeneratorCmd)
-	rootCmd.AddCommand(systemCmd)
-
 	defaultCfg = platformeshconfig.NewDefaultConfig()
 	operatorCfg = config.NewConfig()
-	generatorCfg = config.NewConfig()
-	initializerCfg = config.NewConfig()
-	terminatorCfg = config.NewConfig()
-	systemCfg = config.NewConfig()
 
 	defaultCfg.AddFlags(rootCmd.PersistentFlags())
-	operatorCfg.AddFlags(operatorCmd.Flags())
-	generatorCfg.AddFlags(modelGeneratorCmd.Flags())
-	initializerCfg.AddFlags(initializerCmd.Flags())
-	terminatorCfg.AddFlags(terminatorCmd.Flags())
-	systemCfg.AddFlags(systemCmd.Flags())
+
+	rootCmd.AddCommand(serverCmd)
+	operatorCfg.AddFlags(serverCmd.Flags())
+	rolesFlag.AddFlag(serverCmd.Flags())
+
+	for _, role := range deprecatedRoleCommands {
+		roleCmd := newDeprecatedRoleCommand(role.use, role.role)
+		operatorCfg.AddFlags(roleCmd.Flags())
+		rootCmd.AddCommand(roleCmd)
+	}
 
 	cobra.OnInitialize(initLog)
+}
+
+// deprecatedRoleCommands are the commands that ran a single role each before
+// "server --roles" replaced them.
+var deprecatedRoleCommands = []struct {
+	use  string
+	role app.Role
+}{
+	{"fga", app.RoleController},
+	{"system", app.RoleSystem},
+	{"model-generator", app.RoleModelGenerator},
+	{"initializer", app.RoleInitializer},
+	{"terminator", app.RoleTerminator},
 }
 
 func getKubeconfigFromPath(kubeconfigPath string) (*rest.Config, error) {

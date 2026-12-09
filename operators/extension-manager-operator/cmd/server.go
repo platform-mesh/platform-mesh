@@ -18,158 +18,116 @@ package cmd
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"net/http"
-	"time"
+	"fmt"
+	"slices"
 
-	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/spf13/cobra"
+	"golang.org/x/sync/errgroup"
 
-	pmuiv1alpha1 "go.platform-mesh.io/apis/ui/v1alpha1"
-	"go.platform-mesh.io/extension-manager-operator/internal/server"
-	"go.platform-mesh.io/extension-manager-operator/pkg/validation"
+	"go.platform-mesh.io/extension-manager-operator/pkg/app"
+	"go.platform-mesh.io/extension-manager-operator/pkg/config"
 	platformmeshcontext "go.platform-mesh.io/golang-commons/context"
+	commonroles "go.platform-mesh.io/golang-commons/roles"
 	"go.platform-mesh.io/golang-commons/traces"
 
 	ctrl "sigs.k8s.io/controller-runtime"
-	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 )
 
+// role is a part of the extension-manager-operator. A process runs any
+// number of them: all of them by default, or a subset when the roles are
+// spread over several Deployments.
+type role string
+
+const (
+	// roleController reconciles ContentConfigurations.
+	roleController role = "controller"
+	// roleValidation serves the configuration validation endpoint.
+	roleValidation role = "validation"
+)
+
+var allRoles = []role{roleController, roleValidation}
+
+// rolesFlag is the value of --roles.
+var rolesFlag = commonroles.NewFlag(allRoles...)
+
 var serverCmd = &cobra.Command{
-	Use:   "server",
-	Short: "server with configuration validation endpoint",
-	Run:   RunServer,
+	Use:     "server",
+	Aliases: []string{"operator"},
+	Short:   "Run the extension-manager-operator: all of its roles in one process, or the ones named by --roles",
+	Long: `Run the extension-manager-operator.
+
+The operator is made of roles:
+
+  controller  reconciles ContentConfigurations
+  validation  serves the configuration validation endpoint
+
+By default both run in this process. To run a role in a Deployment of its
+own, name it in --roles there and leave it out everywhere else.`,
+	RunE: func(_ *cobra.Command, _ []string) error { // coverage-ignore
+		serverCfg.EntityTypeValidationEnabled = operatorCfg.EntityTypeValidationEnabled
+		return runRoles(rolesFlag.Roles...)
+	},
 }
 
-func RunServer(_ *cobra.Command, _ []string) { // coverage-ignore
-	ctrl.SetLogger(log.ComponentLogger("srv").Logr())
+// runRoles runs roles in this process until one of them fails or the
+// process is told to stop.
+func runRoles(roles ...role) error { // coverage-ignore
+	log.Info().Str("roles", rolesFlag.String()).Msg("Starting server")
 
-	ctx, cancelMain, shutdown := platformmeshcontext.StartContext(log, operatorCfg, defaultCfg.ShutdownTimeout)
+	logName := "srv"
+	if slices.Contains(roles, roleController) {
+		logName = "controller-runtime"
+	}
+	ctrl.SetLogger(log.ComponentLogger(logName).Logr())
+
+	ctx, _, shutdown := platformmeshcontext.StartContext(log, operatorCfg, defaultCfg.ShutdownTimeout)
 	defer shutdown()
 
 	var err error
-	var providerShutdown func(ctx context.Context) error
+	var traceProviderShutdown func(ctx context.Context) error
 	if defaultCfg.Tracing.Enabled {
-		providerShutdown, err = traces.InitProvider(ctx, defaultCfg.Tracing.Collector)
+		traceProviderShutdown, err = traces.InitProvider(ctx, defaultCfg.Tracing.Collector)
 		if err != nil {
-			log.Fatal().Err(err).Msg("unable to start gRPC-Sidecar TracerProvider")
+			return fmt.Errorf("starting gRPC-Sidecar TracerProvider: %w", err)
 		}
 	} else {
-		providerShutdown, err = traces.InitLocalProvider(ctx, defaultCfg.Tracing.Collector, false)
+		traceProviderShutdown, err = traces.InitLocalProvider(ctx, defaultCfg.Tracing.Collector, false)
 		if err != nil {
-			log.Fatal().Err(err).Msg("unable to start local TracerProvider")
+			return fmt.Errorf("starting local TracerProvider: %w", err)
 		}
 	}
-
 	defer func() {
-		if err := providerShutdown(ctx); err != nil {
-			log.Fatal().Err(err).Msg("failed to shutdown TracerProvider")
+		if err := traceProviderShutdown(ctx); err != nil {
+			log.Error().Err(err).Msg("failed to shutdown TracerProvider")
 		}
 	}()
 
-	// Create Prometheus metrics handler
-	metricsHandler := promhttp.Handler()
-
-	// Initialize entity type registry from cluster if enabled
-	var registry *validation.EntityTypeRegistry
-	if serverCfg.EntityTypeValidationEnabled {
-		registry = initServerEntityTypeRegistry(ctx)
-	}
-
-	// Register Prometheus metrics endpoint
-	rt := server.CreateRouter(defaultCfg.IsLocal, log, validation.NewContentConfiguration(), registry)
-	rt.Handle("/metrics", metricsHandler)
-
-	srv := &http.Server{
-		Addr:         ":" + serverCfg.ServerPort,
-		Handler:      rt,
-		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 10 * time.Second,
-	}
-
-	go func() {
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Error().Err(err).Msg("Server failed")
-			cancelMain(err)
+	g, roleCtx := errgroup.WithContext(ctx)
+	for _, r := range roles {
+		run := runController
+		if r == roleValidation {
+			run = runValidation
 		}
-	}()
-	log.Info().Msg("Server started")
-
-	<-ctx.Done()
-
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	err = srv.Shutdown(shutdownCtx)
-	if err != nil {
-		log.Error().Err(err).Msg("Graceful shutdown failed")
+		g.Go(func() error {
+			if err := run(roleCtx); err != nil {
+				return fmt.Errorf("%s role: %w", r, err)
+			}
+			return nil
+		})
 	}
-	log.Info().Msg("Server stopped")
+	if err := g.Wait(); err != nil {
+		log.Error().Err(err).Msg("operator failed")
+		return err
+	}
+	return nil
 }
 
-func initServerEntityTypeRegistry(ctx context.Context) *validation.EntityTypeRegistry { // coverage-ignore
-	registry := validation.NewEntityTypeRegistry()
-
-	k8sClient, err := buildServerK8sClient()
-	if err != nil {
-		log.Fatal().Err(err).Msg("entity type validation is enabled but failed to connect to cluster")
-	}
-
-	loadRegistryFromCluster(ctx, k8sClient, registry)
-	log.Info().Int("entityTypes", len(registry.KnownTypes())).Msg("initialized server entity type registry")
-	go refreshRegistryPeriodically(ctx, k8sClient, registry)
-	return registry
-}
-
-func buildServerK8sClient() (ctrlruntimeclient.Reader, error) { // coverage-ignore
+func runController(ctx context.Context) error { // coverage-ignore
 	restCfg, err := ctrl.GetConfig()
 	if err != nil {
-		return nil, err
+		return err
 	}
-
-	k8sClient, err := ctrlruntimeclient.New(restCfg, ctrlruntimeclient.Options{Scheme: scheme})
-	if err != nil {
-		return nil, err
-	}
-	return k8sClient, nil
-}
-
-func loadRegistryFromCluster(ctx context.Context, k8sClient ctrlruntimeclient.Reader, registry *validation.EntityTypeRegistry) { // coverage-ignore
-	var ccList pmuiv1alpha1.ContentConfigurationList
-	if err := k8sClient.List(ctx, &ccList); err != nil {
-		log.Warn().Err(err).Msg("failed to list ContentConfigurations, entity type validation will only recognize 'global'")
-		return
-	}
-
-	var configs []validation.ContentConfiguration
-	for _, cc := range ccList.Items {
-		if cc.Status.ConfigurationResult == "" {
-			continue
-		}
-		var parsed validation.ContentConfiguration
-		if err := json.Unmarshal([]byte(cc.Status.ConfigurationResult), &parsed); err != nil {
-			log.Warn().Err(err).Str("name", cc.Name).Msg("failed to parse ConfigurationResult for entity type registry")
-			continue
-		}
-		configs = append(configs, parsed)
-	}
-
-	registry.Bulkload(configs)
-	log.Debug().Int("entityTypes", len(registry.KnownTypes())).Msg("refreshed server entity type registry")
-}
-
-func refreshRegistryPeriodically(ctx context.Context, k8sClient ctrlruntimeclient.Reader, registry *validation.EntityTypeRegistry) { // coverage-ignore
-	ticker := time.NewTicker(5 * time.Minute)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			loadRegistryFromCluster(ctx, k8sClient, registry)
-		}
-	}
+	return app.Run(ctx, restCfg, &config.Config{Common: defaultCfg, Operator: operatorCfg}, app.Deps{Log: log})
 }
