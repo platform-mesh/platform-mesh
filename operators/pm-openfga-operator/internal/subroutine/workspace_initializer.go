@@ -116,31 +116,34 @@ func (w *workspaceInitializer) reconcile(ctx context.Context, obj ctrlruntimecli
 	if err != nil {
 		return subroutines.OK(), fmt.Errorf("getting orgs client: %w", err)
 	}
-	var acc pmcorev1alpha1.Account
-	if err := orgsClient.Get(ctx, ctrlruntimeclient.ObjectKey{
-		Name: ai.Spec.Account.Name,
-	}, &acc); err != nil {
-		return subroutines.OK(), fmt.Errorf("getting Account in platform-mesh-system: %w", err)
-	}
-
 	store := pmopenfgav1alpha1.Store{
 		ObjectMeta: metav1.ObjectMeta{Name: generateStoreName(lc)},
 	}
 
-	if acc.Spec.Creator == nil || *acc.Spec.Creator == "" {
-		return subroutines.OK(), fmt.Errorf("account creator is nil or empty")
-	}
-	tuples, err := fga.TuplesForOrganization(fga.TuplesForOrganizationInput{
-		BaseTuplesInput: fga.BaseTuplesInput{
-			Creator:                *acc.Spec.Creator,
-			AccountOriginClusterID: ai.Spec.Account.OriginClusterId,
-			AccountName:            ai.Spec.Account.Name,
-			CreatorRelation:        w.creatorRelation,
-			ObjectType:             w.objectType,
-		},
-	})
-	if err != nil {
-		return subroutines.OK(), fmt.Errorf("building tuples for organization: %w", err)
+	var tuples []pmopenfgav1alpha1.Tuple
+	if !w.cfg.FGA.CreatorBindingsEnabled {
+		var acc pmcorev1alpha1.Account
+		if err := orgsClient.Get(ctx, ctrlruntimeclient.ObjectKey{
+			Name: ai.Spec.Account.Name,
+		}, &acc); err != nil {
+			return subroutines.OK(), fmt.Errorf("getting Account in platform-mesh-system: %w", err)
+		}
+
+		if acc.Spec.Creator == nil || *acc.Spec.Creator == "" {
+			return subroutines.OK(), fmt.Errorf("account creator is nil or empty")
+		}
+		tuples, err = fga.TuplesForOrganization(fga.TuplesForOrganizationInput{
+			BaseTuplesInput: fga.BaseTuplesInput{
+				Creator:                *acc.Spec.Creator,
+				AccountOriginClusterID: ai.Spec.Account.OriginClusterId,
+				AccountName:            ai.Spec.Account.Name,
+				CreatorRelation:        w.creatorRelation,
+				ObjectType:             w.objectType,
+			},
+		})
+		if err != nil {
+			return subroutines.OK(), fmt.Errorf("building tuples for organization: %w", err)
+		}
 	}
 	if w.cfg.AllowMemberTuplesEnabled { // TODO: remove this flag once the feature is tested and stable
 		tuples = append(tuples, []pmopenfgav1alpha1.Tuple{
@@ -158,10 +161,10 @@ func (w *workspaceInitializer) reconcile(ctx context.Context, obj ctrlruntimecli
 	}
 
 	if result, err := controllerutil.CreateOrUpdate(ctx, orgsClient, &store, func() error {
-		store.Spec = pmopenfgav1alpha1.StoreSpec{
-			CoreModule: w.coreModule,
+		store.Spec.CoreModule = w.coreModule
+		if !w.cfg.FGA.CreatorBindingsEnabled || store.ResourceVersion == "" {
+			store.Spec.Tuples = tuples
 		}
-		store.Spec.Tuples = tuples
 
 		return nil
 	}); err != nil {

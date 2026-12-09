@@ -167,7 +167,7 @@ func (r *ProvidersecretSubroutine) Process(
 	}
 	if openFGADisabled(instance) {
 		providers = slices.DeleteFunc(slices.Clone(providers), func(pc pmcorev1alpha1.ProviderConnection) bool {
-			return pc.Secret == OpenfgaAuthzWebhookKubeconfigSecret || (instance.AuthorizationBindingsReady() && pc.Secret == AccessVWKubeconfigSecret)
+			return pc.Secret == OpenfgaAuthzWebhookKubeconfigSecret || ((instance.Status.Authorization != nil || instance.Spec.Authorization != nil) && pc.Secret == AccessVWKubeconfigSecret)
 		})
 	}
 

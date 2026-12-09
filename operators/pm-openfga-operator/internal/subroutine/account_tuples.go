@@ -41,13 +41,14 @@ import (
 // AccountTuplesSubroutine creates FGA tuples for Accounts not of the
 // "org"-type when initializing, and deletes them when terminating.
 type AccountTuplesSubroutine struct {
-	mgr             mcmanager.Manager
-	fga             openfgav1.OpenFGAServiceClient
-	storeIDGetter   fga.StoreIDGetter
-	objectType      string
-	parentRelation  string
-	creatorRelation string
-	kcpClientGetter iclient.KCPClientGetter
+	mgr                    mcmanager.Manager
+	fga                    openfgav1.OpenFGAServiceClient
+	storeIDGetter          fga.StoreIDGetter
+	objectType             string
+	parentRelation         string
+	creatorRelation        string
+	creatorBindingsEnabled bool
+	kcpClientGetter        iclient.KCPClientGetter
 }
 
 // Process implements subroutines.Processor.
@@ -81,36 +82,42 @@ func (s *AccountTuplesSubroutine) reconcile(ctx context.Context, obj ctrlruntime
 	}
 	grandParentAccountClusterID := parentAccountLC.Spec.Owner.Cluster
 
-	// Retrieve the Account resource out of the parent workspace to determine
-	// the creator
-	parentAccountClient, err := s.kcpClientGetter.NewClientForLogicalCluster(ctx, parentPath.String())
-	if err != nil {
-		return subroutines.OK(), fmt.Errorf("getting client for parent account cluster: %w", err)
-	}
-	var acc pmcorev1alpha1.Account
-	if err := parentAccountClient.Get(ctx, ctrlruntimeclient.ObjectKey{
-		Name: accountPath.Base(),
-	}, &acc); err != nil {
-		return subroutines.OK(), fmt.Errorf("getting Account in parent account cluster: %w", err)
-	}
-	if acc.Spec.Creator == nil || *acc.Spec.Creator == "" {
-		return subroutines.OK(), fmt.Errorf("account creator is nil or empty")
-	}
+	var tuples []pmopenfgav1alpha1.Tuple
+	if s.creatorBindingsEnabled {
+		tuples = []pmopenfgav1alpha1.Tuple{fga.ParentTupleForAccount(s.objectType, parentAccountClusterID, accountPath.Base(),
+			grandParentAccountClusterID, parentPath.Base(), s.parentRelation)}
+	} else {
+		// Retrieve the Account resource out of the parent workspace to determine
+		// the creator
+		parentAccountClient, err := s.kcpClientGetter.NewClientForLogicalCluster(ctx, parentPath.String())
+		if err != nil {
+			return subroutines.OK(), fmt.Errorf("getting client for parent account cluster: %w", err)
+		}
+		var acc pmcorev1alpha1.Account
+		if err := parentAccountClient.Get(ctx, ctrlruntimeclient.ObjectKey{
+			Name: accountPath.Base(),
+		}, &acc); err != nil {
+			return subroutines.OK(), fmt.Errorf("getting Account in parent account cluster: %w", err)
+		}
+		if acc.Spec.Creator == nil || *acc.Spec.Creator == "" {
+			return subroutines.OK(), fmt.Errorf("account creator is nil or empty")
+		}
 
-	tuples, err := fga.InitialTuplesForAccount(fga.InitialTuplesForAccountInput{
-		BaseTuplesInput: fga.BaseTuplesInput{
-			Creator:                *acc.Spec.Creator,
-			AccountOriginClusterID: parentAccountClusterID,
-			AccountName:            accountPath.Base(),
-			CreatorRelation:        s.creatorRelation,
-			ObjectType:             s.objectType,
-		},
-		ParentOriginClusterID: grandParentAccountClusterID,
-		ParentName:            parentPath.Base(),
-		ParentRelation:        s.parentRelation,
-	})
-	if err != nil {
-		return subroutines.OK(), fmt.Errorf("building tuples for account: %w", err)
+		tuples, err = fga.InitialTuplesForAccount(fga.InitialTuplesForAccountInput{
+			BaseTuplesInput: fga.BaseTuplesInput{
+				Creator:                *acc.Spec.Creator,
+				AccountOriginClusterID: parentAccountClusterID,
+				AccountName:            accountPath.Base(),
+				CreatorRelation:        s.creatorRelation,
+				ObjectType:             s.objectType,
+			},
+			ParentOriginClusterID: grandParentAccountClusterID,
+			ParentName:            parentPath.Base(),
+			ParentRelation:        s.parentRelation,
+		})
+		if err != nil {
+			return subroutines.OK(), fmt.Errorf("building tuples for account: %w", err)
+		}
 	}
 	if err := fga.NewTupleManager(s.fga, storeID, fga.AuthorizationModelIDLatest, logger.LoadLoggerFromContext(ctx)).Apply(ctx, tuples); err != nil {
 		return subroutines.OK(), fmt.Errorf("applying tuples for Account: %w", err)
@@ -187,6 +194,12 @@ func (s *AccountTuplesSubroutine) Terminate(ctx context.Context, obj ctrlruntime
 
 // GetName implements subroutines.Subroutine.
 func (s *AccountTuplesSubroutine) GetName() string { return "AccountTuplesSubroutine" }
+
+// WithCreatorBindings switches initialization to parent tuples only.
+func (s *AccountTuplesSubroutine) WithCreatorBindings(enabled bool) *AccountTuplesSubroutine {
+	s.creatorBindingsEnabled = enabled
+	return s
+}
 
 func NewAccountTuplesSubroutine(mgr mcmanager.Manager, fga openfgav1.OpenFGAServiceClient, storeIDGetter fga.StoreIDGetter, creatorRelation, parentRelation, objectType string, kcpHelper iclient.KCPClientGetter) *AccountTuplesSubroutine {
 	return &AccountTuplesSubroutine{

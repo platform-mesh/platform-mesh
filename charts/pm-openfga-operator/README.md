@@ -6,6 +6,8 @@ Manages OpenFGA authorization of a Platform Mesh installation (openfga.platform-
 ## Values
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
+| authorizationMigration.creatorBindings | bool | `false` | Reconcile creator access through bindings after the migration. |
+| authorizationMigration.pauseWriters | bool | `false` | Pause legacy authorization writers during a platform upgrade. |
 | caSecret | string | `"domain-certificate"` | Name of the secret containing the CA certificate for outbound TLS trust (key: tls.crt or ca.crt) |
 | clusterScopedName.prefix | string | `""` | Prefix for the names of cluster-scoped resources (ClusterRoles, ClusterRoleBindings), so several installations can share a cluster. A global.clusterScopedName value takes precedence over this one |
 | clusterScopedName.suffix | string | `""` | Suffix for the names of cluster-scoped resources |

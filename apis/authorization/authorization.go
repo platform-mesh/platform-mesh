@@ -129,3 +129,12 @@ func GrantBindingName(role, user string) string {
 	digest := sha256.Sum256([]byte(user))
 	return fmt.Sprintf("%s-%x", role, digest[:8])
 }
+
+// LegacyWorkspace identifies an account workspace and its source store at the
+// point when the legacy authorization writers have drained.
+type LegacyWorkspace struct {
+	Cluster string `json:"cluster"`
+	Origin  string `json:"origin"`
+	Name    string `json:"name"`
+	StoreID string `json:"storeID"`
+}

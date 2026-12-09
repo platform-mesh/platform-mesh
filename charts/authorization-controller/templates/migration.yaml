@@ -1,0 +1,39 @@
+{{- if .Values.migration.inventory }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "common.entity.name" . }}-migration
+  namespace: {{ .Release.Namespace }}
+  labels:
+    authorization.platform-mesh.io/migration-owner: {{ required "migration.owner is required" .Values.migration.owner | quote }}
+spec:
+  backoffLimit: 6
+  template:
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      {{- include "common.hostAliases" . | nindent 6 }}
+      {{- include "common.imagePullSecret" . | indent 6 }}
+      containers:
+        - {{- include "common.podBasics" . | indent 10 }}
+          args:
+            - --authorization-backend=openfga
+            - {{ printf "--fga-target=%s" (required "openfga.endpoint is required" .Values.openfga.endpoint) | quote }}
+            - --kcp-kubeconfig=/kcp/rw/kubeconfig
+            - --kcp-read-kubeconfig=/kcp/ro/kubeconfig
+            - --import-legacy-workspace-file=/inventory/workspaces.json
+          volumeMounts:
+            - {name: kcp-rw, mountPath: /kcp/rw, readOnly: true}
+            - {name: kcp-ro, mountPath: /kcp/ro, readOnly: true}
+            - {name: inventory, mountPath: /inventory, readOnly: true}
+      volumes:
+        - name: kcp-rw
+          secret:
+            secretName: {{ .Values.kcp.kubeconfig.secret | quote }}
+        - name: kcp-ro
+          secret:
+            secretName: {{ .Values.kcp.readKubeconfig.secret | quote }}
+        - name: inventory
+          configMap:
+            name: {{ .Values.migration.inventory | quote }}
+{{- end }}

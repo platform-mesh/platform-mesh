@@ -73,7 +73,7 @@ func TestAuthorizationControllerWaitsForMigration(t *testing.T) {
 			require.NoError(t, configureAuthorizationRollout(instance, services))
 			require.Equal(t, tc.condition == metav1.ConditionTrue, accountOperator["values"].(map[string]any)["subroutines"].(map[string]any)["creatorBinding"].(map[string]any)["enabled"])
 			require.Equal(t, tc.condition == metav1.ConditionTrue, iam["values"].(map[string]any)["roleBindings"].(map[string]any)["enabled"])
-			kubeActive := tc.condition == metav1.ConditionTrue && tc.backend == pmauthorization.BackendKube
+			kubeActive := tc.backend == pmauthorization.BackendKube
 			require.Equal(t, kubeActive, openFGADisabled(instance))
 			for _, name := range []pmcorev1alpha1.ServiceName{pmcorev1alpha1.OpenFGA, pmcorev1alpha1.PMOpenFGAOperator, pmcorev1alpha1.PMOpenFGAAuthzWebhook} {
 				require.Equal(t, !kubeActive, services[string(name)].(map[string]any)["enabled"])
@@ -87,15 +87,16 @@ func TestAuthorizationControllerWaitsForMigration(t *testing.T) {
 	}
 }
 
-func TestAuthorizationBackendRejectsLegacyToggleWithExplicitBackend(t *testing.T) {
+func TestAuthorizationBackendRejectsLegacyToggle(t *testing.T) {
 	t.Parallel()
 	instance := &pmcorev1alpha1.PlatformMesh{
 		Spec: pmcorev1alpha1.PlatformMeshSpec{
-			FeatureToggles: []pmcorev1alpha1.FeatureToggle{{Name: FeatureDisableOpenFGA}},
+			FeatureToggles: []pmcorev1alpha1.FeatureToggle{{Name: "feature-disable-openfga"}},
 		},
 	}
+	require.ErrorContains(t, validateAuthorizationBackend(instance), "replaced by spec.authorization.backend: kube")
+	instance.Spec.FeatureToggles = nil
+	instance.Spec.Authorization = &pmcorev1alpha1.Authorization{Backend: pmauthorization.BackendKube}
 	require.NoError(t, validateAuthorizationBackend(instance))
 	require.True(t, openFGADisabled(instance))
-	instance.Spec.Authorization = &pmcorev1alpha1.Authorization{Backend: pmauthorization.BackendKube}
-	require.ErrorContains(t, validateAuthorizationBackend(instance), "replaced by spec.authorization.backend: kube")
 }

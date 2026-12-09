@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	kcpmanifests "go.platform-mesh.io/apis/static-assets/kcp"
 	"go.platform-mesh.io/golang-commons/context/keys"
@@ -1282,7 +1283,13 @@ func (s *KcpsetupTestSuite) Test_idpWebhookDisabled() {
 // manifestTree returns the kcp manifest tree of a PlatformMesh with toggles,
 // and the names of its files.
 func (s *KcpsetupTestSuite) manifestTree(toggles ...string) (fs.FS, []string) {
-	inst := &pmcorev1alpha1.PlatformMesh{}
+	return s.manifestTreeForBackend(pmauthorization.BackendOpenFGA, toggles...)
+}
+
+func (s *KcpsetupTestSuite) manifestTreeForBackend(backend pmauthorization.Backend, toggles ...string) (fs.FS, []string) {
+	inst := &pmcorev1alpha1.PlatformMesh{Spec: pmcorev1alpha1.PlatformMeshSpec{
+		Authorization: &pmcorev1alpha1.Authorization{Backend: backend},
+	}}
 	for _, toggle := range toggles {
 		inst.Spec.FeatureToggles = append(inst.Spec.FeatureToggles, pmcorev1alpha1.FeatureToggle{Name: toggle})
 	}
@@ -1355,12 +1362,12 @@ func (s *KcpsetupTestSuite) Test_IDPWebhookTemplate_FeatureDisableIDPWebhook() {
 	s.Assert().NotContains(string(disabled), "kind: ValidatingWebhookConfiguration")
 }
 
-// Test_OpenFGAManifests_FeatureDisableOpenFGA locks in that the tree of an
+// Test_OpenFGAManifests_KubeBackend locks in that the tree of an
 // installation without OpenFGA holds none of the OpenFGA-backed manifests
 // and none of its additions to the WorkspaceTypes.
-func (s *KcpsetupTestSuite) Test_OpenFGAManifests_FeatureDisableOpenFGA() {
+func (s *KcpsetupTestSuite) Test_OpenFGAManifests_KubeBackend() {
 	withTree, with := s.manifestTree()
-	withoutTree, without := s.manifestTree(FeatureDisableOpenFGA)
+	withoutTree, without := s.manifestTreeForBackend(pmauthorization.BackendKube)
 
 	for _, file := range []string{
 		"01-platform-mesh-system/apiexport-fga.platform-mesh.io.yaml",
@@ -1411,7 +1418,7 @@ func (s *KcpsetupTestSuite) Test_OpenFGAManifests_FeatureDisableOpenFGA() {
 // Test_OrgWorkspaceType_NoExtensions locks in that `org` comes without an
 // empty extend.with (kcp rejects null) when both Keycloak and OpenFGA are off.
 func (s *KcpsetupTestSuite) Test_OrgWorkspaceType_NoExtensions() {
-	tree, _ := s.manifestTree(FeatureDisableOpenFGA, FeatureDisableKeycloak)
+	tree, _ := s.manifestTreeForBackend(pmauthorization.BackendKube, FeatureDisableKeycloak)
 	out, err := fs.ReadFile(tree, "02-root/workspace-type-org.yaml")
 	s.Require().NoError(err)
 

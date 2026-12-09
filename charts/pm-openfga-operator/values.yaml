@@ -112,3 +112,9 @@ metrics:
 tracing:
   collector:
     endpoint: "observability-opentelemetry-collector.platform-mesh-observability.svc.cluster.local:4317"
+
+authorizationMigration:
+  # -- Reconcile creator access through bindings after the migration.
+  creatorBindings: false
+  # -- Pause legacy authorization writers during a platform upgrade.
+  pauseWriters: false

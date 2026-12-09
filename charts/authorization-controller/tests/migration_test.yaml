@@ -1,0 +1,40 @@
+suite: Legacy authorization import
+templates:
+  - templates/deployment.yaml
+  - templates/migration.yaml
+tests:
+  - it: runs the controller by default
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/migration.yaml
+      - isKind:
+          of: Deployment
+        template: templates/deployment.yaml
+  - it: replaces the controller with a scoped import Job for the persisted inventory
+    set:
+      migration.inventory: mesh-authorization-migration
+      migration.owner: mesh-uuid
+    asserts:
+      - hasDocuments:
+          count: 0
+        template: templates/deployment.yaml
+      - isKind:
+          of: Job
+        template: templates/migration.yaml
+      - equal:
+          path: 'metadata.labels["authorization.platform-mesh.io/migration-owner"]'
+          value: mesh-uuid
+        template: templates/migration.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --import-legacy-workspace-file=/inventory/workspaces.json
+        template: templates/migration.yaml
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+        template: templates/migration.yaml
+      - equal:
+          path: spec.template.spec.volumes[2].configMap.name
+          value: mesh-authorization-migration
+        template: templates/migration.yaml

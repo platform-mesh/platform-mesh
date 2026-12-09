@@ -6,6 +6,9 @@ metadata:
   name: {{ include "common.entity.name" . }}-generator
   namespace: {{ .Release.Namespace }}
 spec:
+  {{- if .Values.authorizationMigration.pauseWriters }}
+  replicas: 0
+  {{- end }}
   revisionHistoryLimit: {{ .Values.deployment.revisionHistoryLimit }}
   selector:
     matchLabels:
@@ -29,6 +32,7 @@ spec:
           - server
           - --roles=generator
           - --fga-target={{ .Values.openfga.endpoint }}
+          - --creator-bindings-enabled={{ .Values.authorizationMigration.creatorBindings }}
           {{- if .Values.kubeconfigSecret }}
           - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
           {{- end }}

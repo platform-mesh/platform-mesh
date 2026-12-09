@@ -49,8 +49,6 @@ const FeatureDisableIDPWebhook = "feature-disable-idp-webhook"
 
 const FeatureDisableKeycloak = "feature-disable-keycloak"
 
-const FeatureDisableOpenFGA = "feature-disable-openfga"
-
 const FeatureEnableTerminalControllerManager = "feature-enable-terminal-controller-manager"
 
 // FeatureToggleConflicts lists field paths below the services that must
@@ -67,14 +65,6 @@ var FeatureToggleConflicts = map[string][][]string{
 		{"iam-service", "enabled"},
 		{"iam-ui", "enabled"},
 		{"infra", "values", "keycloak", "operator", "enabled"},
-	},
-	FeatureDisableOpenFGA: {
-		{"pm-openfga-operator", "enabled"},
-		{"pm-openfga-authz-webhook", "enabled"},
-		{"iam-service", "enabled"},
-		{"iam-ui", "enabled"},
-		{"openfga", "enabled"},
-		{"infra", "values", "kcp", "webhook", "enabled"},
 	},
 }
 

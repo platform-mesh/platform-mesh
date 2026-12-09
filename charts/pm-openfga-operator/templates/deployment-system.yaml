@@ -7,6 +7,9 @@ metadata:
   name: {{ include "common.entity.name" . }}-system
   namespace: {{ .Release.Namespace }}
 spec:
+  {{- if .Values.authorizationMigration.pauseWriters }}
+  replicas: 0
+  {{- end }}
   revisionHistoryLimit: {{ .Values.deployment.revisionHistoryLimit }}
   selector:
     matchLabels:
@@ -31,6 +34,7 @@ spec:
           - --roles=system
           {{- include "pm-openfga-operator.featureGates" . | indent 10 }}
           - --fga-target={{ .Values.openfga.endpoint }}
+          - --creator-bindings-enabled={{ .Values.authorizationMigration.creatorBindings }}
           {{- if $systemKubeconfigSecret }}
           - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
           {{- end }}

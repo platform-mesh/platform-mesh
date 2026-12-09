@@ -106,6 +106,13 @@ func TestImportLegacyWorkspaceInventory(t *testing.T) {
 	workspaces := allFrom(reach(map[string]ctrlruntimeclient.Client{"team-workspace": target, "different-workspace": target}))
 	store := newRecordingOrgStore()
 
-	require.NoError(t, ImportLegacyGrants(t.Context(), store, "", workspaces, []string{"team-workspace"}))
-	require.ErrorContains(t, ImportLegacyGrants(t.Context(), store, "", workspaces, []string{"different-workspace"}), "does not identify an active account")
+	workspace := pmauthorization.LegacyWorkspace{
+		Cluster: info.Spec.Account.GeneratedClusterId, Origin: info.Spec.Account.OriginClusterId,
+		Name: info.Spec.Account.Name, StoreID: info.Spec.FGA.Store.Id,
+	}
+	require.NoError(t, ImportLegacyGrants(t.Context(), store, "", workspaces, []pmauthorization.LegacyWorkspace{workspace}))
+	workspace.StoreID = "different-store"
+	require.ErrorContains(t, ImportLegacyGrants(t.Context(), store, "", workspaces, []pmauthorization.LegacyWorkspace{workspace}), "different store")
+	workspace.Cluster = "different-workspace"
+	require.ErrorContains(t, ImportLegacyGrants(t.Context(), store, "", workspaces, []pmauthorization.LegacyWorkspace{workspace}), "does not identify the account")
 }
