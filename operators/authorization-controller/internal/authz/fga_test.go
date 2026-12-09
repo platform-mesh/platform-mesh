@@ -119,7 +119,7 @@ func (m *recordingOrgStore) Read(_ context.Context, req *fga.ReadRequest, _ ...g
 	var result []*fga.Tuple
 	for _, id := range slices.Sorted(maps.Keys(m.tuples)) {
 		tuple := m.tuples[id]
-		if strings.HasPrefix(id, req.StoreId+"|") && tuple.Relation == filter.Relation && tuple.Object == filter.Object && (filter.User == "" || tuple.User == filter.User) {
+		if strings.HasPrefix(id, req.StoreId+"|") && (filter == nil || (tuple.Relation == filter.Relation && tuple.Object == filter.Object && (filter.User == "" || tuple.User == filter.User))) {
 			result = append(result, &fga.Tuple{Key: tuple})
 		}
 	}
@@ -172,7 +172,7 @@ func TestFGASyncBindingChanges(t *testing.T) {
 			} else {
 				delete(store.tuples, storeTupleID(a.StoreID, foreign))
 			}
-			require.NoError(t, backend.Sync(t.Context(), info, step.bindings))
+			require.NoError(t, backend.Sync(t.Context(), info, step.bindings, nil))
 			require.Equal(t, step.linked, store.has(a.StoreID, link.User, link.Relation, link.Object))
 			for _, user := range step.assignees {
 				require.True(t, store.has(a.StoreID, user, "assignee", memberRole), user)
@@ -183,8 +183,28 @@ func TestFGASyncBindingChanges(t *testing.T) {
 			}
 			require.Len(t, store.tuples, expected)
 			writes := len(store.requests)
-			require.NoError(t, backend.Sync(t.Context(), info, step.bindings))
+			require.NoError(t, backend.Sync(t.Context(), info, step.bindings, nil))
 			require.Len(t, store.requests, writes)
 		})
 	}
+}
+
+func TestFGASyncNamespacesRevokesMissingBindingsAfterRestart(t *testing.T) {
+	store := newRecordingOrgStore()
+	info := fgaAccountInfo("store")
+	cluster := info.Spec.Account.GeneratedClusterId
+	namespace := namespaceRole{namespace: "team", role: member}
+	otherCluster := "other-workspace"
+	foreign := &fga.TupleKey{User: "user:other", Relation: "assignee", Object: namespace.roleObject(otherCluster)}
+	store.tuples[storeTupleID("store", foreign)] = foreign
+	binding := pmauthorization.NewNamespaceBinding(namespace.namespace, "grant", namespace.role, "alice")
+
+	require.NoError(t, NewFGA(store, "").Sync(t.Context(), info, nil, []rbacv1.RoleBinding{*binding}))
+	require.True(t, store.has("store", "user:alice", "assignee", namespace.roleObject(cluster)))
+	link := namespace.link(cluster)
+	require.True(t, store.has("store", link.User, link.Relation, link.Object))
+	require.NoError(t, NewFGA(store, "").Sync(t.Context(), info, nil, nil))
+	require.False(t, store.has("store", "user:alice", "assignee", namespace.roleObject(cluster)))
+	require.False(t, store.has("store", link.User, link.Relation, link.Object))
+	require.True(t, store.has("store", foreign.User, foreign.Relation, foreign.Object))
 }

@@ -35,7 +35,7 @@ import (
 
 // FGA reconciles the role assignments of an account workspace in OpenFGA.
 type FGA interface {
-	Sync(context.Context, *pmcorev1alpha1.AccountInfo, []rbacv1.ClusterRoleBinding) error
+	Sync(context.Context, *pmcorev1alpha1.AccountInfo, []rbacv1.ClusterRoleBinding, []rbacv1.RoleBinding) error
 }
 
 type openFGA struct {
@@ -95,7 +95,7 @@ func (b *openFGA) tuples(a fgaAccount, subject, role string) (assignment, link *
 
 // Sync reconciles both roles from a fresh workspace snapshot. Account lifecycle owns
 // the account and parent tuples, while bindings own direct user assignees.
-func (b *openFGA) Sync(ctx context.Context, info *pmcorev1alpha1.AccountInfo, assignments []rbacv1.ClusterRoleBinding) error {
+func (b *openFGA) Sync(ctx context.Context, info *pmcorev1alpha1.AccountInfo, assignments []rbacv1.ClusterRoleBinding, namespaceBindings []rbacv1.RoleBinding) error {
 	account, err := accountFromInfo(info)
 	if err != nil {
 		return err
@@ -108,30 +108,37 @@ func (b *openFGA) Sync(ctx context.Context, info *pmcorev1alpha1.AccountInfo, as
 			continue
 		}
 		for _, subject := range binding.Subjects {
-			if subject.Kind != rbacv1.UserKind || subject.Name == "" || subject.Name == "*" || strings.Contains(subject.Name, "#") {
-				ctrl.LoggerFrom(ctx).Info("Skipping unsupported binding subject", "binding", binding.Name, "kind", subject.Kind)
-				continue
-			}
 			tuple, _ := b.tuples(account, subject.Name, role)
-			if err := tuple.Validate(); err != nil {
-				ctrl.LoggerFrom(ctx).Info("Skipping unsupported OpenFGA user", "binding", binding.Name, "reason", err.Error())
-				continue
-			}
-			desired[role][tuple.User] = tuple
+			addSubject(ctx, desired[role], binding.Name, subject, tuple)
 		}
 	}
 	var errs []error
 	for _, role := range []string{owner, member} {
-		if err := b.syncRole(ctx, account, role, desired[role]); err != nil {
+		assignee, link := b.tuples(account, "", role)
+		if err := b.syncRole(ctx, account.StoreID, assignee.Object, link, desired[role]); err != nil {
 			errs = append(errs, fmt.Errorf("syncing %s role: %w", role, err))
 		}
+	}
+	if err := b.syncNamespaces(ctx, account.StoreID, info.Spec.Account.GeneratedClusterId, namespaceBindings); err != nil {
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }
 
-func (b *openFGA) syncRole(ctx context.Context, account fgaAccount, role string, desired map[string]*fga.TupleKey) error {
-	assignee, link := b.tuples(account, "", role)
-	existing, err := b.readTuples(ctx, account.StoreID, &fga.ReadRequestTupleKey{Object: assignee.Object, Relation: assignee.Relation})
+func addSubject(ctx context.Context, desired map[string]*fga.TupleKey, binding string, subject rbacv1.Subject, tuple *fga.TupleKey) {
+	if subject.Kind != rbacv1.UserKind || subject.Name == "" || subject.Name == "*" || strings.Contains(subject.Name, "#") {
+		ctrl.LoggerFrom(ctx).Info("Skipping unsupported binding subject", "binding", binding, "kind", subject.Kind)
+		return
+	}
+	if err := tuple.Validate(); err != nil {
+		ctrl.LoggerFrom(ctx).Info("Skipping unsupported OpenFGA user", "binding", binding, "reason", err.Error())
+		return
+	}
+	desired[tuple.User] = tuple
+}
+
+func (b *openFGA) syncRole(ctx context.Context, store, roleObject string, link *fga.TupleKey, desired map[string]*fga.TupleKey) error {
+	existing, err := b.readTuples(ctx, store, &fga.ReadRequestTupleKey{Object: roleObject, Relation: "assignee"})
 	if err != nil {
 		return err
 	}
@@ -146,10 +153,10 @@ func (b *openFGA) syncRole(ctx context.Context, account fgaAccount, role string,
 		if _, keep := desired[user]; keep {
 			delete(desired, user)
 		} else {
-			deletes = append(deletes, &fga.TupleKeyWithoutCondition{User: user, Relation: assignee.Relation, Object: assignee.Object})
+			deletes = append(deletes, &fga.TupleKeyWithoutCondition{User: user, Relation: "assignee", Object: roleObject})
 		}
 	}
-	links, err := b.readTuples(ctx, account.StoreID, &fga.ReadRequestTupleKey{User: link.User, Relation: link.Relation, Object: link.Object})
+	links, err := b.readTuples(ctx, store, &fga.ReadRequestTupleKey{User: link.User, Relation: link.Relation, Object: link.Object})
 	if err != nil {
 		return err
 	}
@@ -160,23 +167,30 @@ func (b *openFGA) syncRole(ctx context.Context, account fgaAccount, role string,
 	if !keepLink && len(links) > 0 {
 		deletes = append(deletes, &fga.TupleKeyWithoutCondition{User: link.User, Relation: link.Relation, Object: link.Object})
 	}
-	return b.writeChanges(ctx, account.StoreID, deletes, writes)
+	return b.writeChanges(ctx, store, deletes, writes)
 }
 
 func (b *openFGA) readTuples(ctx context.Context, store string, key *fga.ReadRequestTupleKey) ([]*fga.TupleKey, error) {
-	req := &fga.ReadRequest{StoreId: store, TupleKey: key, Consistency: fga.ConsistencyPreference_HIGHER_CONSISTENCY}
 	var tuples []*fga.TupleKey
+	err := b.forEachTuple(ctx, store, key, func(tuple *fga.TupleKey) {
+		tuples = append(tuples, tuple)
+	})
+	return tuples, err
+}
+
+func (b *openFGA) forEachTuple(ctx context.Context, store string, key *fga.ReadRequestTupleKey, visit func(*fga.TupleKey)) error {
+	req := &fga.ReadRequest{StoreId: store, TupleKey: key, Consistency: fga.ConsistencyPreference_HIGHER_CONSISTENCY}
 	for {
 		response, err := b.client.Read(ctx, req)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		for _, tuple := range response.GetTuples() {
-			tuples = append(tuples, tuple.GetKey())
+			visit(tuple.GetKey())
 		}
 		req.ContinuationToken = response.GetContinuationToken()
 		if req.ContinuationToken == "" {
-			return tuples, nil
+			return nil
 		}
 	}
 }

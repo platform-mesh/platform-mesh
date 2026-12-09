@@ -112,11 +112,16 @@ func (r *AccountReconciler) reconcileWorkspace(ctx context.Context, cluster stri
 		return err
 	}
 
+	var namespaceBindings rbacv1.RoleBindingList
+	if err := target.List(ctx, &namespaceBindings, ctrlruntimeclient.MatchingLabels{pmauthorization.ManagedLabel: "true"}); err != nil {
+		return err
+	}
+
 	switch r.Backend {
 	case pmauthorization.BackendKube:
-		return r.syncRBAC(ctx, target, cluster, &info, parentAccount, assignments)
+		return r.syncRBAC(ctx, target, cluster, &info, parentAccount, assignments, namespaceBindings.Items)
 	case pmauthorization.BackendOpenFGA:
-		return r.FGA.Sync(ctx, &info, assignments)
+		return r.FGA.Sync(ctx, &info, assignments, namespaceBindings.Items)
 	default:
 		return fmt.Errorf("invalid backend %q", r.Backend)
 	}
@@ -130,12 +135,16 @@ func listAssignments(ctx context.Context, c ctrlruntimeclient.Client) ([]rbacv1.
 	return bindings.Items, nil
 }
 
-func (r *AccountReconciler) syncRBAC(ctx context.Context, target ctrlruntimeclient.Client, cluster string, info *pmcorev1alpha1.AccountInfo, account *pmcorev1alpha1.Account, assignments []rbacv1.ClusterRoleBinding) error {
+func (r *AccountReconciler) syncRBAC(ctx context.Context, target ctrlruntimeclient.Client, cluster string, info *pmcorev1alpha1.AccountInfo, account *pmcorev1alpha1.Account, assignments []rbacv1.ClusterRoleBinding, namespaceBindings []rbacv1.RoleBinding) error {
 	catalog, err := buildCatalog(ctx, r.Workspaces, cluster)
 	if err != nil {
 		return err
 	}
-	if err := (&rbac{client: target}).ensureRoles(ctx, catalog); err != nil {
+	backend := &rbac{client: target}
+	if err := backend.ensureRoles(ctx, catalog); err != nil {
+		return err
+	}
+	if err := backend.syncNamespaceRoles(ctx, catalog.NamespaceRules, namespaceBindings); err != nil {
 		return err
 	}
 	if err := r.syncInherited(ctx, target, info); err != nil {
@@ -228,6 +237,9 @@ func accountRoleEvent(name multicluster.ClusterName, _ cluster.Cluster) handler.
 		if obj.GetName() == pmauthorization.RoleName(owner) || obj.GetName() == pmauthorization.RoleName(member) {
 			return []mcreconcile.Request{workspaceRequest(workspace)}
 		}
+		if obj.GetName() == pmauthorization.NamespaceRoleName(owner) || obj.GetName() == pmauthorization.NamespaceRoleName(member) || obj.GetName() == namespaceAccessRole {
+			return []mcreconcile.Request{workspaceRequest(workspace)}
+		}
 		return nil
 	})
 }
@@ -289,6 +301,7 @@ func (r *AccountReconciler) SetupWithManager(mgr mcmanager.Manager) error {
 	builder := mcbuilder.ControllerManagedBy(mgr).Named("account-authorization").
 		Watches(&rbacv1.ClusterRoleBinding{}, r.bindingEvent, mcbuilder.WithClusterFilter(fromExport("assignments"))).
 		Watches(&pmcorev1alpha1.AccountInfo{}, workspaceEvent, core)
+	builder.Watches(&rbacv1.RoleBinding{}, workspaceEvent, mcbuilder.WithClusterFilter(fromExport("assignments")))
 	if r.Bindings != nil {
 		builder.Watches(&kcpapisv1alpha2.APIBinding{}, workspaceEvent, core).
 			Watches(&rbacv1.ClusterRole{}, accountRoleEvent, mcbuilder.WithClusterFilter(fromExport("assignments"))).
