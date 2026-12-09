@@ -252,6 +252,8 @@ func (r *DeploymentSubroutine) authorizationWritersDrained(ctx context.Context, 
 			return false, err
 		}
 		selectorSpec := deployment.Spec.Selector
+		webhooksOnly := writer.name == string(pmcorev1alpha1.AccountOperator) &&
+			hasContainerArgument(deployment.Spec.Template.Spec.Containers, "--webhooks-enabled")
 		if apierrors.IsNotFound(err) {
 			if writer.expected {
 				return false, nil
@@ -259,8 +261,19 @@ func (r *DeploymentSubroutine) authorizationWritersDrained(ctx context.Context, 
 			// A release that was disabled in the upgrade may already have
 			// lost its Deployment while old pods still terminate.
 			selectorSpec = &metav1.LabelSelector{MatchLabels: map[string]string{writer.label: name}}
-		} else if ptr.Deref(deployment.Spec.Replicas, 1) != 0 || deployment.Status.ObservedGeneration < deployment.Generation || deployment.Status.Replicas != 0 {
-			return false, nil
+		} else {
+			if deployment.Status.ObservedGeneration < deployment.Generation {
+				return false, nil
+			}
+			if webhooksOnly {
+				// Account patches in the handoff still go through admission.
+				if deployment.Status.AvailableReplicas == 0 ||
+					!hasContainerArgument(deployment.Spec.Template.Spec.Containers, "--migration-webhooks-only") {
+					return false, nil
+				}
+			} else if ptr.Deref(deployment.Spec.Replicas, 1) != 0 || deployment.Status.Replicas != 0 {
+				return false, nil
+			}
 		}
 		selector, err := metav1.LabelSelectorAsSelector(selectorSpec)
 		if err != nil {
@@ -270,11 +283,19 @@ func (r *DeploymentSubroutine) authorizationWritersDrained(ctx context.Context, 
 		if err := r.clientRuntime.List(ctx, &pods, ctrlruntimeclient.InNamespace(instance.Namespace), ctrlruntimeclient.MatchingLabelsSelector{Selector: selector}); err != nil {
 			return false, err
 		}
-		if len(pods.Items) > 0 {
-			return false, nil
+		for _, pod := range pods.Items {
+			if !webhooksOnly || !hasContainerArgument(pod.Spec.Containers, "--migration-webhooks-only") {
+				return false, nil
+			}
 		}
 	}
 	return true, nil
+}
+
+func hasContainerArgument(containers []corev1.Container, argument string) bool {
+	return slices.ContainsFunc(containers, func(container corev1.Container) bool {
+		return slices.Contains(container.Args, argument)
+	})
 }
 
 type migrationAccount struct {

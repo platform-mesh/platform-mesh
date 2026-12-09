@@ -177,11 +177,12 @@ func (c OIDCConfig) validate() error {
 }
 
 type OperatorConfig struct {
-	Webhooks    WebhooksConfig
-	Subroutines SubroutinesConfig
-	Controllers ControllersConfig
-	Kcp         KcpConfig
-	OIDC        OIDCConfig
+	MigrationWebhooksOnly bool
+	Webhooks              WebhooksConfig
+	Subroutines           SubroutinesConfig
+	Controllers           ControllersConfig
+	Kcp                   KcpConfig
+	OIDC                  OIDCConfig
 }
 
 // Validate reports flags that contradict each other.
@@ -222,6 +223,8 @@ func NewOperatorConfig() OperatorConfig {
 }
 
 func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
+	fs.BoolVar(&c.MigrationWebhooksOnly, "migration-webhooks-only", c.MigrationWebhooksOnly, "Serve Account admission without reconciling Accounts during authorization migration")
+	_ = fs.MarkHidden("migration-webhooks-only")
 	fs.BoolVar(&c.Webhooks.Enabled, "webhooks-enabled", c.Webhooks.Enabled, "Enable webhook server")
 	fs.StringVar(&c.Webhooks.Host, "webhooks-host", c.Webhooks.Host, "Set the address the webhook server binds to; empty means all interfaces")
 	fs.StringVar(&c.Webhooks.CertDir, "webhooks-cert-dir", c.Webhooks.CertDir, "Set webhook certificate directory")

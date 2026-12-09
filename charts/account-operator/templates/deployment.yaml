@@ -11,7 +11,7 @@ spec:
   selector:
     matchLabels:
       {{- include "common.labelMatcher" . | indent 6 }}
-  {{- if .Values.authorizationMigration.pauseWriters }}
+  {{- if and .Values.authorizationMigration.pauseWriters (not .Values.webhooks.enabled) }}
   replicas: 0
   {{- else }}
   replicas: {{ .Values.deployment.replicas }}
@@ -83,6 +83,9 @@ spec:
           {{- end }}
           {{- if .Values.webhooks.enabled }}
           - --webhooks-enabled
+          {{- if .Values.authorizationMigration.pauseWriters }}
+          - --migration-webhooks-only
+          {{- end }}
           - --webhooks-cert-dir={{ .Values.webhooks.certDir }}
           {{- if .Values.webhooks.denyList }}
           - --webhooks-deny-list={{ join "," .Values.webhooks.denyList }}

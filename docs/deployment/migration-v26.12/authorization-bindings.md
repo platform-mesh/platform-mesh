@@ -17,8 +17,9 @@ An existing OpenFGA installation can use the default. Keep
    installation it checks that each account has finished initializing and
    fills missing AccountInfo store IDs from the organization Stores.
 2. **Quiescing.** The operator pauses the IAM, account and OpenFGA operator
-   workloads that can change grants or accounts. It waits for their pods to
-   exit, including any terminating pods. OpenFGA and its authorization
+   workloads that can change grants or accounts. It waits for the old writer
+   pods to exit, including terminating pods. The Account admission webhook
+   still validates updates during the handoff. OpenFGA and its authorization
    webhook continue to enforce existing access.
 3. **Importing.** In an existing OpenFGA installation, the operator records
    the stable account and store inventory and deploys an import Job. The Job

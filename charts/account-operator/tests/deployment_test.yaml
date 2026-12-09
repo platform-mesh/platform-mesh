@@ -80,6 +80,27 @@ tests:
           endpoint: test:4317
     asserts:
       - matchSnapshot: {}
+  - it: keeps admission running with reconciliation paused
+    template: deployment.yaml
+    set:
+      authorizationMigration.pauseWriters: true
+      webhooks.enabled: true
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --migration-webhooks-only
+  - it: scales down a paused operator when local admission is disabled
+    template: deployment.yaml
+    set:
+      authorizationMigration.pauseWriters: true
+      webhooks.enabled: false
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 0
   - it: multi-pod leader election
     template: deployment.yaml
     set:
