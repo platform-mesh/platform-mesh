@@ -53,6 +53,7 @@ import (
 	pathaware "github.com/kcp-dev/multicluster-provider/path-aware"
 	kcpapisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
 	kcpapisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
+	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 )
 
 // exportSource names an APIExport provider, its endpoint slice and the identity
@@ -146,6 +147,7 @@ func run(ctx context.Context, o options) error {
 	utilruntime.Must(pmprovidersv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(kcpapisv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(kcpapisv1alpha2.AddToScheme(scheme))
+	utilruntime.Must(kcpcorev1alpha1.AddToScheme(scheme))
 	reconciler := &authz.AccountReconciler{Backend: o.backend}
 	serverErrors := make(chan error, 2)
 	if o.backend == pmauthorization.BackendOpenFGA {

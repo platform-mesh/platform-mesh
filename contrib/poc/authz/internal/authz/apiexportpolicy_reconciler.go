@@ -46,6 +46,7 @@ import (
 	mcreconcile "sigs.k8s.io/multicluster-runtime/pkg/reconcile"
 
 	"github.com/kcp-dev/logicalcluster/v3"
+	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 )
 
 // The kube backend uses the core APIExportPolicy because the openfga.platform-mesh.io group is absent.
@@ -72,6 +73,7 @@ func (r *APIExportPolicyReconciler) SetupWithManager(mgr mcmanager.Manager) erro
 	return mcbuilder.ControllerManagedBy(mgr).Named("api-export-policy").
 		For(&apiExportPolicy{}, mcbuilder.WithClusterFilter(fromExport(systemExport))).
 		Watches(&pmcorev1alpha1.AccountInfo{}, r.accountInfoEvent, mcbuilder.WithClusterFilter(fromExport("core"))).
+		Watches(&kcpcorev1alpha1.LogicalCluster{}, r.accountInfoEvent, mcbuilder.WithClusterFilter(fromExport("core"))).
 		Complete(r)
 }
 
@@ -160,7 +162,7 @@ func parseAllowExpression(expr string) (path string, subtree bool, err error) {
 // eligibleClusters returns, sorted and without duplicates, the logical clusters
 // of the accounts the expressions match. Native RBAC has no hierarchy, so a
 // subtree expression is expanded to the accounts that exist now.
-func eligibleClusters(infos []pmcorev1alpha1.AccountInfo, expressions []string) ([]string, error) {
+func eligibleClusters(accounts []pmcorev1alpha1.AccountLocation, expressions []string) ([]string, error) {
 	type match struct {
 		path    string
 		subtree bool
@@ -174,8 +176,7 @@ func eligibleClusters(infos []pmcorev1alpha1.AccountInfo, expressions []string) 
 		matches = append(matches, match{path, subtree})
 	}
 	var clusters []string
-	for i := range infos {
-		account := infos[i].Spec.Account
+	for _, account := range accounts {
 		if account.Path == "" || account.GeneratedClusterId == "" {
 			continue
 		}
@@ -188,6 +189,39 @@ func eligibleClusters(infos []pmcorev1alpha1.AccountInfo, expressions []string) 
 	}
 	sort.Strings(clusters)
 	return slices.Compact(clusters), nil
+}
+
+// policyAccounts joins the core cache's two lists by kcp workspace identity.
+// AccountInfo signals whether the workspace is an account. kcp supplies the
+// workspace ID and path used for eligibility.
+func policyAccounts(ctx context.Context, core Lister) ([]pmcorev1alpha1.AccountLocation, error) {
+	var infos pmcorev1alpha1.AccountInfoList
+	if err := core.List(ctx, &infos); err != nil {
+		return nil, fmt.Errorf("listing accounts: %w", err)
+	}
+	var clusters kcpcorev1alpha1.LogicalClusterList
+	if err := core.List(ctx, &clusters); err != nil {
+		return nil, fmt.Errorf("listing logical clusters: %w", err)
+	}
+	paths := make(map[string]string, len(clusters.Items))
+	for i := range clusters.Items {
+		workspace := &clusters.Items[i]
+		paths[logicalcluster.From(workspace).String()] = workspace.Annotations["kcp.io/path"]
+	}
+	var accounts []pmcorev1alpha1.AccountLocation
+	for i := range infos.Items {
+		info := &infos.Items[i]
+		if info.Name != "account" || !info.DeletionTimestamp.IsZero() {
+			continue
+		}
+		workspace := logicalcluster.From(info).String()
+		path := paths[workspace]
+		if workspace == "" || path == "" {
+			return nil, fmt.Errorf("waiting for trusted metadata for account workspace %q", workspace)
+		}
+		accounts = append(accounts, pmcorev1alpha1.AccountLocation{GeneratedClusterId: workspace, Path: path})
+	}
+	return accounts, nil
 }
 
 // reconcilePolicy grants APIExport binding eligibility through native RBAC.
@@ -251,11 +285,11 @@ func (r *APIExportPolicyReconciler) reconcilePolicy(ctx context.Context, c ctrlr
 	if r.Accounts == nil {
 		return fmt.Errorf("account listing is not configured")
 	}
-	var infos pmcorev1alpha1.AccountInfoList
-	if err := r.Accounts.List(ctx, &infos); err != nil {
-		return fmt.Errorf("listing accounts: %w", err)
+	accounts, err := policyAccounts(ctx, r.Accounts)
+	if err != nil {
+		return err
 	}
-	desired, err := eligibleClusters(infos.Items, p.Spec.AllowPathExpressions)
+	desired, err := eligibleClusters(accounts, p.Spec.AllowPathExpressions)
 	if err != nil {
 		return err
 	}
@@ -268,7 +302,7 @@ func (r *APIExportPolicyReconciler) reconcilePolicy(ctx context.Context, c ctrlr
 	// The listing is empty until the cache has synced. An empty answer must not
 	// revoke what an earlier run granted. A cache that has synced for only some
 	// shards is not detected.
-	if err := syncBindings(ctx, provider, p, desired, len(infos.Items) > 0); err != nil {
+	if err := syncBindings(ctx, provider, p, desired, len(accounts) > 0); err != nil {
 		return err
 	}
 	before := p.DeepCopy()

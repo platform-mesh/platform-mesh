@@ -25,6 +25,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/kcp-dev/logicalcluster/v3"
+	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
+
 	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
@@ -96,6 +99,10 @@ func TestEligibleClusters(t *testing.T) {
 		info("no-path", "", "c-nopath"),
 		info("no-cluster", "root:orgs:org-a:pending", ""),
 	}
+	accounts := make([]pmcorev1alpha1.AccountLocation, 0, len(infos))
+	for _, i := range infos {
+		accounts = append(accounts, i.Spec.Account)
+	}
 	for _, tc := range []struct {
 		name        string
 		expressions []string
@@ -110,7 +117,7 @@ func TestEligibleClusters(t *testing.T) {
 		{"nothing matches", []string{":root:orgs:missing"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := eligibleClusters(infos, tc.expressions)
+			got, err := eligibleClusters(accounts, tc.expressions)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -119,19 +126,20 @@ func TestEligibleClusters(t *testing.T) {
 			}
 		})
 	}
-	if _, err := eligibleClusters(infos, []string{":root:orgs:a", ":root:orgs:*:x"}); !errors.Is(err, errUnsupportedCapability) {
+	if _, err := eligibleClusters(accounts, []string{":root:orgs:a", ":root:orgs:*:x"}); !errors.Is(err, errUnsupportedCapability) {
 		t.Fatalf("an unsupported expression must fail the whole policy, got %v", err)
 	}
 }
 
 type policyFixture struct {
-	t        *testing.T
-	scheme   *runtime.Scheme
-	source   ctrlruntimeclient.Client
-	provider ctrlruntimeclient.Client
-	accounts ctrlruntimeclient.Client
-	policy   *apiExportPolicy
-	r        APIExportPolicyReconciler
+	t              *testing.T
+	scheme         *runtime.Scheme
+	source         ctrlruntimeclient.Client
+	provider       ctrlruntimeclient.Client
+	accounts       aggregate
+	accountClients map[string]ctrlruntimeclient.Client
+	policy         *apiExportPolicy
+	r              APIExportPolicyReconciler
 }
 
 func newPolicyFixture(t *testing.T, expressions []string, infos ...pmcorev1alpha1.AccountInfo) *policyFixture {
@@ -139,16 +147,17 @@ func newPolicyFixture(t *testing.T, expressions []string, infos ...pmcorev1alpha
 	s := runtime.NewScheme()
 	_ = pmcorev1alpha1.AddToScheme(s)
 	_ = rbacv1.AddToScheme(s)
+	require.NoError(t, kcpcorev1alpha1.AddToScheme(s))
 	policy := &apiExportPolicy{ObjectMeta: metav1.ObjectMeta{Name: "provider", UID: "policy"}, Spec: pmcorev1alpha1.APIExportPolicySpec{APIExportRef: pmcorev1alpha1.APIExportRef{ClusterPath: "provider", Name: "export"}, AllowPathExpressions: expressions}}
 	f := &policyFixture{t: t, scheme: s, policy: policy}
 	f.source = fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(policy).WithObjects(policy).Build()
 	f.provider = fake.NewClientBuilder().WithScheme(s).Build()
-	f.accounts = fake.NewClientBuilder().WithScheme(s).Build()
+	f.accountClients = make(map[string]ctrlruntimeclient.Client)
 	for i := range infos {
 		f.addAccount(infos[i])
 	}
 	f.r = APIExportPolicyReconciler{
-		Accounts: f.accounts,
+		Accounts: &f.accounts,
 		Policies: f.source,
 		System:   reach(map[string]ctrlruntimeclient.Client{"orgs": f.source}),
 		Authorization: func(name string) (ctrlruntimeclient.Client, error) {
@@ -163,16 +172,26 @@ func newPolicyFixture(t *testing.T, expressions []string, infos ...pmcorev1alpha
 
 func (f *policyFixture) addAccount(i pmcorev1alpha1.AccountInfo) {
 	f.t.Helper()
-	if err := f.accounts.Create(context.Background(), &i); err != nil {
-		f.t.Fatal(err)
-	}
+	name := i.Name
+	logical := trustedAccountWorkspace(&i)
+	c := fake.NewClientBuilder().WithScheme(f.scheme).WithObjects(&i, logical).Build()
+	f.accountClients[name] = c
+	f.accounts.workspaces = append(f.accounts.workspaces, c)
+}
+
+func trustedAccountWorkspace(info *pmcorev1alpha1.AccountInfo) *kcpcorev1alpha1.LogicalCluster {
+	cluster, path := info.Spec.Account.GeneratedClusterId, info.Spec.Account.Path
+	info.Name = "account"
+	info.Annotations = map[string]string{logicalcluster.AnnotationKey: cluster}
+	return &kcpcorev1alpha1.LogicalCluster{ObjectMeta: metav1.ObjectMeta{
+		Name:        kcpcorev1alpha1.LogicalClusterName,
+		Annotations: map[string]string{logicalcluster.AnnotationKey: cluster, "kcp.io/path": path},
+	}}
 }
 
 func (f *policyFixture) removeAccount(name string) {
 	f.t.Helper()
-	if err := f.accounts.Delete(context.Background(), &pmcorev1alpha1.AccountInfo{ObjectMeta: metav1.ObjectMeta{Name: name}}); err != nil {
-		f.t.Fatal(err)
-	}
+	require.NoError(f.t, f.accountClients[name].Delete(f.t.Context(), &pmcorev1alpha1.AccountInfo{ObjectMeta: metav1.ObjectMeta{Name: "account"}}))
 }
 
 // reconcile processes the events caused by the policy's own metadata and status updates.
@@ -278,6 +297,27 @@ func TestPolicyGrantsBindToSubtree(t *testing.T) {
 	if got, want := f.subjects(), []string{"system:cluster:c-b"}; !slices.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
+}
+
+func TestPolicyUsesTrustedWorkspaceIdentity(t *testing.T) {
+	f := newPolicyFixture(t, []string{":root:orgs:allowed"},
+		info("allowed", "root:orgs:allowed", "c-allowed"), info("outside", "root:orgs:outside", "c-outside"))
+	c := f.accountClients["outside"]
+	claimed := info("extra", "root:orgs:allowed", "c-extra")
+	require.NoError(t, c.Create(t.Context(), &claimed))
+	var canonical pmcorev1alpha1.AccountInfo
+	require.NoError(t, c.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "account"}, &canonical))
+	canonical.Spec.Account = claimed.Spec.Account
+	require.NoError(t, c.Update(t.Context(), &canonical))
+
+	require.NoError(t, f.reconcile())
+	require.Equal(t, []string{"system:cluster:c-allowed"}, f.subjects())
+
+	require.NoError(t, c.Delete(t.Context(), &kcpcorev1alpha1.LogicalCluster{
+		ObjectMeta: metav1.ObjectMeta{Name: kcpcorev1alpha1.LogicalClusterName},
+	}))
+	require.ErrorContains(t, f.reconcile(), "waiting for trusted metadata")
+	require.Equal(t, []string{"system:cluster:c-allowed"}, f.subjects())
 }
 
 func TestPolicyBucketsStayBounded(t *testing.T) {
@@ -430,6 +470,7 @@ func TestPolicyExportChangeRemovesPreviousRBAC(t *testing.T) {
 
 func TestAccountInfoEventEnqueuesPoliciesInTheirWorkspaces(t *testing.T) {
 	s := testScheme(t)
+	require.NoError(t, kcpcorev1alpha1.AddToScheme(s))
 	policy := func(cluster string) *apiExportPolicy {
 		return &apiExportPolicy{
 			ObjectMeta: metav1.ObjectMeta{Name: "provider", UID: types.UID("policy-" + cluster), Annotations: map[string]string{"kcp.io/cluster": cluster}},
@@ -443,8 +484,9 @@ func TestAccountInfoEventEnqueuesPoliciesInTheirWorkspaces(t *testing.T) {
 	orgs, other := workspace("orgs"), workspace("other")
 	provider := fake.NewClientBuilder().WithScheme(s).Build()
 	account := &pmcorev1alpha1.AccountInfo{ObjectMeta: metav1.ObjectMeta{Name: "a"}, Spec: pmcorev1alpha1.AccountInfoSpec{Account: pmcorev1alpha1.AccountLocation{Path: "root:orgs:a", GeneratedClusterId: "c-a"}}}
+	logical := trustedAccountWorkspace(account)
 	r := APIExportPolicyReconciler{
-		Accounts:      fake.NewClientBuilder().WithScheme(s).WithObjects(account).Build(),
+		Accounts:      fake.NewClientBuilder().WithScheme(s).WithObjects(account, logical).Build(),
 		Policies:      &aggregate{[]ctrlruntimeclient.Client{orgs, other}},
 		System:        reach(map[string]ctrlruntimeclient.Client{"orgs": orgs, "other": other}),
 		Authorization: reach(map[string]ctrlruntimeclient.Client{"provider": provider}),
