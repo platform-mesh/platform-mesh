@@ -6,26 +6,20 @@
 ## Description
 
 provider-operator onboards providers into Platform Mesh. It is being split out of
-[platform-mesh-operator](../platform-mesh-operator) and is not deployed yet: it has no
-image and no Helm chart.
+[platform-mesh-operator](../platform-mesh-operator). It has a Helm chart
+([charts/provider-operator](../../charts/provider-operator)), but no profile installs it yet.
 
 ## API description
 
-- **ManagedProvider** - a provider that Platform Mesh installs and runs, created on the
-  runtime cluster. The reconciler creates the matching Provider in kcp, waits for it to
-  become ready, copies its kubeconfig Secret to the runtime cluster and deploys
-  `spec.runtimeDeployments` through Flux.
 - **Provider** - a provider in kcp. The reconciler creates its workspace under
   `root:providers` and a kubeconfig scoped to that workspace. Not moved yet:
   platform-mesh-operator still reconciles it.
 
 ## Status
 
-- The ManagedProvider controller is a copy of platform-mesh-operator's. Until that copy is
-  removed, fix bugs in both.
-- Do not run both ManagedProvider controllers against the same cluster. Start
-  platform-mesh-operator with `--controllers-managed-provider-enabled=false` to switch its
-  one off.
+- The operator has no controllers yet; the Provider controller moves here next.
+- `ManagedProvider` is not reconciled here, and the API is going away.
+  platform-mesh-operator keeps reconciling ManagedProviders.
 
 ## Getting started
 

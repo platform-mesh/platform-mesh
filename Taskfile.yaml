@@ -156,7 +156,7 @@ tasks:
           task tilt:up -- --without=openfga    leave OpenFGA (and pm-openfga-authz-webhook, pm-openfga-operator) out
           task tilt:up -- --with=dex           Dex with static users as identity provider of kcp, disables Keycloak
           task tilt:up -- --with=provider-operator
-                                               provider-operator reconciles the ManagedProviders
+                                               also run provider-operator (no controllers yet)
           task tilt:up -- --access-virtual-workspace-provider=rbac|openfga|rbac,openfga
                                                what access-virtual-workspace answers from (default: OpenFGA when it runs)
           task tilt:up -- --access-virtual-workspace-src=<dir>
