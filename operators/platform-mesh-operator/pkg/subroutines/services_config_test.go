@@ -52,20 +52,32 @@ func TestAuthorizationControllerWaitsForMigration(t *testing.T) {
 				},
 			}
 			if tc.condition != "" {
-				instance.Status.Conditions = []metav1.Condition{{Type: authorizationBindingsMigrated, Status: tc.condition}}
+				instance.Status.Conditions = []metav1.Condition{{Type: pmcorev1alpha1.AuthorizationBindingsMigrated, Status: tc.condition}}
 			}
 			service := map[string]any{"values": map[string]any{"authorization": map[string]any{"backend": "overridden"}, "openfga": map[string]any{"endpoint": "an-openfga-instance"}}}
 			accountOperator := map[string]any{}
 			iam := map[string]any{}
+			fgaServices := &pmcorev1alpha1.ServiceConfiguration{Enabled: true}
+			instance.Spec.Services.OpenFGA = fgaServices
+			instance.Spec.Services.PMOpenFGAOperator = fgaServices
+			instance.Spec.Services.PMOpenFGAAuthzWebhook = fgaServices
 			services, err := applyServiceEnablement(map[string]any{
 				string(pmcorev1alpha1.AuthorizationController): service,
 				string(pmcorev1alpha1.AccountOperator):         accountOperator,
 				string(pmcorev1alpha1.IAMService):              iam,
+				string(pmcorev1alpha1.OpenFGA):                 map[string]any{},
+				string(pmcorev1alpha1.PMOpenFGAOperator):       map[string]any{},
+				string(pmcorev1alpha1.PMOpenFGAAuthzWebhook):   map[string]any{},
 			}, instance.Spec.Services)
 			require.NoError(t, err)
 			require.NoError(t, configureAuthorizationRollout(instance, services))
 			require.Equal(t, tc.condition == metav1.ConditionTrue, accountOperator["values"].(map[string]any)["subroutines"].(map[string]any)["creatorBinding"].(map[string]any)["enabled"])
 			require.Equal(t, tc.condition == metav1.ConditionTrue, iam["values"].(map[string]any)["roleBindings"].(map[string]any)["enabled"])
+			kubeActive := tc.condition == metav1.ConditionTrue && tc.backend == pmauthorization.BackendKube
+			require.Equal(t, kubeActive, openFGADisabled(instance))
+			for _, name := range []pmcorev1alpha1.ServiceName{pmcorev1alpha1.OpenFGA, pmcorev1alpha1.PMOpenFGAOperator, pmcorev1alpha1.PMOpenFGAAuthzWebhook} {
+				require.Equal(t, !kubeActive, services[string(name)].(map[string]any)["enabled"])
+			}
 			require.Equal(t, tc.want, service["enabled"])
 			require.Equal(t, map[string]any{
 				"authorization": map[string]any{"backend": string(tc.backend)},
@@ -73,4 +85,17 @@ func TestAuthorizationControllerWaitsForMigration(t *testing.T) {
 			}, service["values"])
 		})
 	}
+}
+
+func TestAuthorizationBackendRejectsLegacyToggleWithExplicitBackend(t *testing.T) {
+	t.Parallel()
+	instance := &pmcorev1alpha1.PlatformMesh{
+		Spec: pmcorev1alpha1.PlatformMeshSpec{
+			FeatureToggles: []pmcorev1alpha1.FeatureToggle{{Name: FeatureDisableOpenFGA}},
+		},
+	}
+	require.NoError(t, validateAuthorizationBackend(instance))
+	require.True(t, openFGADisabled(instance))
+	instance.Spec.Authorization = &pmcorev1alpha1.Authorization{Backend: pmauthorization.BackendKube}
+	require.ErrorContains(t, validateAuthorizationBackend(instance), "replaced by spec.authorization.backend: kube")
 }

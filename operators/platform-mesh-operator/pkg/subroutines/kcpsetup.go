@@ -83,7 +83,7 @@ func ComponentEnabled(inst *pmcorev1alpha1.PlatformMesh, component string) bool 
 	case pmkeycloakoperator.Name:
 		return !HasFeatureToggle(inst, FeatureDisableKeycloak)
 	case pmopenfgaoperator.Name:
-		return !HasFeatureToggle(inst, FeatureDisableOpenFGA)
+		return !openFGADisabled(inst)
 	case terminalcontrollermanager.Name:
 		return HasFeatureToggle(inst, FeatureEnableTerminalControllerManager)
 	}
@@ -136,6 +136,9 @@ func (r *KcpsetupSubroutine) Process(ctx context.Context, runtimeObj ctrlruntime
 	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
 
 	inst := runtimeObj.(*pmcorev1alpha1.PlatformMesh)
+	if err = validateAuthorizationBackend(inst); err != nil {
+		return subroutines.OK(), err
+	}
 	log.Debug().Str("subroutine", r.GetName()).Str("name", inst.Name).Msg("Processing Platform Mesh resource")
 
 	rootShard := &unstructured.Unstructured{}

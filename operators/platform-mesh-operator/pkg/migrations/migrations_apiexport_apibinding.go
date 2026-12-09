@@ -262,7 +262,7 @@ func (providerAPIExportSplit) Run(ctx context.Context, deps Deps) error {
 		if ws.Name == "system" || ws.Status.Phase != kcpcorev1alpha1.LogicalClusterPhaseReady {
 			continue
 		}
-		if err := migrateLegacyProviderBinding(ctx, deps.KcpHelper, deps.Config, ws.Name, uiPath, uiOptedIn, !hasFeatureToggle(deps.Instance, featureDisableOpenFGA)); err != nil {
+		if err := migrateLegacyProviderBinding(ctx, deps.KcpHelper, deps.Config, ws.Name, uiPath, uiOptedIn, !openFGADisabled(deps.Instance)); err != nil {
 			return gcerrors.Wrap(err, "Failed to migrate legacy provider binding for %s", ws.Name)
 		}
 	}
