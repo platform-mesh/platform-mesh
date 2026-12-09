@@ -581,6 +581,14 @@ users:
 		},
 	}
 
+	// The authorization export is already applied when migrations run.
+	mockKcpClient.EXPECT().
+		Get(mock.Anything, types.NamespacedName{Name: "authorization.platform-mesh.io"}, mock.AnythingOfType("*v1alpha2.APIExport")).
+		Return(nil)
+	mockKcpClient.EXPECT().
+		Create(mock.Anything, mock.AnythingOfType("*v1alpha2.APIBinding")).
+		Return(nil)
+
 	// Mock all APIExport lookups
 	mockKcpClient.EXPECT().
 		Get(mock.Anything, types.NamespacedName{Name: "tenancy.kcp.io"}, mock.AnythingOfType("*v1alpha1.APIExport")).
