@@ -50,9 +50,6 @@ oidc:
     key: tls.crt
 
 subroutines:
-  creatorBinding:
-    # -- Publish creator bindings after the authorization migration.
-    enabled: false
   workspaceType:
     # -- Enable workspace type subroutine
     enabled: true
@@ -137,5 +134,5 @@ metrics:
   port: 9090
 
 authorizationMigration:
-  # -- Pause legacy authorization writers during a platform upgrade.
-  pauseWriters: false
+  # -- Keep the controller paused during the installation’s authorization handoff.
+  pauseWriters: true

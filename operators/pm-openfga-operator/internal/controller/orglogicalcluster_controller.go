@@ -96,7 +96,7 @@ func orgSubroutines(cfg config.Config, mgr mcmanager.Manager, kcpClientGetter ic
 	var subs []subroutines.Subroutine
 
 	if cfg.Initializer.WorkspaceInitializerEnabled {
-		workspaceInitializer, err := subroutine.NewWorkspaceInitializer(cfg, mgr, kcpClientGetter, cfg.FGA.CreatorRelation, cfg.FGA.ObjectType, kcpClientGetter)
+		workspaceInitializer, err := subroutine.NewWorkspaceInitializer(cfg, mgr, kcpClientGetter)
 		if err != nil {
 			return nil, fmt.Errorf("creating workspace initializer: %w", err)
 		}

@@ -7,7 +7,7 @@ deployment with tracing:
         cert-manager.io/inject-ca-from: NAMESPACE/account-operator-serving-cert
       name: account-operator
     spec:
-      replicas: 1
+      replicas: 0
       revisionHistoryLimit: 3
       selector:
         matchLabels:
@@ -42,7 +42,6 @@ deployment with tracing:
                 - --subroutines-workspace-enabled=true
                 - --subroutines-workspace-ready-enabled=true
                 - --subroutines-account-info-enabled=true
-                - --subroutines-creator-binding-enabled=false
                 - --controllers-account-info-enabled=true
                 - --kcp-api-export-endpoint-slice-name=core.platform-mesh.io
                 - --webhooks-enabled
@@ -192,7 +191,7 @@ disable istio:
         cert-manager.io/inject-ca-from: NAMESPACE/account-operator-serving-cert
       name: account-operator
     spec:
-      replicas: 1
+      replicas: 0
       revisionHistoryLimit: 3
       selector:
         matchLabels:
@@ -223,7 +222,6 @@ disable istio:
                 - --subroutines-workspace-enabled=true
                 - --subroutines-workspace-ready-enabled=true
                 - --subroutines-account-info-enabled=true
-                - --subroutines-creator-binding-enabled=false
                 - --controllers-account-info-enabled=true
                 - --kcp-api-export-endpoint-slice-name=core.platform-mesh.io
                 - --webhooks-enabled
@@ -450,7 +448,7 @@ operator match the snapshot:
         cert-manager.io/inject-ca-from: NAMESPACE/account-operator-serving-cert
       name: account-operator
     spec:
-      replicas: 1
+      replicas: 0
       revisionHistoryLimit: 3
       selector:
         matchLabels:
@@ -481,7 +479,6 @@ operator match the snapshot:
                 - --subroutines-workspace-enabled=true
                 - --subroutines-workspace-ready-enabled=true
                 - --subroutines-account-info-enabled=true
-                - --subroutines-creator-binding-enabled=false
                 - --controllers-account-info-enabled=true
                 - --kcp-api-export-endpoint-slice-name=core.platform-mesh.io
                 - --webhooks-enabled
@@ -709,7 +706,7 @@ operator match the snapshot (with kubeconfigSecret):
         cert-manager.io/inject-ca-from: NAMESPACE/account-operator-serving-cert
       name: account-operator
     spec:
-      replicas: 1
+      replicas: 0
       revisionHistoryLimit: 3
       selector:
         matchLabels:
@@ -740,7 +737,6 @@ operator match the snapshot (with kubeconfigSecret):
                 - --subroutines-workspace-enabled=true
                 - --subroutines-workspace-ready-enabled=true
                 - --subroutines-account-info-enabled=true
-                - --subroutines-creator-binding-enabled=false
                 - --controllers-account-info-enabled=true
                 - --kcp-api-export-endpoint-slice-name=core.platform-mesh.io
                 - --webhooks-enabled
@@ -967,7 +963,7 @@ operator match the snapshot with webhook enabled:
         cert-manager.io/inject-ca-from: NAMESPACE/account-operator-serving-cert
       name: account-operator
     spec:
-      replicas: 1
+      replicas: 0
       revisionHistoryLimit: 3
       selector:
         matchLabels:
@@ -998,7 +994,6 @@ operator match the snapshot with webhook enabled:
                 - --subroutines-workspace-enabled=true
                 - --subroutines-workspace-ready-enabled=true
                 - --subroutines-account-info-enabled=true
-                - --subroutines-creator-binding-enabled=false
                 - --controllers-account-info-enabled=true
                 - --kcp-api-export-endpoint-slice-name=core.platform-mesh.io
                 - --webhooks-enabled

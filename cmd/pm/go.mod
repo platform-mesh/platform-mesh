@@ -5,6 +5,7 @@ go 1.26.3
 replace (
 	go.platform-mesh.io/account-operator => ../../operators/account-operator
 	go.platform-mesh.io/apis => ../../apis
+	go.platform-mesh.io/authorization-controller => ../../operators/authorization-controller
 	go.platform-mesh.io/extension-manager-operator => ../../operators/extension-manager-operator
 	go.platform-mesh.io/extension-manager-operator/virtual-workspace => ../../operators/extension-manager-operator/virtual-workspace
 	go.platform-mesh.io/golang-commons => ../../golang-commons
@@ -74,6 +75,7 @@ require (
 	github.com/spf13/cobra v1.10.2
 	go.platform-mesh.io/account-operator v0.0.0-20261102140907-8ea20ccca2cd
 	go.platform-mesh.io/apis v0.1.0
+	go.platform-mesh.io/authorization-controller v0.0.0-00010101000000-000000000000
 	go.platform-mesh.io/extension-manager-operator v0.0.0-00010101000000-000000000000
 	go.platform-mesh.io/extension-manager-operator/virtual-workspace v0.0.0-00010101000000-000000000000
 	go.platform-mesh.io/golang-commons v0.20.0
@@ -86,6 +88,7 @@ require (
 	go.platform-mesh.io/provider-operator v0.0.0-00010101000000-000000000000
 	golang.org/x/sync v0.25.0
 	google.golang.org/grpc v1.85.0
+	k8s.io/api v0.37.0
 	k8s.io/apimachinery v0.37.0
 	k8s.io/apiserver v0.37.0
 	k8s.io/client-go v0.37.0
@@ -272,7 +275,6 @@ require (
 	gopkg.in/inf.v0 v0.9.1 // indirect
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
-	k8s.io/api v0.37.0 // indirect
 	k8s.io/apiextensions-apiserver v0.37.0 // indirect
 	k8s.io/cloud-provider v0.0.0 // indirect
 	k8s.io/cluster-bootstrap v0.0.0 // indirect

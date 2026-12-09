@@ -19,12 +19,14 @@ package subroutines
 import (
 	"testing"
 
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmopenfgav1alpha1 "go.platform-mesh.io/apis/openfga/v1alpha1"
 	"go.platform-mesh.io/platform-mesh-operator/internal/config"
+	"go.platform-mesh.io/platform-mesh-operator/pkg/subroutines/mocks"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -32,9 +34,13 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/rest"
 	"k8s.io/utils/ptr"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
+	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 )
 
 func TestFreshAuthorizationRollout(t *testing.T) {
@@ -183,6 +189,44 @@ func TestAuthorizationCreatorHandoffPreservesUnrelatedTuples(t *testing.T) {
 	require.Equal(t, []pmopenfgav1alpha1.Tuple{authenticated}, store.Status.ManagedTuples)
 	require.NoError(t, c.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(account), account))
 	require.Equal(t, "true", account.Annotations[pmauthorization.CreatorPublishedAnnotation])
+}
+
+func TestAuthorizationInventoryBackfillsLegacyStoreIDs(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	scheme := rolloutScheme(t)
+	require.NoError(t, kcptenancyv1alpha1.AddToScheme(scheme))
+	location := pmcorev1alpha1.AccountLocation{
+		Name: "org", Type: pmcorev1alpha1.AccountTypeOrg, OriginClusterId: "orgs-cluster", GeneratedClusterId: "org-cluster",
+	}
+	account := &pmcorev1alpha1.Account{
+		ObjectMeta: metav1.ObjectMeta{Name: location.Name},
+		Spec:       pmcorev1alpha1.AccountSpec{Type: location.Type},
+	}
+	workspace := &kcptenancyv1alpha1.Workspace{
+		ObjectMeta: metav1.ObjectMeta{Name: location.Name},
+		Spec:       kcptenancyv1alpha1.WorkspaceSpec{Cluster: location.GeneratedClusterId},
+		Status:     kcptenancyv1alpha1.WorkspaceStatus{Phase: kcpcorev1alpha1.LogicalClusterPhaseReady},
+	}
+	store := &pmopenfgav1alpha1.Store{
+		ObjectMeta: metav1.ObjectMeta{Name: location.Name},
+		Status:     pmopenfgav1alpha1.StoreStatus{StoreID: "existing-store"},
+	}
+	info := &pmcorev1alpha1.AccountInfo{
+		ObjectMeta: metav1.ObjectMeta{Name: "account"},
+		Spec:       pmcorev1alpha1.AccountInfoSpec{Account: location, Organization: location},
+	}
+	orgs := fake.NewClientBuilder().WithScheme(scheme).WithObjects(account, workspace, store).Build()
+	child := fake.NewClientBuilder().WithScheme(scheme).WithObjects(info).Build()
+	helper := mocks.NewKcpHelper(t)
+	helper.EXPECT().NewKcpClient(mock.Anything, location.GeneratedClusterId).Return(child, nil)
+	inventory := &authorizationInventory{orgs: orgs}
+
+	require.NoError(t, inventory.collect(ctx, helper, &rest.Config{}, orgs, true, migrationOrganization{}))
+	require.Len(t, inventory.accounts, 1)
+	require.Equal(t, "existing-store", inventory.accounts[0].storeID)
+	require.NoError(t, child.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(info), info))
+	require.Equal(t, "existing-store", info.Spec.FGA.Store.Id)
 }
 
 func rolloutScheme(t *testing.T) *runtime.Scheme {

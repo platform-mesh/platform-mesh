@@ -144,6 +144,10 @@ func (o *Options) selected() ([]components.Component, error) {
 		}
 		out = append(out, o.all[i])
 	}
+	if slices.ContainsFunc(out, func(c components.Component) bool { return c.Name == components.IAMServiceName }) &&
+		!slices.ContainsFunc(out, func(c components.Component) bool { return c.Name == components.AuthorizationControllerName }) {
+		out = append(out, components.AuthorizationController())
+	}
 	return out, nil
 }
 
@@ -193,7 +197,7 @@ func Run(ctx context.Context, o *Options) error {
 	}
 
 	var fga *openfga.Server
-	if has(components.OpenFGAOperatorName) || has(components.AuthzWebhookName) || has(components.IAMServiceName) {
+	if has(components.OpenFGAOperatorName) || has(components.AuthzWebhookName) {
 		fga, err = openfga.Start(ctx, openfga.Options{Port: o.OpenFGAPort, Dir: filepath.Join(dataDir, "openfga")})
 		if err != nil {
 			return fmt.Errorf("openfga: %w", err)

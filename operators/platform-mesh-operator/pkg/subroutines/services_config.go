@@ -100,31 +100,14 @@ func configureAuthorizationRollout(instance *pmcorev1alpha1.PlatformMesh, servic
 		}
 	}
 
-	for _, service := range []struct {
-		name pmcorev1alpha1.ServiceName
-		path []string
-	}{
-		{name: pmcorev1alpha1.AccountOperator, path: []string{"values", "subroutines", "creatorBinding", "enabled"}},
-		{name: pmcorev1alpha1.IAMService, path: []string{"values", "roleBindings", "enabled"}},
-	} {
-		config, ok := services[string(service.name)].(map[string]any)
-		if ok && config != nil {
-			if err := unstructured.SetNestedField(config, enabled, service.path...); err != nil {
+	if status := instance.Status.Authorization; status != nil {
+		paused := status.Existing && status.Phase != pmcorev1alpha1.AuthorizationActive
+		if iam, ok := services[string(pmcorev1alpha1.IAMService)].(map[string]any); ok && iam != nil {
+			if err := unstructured.SetNestedField(iam, status.Phase != pmcorev1alpha1.AuthorizationActive, "values", "authorizationMigration", "pauseWriters"); err != nil {
 				return err
 			}
 		}
-	}
-	if service, ok := services[string(pmcorev1alpha1.PMOpenFGAOperator)].(map[string]any); ok && service != nil {
-		if err := unstructured.SetNestedField(service, enabled, "values", "authorizationMigration", "creatorBindings"); err != nil {
-			return err
-		}
-	}
-
-	if status := instance.Status.Authorization; status != nil {
-		paused := status.Phase == pmcorev1alpha1.AuthorizationQuiescing ||
-			status.Phase == pmcorev1alpha1.AuthorizationImporting ||
-			status.Phase == pmcorev1alpha1.AuthorizationActivating
-		for _, name := range []pmcorev1alpha1.ServiceName{pmcorev1alpha1.IAMService, pmcorev1alpha1.AccountOperator, pmcorev1alpha1.PMOpenFGAOperator} {
+		for _, name := range []pmcorev1alpha1.ServiceName{pmcorev1alpha1.AccountOperator, pmcorev1alpha1.PMOpenFGAOperator} {
 			config, ok := services[string(name)].(map[string]any)
 			if ok && config != nil {
 				if err := unstructured.SetNestedField(config, paused, "values", "authorizationMigration", "pauseWriters"); err != nil {
