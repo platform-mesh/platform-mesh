@@ -19,7 +19,6 @@ package roleassignments
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"slices"
 	"strings"
@@ -64,7 +63,7 @@ func NewWithInviteClients(clients, inviteClients workspace.ClientFactory, idm in
 // AssignmentName returns the deterministic name of the assignment for a user and role,
 // so that repeated assignments are idempotent.
 func AssignmentName(role, user string) string {
-	return fmt.Sprintf("%s-%x", role, sha256.Sum256([]byte(user)))[:len(role)+1+16]
+	return pmauthorization.GrantBindingName(role, user)
 }
 
 func supported(rctx graph.ResourceContext) error {
