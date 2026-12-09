@@ -118,7 +118,7 @@ func kcpConfigs(roles []app.Role) (*rest.Config, map[app.Role]*rest.Config, erro
 		app.RoleTerminator:  operatorCfg.KCP.TerminatorKubeconfig,
 	}
 	own := map[app.Role]*rest.Config{}
-	var shared, any *rest.Config
+	var shared, last *rest.Config
 	for _, role := range roles {
 		path := paths[role]
 		if path == "" {
@@ -136,11 +136,11 @@ func kcpConfigs(roles []app.Role) (*rest.Config, map[app.Role]*rest.Config, erro
 			return nil, nil, fmt.Errorf("kcp kubeconfig of the %s role: %w", role, err)
 		}
 		own[role] = cfg
-		any = cfg
+		last = cfg
 	}
 	if shared == nil {
 		// No role reads it: every role has its own.
-		shared = any
+		shared = last
 	}
 	return shared, own, nil
 }
