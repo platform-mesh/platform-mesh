@@ -69,6 +69,7 @@ vars:
     - extension-manager-virtual-workspace
     - kro-composition-operator
     - platform-mesh-operator
+    - pm-authentication-operator
     - pm-keycloak-operator
     - pm-openfga-operator
     - provider-operator
