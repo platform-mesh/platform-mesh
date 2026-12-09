@@ -215,6 +215,47 @@ func TestAuthorized_HappyPath(t *testing.T) {
 	assert.Equal(t, "account", reviewer.gotAttrs.Name)
 }
 
+func TestNamespaceBindingPermissionsUseTheTargetNamespace(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		bindings  bool
+		namespace string
+		reviews   int
+		allowed   bool
+	}{
+		{name: "namespace owner", bindings: true, namespace: "owned", reviews: 2, allowed: true},
+		{name: "sibling namespace", bindings: true, namespace: "other", reviews: 2},
+		{name: "legacy source", namespace: "owned", reviews: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rm := meta.NewDefaultRESTMapper([]schema.GroupVersion{{Version: "v1"}})
+			rm.Add(schema.GroupVersionKind{Version: "v1", Kind: "Namespace"}, meta.RESTScopeRoot)
+			wsClient := fake.NewClientBuilder().WithRESTMapper(rm).Build()
+			ctx := &graph.ResourceContext{Kind: "Namespace", Resource: &graph.Resource{Name: tc.namespace}}
+			var reviews []*authorizationv1.ResourceAttributes
+			directive := (&AuthorizedDirective{ssar: func(_ context.Context, workspacePath, header string, attrs *authorizationv1.ResourceAttributes) (bool, error) {
+				require.Equal(t, "root:orgs:test", workspacePath)
+				require.Equal(t, testAuthHeader, header)
+				reviews = append(reviews, attrs)
+				return attrs.Resource == "rolebindings" && attrs.Namespace == "owned", nil
+			}}).WithRoleBindings(tc.bindings)
+			allowed, err := directive.testIfAllowed(t.Context(), ctx, "manage_iam_roles", "root:orgs:test", testAuthHeader, wsClient)
+			require.NoError(t, err)
+			require.Equal(t, tc.allowed, allowed)
+			require.Len(t, reviews, tc.reviews)
+			require.Equal(t, "namespaces", reviews[0].Resource)
+			require.Equal(t, tc.namespace, reviews[0].Name)
+			if tc.reviews > 1 {
+				require.Equal(t, &authorizationv1.ResourceAttributes{
+					Verb: "manage_iam_roles", Group: "rbac.authorization.k8s.io", Version: "v1",
+					Resource: "rolebindings", Namespace: tc.namespace,
+				}, reviews[1])
+			}
+		})
+	}
+}
+
 func TestAuthorized_ErrorCases(t *testing.T) {
 	tests := []struct {
 		name          string

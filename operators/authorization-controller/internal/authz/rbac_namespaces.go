@@ -19,6 +19,7 @@ package authz
 import (
 	"context"
 	"slices"
+	"strings"
 
 	pmauthorization "go.platform-mesh.io/apis/authorization"
 
@@ -56,6 +57,10 @@ func (b *rbac) syncNamespaceRoles(ctx context.Context, rules map[string][]rbacv1
 		}
 	}
 
+	return b.syncNamespaceWorkspaceAccess(ctx, bindings, false)
+}
+
+func (b *rbac) syncNamespaceWorkspaceAccess(ctx context.Context, bindings []rbacv1.RoleBinding, onlyUsers bool) error {
 	var subjects []rbacv1.Subject
 	for i := range bindings {
 		binding := &bindings[i]
@@ -63,8 +68,15 @@ func (b *rbac) syncNamespaceRoles(ctx context.Context, rules map[string][]rbacv1
 			continue
 		}
 		for _, subject := range binding.Subjects {
-			if subject.Kind == rbacv1.UserKind || subject.Kind == rbacv1.GroupKind {
-				subjects = append(subjects, subject)
+			switch subject.Kind {
+			case rbacv1.UserKind:
+				if !onlyUsers || (subject.Name != "" && subject.Name != "*" && !strings.Contains(subject.Name, "#")) {
+					subjects = append(subjects, subject)
+				}
+			case rbacv1.GroupKind:
+				if !onlyUsers {
+					subjects = append(subjects, subject)
+				}
 			}
 		}
 	}

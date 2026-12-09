@@ -37,6 +37,7 @@ import (
 	"go.platform-mesh.io/iam-service/pkg/workspace"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	k8smeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -53,10 +54,11 @@ import (
 type selfSubjectAccessReviewer func(ctx context.Context, workspacePath, authHeader string, attrs *authorizationv1.ResourceAttributes) (bool, error)
 
 type AuthorizedDirective struct {
-	air      accountinfo.Retriever
-	wcClient workspace.ClientFactory
-	ssar     selfSubjectAccessReviewer
-	log      *logger.Logger
+	air                 accountinfo.Retriever
+	wcClient            workspace.ClientFactory
+	ssar                selfSubjectAccessReviewer
+	log                 *logger.Logger
+	roleBindingsEnabled bool
 }
 
 // NewAuthorizedDirective creates the directive that authorizes GraphQL fields by
@@ -71,6 +73,12 @@ func NewAuthorizedDirective(air accountinfo.Retriever, cf workspace.ClientFactor
 	}
 	d.ssar = newRESTSelfSubjectAccessReviewer(restCfg, log)
 	return d
+}
+
+// WithRoleBindings checks Namespace IAM permissions within the target namespace.
+func (a *AuthorizedDirective) WithRoleBindings(enabled bool) *AuthorizedDirective {
+	a.roleBindingsEnabled = enabled
+	return a
 }
 
 // NewAuthorizedDirectiveWithReviewer creates a directive with a custom SSAR
@@ -187,6 +195,19 @@ func (a AuthorizedDirective) testIfAllowed(ctx context.Context, rctx *graph.Reso
 	if err != nil {
 		metrics.AuthorizationChecks.WithLabelValues("error").Inc()
 		return false, errors.Wrap(err, "failed to perform self subject access review")
+	}
+
+	if !allowed && a.roleBindingsEnabled && rctx.Group == "" && rctx.Kind == "Namespace" &&
+		rctx.Resource != nil && rctx.Resource.Name != "" && rctx.Resource.Namespace == nil {
+		// Native RBAC can grant these custom verbs on the namespaced
+		// RoleBinding resource. The existing Namespace review covers OpenFGA.
+		allowed, err = a.ssar(ctx, workspacePath, authHeader, &authorizationv1.ResourceAttributes{
+			Verb: permission, Group: rbacv1.GroupName, Version: "v1", Resource: "rolebindings", Namespace: rctx.Resource.Name,
+		})
+		if err != nil {
+			metrics.AuthorizationChecks.WithLabelValues("error").Inc()
+			return false, errors.Wrap(err, "failed to review namespace role binding permissions")
+		}
 	}
 
 	if allowed {
