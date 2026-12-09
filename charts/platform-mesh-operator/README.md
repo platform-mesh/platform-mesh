@@ -6,7 +6,7 @@ A Helm chart to automate bootstrapping of new environment
 ## Service configuration
 
 Quickstart and Tilt apply the bundled [kind overlay](files/kind-values.yaml) automatically.
-For a manual kind installation, pass `--values charts/platform-mesh-operator/files/kind-values.yaml` before your own values file.
+For a manual kind installation or upgrade, pass `--values charts/platform-mesh-operator/files/kind-values.yaml` before your own values file.
 
 Set `services.<service-name>.enabled` to `true` to enable a service or `false` to disable it.
 Put its chart settings under `services.<service-name>.values` in your values file, for example `my-values.yaml`:
@@ -23,9 +23,11 @@ Apply the file with:
 
 ```shell
 helm upgrade platform-mesh-operator ./charts/platform-mesh-operator \
-  --namespace platform-mesh-system --reuse-values \
+  --namespace platform-mesh-system --reset-then-reuse-values \
   --values my-values.yaml
 ```
+
+This preserves existing overrides while applying the new chart defaults.
 
 ## Profile lifecycle
 
