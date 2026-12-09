@@ -1,3 +1,4 @@
+{{- if ne (get .Values.roles "validation") "disabled" }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -7,8 +8,10 @@ metadata:
     app: {{ include "common.entity.name" . }}
 spec:
   selector:
-    module: server
+    # The pods that run the validation role, in the shared Deployment or in their own.
+    role.platform-mesh.io/validation: {{ include "common.entity.name" . }}
   ports:
     - protocol: TCP
       port: {{ .Values.validationServer.port }}
       targetPort: {{ .Values.validationServer.port }}
+{{- end }}

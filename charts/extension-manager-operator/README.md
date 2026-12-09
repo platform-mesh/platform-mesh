@@ -27,6 +27,9 @@ A Helm chart for extension-manager-operator which manages resources like Content
 | kcp.apiExportEndpointSliceName | string | `"ui.platform-mesh.io"` |  |
 | kcp.kubeconfig.secret | string | `"extension-manager-operator-kubeconfig"` |  |
 | pathPrefix | string | `"/validate"` | Path prefix for routing rules in Gateway API and Istio VirtualService |
+| roles | object | `{"controller":"shared","validation":"shared"}` | Where each role of the operator runs: `shared` in the shared Deployment together with every other shared role, `standalone` in a Deployment of its own, `disabled` not at all |
+| roles.controller | string | `"shared"` | Reconciles ContentConfigurations |
+| roles.validation | string | `"shared"` | Serves the configuration validation endpoint |
 | tracing.collector.endpoint | string | `"observability-opentelemetry-collector.observability.svc.cluster.local:4317"` | OpenTelemetry collector endpoint |
 | tracing.enabled | bool | `false` | Toggle to enable/disable OpenTelemetry tracing |
 | validationServer.host | string | `"*"` | host for the validation VirtualService |

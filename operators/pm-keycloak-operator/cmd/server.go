@@ -26,6 +26,7 @@ import (
 	"go.platform-mesh.io/golang-commons/sentry"
 	"go.platform-mesh.io/pm-keycloak-operator/pkg/app"
 
+	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
@@ -49,7 +50,9 @@ The operator is made of roles, each a manager of its own:
 
 By default all of them run in this process, on one kcp kubeconfig: it points
 at the workspace of the APIExports, and its credentials must also reach the
-workspace of the WorkspaceType (--workspace-path). To run a role in a
+workspace of the WorkspaceType (--workspace-path). When they do not, give the
+initializer and the terminator kubeconfigs of their own with
+--initializer-kcp-kubeconfig and --terminator-kcp-kubeconfig. To run a role in a
 Deployment of its own, name it in --roles there and leave it out everywhere
 else.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -76,7 +79,7 @@ func runRoles(roles ...app.Role) error {
 	ctx, _, shutdown := platformeshcontext.StartContext(log, defaultCfg, defaultCfg.ShutdownTimeout)
 	defer shutdown()
 
-	restCfg, err := getKubeconfigFromPath(operatorCfg.KCP.Kubeconfig)
+	restCfg, roleKCPConfigs, err := kcpConfigs(roles)
 	if err != nil {
 		log.Error().Err(err).Msg("unable to get kcp kubeconfig")
 		return err
@@ -95,11 +98,49 @@ func runRoles(roles ...app.Role) error {
 	}
 
 	if err := app.Run(ctx, restCfg, &operatorCfg, app.Deps{
-		Log:          log,
-		CommonConfig: defaultCfg,
+		Log:            log,
+		CommonConfig:   defaultCfg,
+		RoleKCPConfigs: roleKCPConfigs,
 	}, roles...); err != nil {
 		log.Error().Err(err).Msg("problem running manager")
 		return err
 	}
 	return nil
+}
+
+// kcpConfigs returns the kcp rest configs of roles: the one of
+// --kcp-kubeconfig, and the ones of the roles that have a kubeconfig of their
+// own. --kcp-kubeconfig is only read when a role needs it, so a process that
+// runs none of them does not have to mount it.
+func kcpConfigs(roles []app.Role) (*rest.Config, map[app.Role]*rest.Config, error) {
+	paths := map[app.Role]string{
+		app.RoleInitializer: operatorCfg.KCP.InitializerKubeconfig,
+		app.RoleTerminator:  operatorCfg.KCP.TerminatorKubeconfig,
+	}
+	own := map[app.Role]*rest.Config{}
+	var shared, any *rest.Config
+	for _, role := range roles {
+		path := paths[role]
+		if path == "" {
+			if shared == nil {
+				cfg, err := getKubeconfigFromPath(operatorCfg.KCP.Kubeconfig)
+				if err != nil {
+					return nil, nil, err
+				}
+				shared = cfg
+			}
+			continue
+		}
+		cfg, err := getKubeconfigFromPath(path)
+		if err != nil {
+			return nil, nil, fmt.Errorf("kcp kubeconfig of the %s role: %w", role, err)
+		}
+		own[role] = cfg
+		any = cfg
+	}
+	if shared == nil {
+		// No role reads it: every role has its own.
+		shared = any
+	}
+	return shared, own, nil
 }

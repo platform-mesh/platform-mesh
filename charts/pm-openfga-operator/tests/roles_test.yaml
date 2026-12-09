@@ -1,0 +1,215 @@
+suite: roles
+chart:
+  version: 1.0.0
+  appVersion: 1.0.0
+release:
+  name: pm-openfga-operator
+  namespace: platform-mesh-system
+tests:
+  - it: runs every role in the shared Deployment by default
+    template: deployment-server.yaml
+    asserts:
+      - equal:
+          path: metadata.name
+          value: pm-openfga-operator
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --roles=controller
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --roles=system
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --roles=generator
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --roles=initializer
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --roles=terminator
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: external-api-server
+            secret:
+              secretName: pm-openfga-operator-kubeconfig
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: initializer-kubeconfig
+            secret:
+              secretName: openfga-initializer-kubeconfig
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: terminator-kubeconfig
+            secret:
+              secretName: openfga-terminator-kubeconfig
+  - it: renders no Deployment per role by default
+    templates:
+      - deployment-controller.yaml
+      - deployment-system.yaml
+      - deployment-generator.yaml
+      - deployment-initializer.yaml
+      - deployment-terminator.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: runs a standalone role in a Deployment of its own
+    set:
+      roles.initializer: standalone
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --roles=controller
+        template: deployment-server.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --roles=system
+        template: deployment-server.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --roles=generator
+        template: deployment-server.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --roles=terminator
+        template: deployment-server.yaml
+      - equal:
+          path: metadata.name
+          value: pm-openfga-operator-initializer
+        template: deployment-initializer.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --roles=initializer
+        template: deployment-initializer.yaml
+      - equal:
+          path: spec.selector.matchLabels.service
+          value: pm-openfga-operator-initializer
+        template: deployment-initializer.yaml
+  - it: mounts only the kubeconfigs of the roles a pod runs
+    set:
+      roles.initializer: standalone
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: external-api-server
+            secret:
+              secretName: openfga-initializer-kubeconfig
+        template: deployment-initializer.yaml
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: initializer-kubeconfig
+            secret:
+              secretName: openfga-initializer-kubeconfig
+        template: deployment-server.yaml
+  - it: shares the kubeconfig with a role that has no secret of its own
+    template: deployment-initializer.yaml
+    set:
+      roles.initializer: standalone
+      initializer.kubeconfigSecret: ""
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: external-api-server
+            secret:
+              secretName: pm-openfga-operator-kubeconfig
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --kcp-kubeconfig=/api-kubeconfig/kubeconfig
+  - it: gives the system role a kubeconfig of its own
+    template: deployment-server.yaml
+    set:
+      system.kubeconfigSecret: system-kubeconfig
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --system-kcp-kubeconfig=/system-kubeconfig/kubeconfig
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: system-kubeconfig
+            secret:
+              secretName: system-kubeconfig
+  - it: passes the settings of a role to the pod that runs it
+    set:
+      roles.terminator: standalone
+      initializer.subroutines.workspaceEnabled: false
+      openfga.storeIDCacheTTL: 5m
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --initializer-workspace-enabled=false
+        template: deployment-server.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --fga-store-id-cache-ttl=5m
+        template: deployment-server.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --fga-store-id-cache-ttl=5m
+        template: deployment-terminator.yaml
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --initializer-workspace-enabled=false
+        template: deployment-terminator.yaml
+  - it: passes the extra arguments of a role to the pod that runs it
+    set:
+      roles.initializer: standalone
+      initializer.extraArgs: [--from-initializer]
+      operator.extraArgs: [--from-operator]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --from-initializer
+        template: deployment-initializer.yaml
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --from-operator
+        template: deployment-initializer.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --from-operator
+        template: deployment-server.yaml
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --from-initializer
+        template: deployment-server.yaml
+  - it: does not run a disabled role
+    set:
+      roles.generator: disabled
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --roles=controller
+        template: deployment-server.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --roles=system
+        template: deployment-server.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --roles=initializer
+        template: deployment-server.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --roles=terminator
+        template: deployment-server.yaml
+      - hasDocuments:
+          count: 0
+        template: deployment-generator.yaml
+  - it: renders no shared Deployment without a shared role
+    template: deployment-server.yaml
+    set:
+      roles:
+        controller: standalone
+        system: standalone
+        generator: standalone
+        initializer: standalone
+        terminator: disabled
+    asserts:
+      - hasDocuments:
+          count: 0

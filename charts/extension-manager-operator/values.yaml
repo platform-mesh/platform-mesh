@@ -15,6 +15,13 @@ image:
 ##
 commonAnnotations: {}
 
+# -- Where each role of the operator runs: `shared` in the shared Deployment together with every other shared role, `standalone` in a Deployment of its own, `disabled` not at all
+roles:
+  # -- Reconciles ContentConfigurations
+  controller: shared
+  # -- Serves the configuration validation endpoint
+  validation: shared
+
 validationServer:
   # -- port for the validation server
   port: 8088

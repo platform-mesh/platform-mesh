@@ -31,14 +31,27 @@ log:
 # -- Feature gates rendered into --feature-gates. Known gates: LegacyAPIs (default true; also serves the deprecated core.platform-mesh.io Stores, AuthorizationModels and APIExportPolicies).
 featureGates: {}
 
-# -- The kubeconfig secret for operator and generator
+# -- Where each role of the operator runs: `shared` in the shared Deployment together with every other shared role, `standalone` in a Deployment of its own, `disabled` not at all
+roles:
+  # -- Writes Stores, AuthorizationModels and account tuples to OpenFGA
+  controller: shared
+  # -- Writes the bind tuples of APIExportPolicies to OpenFGA
+  system: shared
+  # -- Generates AuthorizationModels from the APIBindings of an organization
+  generator: shared
+  # -- Initializes organization and account workspaces
+  initializer: shared
+  # -- Cleans up after organization and account workspaces in deletion
+  terminator: shared
+
+# -- The kubeconfig secret of the roles that have none of their own
 kubeconfigSecret: "pm-openfga-operator-kubeconfig"
 
 # -- Name of the secret containing the CA certificate for outbound TLS trust (key: tls.crt or ca.crt)
 caSecret: "domain-certificate"
 
 initializer:
-  # -- The kubeconfig secret for the initializer
+  # -- The kubeconfig secret for the initializer role, mounted into whichever Deployment runs it. Empty uses kubeconfigSecret, whose credentials must then reach the workspace of the WorkspaceType
   kubeconfigSecret: "openfga-initializer-kubeconfig"
   extraArgs: []
   subroutines:
@@ -46,7 +59,7 @@ initializer:
     workspaceEnabled: true
 
 terminator:
-  # -- The kubeconfig secret for the terminator
+  # -- The kubeconfig secret for the terminator role, mounted into whichever Deployment runs it. Empty uses kubeconfigSecret, whose credentials must then reach the workspace of the WorkspaceType
   kubeconfigSecret: "openfga-terminator-kubeconfig"
   extraArgs: []
 
@@ -54,7 +67,7 @@ generator:
   # -- Extra arguments passed to the generator binary
   extraArgs: []
 system:
-  # -- The kubeconfig secret for the system component
+  # -- The kubeconfig secret for the system role, mounted into whichever Deployment runs it. Empty uses kubeconfigSecret
   kubeconfigSecret: ""
   # -- Extra arguments passed to the system binary
   extraArgs: []

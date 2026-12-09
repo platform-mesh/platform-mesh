@@ -10,7 +10,7 @@ matches the Snapshot:
         - from:
             - podSelector:
                 matchLabels:
-                  app: platform-mesh-kubernetes-graphql-gateway
+                  role.platform-mesh.io/gateway: platform-mesh-kubernetes-graphql-gateway
           ports:
             - port: 50051
               protocol: TCP
@@ -21,8 +21,14 @@ matches the Snapshot:
               protocol: TCP
             - port: 8090
               protocol: TCP
+            - port: 8080
+              protocol: TCP
+            - port: 8081
+              protocol: TCP
+            - port: 8080
+              protocol: TCP
       podSelector:
         matchLabels:
-          app: platform-mesh-kubernetes-graphql-gateway-listener
+          role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
       policyTypes:
         - Ingress

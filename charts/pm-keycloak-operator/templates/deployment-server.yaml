@@ -1,0 +1,253 @@
+{{- /* The shared Deployment: every role with the mode "shared" in .Values.roles runs here. */ -}}
+{{- if or (eq .Values.roles.controller "shared") (eq .Values.roles.initializer "shared") (eq .Values.roles.terminator "shared") }}
+{{- /* The controller role brings the init containers and the webhook. */ -}}
+{{- $controller := eq .Values.roles.controller "shared" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "common.entity.name" . }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  revisionHistoryLimit: {{ .Values.deployment.revisionHistoryLimit }}
+  selector:
+    matchLabels:
+      {{- include "common.labelMatcher" . | indent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "common.labelMatcher" . | indent 8 }}
+        control-plane: controller-manager
+        {{- if $controller }}
+        # The webhook Service selects the pods of the controller role by this label.
+        role.platform-mesh.io/controller: {{ include "common.entity.name" . }}
+        {{- end }}
+    spec:
+      {{- include "common.imagePullSecret" . | indent 6 }}
+      {{- include "common.pod.securityContext" . | indent 6 }}
+      terminationGracePeriodSeconds: {{ include "common.terminationGracePeriodSeconds" .}}
+      {{ include "common.hostAliases" $ | nindent 6 }}
+      {{- $kcpInit := and $controller .Values.init.enabled .Values.kubeconfigSecret }}
+      {{- $bootstrap := and $controller .Values.initContainer.enabled }}
+      {{- if or $bootstrap $kcpInit }}
+      initContainers:
+      {{- end }}
+      {{- if $kcpInit }}
+      {{- $initMounts := list (dict "name" "external-api-server" "mountPath" "/api-kubeconfig") }}
+      {{- $initArgs := list (printf "--webhooks-enabled=%t" .Values.webhooks.enabled) }}
+      {{- if .Values.webhooks.enabled }}
+      {{- $initMounts = append $initMounts (dict "name" "webhook-certs" "mountPath" "/webhook-certs") }}
+      {{- $initArgs = append $initArgs "--webhooks-cert-dir=/webhook-certs" }}
+      {{- end }}
+      {{- include "common.initContainer" (dict "context" . "kubeconfig" "/api-kubeconfig/kubeconfig" "args" $initArgs "mounts" $initMounts) | nindent 6 }}
+      {{- end }}
+      {{- if $bootstrap }}
+      - name: bootstrap-keycloak-clients
+        image: {{ include "common.image" . }}
+        imagePullPolicy: IfNotPresent
+        {{- include "common.container.securityContext" . | indent 8 }}
+        args:
+          - init-container
+        resources:
+          {{- toYaml .Values.initContainer.resources | nindent 10 }}
+        volumeMounts:
+          - name: init-container-config
+            mountPath: /config
+            readOnly: true
+          - name: keycloak-password
+            mountPath: /secrets
+            readOnly: true
+          {{- if .Values.caSecret }}
+          - name: domain-ca
+            mountPath: /etc/ssl/certs/domain-ca.crt
+            subPath: tls.crt
+            readOnly: true
+          {{- end }}
+      {{- end }}
+      containers:
+      - {{- include "common.podBasics" . | indent 8 }}
+        {{- include "common.container.securityContext" . | indent 8 }}
+        {{- include "common.operatorHealthAndReadiness" . | indent 8}}
+        ports:
+        {{- include "common.PortsMetricsHealth" . | nindent 10 }}
+        {{- if and $controller .Values.webhooks.enabled }}
+          - name: webhook
+            containerPort: {{ .Values.webhooks.port }}
+            protocol: TCP
+        {{- end }}
+        args:
+          - server
+          {{- if eq .Values.roles.controller "shared" }}
+          - --roles=controller
+          {{- end }}
+          {{- if eq .Values.roles.initializer "shared" }}
+          - --roles=initializer
+          {{- end }}
+          {{- if eq .Values.roles.terminator "shared" }}
+          - --roles=terminator
+          {{- end }}
+          {{- include "pm-keycloak-operator.featureGates" . | indent 10 }}
+          {{- include "pm-keycloak-operator.keycloakArgs" . | indent 10 }}
+          {{- with .Values.jwt.userIdClaim }}
+          - --user-claim={{ . }}
+          {{- end }}
+          {{- if .Values.kubeconfigSecret }}
+          - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
+          {{- end }}
+          {{- if eq .Values.roles.initializer "shared" }}
+          {{- if .Values.initializer.kubeconfigSecret }}
+          - --initializer-kcp-kubeconfig=/initializer-kubeconfig/kubeconfig
+          {{- end }}
+          {{- if not .Values.initializer.subroutines.idpEnabled }}
+          - --initializer-idp-enabled=false
+          {{- end }}
+          {{- if not .Values.initializer.subroutines.inviteEnabled }}
+          - --initializer-invite-enabled=false
+          {{- end }}
+          {{- if not .Values.initializer.subroutines.workspaceAuthEnabled }}
+          - --initializer-workspace-auth-enabled=false
+          {{- end }}
+          {{- with .Values.initializer.extraArgs }}
+          {{ toYaml . | nindent 10}}
+          {{- end }}
+          {{- end }}
+          {{- if eq .Values.roles.terminator "shared" }}
+          {{- if .Values.terminator.kubeconfigSecret }}
+          - --terminator-kcp-kubeconfig=/terminator-kubeconfig/kubeconfig
+          {{- end }}
+          {{- with .Values.terminator.extraArgs }}
+          {{ toYaml . | nindent 10}}
+          {{- end }}
+          {{- end }}
+          {{- if .Values.domainCALookup }}
+          - --domain-ca-lookup
+          {{- end }}
+          {{- with .Values.idp.additionalRedirectUrls }}
+          - --idp-additional-redirect-urls={{ join "," . }}
+          {{- end }}
+          {{- with .Values.idp.smtp.server }}
+          - --idp-smtp-server={{ . }}
+          {{- end }}
+          {{- with .Values.idp.smtp.port }}
+          - --idp-smtp-port={{ . }}
+          {{- end }}
+          {{- with .Values.idp.smtp.fromAddress }}
+          - --idp-from-address={{ . }}
+          {{- end }}
+          {{- if .Values.idp.registrationAllowed }}
+          - --idp-registration-allowed
+          {{- end }}
+          {{- if .Values.idp.allowUnverifiedEmails }}
+          - --development-allow-unverified-emails
+          {{- end }}
+          {{- if .Values.idp.setDefaultPassword }}
+          - --set-default-password
+          {{- end }}
+          {{- if and .Values.idp.setDefaultPassword .Values.idp.defaultPasswordPermanent }}
+          - --default-password-permanent
+          {{- end }}
+          {{- if $controller }}
+          {{- with .Values.operator.extraArgs }}
+          {{ toYaml . | nindent 10}}
+          {{- end }}
+          {{- end }}
+          {{- if and $controller .Values.webhooks.enabled }}
+          - --webhooks-enabled=true
+          - --webhooks-port={{ .Values.webhooks.port }}
+          - --webhooks-cert-dir={{ .Values.webhooks.certDir }}
+          {{- end }}
+          {{- include "common.commonOperatorArgs" . | indent 8 }}
+        env:
+        {{- include "common.basicEnvironment" . | nindent 10 }}
+          - name: KEYCLOAK_CLIENT_SECRET
+            valueFrom:
+              secretKeyRef:
+                name: {{ .Values.keycloak.client.secret.name }}
+                key: {{ .Values.keycloak.client.secret.key }}
+          {{- with .Values.idp.smtp.existingSecret }}
+          {{- if .name }}
+          - name: IDP_SMTP_USER
+            valueFrom:
+              secretKeyRef:
+                name: {{ .name }}
+                key: {{ .userKey }}
+          - name: IDP_SMTP_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: {{ .name }}
+                key: {{ .passwordKey }}
+          {{- end }}
+          {{- end }}
+        volumeMounts:
+          {{- if .Values.kubeconfigSecret }}
+          - name: external-api-server
+            mountPath: /api-kubeconfig
+          {{- end }}
+          {{- if and (eq .Values.roles.initializer "shared") .Values.initializer.kubeconfigSecret }}
+          - name: initializer-kubeconfig
+            mountPath: /initializer-kubeconfig
+          {{- end }}
+          {{- if and (eq .Values.roles.terminator "shared") .Values.terminator.kubeconfigSecret }}
+          - name: terminator-kubeconfig
+            mountPath: /terminator-kubeconfig
+          {{- end }}
+          {{- if .Values.keycloakSecret }}
+          - name: keycloak-credentials
+            mountPath: /keycloak-credentials
+            readOnly: true
+          {{- end }}
+          {{- if .Values.caSecret }}
+          - name: domain-ca
+            mountPath: /etc/ssl/certs/domain-ca.crt
+            subPath: tls.crt
+            readOnly: true
+          {{- end }}
+          {{- if and $controller .Values.webhooks.enabled }}
+          - name: webhook-certs
+            mountPath: {{ .Values.webhooks.certDir }}
+            readOnly: true
+          {{- end }}
+          {{- include "common.extraVolumeMounts" . | nindent 10 }}
+      volumes:
+        {{- if $bootstrap }}
+        - name: init-container-config
+          configMap:
+            name: {{ include "common.entity.name" . }}-init-container-config
+        - name: keycloak-password
+          secret:
+            secretName: {{ .Values.keycloakSecret }}
+            items:
+              - key: password
+                path: keycloak-password
+        {{- end }}
+        {{- if .Values.kubeconfigSecret }}
+        - name: external-api-server
+          secret:
+            secretName: {{ .Values.kubeconfigSecret }}
+        {{- end }}
+        {{- if and (eq .Values.roles.initializer "shared") .Values.initializer.kubeconfigSecret }}
+        - name: initializer-kubeconfig
+          secret:
+            secretName: {{ .Values.initializer.kubeconfigSecret }}
+        {{- end }}
+        {{- if and (eq .Values.roles.terminator "shared") .Values.terminator.kubeconfigSecret }}
+        - name: terminator-kubeconfig
+          secret:
+            secretName: {{ .Values.terminator.kubeconfigSecret }}
+        {{- end }}
+        {{- if .Values.keycloakSecret }}
+        - name: keycloak-credentials
+          secret:
+            secretName: {{ .Values.keycloakSecret }}
+        {{- end }}
+        {{- if .Values.caSecret }}
+        - name: domain-ca
+          secret:
+            secretName: {{ .Values.caSecret }}
+        {{- end }}
+        {{- if and $controller .Values.webhooks.enabled }}
+        - name: webhook-certs
+          secret:
+            secretName: {{ include "common.entity.name" . }}-webhook-server-cert
+        {{- end }}
+        {{- include "common.extraVolumes" . | nindent 8 }}
+{{- end }}

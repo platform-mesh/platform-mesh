@@ -76,6 +76,10 @@ type Deps struct {
 	// addresses, leader election, concurrency, debug label).
 	// NewDefaultConfig is used when nil.
 	CommonConfig *platformeshconfig.CommonServiceConfig
+	// RoleKCPConfigs are the kcp rest configs of the roles that reach kcp
+	// with credentials of their own. Only Run reads it: a role that is not in
+	// it runs on the kcp rest config Run is given.
+	RoleKCPConfigs map[Role]*rest.Config
 	// CoreProvider is the provider behind the core.platform-mesh.io APIExport.
 	// Its lister finds the APIBindings affected by a ProviderPermissions change.
 	// Only SetupModelGeneratorControllers reads it; the Run functions build

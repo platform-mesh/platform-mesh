@@ -108,7 +108,6 @@ tasks:
       DEPLOYMENT_NAMESPACE: '{{.DEPLOYMENT_NAMESPACE | default "platform-mesh-system"}}'
     cmds:
       - kubectl rollout restart deployment/extension-manager-operator-operator -n {{.DEPLOYMENT_NAMESPACE}}
-      - kubectl rollout restart deployment/extension-manager-operator-server -n {{.DEPLOYMENT_NAMESPACE}}
       - echo "All deployments restarted"
 
   ## Testing

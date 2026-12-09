@@ -1,3 +1,7 @@
+{{- /* The terminator role in a Deployment of its own. */ -}}
+{{- if eq .Values.roles.terminator "standalone" }}
+{{- /* Without a kubeconfig secret of its own the role uses the shared one. */ -}}
+{{- $kubeconfigSecret := .Values.terminator.kubeconfigSecret | default .Values.kubeconfigSecret }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -24,10 +28,17 @@ spec:
         ports:
         {{- include "common.PortsMetricsHealth" . | nindent 10 }}
         args:
-          - terminator
-          {{- include "pm-keycloak-operator.featureGates" . | indent 10 }}
-          {{- include "pm-keycloak-operator.keycloakArgs" . | indent 10 }}
-          {{- if .Values.terminator.kubeconfigSecret }}
+          - server
+          - --roles=terminator
+          {{- if .Values.coreModule }}
+          - --core-module-path=/data/coreModule.fga
+          {{- end }}
+          {{- include "pm-openfga-operator.featureGates" . | indent 10 }}
+          {{- with .Values.openfga.storeIDCacheTTL }}
+          - --fga-store-id-cache-ttl={{ . }}
+          {{- end }}
+          - --fga-target={{ .Values.openfga.endpoint }}
+          {{- if $kubeconfigSecret }}
           - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
           {{- end }}
           {{- with .Values.terminator.extraArgs }}
@@ -38,14 +49,24 @@ spec:
         {{- include "common.basicEnvironment" . | nindent 10 }}
         volumeMounts:
           {{- include "common.extraVolumeMounts" . | nindent 10 }}
-          {{- if .Values.terminator.kubeconfigSecret }}
+          {{- if $kubeconfigSecret }}
           - name: external-api-server
             mountPath: /api-kubeconfig
           {{- end }}
+          {{- if .Values.coreModule }}
+          - name: core-module
+            mountPath: /data
+          {{- end }}
       volumes:
         {{- include "common.extraVolumes" . | nindent 8 }}
-        {{- if .Values.terminator.kubeconfigSecret }}
+        {{- if $kubeconfigSecret }}
         - name: external-api-server
           secret:
-            secretName: {{ .Values.terminator.kubeconfigSecret }}
+            secretName: {{ $kubeconfigSecret }}
         {{- end }}
+        {{- if .Values.coreModule }}
+        - name: core-module
+          configMap:
+            name: {{ include "common.entity.name" . }}-core-module
+        {{- end }}
+{{- end }}

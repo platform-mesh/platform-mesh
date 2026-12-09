@@ -1,13 +1,15 @@
+{{- /* The gateway role in a Deployment of its own. */ -}}
+{{- if eq .Values.roles.gateway "standalone" }}
 {{- $noJson := include "common.getKeyValue" (dict "Values" .Values "key" "log.noJson") }}
 {{- $deploy := default dict .Values.deployment }}
 {{- $override := default dict .Values.gateway.deployment }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "common.entity.name" . }}
+  name: {{ include "common.entity.name" . }}-gateway
   namespace: {{ .Release.Namespace }}
   labels:
-    app: {{ include "common.entity.name" . }}
+    app: {{ include "common.entity.name" . }}-gateway
 spec:
   replicas: {{ if hasKey $override "replicas" }}{{ $override.replicas }}{{ else }}{{ $deploy.replicas }}{{ end }}
   strategy:
@@ -17,11 +19,13 @@ spec:
   revisionHistoryLimit: {{ if hasKey $override "revisionHistoryLimit" }}{{ $override.revisionHistoryLimit }}{{ else }}{{ $deploy.revisionHistoryLimit }}{{ end }}
   selector:
     matchLabels:
-      app: {{ include "common.entity.name" . }}
+      app: {{ include "common.entity.name" . }}-gateway
   template:
     metadata:
       labels:
-        app: {{ include "common.entity.name" . }}
+        app: {{ include "common.entity.name" . }}-gateway
+        # The gateway Service selects the pods of the gateway role by this label.
+        role.platform-mesh.io/gateway: {{ include "common.entity.name" . }}
         version: "{{ .Chart.AppVersion }}"
         {{- if eq .Values.schemaHandler.type "file" }}
         schema-handler-group: {{ include "common.entity.name" . }}
@@ -68,7 +72,8 @@ spec:
           failureThreshold: {{ .Values.health.startup.failureThreshold }}
           periodSeconds: {{ .Values.health.periodSeconds }}
         args:
-        - gateway
+        - server
+        - --roles=gateway
         - --schema-handler={{ .Values.schemaHandler.type }}
         {{- if eq .Values.schemaHandler.type "grpc" }}
         - --grpc-listener-address={{ include "common.entity.name" . }}-listener.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.listener.grpcPort }}
@@ -116,3 +121,4 @@ spec:
         {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
+{{- end }}

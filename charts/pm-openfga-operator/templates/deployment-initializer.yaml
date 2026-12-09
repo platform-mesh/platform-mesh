@@ -1,18 +1,21 @@
-{{- $systemKubeconfigSecret := .Values.system.kubeconfigSecret | default .Values.kubeconfigSecret }}
+{{- /* The initializer role in a Deployment of its own. */ -}}
+{{- if eq .Values.roles.initializer "standalone" }}
+{{- /* Without a kubeconfig secret of its own the role uses the shared one. */ -}}
+{{- $kubeconfigSecret := .Values.initializer.kubeconfigSecret | default .Values.kubeconfigSecret }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "common.entity.name" . }}-system
+  name: {{ include "common.entity.name" . }}-initializer
   namespace: {{ .Release.Namespace }}
 spec:
   revisionHistoryLimit: {{ .Values.deployment.revisionHistoryLimit }}
   selector:
     matchLabels:
-      service: {{ include "common.entity.name" . }}-system
+      service: {{ include "common.entity.name" . }}-initializer
   template:
     metadata:
       labels:
-        service: {{ include "common.entity.name" . }}-system
+        service: {{ include "common.entity.name" . }}-initializer
         control-plane: controller-manager
     spec:
       {{- include "common.pod.securityContext" . | indent 6 }}
@@ -25,39 +28,48 @@ spec:
         ports:
         {{- include "common.PortsMetricsHealth" . | nindent 10 }}
         args:
-          - system
+          - server
+          - --roles=initializer
+          {{- if .Values.coreModule }}
+          - --core-module-path=/data/coreModule.fga
+          {{- end }}
           {{- include "pm-openfga-operator.featureGates" . | indent 10 }}
           - --fga-target={{ .Values.openfga.endpoint }}
-          {{- if $systemKubeconfigSecret }}
+          {{- if $kubeconfigSecret }}
           - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
           {{- end }}
-          {{- with .Values.system.extraArgs }}
-          {{- toYaml . | nindent 10 }}
+          {{- if not .Values.initializer.subroutines.workspaceEnabled }}
+          - --initializer-workspace-enabled=false
+          {{- end }}
+          {{- with .Values.openfga.storeIDCacheTTL }}
+          - --fga-store-id-cache-ttl={{ . }}
+          {{- end }}
+          {{- with .Values.initializer.extraArgs }}
+          {{ toYaml . | nindent 10}}
           {{- end }}
           {{- include "common.commonOperatorArgs" . | indent 8 }}
         env:
         {{- include "common.basicEnvironment" . | nindent 10 }}
         volumeMounts:
           {{- include "common.extraVolumeMounts" . | nindent 10 }}
-          {{- if .Values.kubeconfigSecret }}
+          {{- if $kubeconfigSecret }}
           - name: external-api-server
             mountPath: /api-kubeconfig
           {{- end }}
-          {{- if .Values.caSecret }}
-          - name: domain-ca
-            mountPath: /etc/ssl/certs/domain-ca.crt
-            subPath: tls.crt
-            readOnly: true
+          {{- if .Values.coreModule }}
+          - name: core-module
+            mountPath: /data
           {{- end }}
       volumes:
         {{- include "common.extraVolumes" . | nindent 8 }}
-        {{- if $systemKubeconfigSecret }}
+        {{- if $kubeconfigSecret }}
         - name: external-api-server
           secret:
-            secretName: {{ $systemKubeconfigSecret }}
+            secretName: {{ $kubeconfigSecret }}
         {{- end }}
-        {{- if .Values.caSecret }}
-        - name: domain-ca
-          secret:
-            secretName: {{ .Values.caSecret }}
+        {{- if .Values.coreModule }}
+        - name: core-module
+          configMap:
+            name: {{ include "common.entity.name" . }}-core-module
         {{- end }}
+{{- end }}
