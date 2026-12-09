@@ -178,6 +178,24 @@ func TestBuildCatalogWithoutProviderPermissionsUsesModelDefaults(t *testing.T) {
 	}
 }
 
+func TestBuildCatalogWaitsForProvidersDiscovery(t *testing.T) {
+	s := catalogScheme(t)
+	workspace := fake.NewClientBuilder().WithScheme(s).WithObjects(
+		binding("httpbin", "orchestrate.platform-mesh.io", "provider-cluster", bound("orchestrate.platform-mesh.io", "httpbins")),
+	).Build()
+	provider := fake.NewClientBuilder().WithScheme(s).WithObjects(
+		resourceSchema("orchestrate.platform-mesh.io", "httpbins", "httpbin"),
+		binding("providers-alias", pmprovidersv1alpha1.GroupName, "system"),
+	).Build()
+	workspaces := Workspaces{
+		Core:      reach(map[string]ctrlruntimeclient.Client{"account": workspace, "provider-cluster": provider}),
+		Providers: reach(nil),
+	}
+	catalog, err := buildCatalog(t.Context(), workspaces, "account")
+	require.ErrorIs(t, err, multicluster.ErrClusterNotFound)
+	require.Empty(t, catalog.Rules, "discovery failure must prevent replacement of existing roles")
+}
+
 func TestRolesFor(t *testing.T) {
 	for _, test := range []struct {
 		expression string

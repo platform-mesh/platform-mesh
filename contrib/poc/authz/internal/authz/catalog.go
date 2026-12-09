@@ -149,7 +149,7 @@ func buildCatalog(ctx context.Context, workspaces Workspaces, cluster string) (r
 		}
 		var permissions *pmprovidersv1alpha1.ProviderPermissions
 		if b.Status.APIExportClusterName != logicalcluster.From(b).String() {
-			permissions, err = providerPermissions(ctx, workspaces.Providers, b.Status.APIExportClusterName, export.Name)
+			permissions, err = providerPermissions(ctx, provider, workspaces.Providers, b.Status.APIExportClusterName, export.Name)
 			if err != nil {
 				return roleCatalog{}, err
 			}
@@ -201,13 +201,12 @@ func buildCatalog(ctx context.Context, workspaces Workspaces, cluster string) (r
 	return catalog, nil
 }
 
-// providerPermissions returns the ProviderPermissions of an APIExport, or nil.
-// A workspace without the providers API, which the providers export does not
-// reach, has none.
-func providerPermissions(ctx context.Context, providers ClientFor, cluster, export string) (*pmprovidersv1alpha1.ProviderPermissions, error) {
+// providerPermissions returns nil only when the providers API is unbound or the
+// listing confirms that the export has no override.
+func providerPermissions(ctx context.Context, core ctrlruntimeclient.Client, providers ClientFor, cluster, export string) (*pmprovidersv1alpha1.ProviderPermissions, error) {
 	provider, err := providers(cluster)
 	if errors.Is(err, multicluster.ErrClusterNotFound) {
-		return nil, nil
+		return nil, checkProvidersBinding(ctx, core, err)
 	}
 	if err != nil {
 		return nil, err
@@ -215,7 +214,7 @@ func providerPermissions(ctx context.Context, providers ClientFor, cluster, expo
 	var list pmprovidersv1alpha1.ProviderPermissionsList
 	if err := provider.List(ctx, &list); err != nil {
 		if meta.IsNoMatchError(err) {
-			return nil, nil
+			return nil, checkProvidersBinding(ctx, core, err)
 		}
 		return nil, fmt.Errorf("listing ProviderPermissions of %s: %w", export, err)
 	}
@@ -225,4 +224,18 @@ func providerPermissions(ctx context.Context, providers ClientFor, cluster, expo
 		}
 	}
 	return nil, nil
+}
+
+func checkProvidersBinding(ctx context.Context, core ctrlruntimeclient.Client, discoveryErr error) error {
+	var bindings kcpapisv1alpha2.APIBindingList
+	if err := core.List(ctx, &bindings); err != nil {
+		return fmt.Errorf("checking the providers APIBinding: %w", err)
+	}
+	for i := range bindings.Items {
+		binding := &bindings.Items[i]
+		if ref := binding.Spec.Reference.Export; ref != nil && ref.Name == pmprovidersv1alpha1.GroupName {
+			return fmt.Errorf("waiting for ProviderPermissions in a workspace with a providers APIBinding: %w", discoveryErr)
+		}
+	}
+	return nil
 }
