@@ -66,3 +66,13 @@ func (w *contextualAuthorizationWrapper) Authorize(ctx context.Context, attr aut
 
 	return w.delegate.Authorize(ctx, attr)
 }
+
+// ConditionsAwareAuthorize mirrors Authorize; this wrapper is not conditions-aware.
+func (w *contextualAuthorizationWrapper) ConditionsAwareAuthorize(ctx context.Context, attr authorizer.Attributes) authorizer.ConditionsAwareDecision {
+	return authorizer.ConditionsAwareDecisionFromParts(w.Authorize(ctx, attr))
+}
+
+// EvaluateConditions fails closed because this wrapper is not conditions-aware.
+func (w *contextualAuthorizationWrapper) EvaluateConditions(_ context.Context, _ authorizer.ConditionsAwareDecision, _ authorizer.ConditionsData) (authorizer.Decision, string, error) {
+	return authorizer.DecisionDeny, "", authorizer.ErrorConditionEvaluationNotSupported
+}

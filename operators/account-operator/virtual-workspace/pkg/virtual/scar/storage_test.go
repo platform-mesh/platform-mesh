@@ -18,6 +18,8 @@ package scar
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"sync"
 	"testing"
@@ -32,6 +34,8 @@ import (
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/apiserver/pkg/authentication/user"
 	genericapirequest "k8s.io/apiserver/pkg/endpoints/request"
+
+	"github.com/kcp-dev/virtual-workspace-framework/framework"
 )
 
 func TestCreate_GraphNotReady(t *testing.T) {
@@ -164,18 +168,17 @@ func TestResolveRootPath(t *testing.T) {
 			wantCluster: "root:orgs:acme",
 		},
 		{path: "/services/access/clusters/2la74aji095sye06", wantOK: true, wantPrefix: "/services/access/clusters/2la74aji095sye06", wantCluster: "2la74aji095sye06"},
+		{path: "/services/access/clusters", wantOK: false},
 		{path: "/services/access/clusters/", wantOK: false},
 		// Not a workspace path or logical cluster name: would rewrite the URL
 		// of the lookups in kcp.
 		{path: "/services/access/clusters/../apis", wantOK: false},
-		{path: "/services/access/clusters/root?x=1/apis", wantOK: false},
-		{path: "/services/access/clusters/root#frag/apis", wantOK: false},
 		{path: "/services/access/clusters/Root:Orgs/apis", wantOK: false},
 		{path: "/services/accessible", wantOK: false},
 		{path: "/services/other/clusters/root", wantOK: false},
 	}
 	for _, tc := range tests {
-		ok, prefix, ctx := resolveRootPath(tc.path, t.Context())
+		ok, prefix, ctx := resolve(t, tc.path)
 		if ok != tc.wantOK || prefix != tc.wantPrefix {
 			t.Errorf("resolveRootPath(%q) = %v, %q; want %v, %q", tc.path, ok, prefix, tc.wantOK, tc.wantPrefix)
 		}
@@ -183,6 +186,35 @@ func TestResolveRootPath(t *testing.T) {
 			t.Errorf("resolveRootPath(%q) cluster = %q, want %q", tc.path, got, tc.wantCluster)
 		}
 	}
+}
+
+// resolve routes path the way the framework does, through an http.ServeMux
+// with Patterns() registered as is and with a trailing /{trail...}, and
+// returns what resolveRootPath makes of the match. A path the mux does not
+// route to the VW is not accepted.
+func resolve(t *testing.T, path string) (bool, string, context.Context) {
+	t.Helper()
+
+	var (
+		routed   bool
+		accepted bool
+		prefix   string
+		ctx      = t.Context()
+	)
+	mux := http.NewServeMux()
+	handler := func(_ http.ResponseWriter, req *http.Request) {
+		routed = true
+		accepted, prefix, ctx = resolveRootPath(ctx, framework.PathMatchFromRequest(req))
+	}
+	for _, pattern := range Patterns() {
+		mux.HandleFunc(pattern, handler)
+		mux.HandleFunc(pattern+"/{"+framework.TrailWildcard+"...}", handler)
+	}
+	mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil))
+	if !routed {
+		return false, "", ctx
+	}
+	return accepted, prefix, ctx
 }
 
 // changingProvider answers with whatever clusters it was last set to.

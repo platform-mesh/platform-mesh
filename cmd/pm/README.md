@@ -20,7 +20,7 @@ Open http://localhost:3000, onboard an organization and switch to it.
 
 | Component | Source | Notes |
 |---|---|---|
-| kcp | `github.com/kcp-dev/kcp` v0.33.5 | one shard, embedded etcd, `https://localhost:6443`; every `kcp start` flag works |
+| kcp | `github.com/kcp-dev/kcp` v0.34.1 | one shard, embedded etcd, `https://localhost:6443`; every `kcp start` flag works |
 | mock OIDC issuer | `github.com/oauth2-proxy/mockoidc` | in place of Keycloak, see below |
 | OpenFGA | `github.com/openfga/openfga` v1.22.1 | SQLite file in the state directory, gRPC on `--openfga-port` (8081) |
 | bootstrap | `pkg/bootstrap` | workspaces, APIExports, WorkspaceTypes, webhook configurations, content |

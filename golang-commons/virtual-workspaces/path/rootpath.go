@@ -18,6 +18,7 @@ package path
 
 import (
 	"context"
+	"path"
 	"strings"
 
 	"go.platform-mesh.io/golang-commons/virtual-workspaces/authorization"
@@ -32,57 +33,60 @@ import (
 	"github.com/kcp-dev/virtual-workspace-framework/framework"
 )
 
+// ClusterPathWildcard names the http.ServeMux wildcard of Pattern that holds
+// the workspace path (or logical cluster name) a request is scoped to. It is
+// deliberately not framework.ClusterWildcard: the framework resolves that one
+// itself and only accepts logical cluster names, while these virtual workspaces
+// are addressed by workspace path, which the clusterResolver turns into a
+// logical cluster.
+const ClusterPathWildcard = "clusterPath"
+
+// Pattern returns the http.ServeMux pattern of a virtual workspace served
+// below virtualWorkspaceBaseURL, e.g. /services/service/clusters/{clusterPath}.
+// Pass it as rootapiserver.NamedVirtualWorkspace.Patterns next to the resolver
+// NewPathResolver returns for the same base URL.
+func Pattern(virtualWorkspaceBaseURL string) string {
+	return path.Join(virtualWorkspaceBaseURL, "clusters", "{"+ClusterPathWildcard+"}")
+}
+
+// NewPathResolver returns the RootPathResolver of a virtual workspace served
+// at Pattern(virtualWorkspaceBaseURL). It resolves the workspace path of the
+// request to a logical cluster and puts it into the context.
 func NewPathResolver(clusterResolver proxy.ClusterResolver, virtualWorkspaceBaseURL string) framework.RootPathResolverFunc {
-	return func(urlPath string, requestContext context.Context) (accepted bool, prefixToStrip string, completedContext context.Context) {
+	return func(requestContext context.Context, match framework.PathMatch) (accepted bool, prefixToStrip string, completedContext context.Context) {
 		// Supported URLs look like this: /services/service/clusters/<cluster>/api…
-		klog.V(8).InfoS("handling request in pathResolver", "urlPath", urlPath)
+		klog.V(8).InfoS("handling request in pathResolver", "urlPath", match.Path)
 
-		// Ignore anything that does not target this virtual workspace.
-		if !strings.HasPrefix(urlPath, virtualWorkspaceBaseURL) {
+		// Ignore anything that does not target this virtual workspace. The
+		// framework only routes requests matching Pattern here, so this
+		// guards against being registered under another pattern.
+		if !strings.HasPrefix(match.Path, virtualWorkspaceBaseURL+"/") {
 			return false, "", requestContext
 		}
-
-		// trim the common prefix ("/services/service")
-		relPath := strings.TrimPrefix(urlPath, virtualWorkspaceBaseURL)
-
-		// URL should now be /clusters/<path>/api…
-
-		// begin to find cluster name
-		clustersPrefix := "/clusters/"
-		if !strings.HasPrefix(relPath, clustersPrefix) {
-			return false, "", requestContext
-		}
-
-		relPath = strings.TrimPrefix(relPath, clustersPrefix)
-
-		// URL should now be <cluster>/api…
 
 		// extract cluster name
-		parts := strings.SplitN(relPath, "/", 2)
-		path := logicalcluster.NewPath(parts[0])
-
-		// determine cluster-local request URL
-		realPath := "/"
-		if len(parts) > 1 {
-			realPath += parts[1]
+		segment := match.Value(ClusterPathWildcard)
+		if segment == "" {
+			return false, "", requestContext
 		}
+		clusterPath := logicalcluster.NewPath(segment)
 
 		// setup cluster in completed context
 		var cluster genericapirequest.Cluster
-		if path == logicalcluster.Wildcard {
+		if clusterPath == logicalcluster.Wildcard {
 			cluster = genericapirequest.Cluster{
 				PartialMetadataRequest: filters.IsPartialMetadataRequest(requestContext),
 				Wildcard:               true,
 			}
 		} else {
 			var err error
-			cluster, err = clusterResolver(requestContext, path)
+			cluster, err = clusterResolver(requestContext, clusterPath)
 			if err != nil {
 				return false, "", requestContext
 			}
 		}
 
-		completedContext = storage.WithClusterPath(requestContext, path)
+		completedContext = storage.WithClusterPath(requestContext, clusterPath)
 		completedContext = genericapirequest.WithCluster(completedContext, cluster)
 
 		// Inject a dummy object into the context which later is filled with real
@@ -90,6 +94,6 @@ func NewPathResolver(clusterResolver proxy.ClusterResolver, virtualWorkspaceBase
 		// to share data in the same context.
 		completedContext = authorization.WithAttributeHolder(completedContext)
 
-		return true, strings.TrimSuffix(urlPath, realPath), completedContext
+		return true, match.PrefixToStrip(), completedContext
 	}
 }
