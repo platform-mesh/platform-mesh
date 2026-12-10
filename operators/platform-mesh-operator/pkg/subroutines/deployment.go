@@ -614,17 +614,17 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 		return nil, nil, err
 	}
 
-	// Before spec.Values is merged, which keeps the last word.
-	if err := applyOIDCAuthentication(inst, baseServices, log); err != nil {
-		return nil, nil, err
-	}
-
 	// Build template data for rendering templates in spec.Values
 	templateData := make(map[string]any)
 	for k, v := range exposureTemplateVars {
 		templateData[k] = v
 	}
 	templateData["baseDomainWithPort"] = exposure.baseDomainWithPort()
+	// Both Secret values and CR overrides support the existing template contexts.
+	wrappedTemplateData := map[string]any{"Values": templateData}
+	for k, v := range templateData {
+		wrappedTemplateData[k] = v
+	}
 
 	// Extract services from PlatformMesh.spec.Values
 	// spec.Values can either have services under a "services" key, or the entire spec.Values can be services
@@ -643,14 +643,6 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 		}
 
 		// Render any template syntax in specServices before merging
-		// Wrap templateData in Values key to support {{ .Values.* }} syntax in spec.Values
-		wrappedTemplateData := map[string]any{
-			"Values": templateData,
-		}
-		// Also add top-level keys for backward compatibility with {{ .baseDomain }} syntax
-		for k, v := range templateData {
-			wrappedTemplateData[k] = v
-		}
 		renderedServices, err := renderTemplatesInValue(specServices, wrappedTemplateData)
 		if err != nil {
 			return nil, nil, errors.Wrap(err, "Failed to render templates in PlatformMesh.spec.Values services")
@@ -658,6 +650,15 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 		if renderedMap, ok := renderedServices.(map[string]any); ok {
 			specServices = renderedMap
 		}
+	}
+
+	// Include services introduced only by spec.Values, while keeping their CR
+	// overrides above the Secret values when the maps are merged below.
+	if err := r.loadComponentServiceValues(ctx, inst, baseServices, specServices, wrappedTemplateData); err != nil {
+		return nil, nil, err
+	}
+	if err := applyOIDCAuthentication(inst, baseServices, log); err != nil {
+		return nil, nil, err
 	}
 
 	// Deep merge specServices into baseServices (specServices takes precedence)

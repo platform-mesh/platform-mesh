@@ -331,6 +331,7 @@ func (s *DeploymentProcessTestSuite) Test_Process_FluxCD_HappyPath() {
 	cl := fake.NewClientBuilder().
 		WithScheme(s.scheme).
 		WithObjects(inst, profileCM).
+		WithObjects(serviceValuesSecretsFromProfile(s.T(), profileCM.Data[profileConfigMapKey], ns)...).
 		WithStatusSubresource(inst).
 		Build()
 
@@ -380,6 +381,7 @@ func (s *DeploymentProcessTestSuite) Test_Process_ArgoCD_HappyPath() {
 	cl := fake.NewClientBuilder().
 		WithScheme(s.scheme).
 		WithObjects(inst, profileCM).
+		WithObjects(serviceValuesSecretsFromProfile(s.T(), profileCM.Data[profileConfigMapKey], ns)...).
 		WithStatusSubresource(inst).
 		Build()
 
@@ -423,6 +425,7 @@ func (s *DeploymentProcessTestSuite) Test_Process_CertManagerCRDsNotEstablished_
 	cl := fake.NewClientBuilder().
 		WithScheme(s.scheme).
 		WithObjects(inst, profileCM).
+		WithObjects(serviceValuesSecretsFromProfile(s.T(), profileCM.Data[profileConfigMapKey], ns)...).
 		WithStatusSubresource(inst).
 		Build()
 	s.Require().NoError(cl.Create(ctx, s.newFluxCDReadyCertManager(ns)))
@@ -499,6 +502,7 @@ func (s *DeploymentProcessTestSuite) Test_Process_RootShardNotReady() {
 	cl := fake.NewClientBuilder().
 		WithScheme(s.scheme).
 		WithObjects(inst, profileCM).
+		WithObjects(serviceValuesSecretsFromProfile(s.T(), profileCM.Data[profileConfigMapKey], ns)...).
 		WithStatusSubresource(inst).
 		Build()
 
@@ -545,6 +549,7 @@ func (s *DeploymentProcessTestSuite) Test_Process_DeploymentNamespace() {
 	cl := fake.NewClientBuilder().
 		WithScheme(s.scheme).
 		WithObjects(inst, profileCM).
+		WithObjects(serviceValuesSecretsFromProfile(s.T(), profileCM.Data[profileConfigMapKey], ns)...).
 		WithStatusSubresource(inst).
 		Build()
 

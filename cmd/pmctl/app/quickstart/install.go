@@ -168,10 +168,17 @@ func (o *Options) operatorValues(src *source, gatewayClusterIP string) operatorV
 		},
 		KCP:          kcpValues{FrontProxyPort: gatewayPort},
 		Certificates: certificatesValues{SelfSigned: selfSignedValues{Enabled: true}},
+		// Keep the top-level IDP options for installing older releases.
 		IDP: idpValues{
 			RegistrationAllowed:   o.RegistrationAllowed,
 			AllowUnverifiedEmails: o.AllowUnverifiedEmails,
 			SetDefaultPassword:    o.SetDefaultPassword,
+		},
+		Services: map[string]serviceValues{
+			"pm-keycloak-operator": {Values: keycloakServiceValues{IDP: keycloakIDPValues{
+				AllowUnverifiedEmails: o.AllowUnverifiedEmails,
+				SetDefaultPassword:    o.SetDefaultPassword,
+			}}},
 		},
 		Image: src.image,
 	}

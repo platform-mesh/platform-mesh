@@ -3,7 +3,8 @@ crds:
 
 # -- When enabled, manages the OCM Repository/Component CRs and the PlatformMesh CR, and
 # creates the profile ConfigMap once on Helm install if absent. Helm upgrades preserve
-# the existing profile. Disable to supply PlatformMesh resources from a separate GitOps source.
+# the existing deployment metadata profile. Service values Secrets are managed on every render,
+# including operator-only installations. Disable to supply PlatformMesh resources from a separate GitOps source.
 ocm:
   component:
     # -- Name of the OCM Component resource referenced by PlatformMesh.spec.ocm.
@@ -13,7 +14,7 @@ ocm:
     name: platform-mesh
   # -- Enable the bundled installation resources. Keep enabled on upgrades to continue managing the OCM and PlatformMesh resources.
   enabled: false
-  # -- Initial profile, applied only on Helm install when no profile ConfigMap exists. Changes on upgrade do not update the profile. `production` assumes the infrastructure prerequisites already exist; `kind` includes the full local installation.
+  # -- Initial profile, applied only on Helm install when no profile ConfigMap exists. Changes on upgrade do not update the profile. Profiles contain deployment metadata only. For kind service settings, also pass the bundled `files/kind-values.yaml` overlay.
   profile: production
   # -- Platform Mesh OCM component version to reconcile.
   version: "0.5.2"
@@ -43,7 +44,7 @@ gateway:
   port: 8443
   # -- Name of the GatewayClass the Platform Mesh Gateway attaches to. Set this to the GatewayClass registered by your own controller (e.g. `envoy`, `istio`) to run Platform Mesh on a different Gateway API implementation.
   className: ""
-  # -- ClusterIP of the gateway controller Service. Required with the kind profile for its shared host aliases; production uses public DNS.
+  # -- ClusterIP of the gateway controller Service. Required with the kind profile for service host aliases; production uses public DNS.
   clusterIP: ""
 
 # -- Additions to the PlatformMesh resource (used when ocm.enabled=true).
@@ -52,7 +53,7 @@ platformMesh:
   extraFeatureToggles: []
   # -- `spec.authentication` of the PlatformMesh resource: the OIDC issuer kcp and the portal use instead of Keycloak. Needs the `feature-disable-keycloak` toggle.
   authentication: {}
-  # -- `spec.values` of the PlatformMesh resource: component chart values and deployment settings merged over the profile. Set service enabled flags in the top-level services map; they become spec.services.
+  # -- `spec.values` of the PlatformMesh resource: component chart values and deployment settings merged over service values Secrets and profile metadata. Set service enabled flags in the top-level services map; they become spec.services.
   values: {}
 
 # -- kcp connectivity configuration (used when ocm.enabled=true).
@@ -92,7 +93,7 @@ log:
 operator:
   leaderElect: true
 
-# -- Let the components install their own objects into kcp, in an init container. The operator then creates the workspaces and applies the wiring only, and writes each component's kubeconfig Secret for a ServiceAccount `<component>-operator` that is admin of root:platform-mesh-system and of nothing else; it stays the only holder of kcp admin. Set `init.enabled: true` in the values of the component charts of the profile along with it
+# -- Let the components install their own objects into kcp, in an init container. The operator then creates the workspaces and applies the wiring only, and writes each component's kubeconfig Secret for a ServiceAccount `<component>-operator` that is admin of root:platform-mesh-system and of nothing else; it stays the only holder of kcp admin. Set `services.<component>.values.init.enabled: true` alongside this option.
 componentsInit: false
 
 # JWT configuration
@@ -117,10 +118,6 @@ extraArgs:
 
 idp:
   registrationAllowed: false
-  # -- Development only: accept logins of users whose email is not verified, for installations without an SMTP server. Enables the `feature-disable-email-verification` toggle on the PlatformMesh resource and, on Helm install, `idp.allowUnverifiedEmails` in the profile. Must be false in production.
-  allowUnverifiedEmails: false
-  # -- Development only: give invited users the temporary password `password`, for installations without an SMTP server to send the invitation with. Sets `idp.setDefaultPassword` in the profile on Helm install. Must be false in production.
-  setDefaultPassword: false
 
 istio:
   enabled: false
@@ -149,50 +146,174 @@ clusterScopedName:
   # -- Suffix for the names of cluster-scoped resources
   suffix: ""
 
-# Service enable/disable settings rendered into PlatformMesh.spec.services when ocm.enabled=true.
+# Service settings: enabled is rendered into PlatformMesh.spec.services when ocm.enabled=true.
+# Chart values are stored in Helm-managed values-<service> Secrets on every render.
+# The operator resolves supported {{ ... }} substitutions; Helm does not evaluate them.
 services:
   # operators
   account-operator:
     enabled: true
+    # -- Chart values stored in the values-account-operator Secret.
+    values: {}
   extension-manager-operator:
     enabled: true
+    # -- Chart values stored in the values-extension-manager-operator Secret.
+    values: {}
   pm-keycloak-operator:
     enabled: true
+    # -- Chart values stored in the values-pm-keycloak-operator Secret.
+    values: {}
   pm-openfga-operator:
     enabled: true
+    # -- Chart values stored in the values-pm-openfga-operator Secret.
+    values: {}
 
   # services
   infra:
     enabled: true
+    # -- Infra chart values stored in the values-infra Secret.
+    values:
+      keycloak:
+        operator:
+          enabled: true
+      cnpg:
+        enabled: true
+      gatewayApi:
+        enabled: true
+      kcp:
+        shards:
+        - name: nereus
+        - name: triton
   kubernetes-graphql-gateway:
     enabled: true
+    # -- Chart values stored in the values-kubernetes-graphql-gateway Secret.
+    values:
+      gatewayApi:
+        enabled: true
+      kubeConfig:
+        enabled: true
+        secretName: kubernetes-graphql-gateway-kubeconfig
+      sentry:
+        environment: dev
   iam-service:
     enabled: true
+    # -- Chart values stored in the values-iam-service Secret.
+    values: {}
   pm-openfga-authz-webhook:
     enabled: true
+    # -- Chart values stored in the values-pm-openfga-authz-webhook Secret.
+    values: {}
   extension-manager-virtual-workspace:
     enabled: true
+    # -- Chart values stored in the values-extension-manager-virtual-workspace Secret.
+    values: {}
   marketplace:
     enabled: true
+    # -- Chart values stored in the values-marketplace Secret.
+    values: {}
 
   # UI
   portal:
     enabled: true
+    # -- Chart values stored in the values-portal Secret.
+    values: {}
   marketplace-ui:
     enabled: true
+    # -- Chart values stored in the values-marketplace-ui Secret.
+    values: {}
   iam-ui:
     enabled: true
+    # -- Chart values stored in the values-iam-ui Secret.
+    values: {}
 
   # third party tools
   openfga:
     enabled: true
+    # -- Chart values stored in the values-openfga Secret.
+    values:
+      autoscaling:
+        enabled: false
+      checkQueryCache:
+        enabled: true
+        limit: 10000
+        ttl: 10s
+      datastore:
+        applyMigrations: true
+        engine: postgres
+        existingSecret: cnpg-openfga-user
+        maxOpenConns: 30
+        migrationType: initContainer
+        migrations:
+          image:
+            pullPolicy: Always
+            repository: groundnuty/k8s-wait-for
+            tag: v2.0
+        secretKeys:
+          passwordKey: password
+          usernameKey: username
+        uri: postgres://platform-mesh-pg-rw.platform-mesh-system.svc.cluster.local:5432/openfga?sslmode=verify-full&sslrootcert=/etc/openfga/cnpg-ca/ca.crt
+      extraEnvVars:
+      - name: OPENFGA_EXPERIMENTALS
+        value: enable-list-users
+      extraVolumeMounts:
+      - mountPath: /etc/openfga/cnpg-ca
+        name: cnpg-ca
+        readOnly: true
+      extraVolumes:
+      - name: cnpg-ca
+        secret:
+          secretName: platform-mesh-pg-ca
+          items:
+          - key: ca.crt
+            path: ca.crt
+      image:
+        tag: v1.11.2
+      log:
+        level: info
+      migrate:
+        repository: openfga/openfga
+        annotations:
+          sidecar.istio.io/inject: 'false'
+        extraVolumeMounts:
+        - mountPath: /etc/openfga/cnpg-ca
+          name: cnpg-ca
+          readOnly: true
+        extraVolumes:
+        - name: cnpg-ca
+          secret:
+            secretName: platform-mesh-pg-ca
+            items:
+            - key: ca.crt
+              path: ca.crt
+      podAnnotations:
+        traffic.sidecar.istio.io/excludeInboundPorts: '2112'
+      postgresql:
+        enabled: false
+      replicaCount: 1
+      telemetry:
+        trace:
+          enabled: false
+          otlp:
+            endpoint: observability-opentelemetry-collector.openmfp-observability.svc.cluster.local:4317
+            tls:
+              enabled: false
   kcp-operator:
     enabled: true
+    # -- Chart values stored in the values-kcp-operator Secret.
+    values: {}
   keycloak-operator:
     enabled: false
+    # -- Chart values stored in the values-keycloak-operator Secret.
+    values: {}
   cnpg-operator:
     enabled: false
+    # -- Chart values stored in the values-cnpg-operator Secret.
+    values: {}
   terminal-controller-manager:
     enabled: false
+    # -- Chart values stored in the values-terminal-controller-manager Secret.
+    values: {}
   observability:
     enabled: false
+    # -- Chart values stored in the values-observability Secret.
+    values: {}

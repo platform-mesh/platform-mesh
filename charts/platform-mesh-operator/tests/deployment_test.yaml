@@ -244,3 +244,12 @@ tests:
     - contains:
         path: spec.template.spec.containers[0].args
         content: --deployment-technology=argocd
+
+- it: passes the configured gateway ClusterIP to runtime value substitutions
+  template: deployment.yaml
+  set:
+    gateway.clusterIP: 10.96.188.4
+  asserts:
+    - contains:
+        path: spec.template.spec.containers[0].args
+        content: --gateway-service-cluster-ip=10.96.188.4

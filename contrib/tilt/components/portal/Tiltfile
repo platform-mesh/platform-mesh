@@ -13,7 +13,7 @@
 # limitations under the License.
 
 load("../../lib/component.Tiltfile", "chart_service", "component")
-load("../../lib/helpers.py", "profile_values")
+load("../../lib/helpers.py", "service_values")
 load(
     "../../lib/settings.Tiltfile",
     "DEX_CLIENT_ID",
@@ -28,7 +28,7 @@ def _deploy(c, ctx):
     overrides = {}
     if ctx.selected("dex"):
         overrides["auth"] = {"default": {"discoveryUrl": DEX_ISSUER + "/.well-known/openid-configuration"}}
-        overrides["extraEnvVars"] = profile_values("portal", TEMPLATE_VARS).get("extraEnvVars", []) + [
+        overrides["extraEnvVars"] = service_values("portal", TEMPLATE_VARS).get("extraEnvVars", []) + [
             {"name": "OIDC_STATIC_CLIENT_ID", "value": DEX_CLIENT_ID},
             {"name": "OIDC_STATIC_CLIENT_SECRET", "value": DEX_CLIENT_SECRET},
             {"name": "OIDC_SCOPE", "value": " ".join(DEX_SCOPES)},

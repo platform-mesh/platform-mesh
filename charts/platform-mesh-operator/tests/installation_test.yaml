@@ -105,6 +105,25 @@ tests:
           path: spec.values.services.portal.values.extraEnvVars[0].value
           value: "https://{{ .baseDomainPort }}/"
         documentIndex: 3
+  - it: copies service enablement without chart values into the PlatformMesh resource
+    template: installation.yaml
+    set:
+      ocm.enabled: true
+      gateway.baseDomain: platform.example.com
+      services.portal.enabled: false
+      services.portal.values:
+        replicaCount: 3
+        nested:
+          enabled: true
+    asserts:
+      - equal:
+          path: spec.services.portal
+          value:
+            enabled: false
+        documentIndex: 3
+      - notExists:
+          path: spec.values
+        documentIndex: 3
   - it: supports mirrored repositories and their signing identities
     template: installation.yaml
     set:
@@ -268,14 +287,11 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: ocm.signingIssuer must be set to verify a keyless signature
-  - it: bundles the default profile
+  - it: bundles deployment metadata without service values
     template: installation-profile.yaml
     set:
-      ocm:
-        enabled: true
-      gateway:
-        baseDomain: platform.example.com
-        clusterIP: 10.96.188.4
+      ocm.enabled: true
+      gateway.baseDomain: platform.example.com
     asserts:
       - equal:
           path: metadata.name
@@ -283,49 +299,11 @@ tests:
       - equal:
           path: metadata.annotations["helm.sh/resource-policy"]
           value: keep
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?s)openfga:.*?telemetry:\s+trace:\s+enabled: false'
-      - notMatchRegex:
-          path: data["profile.yaml"]
-          pattern: 'webhookCaSecret:'
-      - notMatchRegex:
-          path: data["profile.yaml"]
-          pattern: 'cat /domain-ca/(ca|tls)\.crt'
-      - notMatchRegex:
-          path: data["profile.yaml"]
-          pattern: '__EXTERNAL_PORT__'
-      - notMatchRegex:
-          path: data["profile.yaml"]
-          pattern: '\{\{ \.port \}\}'
-      - notMatchRegex:
-          path: data["profile.yaml"]
-          pattern: '__GATEWAY_CLASS_NAME__'
-  - it: disables OpenFGA tracing in the kind profile
-    template: installation-profile.yaml
-    set:
-      ocm:
-        enabled: true
-        profile: kind
-      gateway:
-        baseDomain: platform.example.com
-        clusterIP: 10.96.188.4
-    asserts:
       - equal:
-          path: metadata.annotations["helm.sh/resource-policy"]
-          value: keep
-      - matchRegex:
           path: data["profile.yaml"]
-          pattern: '(?s)openfga:.*?telemetry:\s+trace:\s+enabled: false'
-      - notMatchRegex:
-          path: data["profile.yaml"]
-          pattern: 'cat /domain-ca/tls\.crt'
-      - notMatchRegex:
-          path: data["profile.yaml"]
-          pattern: '__GATEWAY_SERVICE_CLUSTER_IP__'
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: 'ip: "?10\.96\.188\.4"?'
+          value: |
+            components:
+              services: {}
   - it: fails when ocm.profile has no bundled profile file
     template: installation-profile.yaml
     set:
@@ -396,31 +374,13 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
-  - it: renders the gateway ClusterIP into the kind profile host aliases
-    template: installation-profile.yaml
-    set:
-      ocm:
-        enabled: true
-        profile: kind
-      gateway:
-        baseDomain: platform.example.com
-        clusterIP: 10.96.188.4
-    asserts:
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: 'ip: "10\.96\.188\.4"'
-      - notMatchRegex:
-          path: data["profile.yaml"]
-          pattern: '__GATEWAY_SERVICE_CLUSTER_IP__'
-      - notMatchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?i)traefik(ClusterIP|CRDs)?:'
   - it: requires the gateway ClusterIP for the kind profile
+    values:
+      - ../files/kind-values.yaml
     template: installation.yaml
     set:
       ocm:
         enabled: true
-        profile: kind
       gateway:
         baseDomain: platform.example.com
     asserts:
@@ -439,10 +399,6 @@ tests:
             - name: feature-accounts-in-accounts
         template: installation.yaml
         documentIndex: 3
-      - notMatchRegex:
-          path: data["profile.yaml"]
-          pattern: 'allowUnverifiedEmails:'
-        template: installation-profile.yaml
   - it: allows unverified emails on request for kind
     set:
       ocm:
@@ -451,8 +407,11 @@ tests:
       gateway:
         baseDomain: platform.example.com
         clusterIP: 10.96.188.4
-      idp:
-        allowUnverifiedEmails: true
+      services:
+        pm-keycloak-operator:
+          values:
+            idp:
+              allowUnverifiedEmails: true
     asserts:
       - contains:
           path: spec.featureToggles
@@ -460,53 +419,19 @@ tests:
             name: feature-disable-email-verification
         template: installation.yaml
         documentIndex: 3
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: 'allowUnverifiedEmails: true'
-        template: installation-profile.yaml
-      - notMatchRegex:
-          path: data["profile.yaml"]
-          pattern: 'allowUnverifiedEmails: false'
-        template: installation-profile.yaml
-  - it: sends invitations by default
-    template: installation-profile.yaml
-    set:
-      ocm:
-        enabled: true
-      gateway:
-        baseDomain: platform.example.com
-    asserts:
-      - notMatchRegex:
-          path: data["profile.yaml"]
-          pattern: 'setDefaultPassword:'
-  - it: sets a default password on request for kind
-    template: installation-profile.yaml
-    set:
-      ocm:
-        enabled: true
-        profile: kind
-      gateway:
-        baseDomain: platform.example.com
-        clusterIP: 10.96.188.4
-      idp:
-        setDefaultPassword: true
-    asserts:
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: 'setDefaultPassword: true'
-      - notMatchRegex:
-          path: data["profile.yaml"]
-          pattern: 'setDefaultPassword: false'
-  - it: keeps IDP replacements out of the production profile
+  - it: keeps the IDP feature toggle available for production
     set:
       ocm:
         enabled: true
         profile: production
       gateway:
         baseDomain: platform.example.com
-      idp:
-        allowUnverifiedEmails: true
-        setDefaultPassword: true
+      services:
+        pm-keycloak-operator:
+          values:
+            idp:
+              allowUnverifiedEmails: true
+              setDefaultPassword: true
     asserts:
       - equal:
           path: spec.featureToggles
@@ -515,10 +440,6 @@ tests:
             - name: feature-disable-email-verification
         template: installation.yaml
         documentIndex: 3
-      - notMatchRegex:
-          path: data["profile.yaml"]
-          pattern: 'allowUnverifiedEmails:|setDefaultPassword:'
-        template: installation-profile.yaml
 
   - it: uses configured OCM names for installation resources and references
     template: installation.yaml

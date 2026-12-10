@@ -94,8 +94,8 @@ type operatorValues struct {
 	// PlatformMesh adds to the PlatformMesh resource; unset for Keycloak,
 	// which is what the chart installs by itself.
 	PlatformMesh *platformMeshValues `json:"platformMesh,omitempty"`
-	// Services selects components through charts that render spec.services.
-	Services map[string]enabledValues `json:"services,omitempty"`
+	// Services selects components and configures their chart values.
+	Services map[string]serviceValues `json:"services,omitempty"`
 }
 
 // platformMeshValues are the chart's additions to the PlatformMesh resource.
@@ -103,7 +103,7 @@ type platformMeshValues struct {
 	ExtraFeatureToggles []string `json:"extraFeatureToggles,omitempty"`
 	// Authentication is spec.authentication.
 	Authentication *authenticationValues `json:"authentication,omitempty"`
-	// Values is spec.values, merged over the services of the profile.
+	// Values is spec.values, merged over service defaults.
 	Values *platformMeshSpecValues `json:"values,omitempty"`
 }
 
@@ -123,7 +123,7 @@ type platformMeshSpecValues struct {
 	Services map[string]serviceValues `json:"services"`
 }
 
-// serviceValues are the settings of one service of the profile.
+// serviceValues are the settings of one service.
 type serviceValues struct {
 	// Enabled unset keeps the profile's.
 	Enabled *bool `json:"enabled,omitempty"`
@@ -266,6 +266,15 @@ type selfSignedValues struct {
 
 type idpValues struct {
 	RegistrationAllowed   bool `json:"registrationAllowed"`
+	AllowUnverifiedEmails bool `json:"allowUnverifiedEmails"`
+	SetDefaultPassword    bool `json:"setDefaultPassword"`
+}
+
+type keycloakServiceValues struct {
+	IDP keycloakIDPValues `json:"idp"`
+}
+
+type keycloakIDPValues struct {
 	AllowUnverifiedEmails bool `json:"allowUnverifiedEmails"`
 	SetDefaultPassword    bool `json:"setDefaultPassword"`
 }

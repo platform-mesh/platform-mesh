@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# helpers.py: chart rendering, kind-profile values and component hot-reload
+# helpers.py: chart rendering, service values and component hot-reload
 # for the Platform Mesh Tilt dev environment. Relative paths given to these
 # helpers resolve against TILT_DIR (contrib/tilt), whichever Tiltfile calls them.
 
@@ -31,7 +31,8 @@ BUILD_GOARCH = str(local('go env GOARCH', quiet=True, echo_off=True)).strip()
 TILT_DIR = os.path.dirname(os.getcwd())
 REPO = os.path.abspath(os.path.join(TILT_DIR, '..', '..'))
 CHARTS = os.path.join(REPO, 'charts')
-KIND_PROFILE = CHARTS + '/platform-mesh-operator/files/kind-profile.yaml'
+OPERATOR_VALUES = CHARTS + '/platform-mesh-operator/values.yaml'
+KIND_VALUES = CHARTS + '/platform-mesh-operator/files/kind-values.yaml'
 IMAGE_PREFIX = 'ghcr.io/platform-mesh/platform-mesh/'
 
 
@@ -79,19 +80,18 @@ def _deep_merge(base, overrides):
     return out
 
 
-def profile_values(service, tvars, overrides={}, inject_runtime_values=True):
-    """Merge static profile settings and overrides, then inject the shared contract.
+def service_values(service, tvars, overrides={}, inject_runtime_values=True):
+    """Merge operator chart defaults, kind values and overrides, then inject the shared contract.
 
-    Services without profile entries use chart defaults.
+    Services without operator values use their own chart defaults.
     tvars:     runtime inputs (baseDomain, port, internalFrontProxyUrl, gatewayClassName)
-    overrides: deep-merged on top of the profile's values
+    overrides: deep-merged on top of the service's kind values
     inject_runtime_values: add the shared contract consumed by first-party charts
     """
-    profile = str(decode_yaml(read_file(KIND_PROFILE))['data']['profile.yaml'])
-    services = decode_yaml(profile)['components']['services']
-    service_config = services.get(service, {})
-    values = service_config.get('values', {})
-    # Tilt uses sslip.io; ignore the kind profile's gateway Service host aliases.
+    defaults = read_yaml(OPERATOR_VALUES).get('services', {}).get(service, {}).get('values', {})
+    kind = read_yaml(KIND_VALUES).get('services', {}).get(service, {}).get('values', {})
+    values = _deep_merge(defaults, kind)
+    # Tilt uses sslip.io; disable the kind values' gateway Service host aliases.
     if 'hostAliases' in values:
         values['hostAliases'] = {'enabled': False}
     values = _deep_merge(values, overrides)
@@ -129,9 +129,9 @@ def write_values(service, values):
     return write_yaml('.cache/values/{}.yaml'.format(service), values)
 
 
-def profile_values_file(service, tvars, overrides={}, inject_runtime_values=True):
-    """Write the kind-profile values of service (see profile_values); returns the path."""
-    return write_values(service, profile_values(service, tvars, overrides, inject_runtime_values))
+def service_values_file(service, tvars, overrides={}, inject_runtime_values=True):
+    """Write the kind values of service (see service_values); returns the path."""
+    return write_values(service, service_values(service, tvars, overrides, inject_runtime_values))
 
 
 def render(path, vars):
@@ -235,12 +235,12 @@ def chart(name, namespace, values=[], set=[]):
     return _release(helm('{}/{}'.format(CHARTS, name), name=name, namespace=namespace, values=values, set=set), namespace)
 
 
-def profile_chart(name, namespace, tvars, overrides={}):
-    """Render charts/<name> with its kind-profile values; returns a blob for k8s_yaml().
+def service_chart(name, namespace, tvars, overrides={}):
+    """Render charts/<name> with its kind values; returns a blob for k8s_yaml().
 
-    tvars, overrides: see profile_values
+    tvars, overrides: see service_values
     """
-    return chart(name, namespace, values=[profile_values_file(name, tvars, overrides)])
+    return chart(name, namespace, values=[service_values_file(name, tvars, overrides)])
 
 
 def remote_chart(name, repo, version, namespace, values=[], set=[]):
@@ -283,18 +283,18 @@ def writable_rootfs(blob, image):
 
 
 def service(name, namespace, tvars, path=None, deps=[], overrides={}, workloads=[], resource_deps=[], labels=['platform-mesh'], exclude=None):
-    """Deploy charts/<name> with its kind-profile values, hot-reloaded when path is given.
+    """Deploy charts/<name> with its kind values, hot-reloaded when path is given.
 
     path:          module directory relative to the repo root; None for
                    services whose image is not built here (UIs)
     deps:          extra repo-root-relative source dirs that trigger a rebuild
-    overrides:     Tilt-only values merged over the profile's
+    overrides:     Tilt-only values merged over the service's kind values
     workloads:     Tilt's names for the chart's workloads if not [<name>];
                    the first one is shown as <name> and carries the objects
     resource_deps: resources every workload of the chart waits for
     exclude:       predicate for objects of the chart that are deployed elsewhere
     """
-    blob = profile_chart(name, namespace, tvars, overrides)
+    blob = service_chart(name, namespace, tvars, overrides)
     if exclude:
         blob = encode_yaml_stream([o for o in decode_yaml_stream(blob) if o and not exclude(o)])
     if path:

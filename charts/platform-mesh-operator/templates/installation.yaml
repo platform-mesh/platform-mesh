@@ -75,15 +75,15 @@ spec:
     component:
       name: {{ .Values.ocm.component.name }}
     referencePath: []
-  {{- if .Values.services }}
-  services:
-    {{- toYaml .Values.services | nindent 4 }}
-  {{- else }}
-  services: {}
+  {{- $services := dict }}
+  {{- range $service, $config := .Values.services }}
+  {{- $_ := set $services $service (pick $config "enabled") }}
   {{- end }}
+  services:
+    {{- toYaml $services | nindent 4 }}
   featureToggles:
     - name: feature-accounts-in-accounts
-    {{- if .Values.idp.allowUnverifiedEmails }}
+    {{- if dig "values" "idp" "allowUnverifiedEmails" false (index .Values.services "pm-keycloak-operator") }}
     - name: feature-disable-email-verification
     {{- end }}
     {{- range .Values.platformMesh.extraFeatureToggles }}

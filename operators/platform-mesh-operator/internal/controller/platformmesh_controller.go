@@ -43,6 +43,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	mcbuilder "sigs.k8s.io/multicluster-runtime/pkg/builder"
+	mchandler "sigs.k8s.io/multicluster-runtime/pkg/handler"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
 	mcreconcile "sigs.k8s.io/multicluster-runtime/pkg/reconcile"
 )
@@ -53,15 +54,17 @@ var (
 
 // PlatformMeshReconciler reconciles a PlatformMesh object
 type PlatformMeshReconciler struct {
-	lifecycle   *lifecycle.Lifecycle
-	rateLimiter workqueue.TypedRateLimiter[mcreconcile.Request]
-	client      ctrlruntimeclient.Client
+	lifecycle       *lifecycle.Lifecycle
+	rateLimiter     workqueue.TypedRateLimiter[mcreconcile.Request]
+	client          ctrlruntimeclient.Client
+	debugLabelValue string
 }
 
 // +kubebuilder:rbac:groups=core.platform-mesh.io,resources=platformmeshes,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=core.platform-mesh.io,resources=platformmeshes/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=core.platform-mesh.io,resources=platformmeshes/finalizers,verbs=update
 // +kubebuilder:rbac:groups="",resources=configmaps,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
 
 func (r *PlatformMeshReconciler) Reconcile(ctx context.Context, req mcreconcile.Request) (ctrl.Result, error) {
 	result, err := r.lifecycle.Reconcile(ctx, req)
@@ -76,6 +79,7 @@ func (r *PlatformMeshReconciler) Reconcile(ctx context.Context, req mcreconcile.
 // SetupWithManager sets up the controller with the Manager.
 func (r *PlatformMeshReconciler) SetupWithManager(mgr mcmanager.Manager, cfg *pmconfig.CommonServiceConfig,
 	eventPredicates ...predicate.Predicate) error {
+	r.debugLabelValue = cfg.DebugLabelValue
 	opts := controller.TypedOptions[mcreconcile.Request]{
 		MaxConcurrentReconciles: cfg.MaxConcurrentReconciles,
 		RateLimiter:             r.rateLimiter,
@@ -83,10 +87,36 @@ func (r *PlatformMeshReconciler) SetupWithManager(mgr mcmanager.Manager, cfg *pm
 	predicates := append([]predicate.Predicate{filter.DebugResourcesBehaviourPredicate(cfg.DebugLabelValue)}, eventPredicates...)
 	return mcbuilder.ControllerManagedBy(mgr).
 		Named(pmReconcilerName).
-		For(&pmcorev1alpha1.PlatformMesh{}, mcbuilder.WithEngageWithLocalCluster(true), mcbuilder.WithEngageWithProviderClusters(false)).
+		For(&pmcorev1alpha1.PlatformMesh{}, mcbuilder.WithEngageWithLocalCluster(true), mcbuilder.WithEngageWithProviderClusters(false), mcbuilder.WithPredicates(predicate.And(predicates...))).
+		Watches(&corev1.Secret{}, mchandler.EnqueueRequestsFromMapFunc(r.mapValuesSecretToPlatformMesh),
+			mcbuilder.WithEngageWithLocalCluster(true), mcbuilder.WithEngageWithProviderClusters(false)).
 		WithOptions(opts).
-		WithEventFilter(predicate.And(predicates...)).
 		Complete(r)
+}
+
+func isValuesSecret(obj ctrlruntimeclient.Object) bool {
+	secret, ok := obj.(*corev1.Secret)
+	return ok && secret != nil && secret.Labels[pmsubs.ServiceValuesSecretLabel] == "true"
+}
+
+// Configuration Secrets live beside PlatformMesh, even when deployments are remote.
+func (r *PlatformMeshReconciler) mapValuesSecretToPlatformMesh(ctx context.Context, obj ctrlruntimeclient.Object) []reconcile.Request {
+	if !isValuesSecret(obj) {
+		return nil
+	}
+	platformMeshes := &pmcorev1alpha1.PlatformMeshList{}
+	if err := r.client.List(ctx, platformMeshes, ctrlruntimeclient.InNamespace(obj.GetNamespace())); err != nil {
+		ctrl.LoggerFrom(ctx).Error(err, "Failed to find PlatformMesh resources for configuration Secret", "namespace", obj.GetNamespace(), "secret", obj.GetName())
+		return nil
+	}
+	requests := make([]reconcile.Request, 0, len(platformMeshes.Items))
+	for _, pm := range platformMeshes.Items {
+		if pm.Labels[filter.DebugLabel] != r.debugLabelValue {
+			continue
+		}
+		requests = append(requests, reconcile.Request{NamespacedName: types.NamespacedName{Name: pm.Name, Namespace: pm.Namespace}})
+	}
+	return requests
 }
 
 // mapConfigMapToPlatformMesh finds all PlatformMesh resources that reference the given ConfigMap

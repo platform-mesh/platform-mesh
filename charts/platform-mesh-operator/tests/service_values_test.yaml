@@ -1,0 +1,255 @@
+suite: Helm-managed service values
+templates:
+  - service-values.yaml
+release:
+  name: platform-mesh-operator
+  namespace: custom-runtime
+tests:
+  - it: renders every service configuration with OCM disabled
+    set:
+      ocm.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 19
+      - isKind:
+          of: Secret
+        documentIndex: 0
+      - equal:
+          path: type
+          value: Opaque
+        documentIndex: 0
+      - equal:
+          path: metadata.namespace
+          value: custom-runtime
+        documentIndex: 0
+      - equal:
+          path: metadata.labels["platform-mesh.io/service-values"]
+          value: "true"
+        documentIndex: 0
+      - notExists:
+          path: metadata.annotations["helm.sh/resource-policy"]
+        documentIndex: 0
+  - it: renders empty values for disabled services
+    documentSelector:
+      path: metadata.name
+      value: values-terminal-controller-manager
+    asserts:
+      - equal:
+          path: stringData["values.yaml"]
+          value: |
+            {}
+  - it: defaults omitted values to an empty mapping
+    set:
+      services.custom-service.enabled: false
+    documentSelector:
+      path: metadata.name
+      value: values-custom-service
+    asserts:
+      - equal:
+          path: stringData["values.yaml"]
+          value: |
+            {}
+  - it: renders disabled infra configuration for credential provisioning
+    set:
+      services.infra.enabled: false
+    documentSelector:
+      path: metadata.name
+      value: values-infra
+    asserts:
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)cnpg:\s+enabled: true'
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)keycloak:\s+operator:\s+enabled: true'
+  - it: applies service values on upgrade
+    release:
+      upgrade: true
+    set:
+      services.openfga.values.replicaCount: 3
+    documentSelector:
+      path: metadata.name
+      value: values-openfga
+    asserts:
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?m)^replicaCount: 3$'
+  - it: preserves nested mappings, lists, booleans and runtime substitutions
+    set:
+      services.account-operator.values:
+        enabled: false
+        entries:
+          - first
+          - second
+        nested:
+          count: 2
+          endpoint: 'https://{{ .baseDomain }}/'
+          port: '{{ .Values.port }}'
+    documentSelector:
+      path: metadata.name
+      value: values-account-operator
+    asserts:
+      - equal:
+          path: stringData["values.yaml"]
+          value: |
+            enabled: false
+            entries:
+            - first
+            - second
+            nested:
+              count: 2
+              endpoint: https://{{ .baseDomain }}/
+              port: '{{ .Values.port }}'
+  - it: retains production OpenFGA settings
+    documentSelector:
+      path: metadata.name
+      value: values-openfga
+    asserts:
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)telemetry:\s+trace:\s+enabled: false'
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?m)^replicaCount: 1$'
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)datastore:.*engine: postgres'
+  - it: passes kind host alias substitutions unchanged to the operator
+    values:
+      - ../files/kind-values.yaml
+    documentSelector:
+      path: metadata.name
+      value: values-account-operator
+    asserts:
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: "ip: '\\{\\{ \\.gatewayServiceClusterIP \\}\\}'"
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '\{\{ \.baseDomain \}\}'
+      - notMatchRegex:
+          path: stringData["values.yaml"]
+          pattern: '__GATEWAY_SERVICE_CLUSTER_IP__'
+  - it: keeps kind IDP defaults false
+    values:
+      - ../files/kind-values.yaml
+    documentSelector:
+      path: metadata.name
+      value: values-pm-keycloak-operator
+    asserts:
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: 'allowUnverifiedEmails: false'
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: 'setDefaultPassword: false'
+  - it: lets explicit nested values and lists override kind defaults
+    values:
+      - ../files/kind-values.yaml
+    set:
+      services.infra.values:
+        cnpg:
+          enabled: false
+        keycloak:
+          operator:
+            enabled: false
+        kcp:
+          shards:
+            - name: custom
+          rootShard:
+            resources:
+              requests:
+                cpu: 200m
+    documentSelector:
+      path: metadata.name
+      value: values-infra
+    asserts:
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)cnpg:\s+enabled: false'
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)keycloak:\s+operator:\s+enabled: false'
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)shards:\s+- name: custom'
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)requests:\s+cpu: 200m\s+memory: 512Mi'
+  - it: lets explicit empty lists replace production defaults
+    set:
+      services.infra.values.kcp.shards: []
+    documentSelector:
+      path: metadata.name
+      value: values-infra
+    asserts:
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: 'shards: \[\]'
+  - it: lets explicit false disable kind host aliases
+    values:
+      - ../files/kind-values.yaml
+    set:
+      services.iam-service.values.hostAliases.enabled: false
+    documentSelector:
+      path: metadata.name
+      value: values-iam-service
+    asserts:
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)hostAliases:\s+enabled: false'
+  - it: passes explicit kind IDP values unchanged on upgrade
+    values:
+      - ../files/kind-values.yaml
+    release:
+      upgrade: true
+    set:
+      services.pm-keycloak-operator.values.idp.allowUnverifiedEmails: true
+      services.pm-keycloak-operator.values.idp.setDefaultPassword: true
+    documentSelector:
+      path: metadata.name
+      value: values-pm-keycloak-operator
+    asserts:
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: 'allowUnverifiedEmails: true'
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: 'setDefaultPassword: true'
+  - it: passes explicit IDP values unchanged for production
+    set:
+      services.pm-keycloak-operator.values.idp.allowUnverifiedEmails: true
+      services.pm-keycloak-operator.values.idp.setDefaultPassword: true
+    documentSelector:
+      path: metadata.name
+      value: values-pm-keycloak-operator
+    asserts:
+      - equal:
+          path: stringData["values.yaml"]
+          value: |
+            idp:
+              allowUnverifiedEmails: true
+              setDefaultPassword: true
+  - it: serializes list service values for operator validation
+    set:
+      services.account-operator.values:
+        - invalid
+    documentSelector:
+      path: metadata.name
+      value: values-account-operator
+    asserts:
+      - equal:
+          path: stringData["values.yaml"]
+          value: |
+            - invalid
+  - it: serializes false service values for operator validation
+    set:
+      services.account-operator.values: false
+    documentSelector:
+      path: metadata.name
+      value: values-account-operator
+    asserts:
+      - equal:
+          path: stringData["values.yaml"]
+          value: |
+            false

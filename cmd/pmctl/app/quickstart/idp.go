@@ -24,6 +24,8 @@ import (
 	"strconv"
 	"strings"
 
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/yaml"
 )
@@ -151,9 +153,9 @@ func (o *Options) resolveIDP(helm *helmClient, src *source) error {
 // Keycloak with Dex: what "tilt up -- --with=dex" does through chart values,
 // said through the operator.
 //
-// manifest is a rendering of the operator chart. Its profile has the
-// environment of the portal, which the additions extend: the operator
-// replaces lists, it does not merge them.
+// manifest is a rendering of the operator chart. The additions extend the
+// portal environment from its configuration Secret, or from the profile of
+// older charts: the operator replaces lists, it does not merge them.
 func (o *Options) dexValues(manifest string) (*platformMeshValues, error) {
 	portalEnv, err := portalEnvOf(manifest)
 	if err != nil {
@@ -213,9 +215,34 @@ func (o *Options) dexValues(manifest string) (*platformMeshValues, error) {
 	}, nil
 }
 
-// portalEnvOf returns the environment the profile in manifest, a rendering of
-// the operator chart, gives the portal.
+// portalEnvOf reads the portal environment from the rendered configuration
+// Secret, falling back to profiles for older releases without these Secrets.
 func portalEnvOf(manifest string) ([]envVarValues, error) {
+	for doc := range strings.SplitSeq(manifest, "\n---") {
+		var object metav1.PartialObjectMetadata
+		if err := yaml.Unmarshal([]byte(doc), &object); err != nil {
+			return nil, fmt.Errorf("reading the %s chart manifest: %w", operatorChart, err)
+		}
+		if object.Kind != "Secret" || object.Name != "values-portal" {
+			continue
+		}
+		var secret corev1.Secret
+		if err := yaml.Unmarshal([]byte(doc), &secret); err != nil {
+			return nil, fmt.Errorf("reading Secret %s: %w", object.Name, err)
+		}
+		data, found := secret.Data["values.yaml"]
+		if text, ok := secret.StringData["values.yaml"]; ok {
+			data, found = []byte(text), true
+		}
+		if !found {
+			return nil, fmt.Errorf("secret %s has no values.yaml", secret.Name)
+		}
+		var values portalValues
+		if err := yaml.Unmarshal(data, &values); err != nil {
+			return nil, fmt.Errorf("reading values.yaml of Secret %s: %w", secret.Name, err)
+		}
+		return values.ExtraEnvVars, nil
+	}
 	cm, err := profileOf(manifest)
 	if err != nil {
 		return nil, err
@@ -234,11 +261,7 @@ func portalEnvOf(manifest string) ([]envVarValues, error) {
 	if err := yaml.Unmarshal([]byte(cm.Data[profileKey]), &profile); err != nil {
 		return nil, fmt.Errorf("reading the profile of the %s chart: %w", operatorChart, err)
 	}
-	portal, ok := profile.Components.Services["portal"]
-	if !ok {
-		return nil, fmt.Errorf("the profile of the %s chart has no portal service", operatorChart)
-	}
-	return portal.Values.ExtraEnvVars, nil
+	return profile.Components.Services["portal"].Values.ExtraEnvVars, nil
 }
 
 // withIDP adds what o.IDP needs to the operator chart's values.
@@ -260,10 +283,12 @@ func (o *Options) withIDP(ctx context.Context, helm *helmClient, src *source, va
 	}
 	if _, supported := defaults["services"].(map[string]any); supported {
 		if values.Services == nil {
-			values.Services = make(map[string]enabledValues, len(keycloakServices))
+			values.Services = make(map[string]serviceValues, len(keycloakServices))
 		}
 		for _, name := range keycloakServices {
-			values.Services[name] = enabledValues{Enabled: false}
+			service := values.Services[name]
+			service.Enabled = new(false)
+			values.Services[name] = service
 		}
 	}
 	// Keep the legacy spec.values flags for older charts without services.

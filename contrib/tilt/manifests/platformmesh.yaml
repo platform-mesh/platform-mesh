@@ -17,8 +17,8 @@
 # port, HTTPBin namespace, the feature toggle list and, with dex,
 # spec.authentication.
 #
-# Tilt deploys charts; its PlatformMesh component adds credential settings
-# so PMO provisions credential Secrets alongside the kcp setup.
+# Tilt deploys charts; the operator chart supplies service values Secrets
+# so PMO provisions credentials alongside the kcp setup.
 apiVersion: core.platform-mesh.io/v1alpha1
 kind: PlatformMesh
 metadata:
@@ -52,6 +52,7 @@ __AUTHENTICATION__
   wait:
     resourceTypes: []
 ---
+# TODO: remove with the profile map itself
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -74,4 +75,6 @@ data:
     components:
       deploymentTechnology: fluxcd
       targetNamespace: platform-mesh-system
-      services: {}
+      services:
+        infra:
+          enabled: false

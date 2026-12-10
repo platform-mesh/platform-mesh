@@ -204,7 +204,7 @@ helm upgrade --install platform-mesh-operator \
   oci://ghcr.io/platform-mesh/helm-charts/platform-mesh-operator \
   --namespace platform-mesh-system \
   --set ocm.enabled=true \
-  --set ocm.profile=kind \
+  --values charts/platform-mesh-operator/files/kind-values.yaml \
   --set gateway.className=envoy \
   --set gateway.baseDomain="${base_domain}" \
   --set gateway.port=8443 \

@@ -589,7 +589,7 @@ func (s *TemplateVarsTestSuite) newSubroutineWithProfile(profileYAML string, rem
 }
 
 // newSubroutineWithProfile creates a DeploymentSubroutine backed by a fake clientRuntime
-// that already contains a profile ConfigMap for the instance it returns. Package-level so
+// that contains profile metadata and migrated service values Secrets for the instance it returns. Package-level so
 // both the suite and plain Test_ functions can stand up the same subroutine.
 func newSubroutineWithProfile(t *testing.T, profileYAML, name, namespace string, remoteRuntime config.RemoteClusterConfig) (*DeploymentSubroutine, *pmcorev1alpha1.PlatformMesh) {
 	t.Helper()
@@ -624,6 +624,7 @@ func newSubroutineWithProfile(t *testing.T, profileYAML, name, namespace string,
 	fakeClient := fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithObjects(inst, cm).
+		WithObjects(serviceValuesSecretsFromProfile(t, profileYAML, inst.Namespace)...).
 		Build()
 
 	operatorCfg := config.NewOperatorConfig()

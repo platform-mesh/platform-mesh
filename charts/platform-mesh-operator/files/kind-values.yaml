@@ -1,0 +1,178 @@
+# Copyright The Platform Mesh Authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Kind overrides for the platform-mesh-operator chart.
+# Quickstart and Tilt apply this overlay before explicit service overrides.
+# Shared production settings come from the operator chart defaults.
+ocm:
+  profile: kind
+
+services:
+  account-operator:
+    values:
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}
+  extension-manager-operator:
+    values:
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}
+  infra:
+    values:
+      keycloak:
+        operator:
+          resources:
+            requests:
+              memory: 1Gi
+            limits:
+              memory: 2Gi
+      kcp:
+        etcd:
+          resources:
+            requests:
+              memory: 128Mi
+          backup:
+            resources:
+              requests:
+                memory: 64Mi
+        proxy:
+          replicas: 1
+        cacheServer:
+          replicas: 1
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+        rootShard:
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 2Gi
+        shards: []
+  iam-service:
+    values:
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}
+  kubernetes-graphql-gateway:
+    values:
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}
+      gateway:
+        playground: true
+        logLevel: trace
+        resources:
+          requests:
+            cpu: 50m
+      listener:
+        resources:
+          requests:
+            cpu: 50m
+  pm-openfga-authz-webhook:
+    values:
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}
+  pm-keycloak-operator:
+    values:
+      idp:
+        allowUnverifiedEmails: false
+        setDefaultPassword: false
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}
+      deployment:
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+  pm-openfga-operator:
+    values:
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}
+      deployment:
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+  extension-manager-virtual-workspace:
+    values:
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}
+  marketplace:
+    values:
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}
+  access-virtual-workspace:
+    values:
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}
