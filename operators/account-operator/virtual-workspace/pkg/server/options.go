@@ -84,7 +84,7 @@ type Options struct {
 
 	// shardExternalURL and cacheKubeconfig are accepted and ignored. kcp's
 	// own virtual-workspace server takes them, and kcp-operator (through
-	// v0.10.3, whatever the VirtualWorkspaceSpec.Command doc says) passes
+	// v0.11.1, whatever the VirtualWorkspaceSpec.Command doc says) passes
 	// them to every VirtualWorkspace, a custom command included; a server
 	// that rejects them crash-loops. Endpoints here come from
 	// --endpoint-base, and all reads go through --kubeconfig rather than

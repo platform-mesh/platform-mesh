@@ -27,7 +27,7 @@ require (
 	github.com/gardener/etcd-druid/api v0.36.4
 	github.com/google/go-github/v84 v84.0.0
 	github.com/jarcoal/httpmock v1.4.2
-	github.com/kcp-dev/kcp-operator/sdk v0.10.3
+	github.com/kcp-dev/kcp-operator/sdk v0.11.1
 	github.com/kcp-dev/kcp-testcontainers v0.0.3
 	github.com/kcp-dev/logicalcluster/v3 v3.0.5
 	github.com/kcp-dev/multicluster-provider v0.9.0

@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/cert-manager/cert-manager v1.21.1
 	github.com/gardener/etcd-druid/api v0.36.4
-	github.com/kcp-dev/kcp-operator/sdk v0.10.3
+	github.com/kcp-dev/kcp-operator/sdk v0.11.1
 	github.com/minio/minio-go/v7 v7.4.1
 	github.com/minio/sio v0.5.1
 	github.com/spf13/cobra v1.10.2
