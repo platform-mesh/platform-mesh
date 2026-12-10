@@ -27,6 +27,7 @@ spec:
         args:
           - operator
           - --kcp-kubeconfig=/kcp-kubeconfig/kubeconfig
+          - --provider-kubeconfig-server-url=https://kcp.api.{{ required "exposure.baseDomain is required" .Values.exposure.baseDomain }}:{{ .Values.exposure.port }}
           {{- include "common.commonOperatorArgs" . | indent 8 }}
         env:
         {{- include "common.basicEnvironment" . | nindent 10 }}

@@ -18,6 +18,11 @@ platform-mesh-operator writes it into the `provider-operator-kubeconfig` Secret 
 `DefaultProviderConnections`); the chart mounts it at `/kcp-kubeconfig/kubeconfig`. The
 cluster the operator runs in is used only for leader election.
 
+The kubeconfigs the operator writes for providers point at the external kcp front-proxy,
+`--provider-kubeconfig-server-url` (required). The chart sets it to
+`https://kcp.api.<exposure.baseDomain>:<exposure.port>`, from the values platform-mesh-operator
+supplies.
+
 The kubeconfig is an admin one. The operator creates workspaces under `root:providers`, and
 ServiceAccounts, cluster-admin bindings and tokens inside them. A scoped kubeconfig can't
 grant that: in other workspaces, kcp authorizes a ServiceAccount of `root:platform-mesh-system`

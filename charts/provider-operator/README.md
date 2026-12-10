@@ -6,6 +6,8 @@ Onboards providers into Platform Mesh (providers.platform-mesh.io)
 ## Values
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
+| exposure.baseDomain | string | `""` | Public hostname without protocol or port. Required. |
+| exposure.port | int | `443` | Public port. |
 | extraArgs | list | `[]` |  |
 | hostAliases | object | `{"enabled":false,"entries":[]}` | Static host entries for the pods, e.g. to reach kcp's virtual workspace URLs (the shard hostnames) where DNS does not resolve them |
 | image.digest | string | `""` | When set, the image is pulled by digest instead of by tag |

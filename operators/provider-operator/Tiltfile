@@ -12,30 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("../../contrib/tilt/lib/component.Tiltfile", "component")
-load("../../contrib/tilt/lib/helpers.py", "IMAGE_PREFIX", "chart", "component_binary", "select_objects", "writable_rootfs", "write_values")
-load("../../contrib/tilt/lib/settings.Tiltfile", "GO_DEPS", "NAMESPACE")
-
-
-def _deploy(c, ctx):
-    image = IMAGE_PREFIX + c.name
-    component_binary(c.name, "operators/provider-operator", deps=GO_DEPS, image=image, labels=[c.label])
-
-    # Not go_service: the kind profile has no entry for this chart.
-    blob = chart(
-        c.name,
-        NAMESPACE,
-        values=[write_values(c.name, {"log": {"level": "debug"}})],
-    )
-    blob = writable_rootfs(blob, image)
-    k8s_yaml(blob)
-    k8s_resource(
-        c.name,
-        objects=select_objects(blob, lambda o: True),
-        resource_deps=ctx.deps,
-        labels=[c.label],
-    )
-
+load("../../contrib/tilt/lib/component.Tiltfile", "component", "go_service")
 
 # Part of the core group: reconciles Providers; platform-mesh-operator keeps
 # reconciling ManagedProviders. --without=provider-operator hands Providers back
@@ -45,5 +22,8 @@ COMPONENT = component(
     label="core",
     needs=["platform-mesh-operator"],
     alongside=["platformmesh"],
-    runtime=_deploy,
+    runtime=go_service(
+        path="operators/provider-operator",
+        overrides={"log": {"level": "debug"}},
+    ),
 )

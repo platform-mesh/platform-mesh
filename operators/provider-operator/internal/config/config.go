@@ -42,9 +42,8 @@ type ProvidersConfig struct {
 	// in the workspace KCP.Kubeconfig points at.
 	APIExportEndpointSliceName string
 
-	// KubeconfigServerURL is the kcp base URL written into provider kubeconfigs, without
-	// a /clusters path. Empty uses the server of KCP.Kubeconfig. Provider.spec.hostOverride
-	// takes precedence.
+	// KubeconfigServerURL is the external kcp front-proxy URL written into provider
+	// kubeconfigs, without a /clusters path. Provider.spec.hostOverride takes precedence.
 	KubeconfigServerURL string
 
 	// KubeconfigTokenExpiration is the requested lifetime of the token in a provider
@@ -65,7 +64,7 @@ func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.KCP.Kubeconfig, "kcp-kubeconfig", c.KCP.Kubeconfig, "Path of the kcp kubeconfig. Its server must point at the workspace of the providers APIExportEndpointSlice")
 
 	fs.StringVar(&c.Providers.APIExportEndpointSliceName, "providers-apiexport-endpointslice-name", c.Providers.APIExportEndpointSliceName, "Name of the providers.platform-mesh.io APIExportEndpointSlice")
-	fs.StringVar(&c.Providers.KubeconfigServerURL, "provider-kubeconfig-server-url", c.Providers.KubeconfigServerURL, "kcp base URL written into provider kubeconfigs (default: the server of --kcp-kubeconfig)")
+	fs.StringVar(&c.Providers.KubeconfigServerURL, "provider-kubeconfig-server-url", c.Providers.KubeconfigServerURL, "External kcp front-proxy URL written into provider kubeconfigs, without a /clusters path")
 	fs.DurationVar(&c.Providers.KubeconfigTokenExpiration, "provider-kubeconfig-token-expiration", c.Providers.KubeconfigTokenExpiration, "Lifetime of the token in provider kubeconfigs; it is renewed after two thirds of it")
 }
 
@@ -77,6 +76,9 @@ func (c *OperatorConfig) Validate() error {
 	}
 	if c.Providers.APIExportEndpointSliceName == "" {
 		errs = append(errs, errors.New("--providers-apiexport-endpointslice-name must not be empty"))
+	}
+	if c.Providers.KubeconfigServerURL == "" {
+		errs = append(errs, errors.New("--provider-kubeconfig-server-url is required"))
 	}
 	if c.Providers.KubeconfigTokenExpiration < 10*time.Minute {
 		errs = append(errs, errors.New("--provider-kubeconfig-token-expiration must be at least 10m"))

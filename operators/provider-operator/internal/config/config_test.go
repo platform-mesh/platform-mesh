@@ -55,6 +55,7 @@ func TestValidate(t *testing.T) {
 	valid := func() OperatorConfig {
 		cfg := NewOperatorConfig()
 		cfg.KCP.Kubeconfig = "/kubeconfig"
+		cfg.Providers.KubeconfigServerURL = "https://kcp.example.com"
 		return cfg
 	}
 
@@ -68,6 +69,10 @@ func TestValidate(t *testing.T) {
 	cfg = valid()
 	cfg.Providers.APIExportEndpointSliceName = ""
 	assert.ErrorContains(t, cfg.Validate(), "--providers-apiexport-endpointslice-name")
+
+	cfg = valid()
+	cfg.Providers.KubeconfigServerURL = ""
+	assert.ErrorContains(t, cfg.Validate(), "--provider-kubeconfig-server-url")
 
 	cfg = valid()
 	cfg.Providers.KubeconfigTokenExpiration = time.Minute

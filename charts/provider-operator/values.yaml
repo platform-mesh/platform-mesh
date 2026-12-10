@@ -7,6 +7,15 @@ image:
 # -- Secret holding the operator's kcp kubeconfig (key: kubeconfig), mounted at /kcp-kubeconfig. platform-mesh-operator creates it
 kubeconfigSecret: provider-operator-kubeconfig
 
+# Supplied by the platform-mesh operator from PlatformMesh.spec.exposure. The
+# kcp front-proxy is at kcp.api.<baseDomain>:<port> (the infra chart fixes the
+# prefix); the kubeconfigs the operator writes for providers point there.
+exposure:
+  # -- Public hostname without protocol or port. Required.
+  baseDomain: ""
+  # -- Public port.
+  port: 443
+
 extraArgs: []
 
 # -- Static host entries for the pods, e.g. to reach kcp's virtual workspace URLs (the shard hostnames) where DNS does not resolve them

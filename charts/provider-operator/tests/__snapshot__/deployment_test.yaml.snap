@@ -21,6 +21,7 @@ operator matches the snapshot:
             - args:
                 - operator
                 - --kcp-kubeconfig=/kcp-kubeconfig/kubeconfig
+                - --provider-kubeconfig-server-url=https://kcp.api.example.com:8443
                 - --leader-elect
                 - --metrics-bind-address=:9090
                 - --health-probe-bind-address=:8090

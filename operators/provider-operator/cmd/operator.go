@@ -105,11 +105,6 @@ func RunController(_ *cobra.Command, _ []string) { // coverage-ignore
 		log.Fatal().Err(err).Msg("failed to derive the kcp base config")
 	}
 
-	kubeconfigServerURL := operatorCfg.Providers.KubeconfigServerURL
-	if kubeconfigServerURL == "" {
-		kubeconfigServerURL = kcpRootCfg.Host
-	}
-
 	// One HTTP client shared by the clients of all workspaces.
 	kcpHTTPClient, err := rest.HTTPClientFor(kcpRootCfg)
 	if err != nil {
@@ -163,7 +158,7 @@ func RunController(_ *cobra.Command, _ []string) { // coverage-ignore
 	}
 
 	providerController, err := provider.NewController(mgr, kcpAdminClient, provider.Options{
-		FrontProxyURL:           kubeconfigServerURL,
+		FrontProxyURL:           operatorCfg.Providers.KubeconfigServerURL,
 		TokenExpiration:         operatorCfg.Providers.KubeconfigTokenExpiration,
 		MaxConcurrentReconciles: defaultCfg.MaxConcurrentReconciles,
 		DebugLabelValue:         defaultCfg.DebugLabelValue,
