@@ -58,7 +58,7 @@ spec:
                                     "property": ["status.conditions.status", "status.conditions.type"]
                                   },
                                   "ui": {
-                                      "logoUrl": "https://platform-mesh.io/main/pm_logo.svg",
+                                      "logoUrl": "/assets/logo.svg",
                                       "listView": {
                                           "fields": [
                                               {
