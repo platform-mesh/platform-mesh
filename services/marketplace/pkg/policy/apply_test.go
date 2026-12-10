@@ -108,6 +108,22 @@ func objectsIn(t *testing.T, cl ctrlruntimeclient.Client) policy.Objects {
 	return policy.Objects{ClusterRoles: roles.Items, ClusterRoleBindings: bindings.Items}
 }
 
+func makePolicy(exports ...pmmarketplacev1alpha1.ExportReference) []pmmarketplacev1alpha1.Policy {
+	return []pmmarketplacev1alpha1.Policy{{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        "engineering",
+			Annotations: map[string]string{"kcp.io/cluster": "org1"},
+		},
+		Spec: pmmarketplacev1alpha1.PolicySpec{
+			Subjects: []pmmarketplacev1alpha1.Subject{{Path: "root:orgs:acme"}},
+			Rules: []pmmarketplacev1alpha1.Rule{{
+				Verbs:   []pmmarketplacev1alpha1.Verb{pmmarketplacev1alpha1.Bind},
+				Exports: exports,
+			}},
+		},
+	}}
+}
+
 func TestApply(t *testing.T) {
 	workspaces := []policy.Workspace{
 		{Cluster: "org1", Path: "root:orgs:acme"},
@@ -115,19 +131,7 @@ func TestApply(t *testing.T) {
 	}
 
 	t.Run("ObjectsMissingInOneProvider_CreatesThem", func(t *testing.T) {
-		policies := []pmmarketplacev1alpha1.Policy{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        "engineering",
-				Annotations: map[string]string{"kcp.io/cluster": "org1"},
-			},
-			Spec: pmmarketplacev1alpha1.PolicySpec{
-				Subjects: []pmmarketplacev1alpha1.Subject{{Path: "root:orgs:acme"}},
-				Rules: []pmmarketplacev1alpha1.Rule{{
-					Verbs:   []pmmarketplacev1alpha1.Verb{pmmarketplacev1alpha1.Bind},
-					Exports: []pmmarketplacev1alpha1.ExportReference{{Cluster: "provider1", Name: "offer"}},
-				}},
-			},
-		}}
+		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		rbac := policy.RBAC(policies, workspaces)
 		provider1 := fake.NewClientBuilder().Build()
 		clients := providers{"provider1": provider1}
@@ -140,22 +144,10 @@ func TestApply(t *testing.T) {
 	})
 
 	t.Run("ObjectsMissingInTwoProviders_CreatesThemInEach", func(t *testing.T) {
-		policies := []pmmarketplacev1alpha1.Policy{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        "engineering",
-				Annotations: map[string]string{"kcp.io/cluster": "org1"},
-			},
-			Spec: pmmarketplacev1alpha1.PolicySpec{
-				Subjects: []pmmarketplacev1alpha1.Subject{{Path: "root:orgs:acme"}},
-				Rules: []pmmarketplacev1alpha1.Rule{{
-					Verbs: []pmmarketplacev1alpha1.Verb{pmmarketplacev1alpha1.Bind},
-					Exports: []pmmarketplacev1alpha1.ExportReference{
-						{Cluster: "provider1", Name: "offer"},
-						{Cluster: "provider2", Name: "catalog"},
-					},
-				}},
-			},
-		}}
+		policies := makePolicy(
+			pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"},
+			pmmarketplacev1alpha1.ExportReference{Cluster: "provider2", Name: "catalog"},
+		)
 		rbac := policy.RBAC(policies, workspaces)
 		provider1 := fake.NewClientBuilder().Build()
 		provider2 := fake.NewClientBuilder().Build()
@@ -171,19 +163,7 @@ func TestApply(t *testing.T) {
 	})
 
 	t.Run("PolicyNamesMoreWorkspacesThanBefore_UpdatesClusterRoleBinding", func(t *testing.T) {
-		policies := []pmmarketplacev1alpha1.Policy{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        "engineering",
-				Annotations: map[string]string{"kcp.io/cluster": "org1"},
-			},
-			Spec: pmmarketplacev1alpha1.PolicySpec{
-				Subjects: []pmmarketplacev1alpha1.Subject{{Path: "root:orgs:acme"}},
-				Rules: []pmmarketplacev1alpha1.Rule{{
-					Verbs:   []pmmarketplacev1alpha1.Verb{pmmarketplacev1alpha1.Bind},
-					Exports: []pmmarketplacev1alpha1.ExportReference{{Cluster: "provider1", Name: "offer"}},
-				}},
-			},
-		}}
+		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		provider1 := fake.NewClientBuilder().Build()
 		clients := providers{"provider1": provider1}
 		require.NoError(t, policy.Apply(t.Context(), clients, clients.client, policy.RBAC(policies, workspaces)), "first run, while the policy names the org workspace only")
@@ -198,19 +178,7 @@ func TestApply(t *testing.T) {
 	})
 
 	t.Run("ClusterRoleChangedInProvider_RestoresIt", func(t *testing.T) {
-		policies := []pmmarketplacev1alpha1.Policy{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        "engineering",
-				Annotations: map[string]string{"kcp.io/cluster": "org1"},
-			},
-			Spec: pmmarketplacev1alpha1.PolicySpec{
-				Subjects: []pmmarketplacev1alpha1.Subject{{Path: "root:orgs:acme"}},
-				Rules: []pmmarketplacev1alpha1.Rule{{
-					Verbs:   []pmmarketplacev1alpha1.Verb{pmmarketplacev1alpha1.Bind},
-					Exports: []pmmarketplacev1alpha1.ExportReference{{Cluster: "provider1", Name: "offer"}},
-				}},
-			},
-		}}
+		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		rbac := policy.RBAC(policies, workspaces)
 		provider1 := fake.NewClientBuilder().Build()
 		clients := providers{"provider1": provider1}
@@ -228,19 +196,7 @@ func TestApply(t *testing.T) {
 	})
 
 	t.Run("ObjectsAlreadyAsThePolicyAsks_LeavesThemAlone", func(t *testing.T) {
-		policies := []pmmarketplacev1alpha1.Policy{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        "engineering",
-				Annotations: map[string]string{"kcp.io/cluster": "org1"},
-			},
-			Spec: pmmarketplacev1alpha1.PolicySpec{
-				Subjects: []pmmarketplacev1alpha1.Subject{{Path: "root:orgs:acme"}},
-				Rules: []pmmarketplacev1alpha1.Rule{{
-					Verbs:   []pmmarketplacev1alpha1.Verb{pmmarketplacev1alpha1.Bind},
-					Exports: []pmmarketplacev1alpha1.ExportReference{{Cluster: "provider1", Name: "offer"}},
-				}},
-			},
-		}}
+		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		rbac := policy.RBAC(policies, workspaces)
 		provider1 := fake.NewClientBuilder().Build()
 		clients := providers{"provider1": provider1}
@@ -255,22 +211,10 @@ func TestApply(t *testing.T) {
 	})
 
 	t.Run("PolicyNoLongerNamesAnExport_DeletesTheObjectsForIt", func(t *testing.T) {
-		policies := []pmmarketplacev1alpha1.Policy{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        "engineering",
-				Annotations: map[string]string{"kcp.io/cluster": "org1"},
-			},
-			Spec: pmmarketplacev1alpha1.PolicySpec{
-				Subjects: []pmmarketplacev1alpha1.Subject{{Path: "root:orgs:acme"}},
-				Rules: []pmmarketplacev1alpha1.Rule{{
-					Verbs: []pmmarketplacev1alpha1.Verb{pmmarketplacev1alpha1.Bind},
-					Exports: []pmmarketplacev1alpha1.ExportReference{
-						{Cluster: "provider1", Name: "offer"},
-						{Cluster: "provider1", Name: "catalog"},
-					},
-				}},
-			},
-		}}
+		policies := makePolicy(
+			pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"},
+			pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "catalog"},
+		)
 		provider1 := fake.NewClientBuilder().Build()
 		clients := providers{"provider1": provider1}
 		require.NoError(t, policy.Apply(t.Context(), clients, clients.client, policy.RBAC(policies, workspaces)), "first run, while the policy names offer and catalog")
@@ -285,19 +229,7 @@ func TestApply(t *testing.T) {
 	})
 
 	t.Run("PolicyDeleted_DeletesItsObjectsInAProviderNoPolicyNames", func(t *testing.T) {
-		policies := []pmmarketplacev1alpha1.Policy{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        "engineering",
-				Annotations: map[string]string{"kcp.io/cluster": "org1"},
-			},
-			Spec: pmmarketplacev1alpha1.PolicySpec{
-				Subjects: []pmmarketplacev1alpha1.Subject{{Path: "root:orgs:acme"}},
-				Rules: []pmmarketplacev1alpha1.Rule{{
-					Verbs:   []pmmarketplacev1alpha1.Verb{pmmarketplacev1alpha1.Bind},
-					Exports: []pmmarketplacev1alpha1.ExportReference{{Cluster: "provider1", Name: "offer"}},
-				}},
-			},
-		}}
+		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		provider1 := fake.NewClientBuilder().Build()
 		clients := providers{"provider1": provider1}
 		require.NoError(t, policy.Apply(t.Context(), clients, clients.client, policy.RBAC(policies, workspaces)), "first run, while the policy exists")
@@ -339,19 +271,7 @@ func TestApply(t *testing.T) {
 	})
 
 	t.Run("ClusterRoleOfAWantedNameWithoutTheMarketplaceLabel_NotOverwrittenAndReported", func(t *testing.T) {
-		policies := []pmmarketplacev1alpha1.Policy{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        "engineering",
-				Annotations: map[string]string{"kcp.io/cluster": "org1"},
-			},
-			Spec: pmmarketplacev1alpha1.PolicySpec{
-				Subjects: []pmmarketplacev1alpha1.Subject{{Path: "root:orgs:acme"}},
-				Rules: []pmmarketplacev1alpha1.Rule{{
-					Verbs:   []pmmarketplacev1alpha1.Verb{pmmarketplacev1alpha1.Bind},
-					Exports: []pmmarketplacev1alpha1.ExportReference{{Cluster: "provider1", Name: "offer"}},
-				}},
-			},
-		}}
+		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		rbac := policy.RBAC(policies, workspaces)
 		provider1 := fake.NewClientBuilder().WithObjects(
 			&rbacv1.ClusterRole{
@@ -374,22 +294,10 @@ func TestApply(t *testing.T) {
 	})
 
 	t.Run("ProviderCannotBeReached_ReportedAndTheOtherProviderStillWritten", func(t *testing.T) {
-		policies := []pmmarketplacev1alpha1.Policy{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        "engineering",
-				Annotations: map[string]string{"kcp.io/cluster": "org1"},
-			},
-			Spec: pmmarketplacev1alpha1.PolicySpec{
-				Subjects: []pmmarketplacev1alpha1.Subject{{Path: "root:orgs:acme"}},
-				Rules: []pmmarketplacev1alpha1.Rule{{
-					Verbs: []pmmarketplacev1alpha1.Verb{pmmarketplacev1alpha1.Bind},
-					Exports: []pmmarketplacev1alpha1.ExportReference{
-						{Cluster: "provider1", Name: "offer"},
-						{Cluster: "provider2", Name: "catalog"},
-					},
-				}},
-			},
-		}}
+		policies := makePolicy(
+			pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"},
+			pmmarketplacev1alpha1.ExportReference{Cluster: "provider2", Name: "catalog"},
+		)
 		rbac := policy.RBAC(policies, workspaces)
 		provider2 := fake.NewClientBuilder().Build()
 		clients := providers{"provider2": provider2}
@@ -402,22 +310,10 @@ func TestApply(t *testing.T) {
 	})
 
 	t.Run("ClusterRoleCannotBeWritten_SkipsItsClusterRoleBindingAndWritesTheOthers", func(t *testing.T) {
-		policies := []pmmarketplacev1alpha1.Policy{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        "engineering",
-				Annotations: map[string]string{"kcp.io/cluster": "org1"},
-			},
-			Spec: pmmarketplacev1alpha1.PolicySpec{
-				Subjects: []pmmarketplacev1alpha1.Subject{{Path: "root:orgs:acme"}},
-				Rules: []pmmarketplacev1alpha1.Rule{{
-					Verbs: []pmmarketplacev1alpha1.Verb{pmmarketplacev1alpha1.Bind},
-					Exports: []pmmarketplacev1alpha1.ExportReference{
-						{Cluster: "provider1", Name: "offer"},
-						{Cluster: "provider1", Name: "catalog"},
-					},
-				}},
-			},
-		}}
+		policies := makePolicy(
+			pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"},
+			pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "catalog"},
+		)
 		rbac := policy.RBAC(policies, workspaces)
 		provider1 := fake.NewClientBuilder().WithObjects(
 			&rbacv1.ClusterRole{
@@ -450,19 +346,7 @@ func TestApply(t *testing.T) {
 	})
 
 	t.Run("APIServerRefusesACreate_ErrorIsReturned", func(t *testing.T) {
-		policies := []pmmarketplacev1alpha1.Policy{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        "engineering",
-				Annotations: map[string]string{"kcp.io/cluster": "org1"},
-			},
-			Spec: pmmarketplacev1alpha1.PolicySpec{
-				Subjects: []pmmarketplacev1alpha1.Subject{{Path: "root:orgs:acme"}},
-				Rules: []pmmarketplacev1alpha1.Rule{{
-					Verbs:   []pmmarketplacev1alpha1.Verb{pmmarketplacev1alpha1.Bind},
-					Exports: []pmmarketplacev1alpha1.ExportReference{{Cluster: "provider1", Name: "offer"}},
-				}},
-			},
-		}}
+		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		rbac := policy.RBAC(policies, workspaces)
 		refused := apierrors.NewForbidden(schema.GroupResource{Group: "rbac.authorization.k8s.io", Resource: "clusterroles"}, "marketplace:org1:engineering:offer", errors.New("the permission claim was not accepted"))
 		provider1 := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
@@ -478,19 +362,7 @@ func TestApply(t *testing.T) {
 	})
 
 	t.Run("ClusterRoleBindingChangedSinceItWasListed_ConflictIsReturnedAndTheOtherProviderStillWritten", func(t *testing.T) {
-		policies := []pmmarketplacev1alpha1.Policy{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        "engineering",
-				Annotations: map[string]string{"kcp.io/cluster": "org1"},
-			},
-			Spec: pmmarketplacev1alpha1.PolicySpec{
-				Subjects: []pmmarketplacev1alpha1.Subject{{Path: "root:orgs:acme"}},
-				Rules: []pmmarketplacev1alpha1.Rule{{
-					Verbs:   []pmmarketplacev1alpha1.Verb{pmmarketplacev1alpha1.Bind},
-					Exports: []pmmarketplacev1alpha1.ExportReference{{Cluster: "provider1", Name: "offer"}},
-				}},
-			},
-		}}
+		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		listed := providers{"provider1": fake.NewClientBuilder().Build()}
 		require.NoError(t, policy.Apply(t.Context(), listed, listed.client, policy.RBAC(policies, workspaces)), "what the list shows: the objects as the first run wrote them")
 		provider1 := fake.NewClientBuilder().Build()
@@ -514,22 +386,10 @@ func TestApply(t *testing.T) {
 	})
 
 	t.Run("ClusterRoleChangedSinceItWasListed_ConflictIsReturnedAndItsClusterRoleBindingHeldBack", func(t *testing.T) {
-		policies := []pmmarketplacev1alpha1.Policy{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        "engineering",
-				Annotations: map[string]string{"kcp.io/cluster": "org1"},
-			},
-			Spec: pmmarketplacev1alpha1.PolicySpec{
-				Subjects: []pmmarketplacev1alpha1.Subject{{Path: "root:orgs:acme"}},
-				Rules: []pmmarketplacev1alpha1.Rule{{
-					Verbs: []pmmarketplacev1alpha1.Verb{pmmarketplacev1alpha1.Bind},
-					Exports: []pmmarketplacev1alpha1.ExportReference{
-						{Cluster: "provider1", Name: "offer"},
-						{Cluster: "provider2", Name: "catalog"},
-					},
-				}},
-			},
-		}}
+		policies := makePolicy(
+			pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"},
+			pmmarketplacev1alpha1.ExportReference{Cluster: "provider2", Name: "catalog"},
+		)
 		rbac := policy.RBAC(policies, workspaces)
 		widened := rbac["provider1"].ClusterRoles[0].DeepCopy()
 		widened.Rules[0].ResourceNames = nil
@@ -552,22 +412,10 @@ func TestApply(t *testing.T) {
 	})
 
 	t.Run("ClusterRoleBindingCannotBeCreated_ReportedAndTheOtherProviderStillWritten", func(t *testing.T) {
-		policies := []pmmarketplacev1alpha1.Policy{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        "engineering",
-				Annotations: map[string]string{"kcp.io/cluster": "org1"},
-			},
-			Spec: pmmarketplacev1alpha1.PolicySpec{
-				Subjects: []pmmarketplacev1alpha1.Subject{{Path: "root:orgs:acme"}},
-				Rules: []pmmarketplacev1alpha1.Rule{{
-					Verbs: []pmmarketplacev1alpha1.Verb{pmmarketplacev1alpha1.Bind},
-					Exports: []pmmarketplacev1alpha1.ExportReference{
-						{Cluster: "provider1", Name: "offer"},
-						{Cluster: "provider2", Name: "catalog"},
-					},
-				}},
-			},
-		}}
+		policies := makePolicy(
+			pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"},
+			pmmarketplacev1alpha1.ExportReference{Cluster: "provider2", Name: "catalog"},
+		)
 		rbac := policy.RBAC(policies, workspaces)
 		refused := errors.New("the API server refused to create the ClusterRoleBinding")
 		provider1 := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
@@ -589,19 +437,7 @@ func TestApply(t *testing.T) {
 	})
 
 	t.Run("ObjectsCannotBeDeleted_ReportedAndTheOtherProviderStillWritten", func(t *testing.T) {
-		policies := []pmmarketplacev1alpha1.Policy{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        "engineering",
-				Annotations: map[string]string{"kcp.io/cluster": "org1"},
-			},
-			Spec: pmmarketplacev1alpha1.PolicySpec{
-				Subjects: []pmmarketplacev1alpha1.Subject{{Path: "root:orgs:acme"}},
-				Rules: []pmmarketplacev1alpha1.Rule{{
-					Verbs:   []pmmarketplacev1alpha1.Verb{pmmarketplacev1alpha1.Bind},
-					Exports: []pmmarketplacev1alpha1.ExportReference{{Cluster: "provider1", Name: "offer"}},
-				}},
-			},
-		}}
+		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		refusedRole := errors.New("the API server refused to delete the ClusterRole")
 		refusedBinding := errors.New("the API server refused to delete the ClusterRoleBinding")
 		provider1 := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
@@ -627,22 +463,10 @@ func TestApply(t *testing.T) {
 	})
 
 	t.Run("ExportOfSameNameInTwoProviders_DeletesOnlyWhereThePolicyNoLongerNamesIt", func(t *testing.T) {
-		policies := []pmmarketplacev1alpha1.Policy{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        "engineering",
-				Annotations: map[string]string{"kcp.io/cluster": "org1"},
-			},
-			Spec: pmmarketplacev1alpha1.PolicySpec{
-				Subjects: []pmmarketplacev1alpha1.Subject{{Path: "root:orgs:acme"}},
-				Rules: []pmmarketplacev1alpha1.Rule{{
-					Verbs: []pmmarketplacev1alpha1.Verb{pmmarketplacev1alpha1.Bind},
-					Exports: []pmmarketplacev1alpha1.ExportReference{
-						{Cluster: "provider1", Name: "offer"},
-						{Cluster: "provider2", Name: "offer"},
-					},
-				}},
-			},
-		}}
+		policies := makePolicy(
+			pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"},
+			pmmarketplacev1alpha1.ExportReference{Cluster: "provider2", Name: "offer"},
+		)
 		provider1 := fake.NewClientBuilder().Build()
 		provider2 := fake.NewClientBuilder().Build()
 		clients := providers{"provider1": provider1, "provider2": provider2}
@@ -661,19 +485,7 @@ func TestApply(t *testing.T) {
 	})
 
 	t.Run("ObjectsAlreadyGoneWhenDeleted_NoError", func(t *testing.T) {
-		policies := []pmmarketplacev1alpha1.Policy{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        "engineering",
-				Annotations: map[string]string{"kcp.io/cluster": "org1"},
-			},
-			Spec: pmmarketplacev1alpha1.PolicySpec{
-				Subjects: []pmmarketplacev1alpha1.Subject{{Path: "root:orgs:acme"}},
-				Rules: []pmmarketplacev1alpha1.Rule{{
-					Verbs:   []pmmarketplacev1alpha1.Verb{pmmarketplacev1alpha1.Bind},
-					Exports: []pmmarketplacev1alpha1.ExportReference{{Cluster: "provider1", Name: "offer"}},
-				}},
-			},
-		}}
+		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		listed := providers{"provider1": fake.NewClientBuilder().Build()}
 		require.NoError(t, policy.Apply(t.Context(), listed, listed.client, policy.RBAC(policies, workspaces)), "what the list shows: the objects of a policy")
 		clients := providers{"provider1": fake.NewClientBuilder().Build()}
@@ -685,19 +497,7 @@ func TestApply(t *testing.T) {
 	})
 
 	t.Run("ListOfClusterRolesFails_NothingIsWritten", func(t *testing.T) {
-		policies := []pmmarketplacev1alpha1.Policy{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        "engineering",
-				Annotations: map[string]string{"kcp.io/cluster": "org1"},
-			},
-			Spec: pmmarketplacev1alpha1.PolicySpec{
-				Subjects: []pmmarketplacev1alpha1.Subject{{Path: "root:orgs:acme"}},
-				Rules: []pmmarketplacev1alpha1.Rule{{
-					Verbs:   []pmmarketplacev1alpha1.Verb{pmmarketplacev1alpha1.Bind},
-					Exports: []pmmarketplacev1alpha1.ExportReference{{Cluster: "provider1", Name: "offer"}},
-				}},
-			},
-		}}
+		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		rbac := policy.RBAC(policies, workspaces)
 		unreachable := errors.New("the virtual workspace of the provider export cannot be reached")
 		lister := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
@@ -720,19 +520,7 @@ func TestApply(t *testing.T) {
 	})
 
 	t.Run("ListOfClusterRoleBindingsFails_NothingIsWritten", func(t *testing.T) {
-		policies := []pmmarketplacev1alpha1.Policy{{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:        "engineering",
-				Annotations: map[string]string{"kcp.io/cluster": "org1"},
-			},
-			Spec: pmmarketplacev1alpha1.PolicySpec{
-				Subjects: []pmmarketplacev1alpha1.Subject{{Path: "root:orgs:acme"}},
-				Rules: []pmmarketplacev1alpha1.Rule{{
-					Verbs:   []pmmarketplacev1alpha1.Verb{pmmarketplacev1alpha1.Bind},
-					Exports: []pmmarketplacev1alpha1.ExportReference{{Cluster: "provider1", Name: "offer"}},
-				}},
-			},
-		}}
+		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		rbac := policy.RBAC(policies, workspaces)
 		unreachable := errors.New("the virtual workspace of the provider export cannot be reached")
 		lister := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
