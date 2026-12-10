@@ -43,6 +43,16 @@ type Config struct {
 	DevelopmentAllowUnverifiedEmails bool
 	// AdditionalAudiences are trusted in addition to the organization's clients.
 	AdditionalAudiences []string
+
+	// RequireOrgGroup makes the workspaces of an organization accept only
+	// tokens whose groups contain OrgGroupPrefix followed by the
+	// organization's name. For an issuer shared by all organizations.
+	RequireOrgGroup bool
+	OrgGroupPrefix  string
+
+	// CoreAPIExportEndpointSlice names the APIExportEndpointSlice of
+	// core.platform-mesh.io the controller role reads AccountInfos through.
+	CoreAPIExportEndpointSlice string
 }
 
 func NewConfig() Config {
@@ -54,6 +64,8 @@ func NewConfig() Config {
 		WorkspaceTypeName: "authentication",
 		GroupClaim:        "groups",
 		UserClaim:         "email",
+
+		CoreAPIExportEndpointSlice: "core.platform-mesh.io",
 	}
 }
 
@@ -64,6 +76,9 @@ func (c *Config) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.GroupClaim, "group-claim", c.GroupClaim, "Set the token group claim")
 	fs.StringVar(&c.UserClaim, "user-claim", c.UserClaim, "Set the token user claim")
 	fs.BoolVar(&c.DevelopmentAllowUnverifiedEmails, "development-allow-unverified-emails", c.DevelopmentAllowUnverifiedEmails, "Allow unverified emails in development mode")
+	fs.BoolVar(&c.RequireOrgGroup, "require-org-group", c.RequireOrgGroup, "Only accept tokens whose groups contain the organization's group (--org-group-prefix followed by the organization's name); for an issuer shared by all organizations")
+	fs.StringVar(&c.OrgGroupPrefix, "org-group-prefix", c.OrgGroupPrefix, "Prefix of the group whose members belong to an organization")
+	fs.StringVar(&c.CoreAPIExportEndpointSlice, "api-export-endpoint-slice-name", c.CoreAPIExportEndpointSlice, "Set the core.platform-mesh.io APIExportEndpointSlice name")
 	fs.StringSliceVar(&c.AdditionalAudiences, "additional-audiences", c.AdditionalAudiences, "Additional audiences to trust in workspace JWT authentication configurations")
 }
 

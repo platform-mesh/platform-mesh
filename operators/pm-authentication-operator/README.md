@@ -10,9 +10,9 @@ in the organization's workspaces. It does not talk to any identity provider:
 it turns the OIDC information an identity provider's operator publishes into
 kcp authentication configuration.
 
-It is not deployed yet. The pm-keycloak-operator still creates the
-authentication configuration of an organization itself; a follow-up change
-moves that responsibility here.
+The `WorkspaceAuthenticationConfiguration` of `root:orgs`, where users list
+and create organizations before they are in one, is not the operator's: the
+platform-mesh-operator renders it from the installation's settings.
 
 ## Provider contract
 
@@ -29,7 +29,8 @@ Today that is the pm-keycloak-operator (one Keycloak realm per organization)
 or, with an external issuer shared by all organizations, the account-operator.
 
 Until the issuer and at least one client are published, initialization of the
-organization workspace waits.
+organization workspace waits. Later changes are picked up by the controller
+role.
 
 ## What it creates
 
@@ -41,12 +42,24 @@ For an organization `<org>`, in `root:orgs`:
 - a reference to it in every `WorkspaceType` labelled
   `core.platform-mesh.io/org=<org>`.
 
-## Commands
+## Organizations that share an issuer
 
-| Command | Purpose |
+With one issuer for all organizations the issuer alone does not tell
+organizations apart. `--require-org-group` adds a rule to every organization's
+configuration: a token is only accepted if its groups (`--group-claim`)
+contain `--org-group-prefix` followed by the organization's name. The claim
+may be a list or a single group; a token without it is rejected.
+
+## Roles
+
+One command, `server`, runs the roles named by `--roles` (all by default),
+each on a manager of its own:
+
+| Role | Purpose |
 | --- | --- |
-| `initializer` | Initializer `root:authentication` for organization workspaces: creates the organization's WorkspaceAuthenticationConfiguration. |
-| `terminator` | Terminator `root:authentication`: removes it. |
+| `controller` | Reconciles the `AccountInfo` of every organization and keeps the organization's configuration in step with it. Covers organizations that existed before the operator and issuers that change. |
+| `initializer` | Initializer `root:authentication` for organization workspaces: a new organization only becomes ready once its configuration exists. |
+| `terminator` | Terminator `root:authentication`: removes the configuration. |
 
 ## Getting started
 

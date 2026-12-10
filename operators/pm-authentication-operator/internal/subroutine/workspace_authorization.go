@@ -19,24 +19,19 @@ package subroutine
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
-	"github.com/rs/zerolog/log"
-
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+	"go.platform-mesh.io/pm-authentication-operator/internal/authconfig"
 	iclient "go.platform-mesh.io/pm-authentication-operator/internal/client"
 	"go.platform-mesh.io/pm-authentication-operator/pkg/config"
 	"go.platform-mesh.io/subroutines"
 
-	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/utils/ptr"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
 
 	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
@@ -101,7 +96,9 @@ func (r *workspaceAuthSubroutine) reconcile(ctx context.Context, obj ctrlruntime
 
 	var accountInfo pmcorev1alpha1.AccountInfo
 	err = cluster.GetClient().Get(ctx, types.NamespacedName{Name: "account"}, &accountInfo)
-	if apierrors.IsNotFound(err) {
+	// A new workspace has no AccountInfo yet, and until its binding of the
+	// core export is ready not even the kind.
+	if apierrors.IsNotFound(err) || meta.IsNoMatchError(err) {
 		return subroutines.StopWithRequeue(oidcInfoRequeue, "waiting for AccountInfo"), nil
 	}
 	if err != nil {
@@ -111,54 +108,8 @@ func (r *workspaceAuthSubroutine) reconcile(ctx context.Context, obj ctrlruntime
 	// Published by the identity provider's operator, possibly after this
 	// subroutine first runs.
 	oidc := accountInfo.Spec.OIDC
-	if oidc == nil || oidc.IssuerURL == "" || len(oidc.Clients) == 0 {
+	if !authconfig.Ready(oidc) {
 		return subroutines.StopWithRequeue(oidcInfoRequeue, "waiting for OIDC issuer and clients in AccountInfo"), nil
-	}
-
-	audiences := make([]string, 0, len(oidc.Clients)+len(r.cfg.AdditionalAudiences))
-	for clientName, clientInfo := range oidc.Clients {
-		if clientInfo.ClientID == "" {
-			return subroutines.OK(), fmt.Errorf("OIDC client %s has empty ClientID in AccountInfo", clientName)
-		}
-		audiences = append(audiences, clientInfo.ClientID)
-	}
-	audiences = append(audiences, r.cfg.AdditionalAudiences...)
-	// Map order is random; keep the object stable across reconciles.
-	slices.Sort(audiences)
-	audiences = slices.Compact(audiences)
-
-	jwtAuthenticationConfiguration := kcptenancyv1alpha1.JWTAuthenticator{
-		Issuer: kcptenancyv1alpha1.Issuer{
-			URL:                  oidc.IssuerURL,
-			CertificateAuthority: oidc.CA,
-			AudienceMatchPolicy:  kcptenancyv1alpha1.AudienceMatchPolicyMatchAny,
-			Audiences:            audiences,
-		},
-		ClaimMappings: kcptenancyv1alpha1.ClaimMappings{
-			Groups: kcptenancyv1alpha1.PrefixedClaimOrExpression{
-				Claim:  r.cfg.GroupClaim,
-				Prefix: ptr.To(""),
-			},
-			Username: kcptenancyv1alpha1.PrefixedClaimOrExpression{}, // to be set based on environment
-		},
-	}
-
-	// If production - default behavior - only verified emails.
-	if !r.cfg.DevelopmentAllowUnverifiedEmails {
-		jwtAuthenticationConfiguration.ClaimMappings.Username = kcptenancyv1alpha1.PrefixedClaimOrExpression{
-			Claim:  r.cfg.UserClaim,
-			Prefix: ptr.To(""),
-		}
-	} else {
-		// Development mode - allow both verified and unverified emails.
-		jwtAuthenticationConfiguration.ClaimMappings.Username = kcptenancyv1alpha1.PrefixedClaimOrExpression{
-			Expression: "claims.email",
-		}
-		jwtAuthenticationConfiguration.ClaimValidationRules = []kcptenancyv1alpha1.ClaimValidationRule{
-			{
-				Expression: "claims.?email_verified.orValue(true) == true || claims.?email_verified.orValue(true) == false",
-				Message:    "Allowing both verified and unverified emails",
-			}}
 	}
 
 	orgsClient, err := r.kcpClientGetter.NewClientForLogicalCluster(ctx, config.OrgsClusterPath)
@@ -166,23 +117,8 @@ func (r *workspaceAuthSubroutine) reconcile(ctx context.Context, obj ctrlruntime
 		return subroutines.OK(), fmt.Errorf("getting orgs client: %w", err)
 	}
 
-	authConfig := &kcptenancyv1alpha1.WorkspaceAuthenticationConfiguration{ObjectMeta: metav1.ObjectMeta{Name: workspaceName}}
-	_, err = controllerutil.CreateOrUpdate(ctx, orgsClient, authConfig, func() error {
-		authConfig.Spec = kcptenancyv1alpha1.WorkspaceAuthenticationConfigurationSpec{
-			JWT: []kcptenancyv1alpha1.JWTAuthenticator{
-				jwtAuthenticationConfiguration,
-			},
-		}
-
-		return nil
-	})
-	if err != nil {
-		return subroutines.OK(), fmt.Errorf("failed to create WorkspaceAuthConfiguration resource: %w", err)
-	}
-
-	err = r.patchWorkspaceTypes(ctx, orgsClient, workspaceName)
-	if err != nil {
-		return subroutines.OK(), fmt.Errorf("failed to patch workspace types: %w", err)
+	if err := authconfig.Ensure(ctx, orgsClient, r.cfg, workspaceName, oidc); err != nil {
+		return subroutines.OK(), err
 	}
 
 	return subroutines.OK(), nil
@@ -208,34 +144,6 @@ func (r *workspaceAuthSubroutine) Terminate(ctx context.Context, obj ctrlruntime
 	}
 
 	return subroutines.OK(), nil
-}
-
-func (r *workspaceAuthSubroutine) patchWorkspaceTypes(ctx context.Context, cl ctrlruntimeclient.Client, workspaceName string) error {
-	wsTypeList := &kcptenancyv1alpha1.WorkspaceTypeList{}
-	if err := cl.List(ctx, wsTypeList, ctrlruntimeclient.MatchingLabels{"core.platform-mesh.io/org": workspaceName}); err != nil {
-		return fmt.Errorf("failed to list WorkspaceTypes: %w", err)
-	}
-
-	desiredAuthConfig := []kcptenancyv1alpha1.AuthenticationConfigurationReference{
-		{Name: workspaceName},
-	}
-
-	for _, wsType := range wsTypeList.Items {
-		if equality.Semantic.DeepEqual(wsType.Spec.AuthenticationConfigurations, desiredAuthConfig) {
-			log.Debug().Msg(fmt.Sprintf("workspaceType %s already has authentication configuration, skip patching", wsType.Name))
-			continue
-		}
-
-		original := wsType.DeepCopy()
-		wsType.Spec.AuthenticationConfigurations = desiredAuthConfig
-
-		if err := cl.Patch(ctx, &wsType, ctrlruntimeclient.MergeFrom(original)); err != nil {
-			return fmt.Errorf("failed to patch WorkspaceType %s: %w", wsType.Name, err)
-		}
-		log.Debug().Msg(fmt.Sprintf("patched workspaceType %s with authentication configuration", wsType.Name))
-	}
-
-	return nil
 }
 
 // getWorkspaceName returns the name of the organization workspace a
