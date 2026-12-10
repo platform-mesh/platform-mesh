@@ -77,12 +77,7 @@ func TestReconcile(t *testing.T) {
 		require.NoError(t, err, "a run with one policy, its org workspace and one provider workspace")
 		found := objectsIn(t, provider1)
 		require.Len(t, found.ClusterRoles, 1, "provider1 must hold the ClusterRole for the bind on offer")
-		named := map[string][]string{}
-		for _, binding := range found.ClusterRoleBindings {
-			for _, subject := range binding.Subjects {
-				named[binding.Name] = append(named[binding.Name], subject.Name)
-			}
-		}
+		named := subjectNames(found.ClusterRoleBindings)
 		expected := map[string][]string{"marketplace:org1:engineering:offer": {"system:cluster:org1"}}
 		require.Equal(t, expected, named, "provider1 must hold one ClusterRoleBinding that names the org workspace")
 	})
@@ -101,12 +96,7 @@ func TestReconcile(t *testing.T) {
 
 		require.NoError(t, err, "a run over a workspace whose LogicalCluster carries no path")
 		found := objectsIn(t, provider1)
-		named := map[string][]string{}
-		for _, binding := range found.ClusterRoleBindings {
-			for _, subject := range binding.Subjects {
-				named[binding.Name] = append(named[binding.Name], subject.Name)
-			}
-		}
+		named := subjectNames(found.ClusterRoleBindings)
 		expected := map[string][]string{"marketplace:org1:engineering:offer": {"system:cluster:org1"}}
 		require.Equal(t, expected, named, "the workspace without a path must not be named")
 	})

@@ -28,6 +28,17 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+// subjectNames returns a map of subject names by the name of their ClusterRoleBinding.
+func subjectNames(bindings []rbacv1.ClusterRoleBinding) map[string][]string {
+	names := map[string][]string{}
+	for _, binding := range bindings {
+		for _, subject := range binding.Subjects {
+			names[binding.Name] = append(names[binding.Name], subject.Name)
+		}
+	}
+	return names
+}
+
 func TestRBAC(t *testing.T) {
 	t.Run("PolicyWithOneExport_SingleOrgAsSubject", func(t *testing.T) {
 		policies := []pmmarketplacev1alpha1.Policy{{
@@ -252,12 +263,7 @@ func TestRBAC(t *testing.T) {
 
 		rbac := policy.RBAC(policies, workspaces)
 
-		named := map[string][]string{}
-		for _, binding := range rbac["provider1"].ClusterRoleBindings {
-			for _, subject := range binding.Subjects {
-				named[binding.Name] = append(named[binding.Name], subject.Name)
-			}
-		}
+		named := subjectNames(rbac["provider1"].ClusterRoleBindings)
 		expected := map[string][]string{
 			"marketplace:org1:engineering:offer": {"system:cluster:project1", "system:cluster:team1"},
 		}
@@ -296,12 +302,7 @@ func TestRBAC(t *testing.T) {
 
 		rbac := policy.RBAC(policies, workspaces)
 
-		named := map[string][]string{}
-		for _, binding := range rbac["provider1"].ClusterRoleBindings {
-			for _, subject := range binding.Subjects {
-				named[binding.Name] = append(named[binding.Name], subject.Name)
-			}
-		}
+		named := subjectNames(rbac["provider1"].ClusterRoleBindings)
 		expected := map[string][]string{
 			"marketplace:org1:engineering:offer": {"system:cluster:team1"},
 			"marketplace:org1:sales:offer":       {"system:cluster:team2"},
@@ -326,12 +327,7 @@ func TestRBAC(t *testing.T) {
 
 		rbac := policy.RBAC(policies, workspaces)
 
-		named := map[string][]string{}
-		for _, binding := range rbac["provider1"].ClusterRoleBindings {
-			for _, subject := range binding.Subjects {
-				named[binding.Name] = append(named[binding.Name], subject.Name)
-			}
-		}
+		named := subjectNames(rbac["provider1"].ClusterRoleBindings)
 		expected := map[string][]string{
 			"marketplace:org1:engineering:offer": {"system:cluster:org1", "system:cluster:project1", "system:cluster:team1", "system:cluster:team2"},
 		}
