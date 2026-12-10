@@ -19,6 +19,25 @@ rules:
     - backup.platform-mesh.io
     resources:
     - backups
+    verbs:
+    - create
+    - delete
+    - get
+    - list
+    - watch
+  - apiGroups:
+    - backup.platform-mesh.io
+    resources:
+    - backups/status
+    - backupschedules/status
+    verbs:
+    - get
+    - patch
+    - update
+  - apiGroups:
+    - backup.platform-mesh.io
+    resources:
+    - backupschedules
     - backupstorages
     verbs:
     - get
@@ -27,10 +46,8 @@ rules:
   - apiGroups:
     - backup.platform-mesh.io
     resources:
-    - backups/status
+    - backupschedules/finalizers
     verbs:
-    - get
-    - patch
     - update
   - apiGroups:
     - cert-manager.io
