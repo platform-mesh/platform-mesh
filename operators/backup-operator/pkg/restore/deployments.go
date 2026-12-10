@@ -38,19 +38,21 @@ func (r *Restore) toStop(ctx context.Context) ([]appsv1.Deployment, error) {
 	var out []appsv1.Deployment
 	seen := map[string]bool{}
 	add := func(d appsv1.Deployment) {
-		if !seen[d.Name] {
-			seen[d.Name] = true
+		if key := d.Namespace + "/" + d.Name; !seen[key] {
+			seen[key] = true
 			out = append(out, d)
 		}
 	}
-	for _, name := range []string{r.opts.PlatformMeshOperator, r.opts.KcpOperator} {
+	pmOperator := types.NamespacedName{Namespace: r.opts.Namespace, Name: r.opts.PlatformMeshOperator}
+	kcpOperator := types.NamespacedName{Namespace: r.kcpOperatorNamespace(), Name: r.opts.KcpOperator}
+	for _, ref := range []types.NamespacedName{pmOperator, kcpOperator} {
 		d := &appsv1.Deployment{}
-		err := r.cl.Get(ctx, types.NamespacedName{Namespace: r.opts.Namespace, Name: name}, d)
-		if apierrors.IsNotFound(err) && name == r.opts.PlatformMeshOperator {
+		err := r.cl.Get(ctx, ref, d)
+		if apierrors.IsNotFound(err) && ref == pmOperator {
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("getting deployment %s: %w", name, err)
+			return nil, fmt.Errorf("getting deployment %s: %w", ref, err)
 		}
 		add(*d)
 	}
@@ -126,15 +128,17 @@ func scaleBack(ctx context.Context, cl ctrlruntimeclient.Client, d *appsv1.Deplo
 	return nil
 }
 
-func stopped(ctx context.Context, cl ctrlruntimeclient.Client, namespace string) ([]appsv1.Deployment, error) {
-	list := &appsv1.DeploymentList{}
-	if err := cl.List(ctx, list, ctrlruntimeclient.InNamespace(namespace)); err != nil {
-		return nil, fmt.Errorf("listing deployments: %w", err)
-	}
+func stopped(ctx context.Context, cl ctrlruntimeclient.Client, namespaces ...string) ([]appsv1.Deployment, error) {
 	var out []appsv1.Deployment
-	for _, d := range list.Items {
-		if _, ok := d.Annotations[ReplicasAnnotation]; ok {
-			out = append(out, d)
+	for _, namespace := range namespaces {
+		list := &appsv1.DeploymentList{}
+		if err := cl.List(ctx, list, ctrlruntimeclient.InNamespace(namespace)); err != nil {
+			return nil, fmt.Errorf("listing deployments: %w", err)
+		}
+		for _, d := range list.Items {
+			if _, ok := d.Annotations[ReplicasAnnotation]; ok {
+				out = append(out, d)
+			}
 		}
 	}
 	return out, nil
@@ -147,12 +151,12 @@ func ready(d *appsv1.Deployment) bool {
 
 // startKcp starts the kcp Deployments and kcp-operator, and waits until the shards are running.
 func (r *Restore) startKcp(ctx context.Context) (bool, string, error) {
-	deps, err := stopped(ctx, r.cl, r.opts.Namespace)
+	deps, err := stopped(ctx, r.cl, r.namespaces()...)
 	if err != nil {
 		return false, "", err
 	}
 	for i := range deps {
-		if kcp.IsOwned(&deps[i]) || deps[i].Name == r.opts.KcpOperator {
+		if kcp.IsOwned(&deps[i]) || (deps[i].Name == r.opts.KcpOperator && deps[i].Namespace == r.kcpOperatorNamespace()) {
 			if err := scaleBack(ctx, r.cl, &deps[i]); err != nil {
 				return false, "", err
 			}
@@ -164,7 +168,7 @@ func (r *Restore) startKcp(ctx context.Context) (bool, string, error) {
 		return false, "", err
 	}
 	op := appsv1.Deployment{}
-	if err := r.cl.Get(ctx, types.NamespacedName{Namespace: r.opts.Namespace, Name: r.opts.KcpOperator}, &op); err != nil {
+	if err := r.cl.Get(ctx, types.NamespacedName{Namespace: r.kcpOperatorNamespace(), Name: r.opts.KcpOperator}, &op); err != nil {
 		return false, "", err
 	}
 	for _, d := range append(all, op) {
@@ -188,7 +192,7 @@ func (r *Restore) startKcp(ctx context.Context) (bool, string, error) {
 
 // startOthers starts the kcp clients and platform-mesh-operator, after kcp runs again.
 func (r *Restore) startOthers(ctx context.Context) (bool, string, error) {
-	deps, err := stopped(ctx, r.cl, r.opts.Namespace)
+	deps, err := stopped(ctx, r.cl, r.namespaces()...)
 	if err != nil {
 		return false, "", err
 	}
