@@ -34,8 +34,13 @@ var DefaultCASecretKey = "ca.crt"
 var AccountOperatorMutatingWebhookName = "account-operator.webhooks.core.platform-mesh.io"
 var AccountOperatorValidatingWebhookName = "organization-validator.webhooks.core.platform-mesh.io"
 
-// KeycloakOperatorWebhookCASecretName is the CA secret of the pm-keycloak-operator webhook chart PKI.
-var KeycloakOperatorWebhookCASecretName = "pm-keycloak-operator-ca-secret"
+// KeycloakOperatorWebhookSecretName is the serving certificate Secret of the
+// pm-keycloak-operator webhook. Its ca.crt is the CA that signed the served
+// certificate. The chart's CA Secret (pm-keycloak-operator-ca-secret) is not
+// used on purpose: cert-manager may re-issue the CA after signing the leaf
+// (it does not re-issue leaves on CA rotation), and then the CA Secret no
+// longer verifies the certificate the webhook serves.
+var KeycloakOperatorWebhookSecretName = "pm-keycloak-operator-webhook-server-cert"
 var IdentityProviderValidatingWebhookName = "identityproviderconfiguration-validator.webhooks.core.platform-mesh.io"
 var AccountOperatorWorkspace = "root:platform-mesh-system"
 
@@ -202,7 +207,7 @@ var DEFAULT_VALIDATING_WEBHOOK_CONFIGURATION = pmcorev1alpha1.WebhookConfigurati
 
 var DEFAULT_IDENTITY_PROVIDER_VALIDATING_WEBHOOK_CONFIGURATION = pmcorev1alpha1.WebhookConfiguration{
 	SecretRef: pmcorev1alpha1.SecretReference{
-		Name:      KeycloakOperatorWebhookCASecretName,
+		Name:      KeycloakOperatorWebhookSecretName,
 		Namespace: AccountOperatorWebhookSecretNamespace,
 	},
 	SecretData: DefaultCASecretKey,
