@@ -402,8 +402,23 @@ func (s *Service) fetchAllUsers(ctx context.Context, realm string) ([]*graph.Use
 func (s *Service) fetchUsersPage(ctx context.Context, realm string, params *keycloakClient.GetUsersParams, page int) (*keycloakClient.GetUsersResponse, error) {
 	log := logger.LoadLoggerFromContext(ctx)
 
-	for attempt := 1; ; attempt++ {
-		resp, err := s.keycloakClient.GetUsersWithResponse(ctx, realm, params)
+	var err error
+	for attempt := 1; attempt <= maxPageAttempts; attempt++ {
+		if attempt > 1 {
+			log.Warn().Err(err).
+				Int("page", page).
+				Int("attempt", attempt-1).
+				Msg("Failed to fetch users page, retrying")
+
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(pageRetryDelay):
+			}
+		}
+
+		var resp *keycloakClient.GetUsersResponse
+		resp, err = s.keycloakClient.GetUsersWithResponse(ctx, realm, params)
 		if err != nil && ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -413,21 +428,9 @@ func (s *Service) fetchUsersPage(ctx context.Context, realm string, params *keyc
 		if err == nil {
 			return resp, nil
 		}
-		if attempt == maxPageAttempts {
-			return nil, errors.Wrap(err, "users page %d failed after %d attempts", page, attempt)
-		}
-
-		log.Warn().Err(err).
-			Int("page", page).
-			Int("attempt", attempt).
-			Msg("Failed to fetch users page, retrying")
-
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(pageRetryDelay):
-		}
 	}
+
+	return nil, errors.Wrap(err, "users page %d failed after %d attempts", page, maxPageAttempts)
 }
 
 // fetchUsersInParallel fetches multiple users from Keycloak in parallel using errgroup
