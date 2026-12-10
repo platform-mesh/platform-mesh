@@ -39,7 +39,6 @@ func TestNewConfig(t *testing.T) {
 	assert.Equal(t, "root:keycloak", cfg.InitializerName())
 	assert.Equal(t, 9443, cfg.Webhooks.Port)
 	assert.Equal(t, []string{"http://localhost:8000", "http://localhost:18000"}, cfg.IDP.KubectlClientRedirectURLs)
-	assert.Nil(t, cfg.AdditionalAudiences)
 }
 
 func TestNewConfig_SMTPCredentialsFromEnv(t *testing.T) {
@@ -81,7 +80,22 @@ func TestConfigAddFlags(t *testing.T) {
 	assert.Equal(t, []string{"http://localhost:7000", "http://localhost:17000"}, cfg.IDP.KubectlClientRedirectURLs)
 	assert.True(t, cfg.Webhooks.Enabled)
 	assert.Equal(t, 10443, cfg.Webhooks.Port)
-	assert.Equal(t, []string{"aud-a", "aud-b"}, cfg.AdditionalAudiences)
+}
+
+// The flags of the workspace authentication configuration moved to the
+// pm-authentication-operator; deployments that still pass them keep starting.
+func TestConfigAddFlags_MovedFlagsStillParse(t *testing.T) {
+	cfg := NewConfig()
+	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	cfg.AddFlags(fs)
+
+	require.NoError(t, fs.Parse([]string{
+		"--group-claim=groups",
+		"--user-claim=email",
+		"--development-allow-unverified-emails",
+		"--initializer-workspace-auth-enabled=false",
+		"--additional-audiences=aud-a",
+	}))
 }
 
 func TestConfig_FeatureEnabled(t *testing.T) {

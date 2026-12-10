@@ -1,0 +1,71 @@
+image:
+  # -- The image registry
+  registry: ghcr.io
+  # -- The image repository path (without registry)
+  repository: platform-mesh/platform-mesh/pm-authentication-operator
+  # -- The image digest (when set, overrides tag: registry/repository@digest)
+  digest: ""
+
+# -- environment indicator, used for logging and observability
+environment: ""
+# -- region indicator, used for logging and observability
+region: ""
+
+deployment:
+  # -- Number of old ReplicaSets to retain for rollback
+  revisionHistoryLimit: 3
+  resources:
+    limits:
+      cpu: 260m
+      memory: 512Mi
+    requests:
+      cpu: 150m
+      memory: 128Mi
+
+log:
+  # -- Log level
+  level: info
+  # -- Disable JSON log formatting
+  noJson: true
+
+# -- The kcp kubeconfig secret of the controller, the initializer and the terminator. It points at root:platform-mesh-system (the core.platform-mesh.io APIExportEndpointSlice); its credentials must also reach root and root:orgs
+kubeconfigSecret: "pm-authentication-operator-kubeconfig"
+
+# JWT configuration
+jwt:
+  # -- Token claim kcp takes the username from
+  userIdClaim: "email"
+  # -- Token claim kcp takes the groups from
+  groupClaim: "groups"
+  # -- Audiences to trust in addition to the clients of an organization
+  additionalAudiences: []
+
+idp:
+  # -- (Development only) Accept tokens whose email is not verified. Must be false in production.
+  allowUnverifiedEmails: false
+
+# -- Only accept tokens whose groups contain the organization's group (`orgGroupPrefix` followed by the organization's name). For an issuer shared by all organizations, which alone does not tell them apart
+requireOrgGroup: false
+# -- Prefix of the group whose members belong to an organization, see `requireOrgGroup`
+orgGroupPrefix: ""
+
+operator:
+  # -- Extra arguments passed to the controller
+  extraArgs: []
+
+initializer:
+  # -- Extra arguments passed to the initializer
+  extraArgs: []
+
+terminator:
+  # -- Extra arguments passed to the terminator
+  extraArgs: []
+
+hostAliases:
+  enabled: false
+
+clusterScopedName:
+  # -- Prefix for the names of cluster-scoped resources (ClusterRoles, ClusterRoleBindings), so several installations can share a cluster. A global.clusterScopedName value takes precedence over this one
+  prefix: ""
+  # -- Suffix for the names of cluster-scoped resources
+  suffix: ""

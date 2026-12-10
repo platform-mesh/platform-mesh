@@ -182,7 +182,7 @@ tasks:
         Groups (contrib/tilt/groups.Tiltfile), each including the ones before it where needed:
 
           kcp     kcp behind the gateway, credentials exported to contrib/tilt/.secret
-          core    kcp + platform-mesh-operator, PlatformMesh, account-operator
+          core    kcp + platform-mesh-operator, PlatformMesh, account-operator, pm-authentication-operator
           authz   core + OpenFGA, pm-openfga-operator, pm-openfga-authz-webhook
           iam     authz + Keycloak, pm-keycloak-operator, iam-service, iam-ui
           api     core + kubernetes-graphql-gateway, marketplace, extension-manager-virtual-workspace, access-virtual-workspace

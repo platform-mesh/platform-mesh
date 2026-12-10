@@ -57,9 +57,8 @@ type WebhooksConfig struct {
 }
 
 type InitializerConfig struct {
-	IDPEnabled           bool
-	InviteEnabled        bool
-	WorkspaceAuthEnabled bool
+	IDPEnabled    bool
+	InviteEnabled bool
 }
 
 type KCPConfig struct {
@@ -94,24 +93,20 @@ type APIExportEndpointSlices struct {
 
 // Config struct to hold the app config
 type Config struct {
-	FeatureGates                     featuregate.MutableFeatureGate
-	KCP                              KCPConfig
-	APIExportEndpointSlices          APIExportEndpointSlices
-	BaseDomain                       string
-	GroupClaim                       string
-	UserClaim                        string
-	DevelopmentAllowUnverifiedEmails bool
-	WorkspacePath                    string
-	WorkspaceTypeName                string
-	DomainCALookup                   bool
-	HttpClientTimeoutSeconds         int
-	SetDefaultPassword               bool
-	DefaultPasswordPermanent         bool
-	IDP                              IDPConfig
-	Keycloak                         KeycloakConfig
-	Initializer                      InitializerConfig
-	Webhooks                         WebhooksConfig
-	AdditionalAudiences              []string
+	FeatureGates             featuregate.MutableFeatureGate
+	KCP                      KCPConfig
+	APIExportEndpointSlices  APIExportEndpointSlices
+	BaseDomain               string
+	WorkspacePath            string
+	WorkspaceTypeName        string
+	DomainCALookup           bool
+	HttpClientTimeoutSeconds int
+	SetDefaultPassword       bool
+	DefaultPasswordPermanent bool
+	IDP                      IDPConfig
+	Keycloak                 KeycloakConfig
+	Initializer              InitializerConfig
+	Webhooks                 WebhooksConfig
 }
 
 func NewConfig() Config {
@@ -126,8 +121,6 @@ func NewConfig() Config {
 			SystemPlatformMeshIO:   "system.platform-mesh.io",
 		},
 		BaseDomain:               "portal.dev.local:8443",
-		GroupClaim:               "groups",
-		UserClaim:                "email",
 		WorkspacePath:            "root",
 		WorkspaceTypeName:        "keycloak",
 		HttpClientTimeoutSeconds: 30,
@@ -144,9 +137,8 @@ func NewConfig() Config {
 			ClientSecret: os.Getenv("KEYCLOAK_CLIENT_SECRET"),
 		},
 		Initializer: InitializerConfig{
-			IDPEnabled:           true,
-			InviteEnabled:        true,
-			WorkspaceAuthEnabled: true,
+			IDPEnabled:    true,
+			InviteEnabled: true,
 		},
 		Webhooks: WebhooksConfig{
 			Port:    9443,
@@ -162,9 +154,6 @@ func (c *Config) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.APIExportEndpointSlices.CorePlatformMeshIO, "api-export-endpoint-slice-name", c.APIExportEndpointSlices.CorePlatformMeshIO, "Set the core.platform-mesh.io APIExportEndpointSlice name (legacy Invites)")
 	fs.StringVar(&c.APIExportEndpointSlices.SystemPlatformMeshIO, "system-api-export-endpoint-slice-name", c.APIExportEndpointSlices.SystemPlatformMeshIO, "Set the system.platform-mesh.io APIExportEndpointSlice name (legacy IdentityProviderConfigurations)")
 	fs.StringVar(&c.BaseDomain, "base-domain", c.BaseDomain, "Set the base domain used to construct issuer URLs")
-	fs.StringVar(&c.GroupClaim, "group-claim", c.GroupClaim, "Set the ID token group claim")
-	fs.StringVar(&c.UserClaim, "user-claim", c.UserClaim, "Set the ID token user claim")
-	fs.BoolVar(&c.DevelopmentAllowUnverifiedEmails, "development-allow-unverified-emails", c.DevelopmentAllowUnverifiedEmails, "Allow unverified emails in development mode")
 	fs.StringVar(&c.WorkspacePath, "workspace-path", c.WorkspacePath, "Set the parent workspace path for created workspaces")
 	fs.StringVar(&c.WorkspaceTypeName, "workspace-type-name", c.WorkspaceTypeName, "Set the workspace type name")
 	fs.BoolVar(&c.DomainCALookup, "domain-ca-lookup", c.DomainCALookup, "Enable lookup of domain CA from Kubernetes secret")
@@ -191,8 +180,7 @@ func (c *Config) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.Keycloak.ClientID, "keycloak-client-id", c.Keycloak.ClientID, "Set Keycloak client ID")
 	fs.BoolVar(&c.Initializer.IDPEnabled, "initializer-idp-enabled", c.Initializer.IDPEnabled, "Enable IDP initialization")
 	fs.BoolVar(&c.Initializer.InviteEnabled, "initializer-invite-enabled", c.Initializer.InviteEnabled, "Enable invite initialization")
-	fs.BoolVar(&c.Initializer.WorkspaceAuthEnabled, "initializer-workspace-auth-enabled", c.Initializer.WorkspaceAuthEnabled, "Enable workspace auth initialization")
-	fs.StringSliceVar(&c.AdditionalAudiences, "additional-audiences", c.AdditionalAudiences, "Additional audiences to trust in workspace JWT authentication configurations")
+	addMovedFlags(fs)
 	fs.BoolVar(&c.Webhooks.Enabled, "webhooks-enabled", c.Webhooks.Enabled, "Enable validating webhooks")
 	fs.IntVar(&c.Webhooks.Port, "webhooks-port", c.Webhooks.Port, "Set webhook server port")
 	fs.StringVar(&c.Webhooks.CertDir, "webhooks-cert-dir", c.Webhooks.CertDir, "Set webhook certificate directory")
@@ -234,4 +222,20 @@ func LogicalClusterName(engaged multicluster.ClusterName) string {
 		return string(engaged)
 	}
 	return cluster
+}
+
+// addMovedFlags keeps the flags of the workspace authentication
+// configuration parseable: creating it moved to the pm-authentication-operator,
+// where they are set now. Here they do nothing.
+func addMovedFlags(fs *pflag.FlagSet) {
+	const moved = "the workspace authentication configuration is created by the pm-authentication-operator, set it there"
+	fs.String("group-claim", "", "Deprecated, no effect")
+	fs.String("user-claim", "", "Deprecated, no effect")
+	fs.Bool("development-allow-unverified-emails", false, "Deprecated, no effect")
+	fs.Bool("initializer-workspace-auth-enabled", true, "Deprecated, no effect")
+	fs.StringSlice("additional-audiences", nil, "Deprecated, no effect")
+	for _, name := range []string{"group-claim", "user-claim", "development-allow-unverified-emails", "initializer-workspace-auth-enabled", "additional-audiences"} {
+		// The flags are defined above, MarkDeprecated cannot fail.
+		_ = fs.MarkDeprecated(name, moved)
+	}
 }

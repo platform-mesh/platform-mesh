@@ -37,7 +37,8 @@ type PlatformMeshSpec struct {
 	// An absent or empty object selects no component services. Service enablement
 	// flags in the profile and spec.values are ignored.
 	// Available services: account-operator, extension-manager-operator,
-	// pm-keycloak-operator, pm-openfga-operator, provider-operator, infra, kubernetes-graphql-gateway,
+	// pm-authentication-operator, pm-keycloak-operator, pm-openfga-operator,
+	// provider-operator, infra, kubernetes-graphql-gateway,
 	// iam-service, pm-openfga-authz-webhook, extension-manager-virtual-workspace,
 	// marketplace, portal, marketplace-ui, iam-ui, openfga, kcp-operator,
 	// keycloak-operator, cnpg-operator, terminal-controller-manager, observability.
@@ -55,6 +56,7 @@ type ServiceName string
 const (
 	AccountOperator                  ServiceName = "account-operator"
 	ExtensionManagerOperator         ServiceName = "extension-manager-operator"
+	PMAuthenticationOperator         ServiceName = "pm-authentication-operator"
 	PMKeycloakOperator               ServiceName = "pm-keycloak-operator"
 	PMOpenFGAOperator                ServiceName = "pm-openfga-operator"
 	ProviderOperator                 ServiceName = "provider-operator"
@@ -81,6 +83,8 @@ type ServicesConfiguration struct {
 	AccountOperator *ServiceConfiguration `json:"account-operator,omitempty"`
 	// +optional
 	ExtensionManagerOperator *ServiceConfiguration `json:"extension-manager-operator,omitempty"`
+	// +optional
+	PMAuthenticationOperator *ServiceConfiguration `json:"pm-authentication-operator,omitempty"`
 	// +optional
 	PMKeycloakOperator *ServiceConfiguration `json:"pm-keycloak-operator,omitempty"`
 	// +optional

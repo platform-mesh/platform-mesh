@@ -36,6 +36,7 @@ func applyServiceEnablement(services map[string]any, servicesConfig *pmcorev1alp
 	configurations := [...]namedServiceConfiguration{
 		{name: pmcorev1alpha1.AccountOperator, configuration: servicesConfig.AccountOperator},
 		{name: pmcorev1alpha1.ExtensionManagerOperator, configuration: servicesConfig.ExtensionManagerOperator},
+		{name: pmcorev1alpha1.PMAuthenticationOperator, configuration: servicesConfig.PMAuthenticationOperator},
 		{name: pmcorev1alpha1.PMKeycloakOperator, configuration: servicesConfig.PMKeycloakOperator},
 		{name: pmcorev1alpha1.PMOpenFGAOperator, configuration: servicesConfig.PMOpenFGAOperator},
 		{name: pmcorev1alpha1.ProviderOperator, configuration: servicesConfig.ProviderOperator},

@@ -17,6 +17,8 @@ limitations under the License.
 package subroutines
 
 import (
+	"cmp"
+	"fmt"
 	"strings"
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
@@ -125,5 +127,46 @@ func oidcServiceValues(oidc *pmcorev1alpha1.OIDCAuthentication) map[string]map[s
 				},
 			},
 		},
+	}
+}
+
+// sharedIssuer returns the issuer all organizations of inst share, nil when
+// inst has none.
+func sharedIssuer(inst *pmcorev1alpha1.PlatformMesh) *pmcorev1alpha1.OIDCAuthentication {
+	if inst.Spec.Authentication == nil {
+		return nil
+	}
+	return inst.Spec.Authentication.OIDC
+}
+
+// orgsAuthenticationData returns the template data of the
+// WorkspaceAuthenticationConfiguration of :root:orgs, the one place users
+// reach before they are in an organization: with Keycloak it trusts the
+// welcome realm for welcomeAudiences, with an issuer shared by all
+// organizations that issuer for its clients.
+func orgsAuthenticationData(inst *pmcorev1alpha1.PlatformMesh, baseDomainPort, keycloakUserClaim string, welcomeAudiences []string) map[string]any {
+	oidc := sharedIssuer(inst)
+	if oidc == nil || !HasFeatureToggle(inst, FeatureDisableKeycloak) {
+		return map[string]any{
+			"orgsIssuerURL":    fmt.Sprintf("https://%s/keycloak/realms/welcome", baseDomainPort),
+			"orgsAudiences":    welcomeAudiences,
+			"orgsUserClaim":    keycloakUserClaim,
+			"orgsUserPrefix":   "",
+			"orgsGroupsClaim":  "groups",
+			"orgsGroupsPrefix": "",
+		}
+	}
+
+	audiences := []string{oidc.ClientID}
+	if oidc.KubectlClientID != "" && oidc.KubectlClientID != oidc.ClientID {
+		audiences = append(audiences, oidc.KubectlClientID)
+	}
+	return map[string]any{
+		"orgsIssuerURL":    oidc.IssuerURL,
+		"orgsAudiences":    audiences,
+		"orgsUserClaim":    cmp.Or(oidc.UsernameClaim, "email"),
+		"orgsUserPrefix":   oidc.UsernamePrefix,
+		"orgsGroupsClaim":  cmp.Or(oidc.GroupsClaim, "groups"),
+		"orgsGroupsPrefix": oidc.GroupsPrefix,
 	}
 }

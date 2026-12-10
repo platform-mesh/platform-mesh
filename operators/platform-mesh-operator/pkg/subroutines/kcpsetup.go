@@ -26,6 +26,7 @@ import (
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmkeycloakv1alpha1 "go.platform-mesh.io/apis/keycloak/v1alpha1"
+	pmauthenticationoperator "go.platform-mesh.io/apis/static-assets/components/pm-authentication-operator"
 	pmkeycloakoperator "go.platform-mesh.io/apis/static-assets/components/pm-keycloak-operator"
 	pmopenfgaoperator "go.platform-mesh.io/apis/static-assets/components/pm-openfga-operator"
 	terminalcontrollermanager "go.platform-mesh.io/apis/static-assets/components/terminal-controller-manager"
@@ -82,6 +83,11 @@ func ComponentEnabled(inst *pmcorev1alpha1.PlatformMesh, component string) bool 
 	switch component {
 	case pmkeycloakoperator.Name:
 		return !HasFeatureToggle(inst, FeatureDisableKeycloak)
+	case pmauthenticationoperator.Name:
+		// Needs an issuer the installation knows: Keycloak's, or the one of
+		// spec.authentication.oidc. Without either, authentication is
+		// configured outside of Platform Mesh.
+		return !HasFeatureToggle(inst, FeatureDisableKeycloak) || sharedIssuer(inst) != nil
 	case pmopenfgaoperator.Name:
 		return !HasFeatureToggle(inst, FeatureDisableOpenFGA)
 	case terminalcontrollermanager.Name:
@@ -236,7 +242,6 @@ func (r *KcpsetupSubroutine) createKcpResources(ctx context.Context, config *res
 	templateData["registrationAllowed"] = r.cfg.IDP.RegistrationAllowed
 	templateData["welcomeAdditionalRedirectUris"] = r.cfg.IDP.WelcomeAdditionalRedirectUris
 	templateData["welcomeAdditionalPostLogoutRedirectUris"] = r.cfg.IDP.WelcomeAdditionalPostLogoutRedirectUris
-	templateData["userClaim"] = r.cfg.IDP.UserClaim
 
 	pmSystemClient, err := r.kcpHelper.NewKcpClient(config, "root:platform-mesh-system")
 	if err != nil {
@@ -244,7 +249,7 @@ func (r *KcpsetupSubroutine) createKcpResources(ctx context.Context, config *res
 		return gcerrors.Wrap(err, "Failed to create kcp client for platform-mesh-system workspace")
 	}
 
-	templateData["welcomeAudiences"] = []string{}
+	welcomeAudiences := []string{}
 
 	var ipc unstructured.Unstructured
 	ipc.SetGroupVersionKind(pmkeycloakv1alpha1.SchemeGroupVersion.WithKind("IdentityProviderConfiguration"))
@@ -274,9 +279,13 @@ func (r *KcpsetupSubroutine) createKcpResources(ctx context.Context, config *res
 			}
 
 			if len(clientIds) > 0 {
-				templateData["welcomeAudiences"] = clientIds
+				welcomeAudiences = clientIds
 			}
 		}
+	}
+
+	for k, v := range orgsAuthenticationData(inst, fmt.Sprint(templateData["baseDomainPort"]), r.cfg.IDP.UserClaim, welcomeAudiences) {
+		templateData[k] = v
 	}
 
 	// The components of this installation decide what the tree holds: a

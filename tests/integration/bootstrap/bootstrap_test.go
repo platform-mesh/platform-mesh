@@ -33,6 +33,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	accountoperator "go.platform-mesh.io/apis/static-assets/components/account-operator"
+	pmauthenticationoperator "go.platform-mesh.io/apis/static-assets/components/pm-authentication-operator"
 	pmkeycloakoperator "go.platform-mesh.io/apis/static-assets/components/pm-keycloak-operator"
 	pmopenfgaoperator "go.platform-mesh.io/apis/static-assets/components/pm-openfga-operator"
 	terminalcontrollermanager "go.platform-mesh.io/apis/static-assets/components/terminal-controller-manager"
@@ -94,7 +95,7 @@ func TestInstall(t *testing.T) {
 
 	tree, err := kcpmanifests.Tree(func(component string) bool {
 		switch component {
-		case pmkeycloakoperator.Name, pmopenfgaoperator.Name, terminalcontrollermanager.Name:
+		case pmauthenticationoperator.Name, pmkeycloakoperator.Name, pmopenfgaoperator.Name, terminalcontrollermanager.Name:
 			return false
 		}
 		return true

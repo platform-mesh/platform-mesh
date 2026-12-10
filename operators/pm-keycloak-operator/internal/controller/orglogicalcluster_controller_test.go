@@ -28,15 +28,15 @@ import (
 func TestOrgSubroutines(t *testing.T) {
 	t.Parallel()
 
+	const cleanup = "workspaceAuthConfigurationCleanup"
 	cases := map[string]struct {
-		idp, invite, auth bool
-		expected          []string
+		idp, invite bool
+		expected    []string
 	}{
-		"defaults":           {true, true, true, []string{"IDPSubroutine", "InviteInitializationSubroutine", "workspaceAuthConfiguration"}},
-		"idp off":            {false, true, true, []string{"InviteInitializationSubroutine", "workspaceAuthConfiguration"}},
-		"invite off":         {true, false, true, []string{"IDPSubroutine", "workspaceAuthConfiguration"}},
-		"workspace auth off": {true, true, false, []string{"IDPSubroutine", "InviteInitializationSubroutine"}},
-		"all off":            {false, false, false, []string{}},
+		"defaults":   {true, true, []string{"IDPSubroutine", "InviteInitializationSubroutine", cleanup}},
+		"idp off":    {false, true, []string{"InviteInitializationSubroutine", cleanup}},
+		"invite off": {true, false, []string{"IDPSubroutine", cleanup}},
+		"all off":    {false, false, []string{cleanup}},
 	}
 
 	for title, cas := range cases {
@@ -46,7 +46,6 @@ func TestOrgSubroutines(t *testing.T) {
 			cfg := config.NewConfig()
 			cfg.Initializer.IDPEnabled = cas.idp
 			cfg.Initializer.InviteEnabled = cas.invite
-			cfg.Initializer.WorkspaceAuthEnabled = cas.auth
 
 			subs, err := orgSubroutines(cfg, nil, nil, nil)
 			require.NoError(t, err)

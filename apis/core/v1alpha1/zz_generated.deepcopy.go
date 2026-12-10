@@ -1404,6 +1404,11 @@ func (in *ServicesConfiguration) DeepCopyInto(out *ServicesConfiguration) {
 		*out = new(ServiceConfiguration)
 		**out = **in
 	}
+	if in.PMAuthenticationOperator != nil {
+		in, out := &in.PMAuthenticationOperator, &out.PMAuthenticationOperator
+		*out = new(ServiceConfiguration)
+		**out = **in
+	}
 	if in.PMKeycloakOperator != nil {
 		in, out := &in.PMKeycloakOperator, &out.PMKeycloakOperator
 		*out = new(ServiceConfiguration)

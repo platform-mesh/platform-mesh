@@ -1,0 +1,44 @@
+# Copyright The Platform Mesh Authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+load("../../contrib/tilt/lib/component.Tiltfile", "component", "go_service")
+
+
+def _deploy(c, ctx):
+    overrides = {}
+    if ctx.selected("keycloak"):
+        # No SMTP on kind: nothing verifies the e-mail of a user, see
+        # operators/pm-keycloak-operator/Tiltfile.
+        overrides["idp"] = {"allowUnverifiedEmails": True}
+    go_service(
+        path="operators/pm-authentication-operator",
+        overrides=overrides,
+        workloads=[
+            "pm-authentication-operator",
+            "pm-authentication-operator-initializer",
+            "pm-authentication-operator-terminator",
+        ],
+    )(c, ctx)
+
+
+# Makes kcp authenticate the users of an organization, whatever identity
+# provider issues their tokens: Keycloak (pm-keycloak-operator) or Dex
+# (--with=dex).
+COMPONENT = component(
+    name="pm-authentication-operator",
+    label="core",
+    needs=["platform-mesh-operator"],
+    alongside=["platformmesh"],
+    runtime=_deploy,
+)

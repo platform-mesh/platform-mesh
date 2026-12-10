@@ -95,7 +95,7 @@ jobs:
           UPGRADE_VERBOSITY: "1"
           # Optional components no profile installs: not building their images
           # saves minutes.
-          UPGRADE_SKIP_COMPONENTS: kro-composition-operator,pm-authentication-operator,resource-broker,terminal-controller-manager
+          UPGRADE_SKIP_COMPONENTS: kro-composition-operator,resource-broker,terminal-controller-manager
           # Read by the ocm CLI when it copies components from ghcr.io.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

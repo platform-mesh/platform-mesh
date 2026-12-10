@@ -525,6 +525,17 @@ data:
               exposed: false
             openfga:
               url: openfga:8081
+        pm-authentication-operator:
+          syncWave: 4
+          enabled: true
+          values:
+            kubeconfigSecret: pm-authentication-operator-kubeconfig
+            idp:
+              # Production default: require email verification
+              allowUnverifiedEmails: false
+            log:
+              level: debug
+              noJson: true
         pm-openfga-operator:
           syncWave: 4
           enabled: true

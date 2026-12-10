@@ -393,3 +393,58 @@ components:
 		}, portal["values"])
 	})
 }
+
+func Test_orgsAuthenticationData(t *testing.T) {
+	t.Parallel()
+
+	withToggle := func(oidc *pmcorev1alpha1.OIDCAuthentication) *pmcorev1alpha1.PlatformMesh {
+		inst := &pmcorev1alpha1.PlatformMesh{}
+		inst.Spec.FeatureToggles = []pmcorev1alpha1.FeatureToggle{{Name: FeatureDisableKeycloak}}
+		if oidc != nil {
+			inst.Spec.Authentication = &pmcorev1alpha1.Authentication{OIDC: oidc}
+		}
+		return inst
+	}
+
+	t.Run("Keycloak: the welcome realm", func(t *testing.T) {
+		t.Parallel()
+		data := orgsAuthenticationData(&pmcorev1alpha1.PlatformMesh{}, "portal.example:8443", "sub", []string{"welcome"})
+		assert.Equal(t, "https://portal.example:8443/keycloak/realms/welcome", data["orgsIssuerURL"])
+		assert.Equal(t, []string{"welcome"}, data["orgsAudiences"])
+		assert.Equal(t, "sub", data["orgsUserClaim"])
+		assert.Equal(t, "groups", data["orgsGroupsClaim"])
+	})
+
+	t.Run("shared issuer: its clients and the claim defaults", func(t *testing.T) {
+		t.Parallel()
+		inst := withToggle(&pmcorev1alpha1.OIDCAuthentication{IssuerURL: "https://dex.example", ClientID: "platform-mesh", KubectlClientID: "kubectl"})
+		data := orgsAuthenticationData(inst, "portal.example", "sub", nil)
+		assert.Equal(t, "https://dex.example", data["orgsIssuerURL"])
+		assert.Equal(t, []string{"platform-mesh", "kubectl"}, data["orgsAudiences"])
+		assert.Equal(t, "email", data["orgsUserClaim"])
+		assert.Equal(t, "groups", data["orgsGroupsClaim"])
+		assert.Equal(t, "", data["orgsUserPrefix"])
+	})
+
+	t.Run("shared issuer: one client, claims and prefixes as set", func(t *testing.T) {
+		t.Parallel()
+		inst := withToggle(&pmcorev1alpha1.OIDCAuthentication{
+			IssuerURL: "https://dex.example", ClientID: "platform-mesh", KubectlClientID: "platform-mesh",
+			UsernameClaim: "sub", GroupsClaim: "roles", UsernamePrefix: "u:", GroupsPrefix: "g:",
+		})
+		data := orgsAuthenticationData(inst, "portal.example", "email", nil)
+		assert.Equal(t, []string{"platform-mesh"}, data["orgsAudiences"])
+		assert.Equal(t, "sub", data["orgsUserClaim"])
+		assert.Equal(t, "roles", data["orgsGroupsClaim"])
+		assert.Equal(t, "u:", data["orgsUserPrefix"])
+		assert.Equal(t, "g:", data["orgsGroupsPrefix"])
+	})
+
+	t.Run("the component needs an issuer the installation knows", func(t *testing.T) {
+		t.Parallel()
+		const name = "pm-authentication-operator"
+		assert.True(t, ComponentEnabled(&pmcorev1alpha1.PlatformMesh{}, name))
+		assert.False(t, ComponentEnabled(withToggle(nil), name))
+		assert.True(t, ComponentEnabled(withToggle(&pmcorev1alpha1.OIDCAuthentication{IssuerURL: "https://dex.example", ClientID: "c"}), name))
+	})
+}
