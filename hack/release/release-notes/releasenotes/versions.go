@@ -36,8 +36,14 @@ const (
 	// removed marks a version that was dropped by the end of the range.
 	removed = "removed"
 	// constructorFile declares a third-party component and its pinned resources.
-	constructorFile      = "component-constructor.yaml"
-	tagPrefixAnnotation  = "platform-mesh.io/source-tag-prefix"
+	constructorFile = "component-constructor.yaml"
+	// tagPrefixAnnotation is the Chart.yaml annotation with the prefix of the
+	// component's release tags in its source repository, such as "portal/"
+	// for tags portal/v0.28.1. The appVersion stays without the prefix.
+	tagPrefixAnnotation = "platform-mesh.io/source-tag-prefix"
+	// sourcePathAnnotation is the Chart.yaml annotation with the folder of the
+	// component in its source repository, such as "apps/portal". Only commits
+	// that change it are listed for the component.
 	sourcePathAnnotation = "platform-mesh.io/source-path"
 )
 
@@ -49,8 +55,14 @@ type VersionRow struct {
 	Changed bool
 	// Source is the GitHub repository a component built elsewhere comes
 	// from (Chart.yaml sources); empty when unknown or not applicable.
-	Source     string
-	TagPrefix  string
+	Source string
+	// TagPrefix is put in front of From and To to name the release tags in
+	// Source (Chart.yaml annotation platform-mesh.io/source-tag-prefix);
+	// empty when the tags are the plain versions.
+	TagPrefix string
+	// SourcePath limits the commits of the component to those that change
+	// this folder of Source (Chart.yaml annotation platform-mesh.io/source-path);
+	// empty for the whole repository.
 	SourcePath string
 }
 

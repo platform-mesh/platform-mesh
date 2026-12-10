@@ -60,10 +60,11 @@ type pr struct {
 
 // upstreamCommit is a commit of a component built in another repository.
 type upstreamCommit struct {
-	SHA    string
-	Title  string
-	PR     int
-	Author author
+	SHA          string
+	Title        string
+	PR           int
+	Author       author
+	EarliestDate time.Time
 }
 
 // RepoOwnerName splits a GitHub repository URL into owner and name.
@@ -136,7 +137,7 @@ func compare(ctx context.Context, client *github.Client, owner, repo, base, head
 
 func onlyPath(ctx context.Context, client *github.Client, owner, repo, head, path string, commits []upstreamCommit) ([]upstreamCommit, error) {
 	changesPath := map[string]bool{}
-	opts := &github.CommitsListOptions{SHA: head, Path: path, ListOptions: github.ListOptions{PerPage: 100}}
+	opts := &github.CommitsListOptions{SHA: head, Path: path, Since: earliestDate(commits), ListOptions: github.ListOptions{PerPage: 100}}
 	for {
 		var page []*github.RepositoryCommit
 		var resp *github.Response
@@ -224,7 +225,23 @@ func upstreamCommitOf(c *github.RepositoryCommit) upstreamCommit {
 	if commit.Author.Login == "" {
 		commit.Author.Login = c.GetCommit().GetAuthor().GetName()
 	}
+	commit.EarliestDate = earlier(c.GetCommit().GetAuthor().GetDate().Time, c.GetCommit().GetCommitter().GetDate().Time)
 	return commit
+}
+
+func earliestDate(commits []upstreamCommit) time.Time {
+	var earliest time.Time
+	for _, c := range commits {
+		earliest = earlier(earliest, c.EarliestDate)
+	}
+	return earliest
+}
+
+func earlier(a, b time.Time) time.Time {
+	if a.IsZero() || (!b.IsZero() && b.Before(a)) {
+		return b
+	}
+	return a
 }
 
 // splitPRSuffix removes a trailing " (#N)" from a title and returns N,

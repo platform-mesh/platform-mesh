@@ -23,6 +23,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/google/go-github/v84/github"
 	"github.com/stretchr/testify/assert"
@@ -283,11 +284,12 @@ func TestOtherChanges_monorepoSource(t *testing.T) {
 			return
 		}
 		_, _ = fmt.Fprint(w, `{"commits":[`+
-			`{"sha":"aaa1111","commit":{"message":"fix(portal): x (#2)"},"author":{"login":"jane","type":"User"}},`+
-			`{"sha":"bbb2222","commit":{"message":"fix(portal-ui-lib): y (#3)"},"author":{"login":"joe","type":"User"}}]}`)
+			`{"sha":"aaa1111","commit":{"message":"fix(portal): x (#2)","author":{"date":"2026-11-03T08:00:00Z"},"committer":{"date":"2026-11-02T08:00:00Z"}},"author":{"login":"jane","type":"User"}},`+
+			`{"sha":"bbb2222","commit":{"message":"fix(portal-ui-lib): y (#3)","author":{"date":"2026-11-01T10:00:00Z"},"committer":{"date":"2026-11-04T08:00:00Z"}},"author":{"login":"joe","type":"User"}}]}`)
 	})
 	mux.HandleFunc("GET /repos/platform-mesh/ui/commits", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("sha") != "portal/v0.28.1" || r.URL.Query().Get("path") != "apps/portal" {
+		query := r.URL.Query()
+		if query.Get("sha") != "portal/v0.28.1" || query.Get("path") != "apps/portal" || query.Get("since") != "2026-11-01T10:00:00Z" {
 			http.NotFound(w, r)
 			return
 		}
@@ -307,10 +309,10 @@ func TestOtherChanges_monorepoSource(t *testing.T) {
 		From:  "v0.28.0",
 		To:    "v0.28.1",
 		Commits: []upstreamCommit{
-			{SHA: "aaa1111", Title: "fix(portal): x", PR: 2, Author: author{Login: "jane"}},
+			{SHA: "aaa1111", Title: "fix(portal): x", PR: 2, Author: author{Login: "jane"}, EarliestDate: time.Date(2026, 11, 2, 8, 0, 0, 0, time.UTC)},
 		},
 	}}
-	assert.Equal(t, want, got, "the tags carry the prefix, only commits under the source path are kept, the versions are shown without the prefix")
+	assert.Equal(t, want, got, "the tags carry the prefix, only commits under the source path since the earliest author or committer date of the range are kept, the versions are shown without the prefix")
 }
 
 func TestOtherChanges_rateLimited(t *testing.T) {
