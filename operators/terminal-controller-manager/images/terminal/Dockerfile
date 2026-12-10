@@ -23,7 +23,8 @@ RUN apk add --no-cache git make
 # Enable GOTOOLCHAIN to auto-download required Go version
 ENV GOTOOLCHAIN=auto
 
-RUN git clone --depth 1 -b feat/kcp-support https://github.com/nexus49/k9s.git /tmp/k9s && \
+# pinned to the latest version of the "feat/kcp-support" branch as of writing
+RUN git clone --depth 1 --revision b81a20d3c8a62c5f468143ade4a28b91b3234b69 https://github.com/nexus49/k9s.git /tmp/k9s && \
     cd /tmp/k9s && \
     GOFIPS140=certified GOOS=${TARGETOS} GOARCH=${TARGETARCH} make build
 
