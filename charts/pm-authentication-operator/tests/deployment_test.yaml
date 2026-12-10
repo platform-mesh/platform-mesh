@@ -118,6 +118,8 @@ tests:
       jwt:
         userIdClaim: sub
         groupClaim: roles
+        userPrefix: "u:"
+        groupPrefix: "g:"
         additionalAudiences:
           - kubectl
           - portal
@@ -136,6 +138,12 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].args
           content: --group-claim=roles
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: "--user-prefix=u:"
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: "--group-prefix=g:"
       - contains:
           path: spec.template.spec.containers[0].args
           content: --additional-audiences=kubectl,portal

@@ -15,7 +15,7 @@
 apiVersion: apis.kcp.io/v1alpha1
 kind: APIResourceSchema
 metadata:
-  name: v261211-35628afc.platformmeshes.core.platform-mesh.io
+  name: v261211-d333c7c7.platformmeshes.core.platform-mesh.io
 spec:
   group: core.platform-mesh.io
   names:
@@ -118,7 +118,7 @@ spec:
                       description: |-
                         KubectlClientID is the client kubeconfigs log in with: a client of the issuer
                         that needs no secret and accepts a localhost redirect. Defaults to ClientID.
-                        kcp accepts tokens issued for ClientID only.
+                        kcp accepts tokens issued for either.
                       type: string
                     kubectlClientSecretRef:
                       description: |-
@@ -145,6 +145,15 @@ spec:
                       items:
                         type: string
                       type: array
+                    organizationGroupPrefix:
+                      description: |-
+                        OrganizationGroupPrefix is the prefix of the group that makes a user a
+                        member of an organization: kcp accepts a token in the workspaces of the
+                        organization "acme" only if the groups claim contains this prefix
+                        followed by "acme", and only members of that group can create it.
+                        The issuer is shared by all organizations, so this is what keeps them
+                        apart. Empty means the group is named like the organization.
+                      type: string
                     usernameClaim:
                       default: email
                       description: UsernameClaim is the claim holding the username.

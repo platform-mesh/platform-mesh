@@ -151,7 +151,13 @@ func SetupWebhooks(mgr mcmanager.Manager, cfg config.OperatorConfig, deps Deps) 
 	if deps.Log != nil {
 		deps.Log.Info().Strs("deniedNames", denyList).Msg("webhooks are enabled")
 	}
-	if err := pmcorev1alpha1.SetupAccountWebhookWithManager(mgr.GetLocalManager(), denyList, accountTypeAllowList); err != nil {
+	validator := &pmcorev1alpha1.AccountValidator{
+		OrganizationNameDenyList: denyList,
+		AccountTypeAllowList:     accountTypeAllowList,
+		RequireOrganizationGroup: cfg.Webhooks.RequireOrganizationGroup,
+		OrganizationGroupPrefix:  cfg.Webhooks.OrganizationGroupPrefix,
+	}
+	if err := pmcorev1alpha1.SetupAccountWebhookWithManager(mgr.GetLocalManager(), validator); err != nil {
 		return fmt.Errorf("setting up Account webhook: %w", err)
 	}
 	return nil

@@ -40,6 +40,9 @@ kcp:
           - system:kcp:admin
     serviceAccount:
       enabled: true
+    # Not supported with Platform Mesh and not set by the platform-mesh-operator:
+    # an issuer trusted here is accepted in every workspace and bypasses the
+    # per-organization authentication (WorkspaceAuthenticationConfigurations).
     oidc:
       enabled: false
       issuerUrl: ""

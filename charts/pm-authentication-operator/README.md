@@ -22,7 +22,9 @@ Configures kcp to authenticate the users of the organizations of a Platform Mesh
 | initializer.extraArgs | list | `[]` | Extra arguments passed to the initializer |
 | jwt.additionalAudiences | list | `[]` | Audiences to trust in addition to the clients of an organization |
 | jwt.groupClaim | string | `"groups"` | Token claim kcp takes the groups from |
+| jwt.groupPrefix | string | `""` | Prefix kcp puts in front of every group |
 | jwt.userIdClaim | string | `"email"` | Token claim kcp takes the username from |
+| jwt.userPrefix | string | `""` | Prefix kcp puts in front of the username |
 | kubeconfigSecret | string | `"pm-authentication-operator-kubeconfig"` | The kcp kubeconfig secret of the controller, the initializer and the terminator. It points at root:platform-mesh-system (the core.platform-mesh.io APIExportEndpointSlice); its credentials must also reach root and root:orgs |
 | log.level | string | `"info"` | Log level |
 | log.noJson | bool | `true` | Disable JSON log formatting |

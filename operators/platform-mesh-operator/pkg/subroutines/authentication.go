@@ -58,37 +58,39 @@ func applyOIDCAuthentication(inst *pmcorev1alpha1.PlatformMesh, services map[str
 	return nil
 }
 
-// oidcServiceValues returns what makes kcp, the portal and the account-operator
-// use oidc, keyed by profile service.
+// portalClientName is the name the client of the portal is published under
+// in an AccountInfo, next to kubectlClientName.
+const portalClientName = "portal"
+
+// oidcServiceValues returns what makes the organizations of the platform use
+// oidc, an issuer they all share, keyed by profile service.
+//
+// kcp is not given the issuer globally: a globally trusted issuer is accepted
+// in every workspace and would defeat the separation of organizations. kcp
+// learns it per workspace instead, as with Keycloak: the account-operator
+// publishes the issuer in every AccountInfo, the pm-authentication-operator
+// turns that into the WorkspaceAuthenticationConfiguration of each
+// organization, and demands the organization's group since the issuer alone
+// does not tell organizations apart. :root:orgs has its own configuration,
+// see orgsAuthenticationData.
+//
 // Claims and prefixes left empty are omitted, so the charts' defaults apply.
 func oidcServiceValues(oidc *pmcorev1alpha1.OIDCAuthentication) map[string]map[string]any {
-	kcpOIDC := map[string]any{
-		"enabled":   true,
-		"issuerUrl": oidc.IssuerURL,
-		"clientID":  oidc.ClientID,
-	}
-	optional := map[string]string{
-		"usernameClaim":  oidc.UsernameClaim,
-		"groupsClaim":    oidc.GroupsClaim,
-		"usernamePrefix": oidc.UsernamePrefix,
-		"groupsPrefix":   oidc.GroupsPrefix,
-	}
-	for key, value := range optional {
-		if value != "" {
-			kcpOIDC[key] = value
-		}
-	}
-
-	// What the account-operator publishes in every AccountInfo, for the
-	// kubeconfigs the portal hands out. Keycloak's operator does that per
-	// organization; with an external issuer it is the same everywhere.
+	// What the account-operator publishes in every AccountInfo: the clients
+	// kcp accepts tokens of, and for the kubeconfigs the portal hands out.
+	// Keycloak's operator does that per organization; with an external
+	// issuer it is the same everywhere.
 	kubectlClientID := oidc.KubectlClientID
 	if kubectlClientID == "" {
 		kubectlClientID = oidc.ClientID
 	}
+	clients := map[string]any{kubectlClientName: kubectlClientID}
+	if kubectlClientID != oidc.ClientID {
+		clients[portalClientName] = oidc.ClientID
+	}
 	accountOIDC := map[string]any{
 		"issuerUrl": oidc.IssuerURL,
-		"clients":   map[string]any{kubectlClientName: kubectlClientID},
+		"clients":   clients,
 	}
 	if ref := oidc.KubectlClientSecretRef; ref != nil {
 		accountOIDC["clientSecretRefs"] = map[string]any{
@@ -103,20 +105,40 @@ func oidcServiceValues(oidc *pmcorev1alpha1.OIDCAuthentication) map[string]map[s
 		accountOIDC["scopes"] = scopes
 	}
 
+	jwt := map[string]any{}
+	optional := map[string]string{
+		"userIdClaim": oidc.UsernameClaim,
+		"groupClaim":  oidc.GroupsClaim,
+		"userPrefix":  oidc.UsernamePrefix,
+		"groupPrefix": oidc.GroupsPrefix,
+	}
+	for key, value := range optional {
+		if value != "" {
+			jwt[key] = value
+		}
+	}
+	authentication := map[string]any{
+		"requireOrgGroup": true,
+		"orgGroupPrefix":  oidc.OrganizationGroupPrefix,
+	}
+	if len(jwt) > 0 {
+		authentication["jwt"] = jwt
+	}
+
 	return map[string]map[string]any{
 		"account-operator": {
 			"values": map[string]any{
 				"oidc": accountOIDC,
-			},
-		},
-		"infra": {
-			"values": map[string]any{
-				"kcp": map[string]any{
-					"auth": map[string]any{
-						"oidc": kcpOIDC,
-					},
+				// Whoever creates an organization must be able to enter it.
+				// kcp sees the group with its prefix.
+				"webhooks": map[string]any{
+					"requireOrganizationGroup": true,
+					"organizationGroupPrefix":  oidc.GroupsPrefix + oidc.OrganizationGroupPrefix,
 				},
 			},
+		},
+		"pm-authentication-operator": {
+			"values": authentication,
 		},
 		"portal": {
 			"values": map[string]any{

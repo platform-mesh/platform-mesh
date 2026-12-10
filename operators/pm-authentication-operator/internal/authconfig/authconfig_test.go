@@ -81,6 +81,20 @@ func TestAuthenticator_GroupRuleIsAddedToUnverifiedEmailRule(t *testing.T) {
 	assert.Len(t, jwt.ClaimValidationRules, 2)
 }
 
+func TestAuthenticator_Prefixes(t *testing.T) {
+	cfg := testCfg
+	cfg.UserPrefix = "u:"
+	cfg.GroupPrefix = "g:"
+	cfg.RequireOrgGroup = true
+
+	jwt, err := Authenticator(cfg, "acme", testOIDC())
+	require.NoError(t, err)
+	assert.Equal(t, "u:", *jwt.ClaimMappings.Username.Prefix)
+	assert.Equal(t, "g:", *jwt.ClaimMappings.Groups.Prefix)
+	// The rule is about the claim, not about the prefixed groups.
+	assert.Equal(t, OrgGroupExpression("groups", "acme"), jwt.ClaimValidationRules[0].Expression)
+}
+
 func TestAuthenticator_Errors(t *testing.T) {
 	_, err := Authenticator(testCfg, "acme", nil)
 	require.Error(t, err)

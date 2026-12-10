@@ -51,7 +51,8 @@ func Ready(oidc *pmcorev1alpha1.OIDCInfo) bool {
 // The audiences are the IDs of the published clients and
 // cfg.AdditionalAudiences. With cfg.RequireOrgGroup a token is only accepted
 // if its groups contain OrgGroup(cfg, org): that is what separates
-// organizations that share an issuer.
+// organizations that share an issuer. The rule reads the claim of the token,
+// before cfg.GroupPrefix is put in front of its groups.
 func Authenticator(cfg config.Config, org string, oidc *pmcorev1alpha1.OIDCInfo) (kcptenancyv1alpha1.JWTAuthenticator, error) {
 	if !Ready(oidc) {
 		return kcptenancyv1alpha1.JWTAuthenticator{}, fmt.Errorf("OIDC information of organization %s has no issuer or no clients", org)
@@ -79,7 +80,7 @@ func Authenticator(cfg config.Config, org string, oidc *pmcorev1alpha1.OIDCInfo)
 		ClaimMappings: kcptenancyv1alpha1.ClaimMappings{
 			Groups: kcptenancyv1alpha1.PrefixedClaimOrExpression{
 				Claim:  cfg.GroupClaim,
-				Prefix: ptr.To(""),
+				Prefix: ptr.To(cfg.GroupPrefix),
 			},
 		},
 	}
@@ -87,7 +88,7 @@ func Authenticator(cfg config.Config, org string, oidc *pmcorev1alpha1.OIDCInfo)
 	if !cfg.DevelopmentAllowUnverifiedEmails {
 		jwt.ClaimMappings.Username = kcptenancyv1alpha1.PrefixedClaimOrExpression{
 			Claim:  cfg.UserClaim,
-			Prefix: ptr.To(""),
+			Prefix: ptr.To(cfg.UserPrefix),
 		}
 	} else {
 		// Development mode - allow both verified and unverified emails.

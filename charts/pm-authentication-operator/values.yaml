@@ -37,6 +37,10 @@ jwt:
   userIdClaim: "email"
   # -- Token claim kcp takes the groups from
   groupClaim: "groups"
+  # -- Prefix kcp puts in front of the username
+  userPrefix: ""
+  # -- Prefix kcp puts in front of every group
+  groupPrefix: ""
   # -- Audiences to trust in addition to the clients of an organization
   additionalAudiences: []
 

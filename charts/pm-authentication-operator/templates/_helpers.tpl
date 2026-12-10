@@ -15,6 +15,12 @@ WorkspaceAuthenticationConfiguration of an organization is built from.
 {{- with .Values.jwt.additionalAudiences }}
 - --additional-audiences={{ join "," . }}
 {{- end }}
+{{- with .Values.jwt.userPrefix }}
+- {{ printf "--user-prefix=%s" . | quote }}
+{{- end }}
+{{- with .Values.jwt.groupPrefix }}
+- {{ printf "--group-prefix=%s" . | quote }}
+{{- end }}
 {{- if .Values.idp.allowUnverifiedEmails }}
 - --development-allow-unverified-emails
 {{- end }}

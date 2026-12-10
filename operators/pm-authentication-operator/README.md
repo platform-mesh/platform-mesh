@@ -50,6 +50,10 @@ configuration: a token is only accepted if its groups (`--group-claim`)
 contain `--org-group-prefix` followed by the organization's name. The claim
 may be a list or a single group; a token without it is rejected.
 
+The platform-mesh-operator sets both from `spec.authentication.oidc` of the
+PlatformMesh resource, and makes the account-operator refuse the creation of
+an organization by someone who is not in its group.
+
 ## Roles
 
 One command, `server`, runs the roles named by `--roles` (all by default),

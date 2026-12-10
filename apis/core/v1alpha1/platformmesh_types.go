@@ -162,9 +162,17 @@ type OIDCAuthentication struct {
 	// GroupsPrefix is prepended to every group.
 	// +optional
 	GroupsPrefix string `json:"groupsPrefix,omitempty"`
+	// OrganizationGroupPrefix is the prefix of the group that makes a user a
+	// member of an organization: kcp accepts a token in the workspaces of the
+	// organization "acme" only if the groups claim contains this prefix
+	// followed by "acme", and only members of that group can create it.
+	// The issuer is shared by all organizations, so this is what keeps them
+	// apart. Empty means the group is named like the organization.
+	// +optional
+	OrganizationGroupPrefix string `json:"organizationGroupPrefix,omitempty"`
 	// KubectlClientID is the client kubeconfigs log in with: a client of the issuer
 	// that needs no secret and accepts a localhost redirect. Defaults to ClientID.
-	// kcp accepts tokens issued for ClientID only.
+	// kcp accepts tokens issued for either.
 	// +optional
 	KubectlClientID string `json:"kubectlClientID,omitempty"`
 	// KubectlClientSecretRef names the Secret, in the namespace of the

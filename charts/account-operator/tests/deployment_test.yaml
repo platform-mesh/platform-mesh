@@ -237,3 +237,22 @@ tests:
           content:
             name: oidc-ca
           any: true
+  - it: organization group required to create an organization
+    template: deployment.yaml
+    set:
+      webhooks:
+        requireOrganizationGroup: true
+        organizationGroupPrefix: "pm:"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --webhooks-require-organization-group
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: "--webhooks-organization-group-prefix=pm:"
+  - it: no organization group flags by default
+    template: deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --webhooks-require-organization-group

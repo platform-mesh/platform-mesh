@@ -21,8 +21,10 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
 func TestAccountValidator_ValidateCreate(t *testing.T) {
@@ -228,4 +230,50 @@ func TestAccountValidator_ValidateUpdate(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAccountValidator_RequireOrganizationGroup(t *testing.T) {
+	validator := &AccountValidator{
+		AccountTypeAllowList:     []AccountType{AccountTypeOrg, AccountTypeAccount},
+		RequireOrganizationGroup: true,
+		OrganizationGroupPrefix:  "pm:",
+	}
+	withGroups := func(groups ...string) context.Context {
+		req := admission.Request{}
+		req.UserInfo.Username = "user@example.com"
+		req.UserInfo.Groups = groups
+		return admission.NewContextWithRequest(context.Background(), req)
+	}
+	org := &Account{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: AccountSpec{Type: AccountTypeOrg}}
+	account := &Account{ObjectMeta: metav1.ObjectMeta{Name: "team"}, Spec: AccountSpec{Type: AccountTypeAccount}}
+
+	tests := []struct {
+		name    string
+		ctx     context.Context
+		account *Account
+		wantErr string
+	}{
+		{"member of the organization's group", withGroups("system:authenticated", "pm:acme"), org, ""},
+		{"no groups", withGroups("system:authenticated"), org, `needs membership in the group "pm:acme"`},
+		{"group of another organization", withGroups("pm:other"), org, "needs membership"},
+		{"group without the prefix", withGroups("acme"), org, "needs membership"},
+		{"kcp administrator", withGroups("system:kcp:admin"), org, ""},
+		{"cluster administrator", withGroups("system:masters"), org, ""},
+		{"accounts below an organization are not checked", withGroups(), account, ""},
+		{"no admission request", context.Background(), org, "admission request"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := validator.ValidateCreate(tt.ctx, tt.account)
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, tt.wantErr)
+		})
+	}
+
+	// Existing organizations are not locked: only creation is checked.
+	_, err := validator.ValidateUpdate(withGroups(), org, org)
+	require.NoError(t, err)
 }

@@ -39,6 +39,10 @@ type Config struct {
 	// the username.
 	GroupClaim string
 	UserClaim  string
+	// GroupPrefix and UserPrefix are put in front of every group and of the
+	// username.
+	GroupPrefix string
+	UserPrefix  string
 	// DevelopmentAllowUnverifiedEmails accepts tokens whose email is not verified.
 	DevelopmentAllowUnverifiedEmails bool
 	// AdditionalAudiences are trusted in addition to the organization's clients.
@@ -75,6 +79,8 @@ func (c *Config) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.WorkspaceTypeName, "workspace-type-name", c.WorkspaceTypeName, "Set the workspace type name")
 	fs.StringVar(&c.GroupClaim, "group-claim", c.GroupClaim, "Set the token group claim")
 	fs.StringVar(&c.UserClaim, "user-claim", c.UserClaim, "Set the token user claim")
+	fs.StringVar(&c.GroupPrefix, "group-prefix", c.GroupPrefix, "Prefix kcp puts in front of every group of a token")
+	fs.StringVar(&c.UserPrefix, "user-prefix", c.UserPrefix, "Prefix kcp puts in front of the username of a token")
 	fs.BoolVar(&c.DevelopmentAllowUnverifiedEmails, "development-allow-unverified-emails", c.DevelopmentAllowUnverifiedEmails, "Allow unverified emails in development mode")
 	fs.BoolVar(&c.RequireOrgGroup, "require-org-group", c.RequireOrgGroup, "Only accept tokens whose groups contain the organization's group (--org-group-prefix followed by the organization's name); for an issuer shared by all organizations")
 	fs.StringVar(&c.OrgGroupPrefix, "org-group-prefix", c.OrgGroupPrefix, "Prefix of the group whose members belong to an organization")

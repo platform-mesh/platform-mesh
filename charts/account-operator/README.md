@@ -56,7 +56,9 @@ A Helm chart to deploy platform-mesh Account-Operator
 | webhooks.certRenewBefore | string | `"720h"` | Serving certificate renewal time before expiration (default: 30 days) |
 | webhooks.denyList | list | `["admin","root","system","www"]` | List of denied organization names |
 | webhooks.enabled | bool | `true` | Enable webhooks |
+| webhooks.organizationGroupPrefix | string | `""` | Prefix of the group whose members may create an organization, as kcp sees the group |
 | webhooks.register | bool | `false` | Register webhooks, flag to toggle if webhooks should be registered on the runtime cluster |
+| webhooks.requireOrganizationGroup | bool | `false` | Let a user create an organization only if their groups contain `organizationGroupPrefix` followed by the organization's name. For an issuer shared by all organizations, where kcp only accepts a token in an organization with that group |
 
 ## Overriding Values
 
