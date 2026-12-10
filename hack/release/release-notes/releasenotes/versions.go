@@ -36,7 +36,9 @@ const (
 	// removed marks a version that was dropped by the end of the range.
 	removed = "removed"
 	// constructorFile declares a third-party component and its pinned resources.
-	constructorFile = "component-constructor.yaml"
+	constructorFile      = "component-constructor.yaml"
+	tagPrefixAnnotation  = "platform-mesh.io/source-tag-prefix"
+	sourcePathAnnotation = "platform-mesh.io/source-path"
 )
 
 // VersionRow is one line of a version table.
@@ -47,13 +49,16 @@ type VersionRow struct {
 	Changed bool
 	// Source is the GitHub repository a component built elsewhere comes
 	// from (Chart.yaml sources); empty when unknown or not applicable.
-	Source string
+	Source     string
+	TagPrefix  string
+	SourcePath string
 }
 
 // ChartMeta is the part of Chart.yaml the notes read.
 type ChartMeta struct {
-	AppVersion string   `yaml:"appVersion"`
-	Sources    []string `yaml:"sources"`
+	AppVersion  string            `yaml:"appVersion"`
+	Sources     []string          `yaml:"sources"`
+	Annotations map[string]string `yaml:"annotations"`
 }
 
 // ShowFile returns a file at a commit, and false when it does not exist there.
@@ -185,11 +190,13 @@ func OtherComponentRows(ctx context.Context, start, end string) ([]VersionRow, e
 			from = Absent
 		}
 		rows = append(rows, VersionRow{
-			Name:    chart,
-			From:    from,
-			To:      meta.AppVersion,
-			Changed: from != meta.AppVersion,
-			Source:  gitHubSource(meta.Sources),
+			Name:       chart,
+			From:       from,
+			To:         meta.AppVersion,
+			Changed:    from != meta.AppVersion,
+			Source:     gitHubSource(meta.Sources),
+			TagPrefix:  meta.Annotations[tagPrefixAnnotation],
+			SourcePath: meta.Annotations[sourcePathAnnotation],
 		})
 	}
 	return rows, nil

@@ -273,6 +273,46 @@ func TestOtherChanges(t *testing.T) {
 	assert.Equal(t, []author{{Login: "jane", URL: "https://github.com/jane"}}, upstreamAuthors(got))
 }
 
+func TestOtherChanges_monorepoSource(t *testing.T) {
+	t.Parallel()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/platform-mesh/ui/compare/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/platform-mesh/ui/compare/portal/v0.28.0...portal/v0.28.1" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"commits":[`+
+			`{"sha":"aaa1111","commit":{"message":"fix(portal): x (#2)"},"author":{"login":"jane","type":"User"}},`+
+			`{"sha":"bbb2222","commit":{"message":"fix(portal-ui-lib): y (#3)"},"author":{"login":"joe","type":"User"}}]}`)
+	})
+	mux.HandleFunc("GET /repos/platform-mesh/ui/commits", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("sha") != "portal/v0.28.1" || r.URL.Query().Get("path") != "apps/portal" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = fmt.Fprint(w, `[{"sha":"aaa1111"},{"sha":"ccc3333"}]`)
+	})
+	client := apiServer(t, mux)
+
+	rows := []VersionRow{{
+		Name: "portal", From: "v0.28.0", To: "v0.28.1", Changed: true,
+		Source: "https://github.com/platform-mesh/ui", TagPrefix: "portal/", SourcePath: "apps/portal",
+	}}
+	got, err := otherChanges(t.Context(), client, rows)
+	require.NoError(t, err)
+	want := []upstreamChanges{{
+		Chart: "portal",
+		Repo:  "https://github.com/platform-mesh/ui",
+		From:  "v0.28.0",
+		To:    "v0.28.1",
+		Commits: []upstreamCommit{
+			{SHA: "aaa1111", Title: "fix(portal): x", PR: 2, Author: author{Login: "jane"}},
+		},
+	}}
+	assert.Equal(t, want, got, "the tags carry the prefix, only commits under the source path are kept, the versions are shown without the prefix")
+}
+
 func TestOtherChanges_rateLimited(t *testing.T) {
 	t.Parallel()
 

@@ -4,7 +4,10 @@ name: portal
 version: 0.0.0
 appVersion: "v0.28.0"
 sources:
-  - https://github.com/platform-mesh/portal
+  - https://github.com/platform-mesh/ui
+annotations:
+  platform-mesh.io/source-tag-prefix: portal/
+  platform-mesh.io/source-path: apps/portal
 dependencies:
   - name: common
     repository: file://../common

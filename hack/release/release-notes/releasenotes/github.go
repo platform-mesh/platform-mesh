@@ -134,6 +134,37 @@ func compare(ctx context.Context, client *github.Client, owner, repo, base, head
 	}
 }
 
+func onlyPath(ctx context.Context, client *github.Client, owner, repo, head, path string, commits []upstreamCommit) ([]upstreamCommit, error) {
+	changesPath := map[string]bool{}
+	opts := &github.CommitsListOptions{SHA: head, Path: path, ListOptions: github.ListOptions{PerPage: 100}}
+	for {
+		var page []*github.RepositoryCommit
+		var resp *github.Response
+		err := callAPI(ctx, func() error {
+			var err error
+			page, resp, err = client.Repositories.ListCommits(ctx, owner, repo, opts)
+			return err
+		})
+		if err != nil {
+			return nil, fmt.Errorf("listing the commits of %s/%s that change %s at %s: %w", owner, repo, path, head, err)
+		}
+		for _, c := range page {
+			changesPath[c.GetSHA()] = true
+		}
+		if resp.NextPage == 0 {
+			break
+		}
+		opts.Page = resp.NextPage
+	}
+	var kept []upstreamCommit
+	for _, c := range commits {
+		if changesPath[c.SHA] {
+			kept = append(kept, c)
+		}
+	}
+	return kept, nil
+}
+
 // callAPI runs one API call, retrying transient failures.
 // Rate limits and client errors are returned at once.
 func callAPI(ctx context.Context, fn func() error) error {

@@ -191,6 +191,11 @@ Prerelease versions older than two weeks are deleted by
 - **A component from another repository** (portal, …): that repository
   releases its image and OCM component `github.com/platform-mesh/images/<name>`
   as before; then bump `appVersion` in `charts/<name>/Chart.yaml` here.
+  The release notes compare the repository in the chart's `sources` between
+  the two `appVersion` tags. For a repository with several components, such
+  as `platform-mesh/ui`, the chart sets the annotation
+  `platform-mesh.io/source-tag-prefix` (tags `portal/v0.28.1`) and
+  `platform-mesh.io/source-path` (only commits under `apps/portal`).
 - **Third-party software**: change the pin in
   `third_party/<name>/component-constructor.yaml` (Renovate proposes these).
   Wrapper components are versioned with the PM version and are immutable like
