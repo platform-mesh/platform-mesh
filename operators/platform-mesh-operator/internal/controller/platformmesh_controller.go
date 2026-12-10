@@ -43,6 +43,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	mcbuilder "sigs.k8s.io/multicluster-runtime/pkg/builder"
+	mchandler "sigs.k8s.io/multicluster-runtime/pkg/handler"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
 	mcreconcile "sigs.k8s.io/multicluster-runtime/pkg/reconcile"
 )
@@ -53,9 +54,10 @@ var (
 
 // PlatformMeshReconciler reconciles a PlatformMesh object
 type PlatformMeshReconciler struct {
-	lifecycle   *lifecycle.Lifecycle
-	rateLimiter workqueue.TypedRateLimiter[mcreconcile.Request]
-	client      ctrlruntimeclient.Client
+	lifecycle       *lifecycle.Lifecycle
+	rateLimiter     workqueue.TypedRateLimiter[mcreconcile.Request]
+	client          ctrlruntimeclient.Client
+	debugLabelValue string
 }
 
 // +kubebuilder:rbac:groups=core.platform-mesh.io,resources=platformmeshes,verbs=get;list;watch;create;update;patch;delete
@@ -80,17 +82,36 @@ func (r *PlatformMeshReconciler) SetupWithManager(mgr mcmanager.Manager, cfg *pm
 		MaxConcurrentReconciles: cfg.MaxConcurrentReconciles,
 		RateLimiter:             r.rateLimiter,
 	}
+	r.debugLabelValue = cfg.DebugLabelValue
 	predicates := append([]predicate.Predicate{filter.DebugResourcesBehaviourPredicate(cfg.DebugLabelValue)}, eventPredicates...)
 	return mcbuilder.ControllerManagedBy(mgr).
 		Named(pmReconcilerName).
-		For(&pmcorev1alpha1.PlatformMesh{}, mcbuilder.WithEngageWithLocalCluster(true), mcbuilder.WithEngageWithProviderClusters(false)).
+		For(&pmcorev1alpha1.PlatformMesh{}, mcbuilder.WithEngageWithLocalCluster(true), mcbuilder.WithEngageWithProviderClusters(false),
+			mcbuilder.WithPredicates(predicate.And(predicates...))).
 		WithOptions(opts).
-		WithEventFilter(predicate.And(predicates...)).
+		// The debug label of a ConfigMap does not matter. The mapper checks the label of each PlatformMesh.
+		Watches(&corev1.ConfigMap{}, r.profileConfigMapHandler(),
+			mcbuilder.WithEngageWithLocalCluster(true), mcbuilder.WithEngageWithProviderClusters(false)).
 		Complete(r)
 }
 
+// profileConfigMapHandler enqueues the PlatformMesh resources that reference a changed profile ConfigMap,
+// so a profile change is applied without a change to PlatformMesh.
+func (r *PlatformMeshReconciler) profileConfigMapHandler() mchandler.TypedEventHandlerFunc[ctrlruntimeclient.Object, mcreconcile.Request] {
+	return mchandler.TypedEnqueueRequestsFromMapFunc[ctrlruntimeclient.Object, mcreconcile.Request](
+		func(ctx context.Context, obj ctrlruntimeclient.Object) []mcreconcile.Request {
+			mapped := r.mapConfigMapToPlatformMesh(ctx, obj)
+			requests := make([]mcreconcile.Request, 0, len(mapped))
+			for _, req := range mapped {
+				requests = append(requests, mcreconcile.Request{Request: req})
+			}
+			return requests
+		})
+}
+
 // mapConfigMapToPlatformMesh finds all PlatformMesh resources that reference the given ConfigMap
-// via spec.profileConfigMap and returns reconcile requests for them.
+// via spec.profileConfigMap and returns reconcile requests for them. It skips a PlatformMesh
+// whose debug label does not match the debug label value of this operator.
 func (r *PlatformMeshReconciler) mapConfigMapToPlatformMesh(ctx context.Context, obj ctrlruntimeclient.Object) []reconcile.Request {
 	var requests []reconcile.Request
 	configMap, ok := obj.(*corev1.ConfigMap)
@@ -104,6 +125,9 @@ func (r *PlatformMeshReconciler) mapConfigMapToPlatformMesh(ctx context.Context,
 	}
 
 	for _, pm := range platformMeshList.Items {
+		if pm.GetLabels()[filter.DebugLabel] != r.debugLabelValue {
+			continue
+		}
 		configMapNamespace := pm.Namespace
 
 		var configMapName string
