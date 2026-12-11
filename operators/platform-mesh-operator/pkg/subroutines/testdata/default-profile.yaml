@@ -552,6 +552,11 @@ data:
               noJson: true
             terminator:
               kubeconfigSecret: openfga-terminator-kubeconfig
+        provider-operator:
+          syncWave: 4
+          enabled: true
+          values:
+            kubeconfigSecret: provider-operator-kubeconfig
         terminal-controller-manager:
           enabled: false
         extension-manager-virtual-workspace:

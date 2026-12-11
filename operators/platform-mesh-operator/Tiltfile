@@ -58,7 +58,9 @@ def _deploy(c, ctx):
                         "--kcp-front-proxy-port={}".format(PORT),
                         "--kcp-url=" + KCP_FRONT_PROXY_URL,
                     ]
-                    + (["--controllers-managed-provider-enabled=false"] if ctx.selected("provider-operator") else []),
+                    # provider-operator reconciles Providers; without it, the legacy controller
+                    # does. ManagedProviders stay with platform-mesh-operator either way.
+                    + ([] if ctx.selected("provider-operator") else ["--controllers-provider-enabled=true"]),
                     "extraEnvs": [{"name": "SSL_CERT_FILE", "value": "/etc/platform-mesh-ca/ca.crt"}],
                     "extraVolumeMounts": [
                         {"name": "platform-mesh-ca", "mountPath": "/etc/platform-mesh-ca", "readOnly": True}

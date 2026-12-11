@@ -17,6 +17,7 @@ spec:
       {{- include "common.imagePullSecret" . | indent 6 }}
       {{- include "common.pod.securityContext" . | indent 6 }}
       terminationGracePeriodSeconds: {{ include "common.terminationGracePeriodSeconds" .}}
+      {{- include "common.hostAliases" . | nindent 6 }}
       containers:
       - {{- include "common.podBasics" . | indent 8 }}
         {{- include "common.container.securityContext" . | indent 8 }}
@@ -25,12 +26,18 @@ spec:
         {{- include "common.PortsMetricsHealth" . | nindent 10 }}
         args:
           - operator
-          - --kcp-namespace={{ .Release.Namespace }}
-          - --kcp-front-proxy-port={{ .Values.kcp.frontProxyPort }}
+          - --kcp-kubeconfig=/kcp-kubeconfig/kubeconfig
+          - --provider-kubeconfig-server-url=https://kcp.api.{{ required "exposure.baseDomain is required" .Values.exposure.baseDomain }}:{{ .Values.exposure.port }}
           {{- include "common.commonOperatorArgs" . | indent 8 }}
         env:
         {{- include "common.basicEnvironment" . | nindent 10 }}
         volumeMounts:
+          - name: kcp-kubeconfig
+            mountPath: /kcp-kubeconfig
+            readOnly: true
           {{- include "common.extraVolumeMounts" . | nindent 10 }}
       volumes:
+        - name: kcp-kubeconfig
+          secret:
+            secretName: {{ required "kubeconfigSecret is required" .Values.kubeconfigSecret }}
         {{- include "common.extraVolumes" . | nindent 8 }}

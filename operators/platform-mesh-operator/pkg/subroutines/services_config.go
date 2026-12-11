@@ -38,6 +38,7 @@ func applyServiceEnablement(services map[string]any, servicesConfig *pmcorev1alp
 		{name: pmcorev1alpha1.ExtensionManagerOperator, configuration: servicesConfig.ExtensionManagerOperator},
 		{name: pmcorev1alpha1.PMKeycloakOperator, configuration: servicesConfig.PMKeycloakOperator},
 		{name: pmcorev1alpha1.PMOpenFGAOperator, configuration: servicesConfig.PMOpenFGAOperator},
+		{name: pmcorev1alpha1.ProviderOperator, configuration: servicesConfig.ProviderOperator},
 		{name: pmcorev1alpha1.Infra, configuration: servicesConfig.Infra},
 		{name: pmcorev1alpha1.KubernetesGraphQLGateway, configuration: servicesConfig.KubernetesGraphQLGateway},
 		{name: pmcorev1alpha1.IAMService, configuration: servicesConfig.IAMService},

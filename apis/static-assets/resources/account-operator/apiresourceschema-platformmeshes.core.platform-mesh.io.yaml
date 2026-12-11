@@ -15,7 +15,7 @@
 apiVersion: apis.kcp.io/v1alpha1
 kind: APIResourceSchema
 metadata:
-  name: v261130-84275ac0.platformmeshes.core.platform-mesh.io
+  name: v261209-b5b87c55.platformmeshes.core.platform-mesh.io
 spec:
   group: core.platform-mesh.io
   names:
@@ -342,7 +342,7 @@ spec:
                 An absent or empty object selects no component services. Service enablement
                 flags in the profile and spec.values are ignored.
                 Available services: account-operator, extension-manager-operator,
-                pm-keycloak-operator, pm-openfga-operator, infra, kubernetes-graphql-gateway,
+                pm-keycloak-operator, pm-openfga-operator, provider-operator, infra, kubernetes-graphql-gateway,
                 iam-service, pm-openfga-authz-webhook, extension-manager-virtual-workspace,
                 marketplace, portal, marketplace-ui, iam-ui, openfga, kcp-operator,
                 keycloak-operator, cnpg-operator, terminal-controller-manager, observability.
@@ -535,6 +535,17 @@ spec:
                   - enabled
                   type: object
                 portal:
+                  description: ServiceConfiguration configures one supported component
+                    service.
+                  properties:
+                    enabled:
+                      description: Enabled controls whether the service should be
+                        deployed.
+                      type: boolean
+                  required:
+                  - enabled
+                  type: object
+                provider-operator:
                   description: ServiceConfiguration configures one supported component
                     service.
                   properties:

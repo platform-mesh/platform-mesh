@@ -29,6 +29,45 @@ const (
 	ProviderPhaseDeleting               = "Deleting"
 )
 
+// Provider condition types.
+const (
+	// ProviderConditionReady is True when the provider workspace exists and the kubeconfig
+	// Secret holds a valid token for it. It summarizes the other conditions.
+	ProviderConditionReady = "Ready"
+
+	// ProviderConditionWorkspaceReady is True when the provider workspace under
+	// root:providers exists and is Ready.
+	ProviderConditionWorkspaceReady = "WorkspaceReady"
+
+	// ProviderConditionKubeconfigReady is True when the Secret referenced by
+	// status.providerKubeconfigSecretRef holds a kubeconfig with an unexpired token for
+	// the provider workspace.
+	ProviderConditionKubeconfigReady = "KubeconfigReady"
+)
+
+// Provider condition reasons.
+const (
+	// ProviderReadyReason: Ready is True.
+	ProviderReadyReason = "Ready"
+	// ProviderNotReadyReason: Ready is False because another condition is not True.
+	ProviderNotReadyReason = "NotReady"
+	// ProviderDeletingReason: the Provider is being deleted and its resources are removed.
+	ProviderDeletingReason = "Deleting"
+
+	// ProviderWorkspaceProvisioningReason: the provider workspace exists but is not Ready yet.
+	ProviderWorkspaceProvisioningReason = "WorkspaceProvisioning"
+	// ProviderWorkspaceFailedReason: the provider workspace could not be created or read.
+	ProviderWorkspaceFailedReason = "WorkspaceFailed"
+
+	// ProviderKubeconfigIssuedReason: the kubeconfig Secret holds a valid token.
+	ProviderKubeconfigIssuedReason = "KubeconfigIssued"
+	// ProviderKubeconfigPendingReason: the kubeconfig waits for the provider workspace or its root CA.
+	ProviderKubeconfigPendingReason = "KubeconfigPending"
+	// ProviderKubeconfigFailedReason: the ServiceAccount, its RBAC, its token or the
+	// kubeconfig Secret could not be written.
+	ProviderKubeconfigFailedReason = "KubeconfigFailed"
+)
+
 // ProviderSpec defines the desired state of Provider.
 // Provider is a kcp-level resource that handles kcp-side bootstrap only
 // (Workspace, ServiceAccount, RBAC, kubeconfig Secret). It has no runtime-side effects.

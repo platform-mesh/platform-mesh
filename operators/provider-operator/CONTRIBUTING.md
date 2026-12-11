@@ -34,7 +34,7 @@ From the repository root, `task verify-provider-operator` runs the same checks a
 
 ## Code style
 
-- Follow the existing split between controller wiring, lifecycle subroutines and config.
+- Follow the existing split between controller wiring (`provider_controller.go`), one file per reconcile step (`provider_reconcile_<step>.go`) and config.
 - Prefer small, focused changes over broad refactors.
 - Add tests next to the code you change.
 - Regenerate generated files instead of editing them manually.

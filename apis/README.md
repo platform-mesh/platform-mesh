@@ -13,6 +13,7 @@ The operators and services in this monorepo import these types instead of redefi
 | `core.platform-mesh.io` | `v1alpha1` | `Account`, `AccountInfo`; deprecated: `Invite`, `IdentityProviderConfiguration`, `Store`, `AuthorizationModel`, `APIExportPolicy` |
 | `keycloak.platform-mesh.io` | `v1alpha1` | `IdentityProviderConfiguration`, `Invite` |
 | `openfga.platform-mesh.io` | `v1alpha1` | `Store`, `AuthorizationModel`, `APIExportPolicy` |
+| `providers.platform-mesh.io` | `v1alpha1` | `Provider`, `ProviderPermissions`; deprecated: `ManagedProvider` |
 | `ui.platform-mesh.io` | `v1alpha1` | `ProviderMetadata`, `ContentConfiguration` |
 | `gateway.platform-mesh.io` | `v1alpha1` | `ClusterMetadata`, `ClusterAccess` |
 | `marketplace.platform-mesh.io` | `v1alpha1` | `MarketplaceEntry` |
