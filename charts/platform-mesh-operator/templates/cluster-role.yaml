@@ -51,6 +51,13 @@ rules:
   - delete
   - update
   - patch
+- apiGroups: [""]
+  resources:
+  - persistentvolumeclaims
+  verbs:
+  - list
+  - watch
+  - patch
 - apiGroups: ["delivery.ocm.software"]
   resources:
     - "*"
