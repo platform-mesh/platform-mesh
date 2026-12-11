@@ -8,16 +8,16 @@ replace (
 )
 
 require (
-	github.com/kcp-dev/kcp-operator/sdk v0.10.3
-	github.com/kcp-dev/sdk v0.33.5
+	github.com/kcp-dev/kcp-operator/sdk v0.11.1
+	github.com/kcp-dev/sdk v0.34.1
 	github.com/prometheus/client_golang v1.25.0
 	github.com/stretchr/testify v1.12.1
 	go.platform-mesh.io/golang-commons v0.20.0
 	go.platform-mesh.io/subroutines v0.7.0
-	k8s.io/api v0.36.4
-	k8s.io/apiextensions-apiserver v0.36.4
-	k8s.io/apimachinery v0.36.4
-	k8s.io/client-go v0.36.4
+	k8s.io/api v0.37.0
+	k8s.io/apiextensions-apiserver v0.37.0
+	k8s.io/apimachinery v0.37.0
+	k8s.io/client-go v0.37.0
 	k8s.io/kube-openapi v0.0.0-20260821135717-be32def86098
 	sigs.k8s.io/controller-runtime v0.24.1
 	sigs.k8s.io/multicluster-runtime v0.24.2-0.20260806063852-035f642f8818

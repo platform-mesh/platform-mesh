@@ -21,13 +21,14 @@ limitations under the License.
 package mocks
 
 import (
-	"github.com/kcp-dev/sdk/client/clientset/versioned/typed/apis/v1alpha1"
+	"github.com/kcp-dev/sdk/client/clientset/versioned/typed/admin/v1alpha1"
+	v1alpha10 "github.com/kcp-dev/sdk/client/clientset/versioned/typed/apis/v1alpha1"
 	"github.com/kcp-dev/sdk/client/clientset/versioned/typed/apis/v1alpha2"
-	v1alpha10 "github.com/kcp-dev/sdk/client/clientset/versioned/typed/cache/v1alpha1"
-	v1alpha11 "github.com/kcp-dev/sdk/client/clientset/versioned/typed/core/v1alpha1"
-	v1alpha12 "github.com/kcp-dev/sdk/client/clientset/versioned/typed/migration/v1alpha1"
-	v1alpha13 "github.com/kcp-dev/sdk/client/clientset/versioned/typed/tenancy/v1alpha1"
-	v1alpha14 "github.com/kcp-dev/sdk/client/clientset/versioned/typed/topology/v1alpha1"
+	v1alpha11 "github.com/kcp-dev/sdk/client/clientset/versioned/typed/cache/v1alpha1"
+	v1alpha12 "github.com/kcp-dev/sdk/client/clientset/versioned/typed/core/v1alpha1"
+	v1alpha13 "github.com/kcp-dev/sdk/client/clientset/versioned/typed/migration/v1alpha1"
+	v1alpha14 "github.com/kcp-dev/sdk/client/clientset/versioned/typed/tenancy/v1alpha1"
+	v1alpha15 "github.com/kcp-dev/sdk/client/clientset/versioned/typed/topology/v1alpha1"
 	mock "github.com/stretchr/testify/mock"
 	"k8s.io/client-go/discovery"
 )
@@ -68,20 +69,66 @@ func (_m *Interface) EXPECT() *Interface_Expecter {
 	return &Interface_Expecter{mock: &_m.Mock}
 }
 
+// AdminV1alpha1 provides a mock function for the type Interface
+func (_mock *Interface) AdminV1alpha1() v1alpha1.AdminV1alpha1Interface {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for AdminV1alpha1")
+	}
+
+	var r0 v1alpha1.AdminV1alpha1Interface
+	if returnFunc, ok := ret.Get(0).(func() v1alpha1.AdminV1alpha1Interface); ok {
+		r0 = returnFunc()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(v1alpha1.AdminV1alpha1Interface)
+		}
+	}
+	return r0
+}
+
+// Interface_AdminV1alpha1_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AdminV1alpha1'
+type Interface_AdminV1alpha1_Call struct {
+	*mock.Call
+}
+
+// AdminV1alpha1 is a helper method to define mock.On call
+func (_e *Interface_Expecter) AdminV1alpha1() *Interface_AdminV1alpha1_Call {
+	return &Interface_AdminV1alpha1_Call{Call: _e.mock.On("AdminV1alpha1")}
+}
+
+func (_c *Interface_AdminV1alpha1_Call) Run(run func()) *Interface_AdminV1alpha1_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *Interface_AdminV1alpha1_Call) Return(adminV1alpha1Interface v1alpha1.AdminV1alpha1Interface) *Interface_AdminV1alpha1_Call {
+	_c.Call.Return(adminV1alpha1Interface)
+	return _c
+}
+
+func (_c *Interface_AdminV1alpha1_Call) RunAndReturn(run func() v1alpha1.AdminV1alpha1Interface) *Interface_AdminV1alpha1_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ApisV1alpha1 provides a mock function for the type Interface
-func (_mock *Interface) ApisV1alpha1() v1alpha1.ApisV1alpha1Interface {
+func (_mock *Interface) ApisV1alpha1() v1alpha10.ApisV1alpha1Interface {
 	ret := _mock.Called()
 
 	if len(ret) == 0 {
 		panic("no return value specified for ApisV1alpha1")
 	}
 
-	var r0 v1alpha1.ApisV1alpha1Interface
-	if returnFunc, ok := ret.Get(0).(func() v1alpha1.ApisV1alpha1Interface); ok {
+	var r0 v1alpha10.ApisV1alpha1Interface
+	if returnFunc, ok := ret.Get(0).(func() v1alpha10.ApisV1alpha1Interface); ok {
 		r0 = returnFunc()
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(v1alpha1.ApisV1alpha1Interface)
+			r0 = ret.Get(0).(v1alpha10.ApisV1alpha1Interface)
 		}
 	}
 	return r0
@@ -104,12 +151,12 @@ func (_c *Interface_ApisV1alpha1_Call) Run(run func()) *Interface_ApisV1alpha1_C
 	return _c
 }
 
-func (_c *Interface_ApisV1alpha1_Call) Return(apisV1alpha1Interface v1alpha1.ApisV1alpha1Interface) *Interface_ApisV1alpha1_Call {
+func (_c *Interface_ApisV1alpha1_Call) Return(apisV1alpha1Interface v1alpha10.ApisV1alpha1Interface) *Interface_ApisV1alpha1_Call {
 	_c.Call.Return(apisV1alpha1Interface)
 	return _c
 }
 
-func (_c *Interface_ApisV1alpha1_Call) RunAndReturn(run func() v1alpha1.ApisV1alpha1Interface) *Interface_ApisV1alpha1_Call {
+func (_c *Interface_ApisV1alpha1_Call) RunAndReturn(run func() v1alpha10.ApisV1alpha1Interface) *Interface_ApisV1alpha1_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -161,19 +208,19 @@ func (_c *Interface_ApisV1alpha2_Call) RunAndReturn(run func() v1alpha2.ApisV1al
 }
 
 // CacheV1alpha1 provides a mock function for the type Interface
-func (_mock *Interface) CacheV1alpha1() v1alpha10.CacheV1alpha1Interface {
+func (_mock *Interface) CacheV1alpha1() v1alpha11.CacheV1alpha1Interface {
 	ret := _mock.Called()
 
 	if len(ret) == 0 {
 		panic("no return value specified for CacheV1alpha1")
 	}
 
-	var r0 v1alpha10.CacheV1alpha1Interface
-	if returnFunc, ok := ret.Get(0).(func() v1alpha10.CacheV1alpha1Interface); ok {
+	var r0 v1alpha11.CacheV1alpha1Interface
+	if returnFunc, ok := ret.Get(0).(func() v1alpha11.CacheV1alpha1Interface); ok {
 		r0 = returnFunc()
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(v1alpha10.CacheV1alpha1Interface)
+			r0 = ret.Get(0).(v1alpha11.CacheV1alpha1Interface)
 		}
 	}
 	return r0
@@ -196,30 +243,30 @@ func (_c *Interface_CacheV1alpha1_Call) Run(run func()) *Interface_CacheV1alpha1
 	return _c
 }
 
-func (_c *Interface_CacheV1alpha1_Call) Return(cacheV1alpha1Interface v1alpha10.CacheV1alpha1Interface) *Interface_CacheV1alpha1_Call {
+func (_c *Interface_CacheV1alpha1_Call) Return(cacheV1alpha1Interface v1alpha11.CacheV1alpha1Interface) *Interface_CacheV1alpha1_Call {
 	_c.Call.Return(cacheV1alpha1Interface)
 	return _c
 }
 
-func (_c *Interface_CacheV1alpha1_Call) RunAndReturn(run func() v1alpha10.CacheV1alpha1Interface) *Interface_CacheV1alpha1_Call {
+func (_c *Interface_CacheV1alpha1_Call) RunAndReturn(run func() v1alpha11.CacheV1alpha1Interface) *Interface_CacheV1alpha1_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // CoreV1alpha1 provides a mock function for the type Interface
-func (_mock *Interface) CoreV1alpha1() v1alpha11.CoreV1alpha1Interface {
+func (_mock *Interface) CoreV1alpha1() v1alpha12.CoreV1alpha1Interface {
 	ret := _mock.Called()
 
 	if len(ret) == 0 {
 		panic("no return value specified for CoreV1alpha1")
 	}
 
-	var r0 v1alpha11.CoreV1alpha1Interface
-	if returnFunc, ok := ret.Get(0).(func() v1alpha11.CoreV1alpha1Interface); ok {
+	var r0 v1alpha12.CoreV1alpha1Interface
+	if returnFunc, ok := ret.Get(0).(func() v1alpha12.CoreV1alpha1Interface); ok {
 		r0 = returnFunc()
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(v1alpha11.CoreV1alpha1Interface)
+			r0 = ret.Get(0).(v1alpha12.CoreV1alpha1Interface)
 		}
 	}
 	return r0
@@ -242,30 +289,30 @@ func (_c *Interface_CoreV1alpha1_Call) Run(run func()) *Interface_CoreV1alpha1_C
 	return _c
 }
 
-func (_c *Interface_CoreV1alpha1_Call) Return(coreV1alpha1Interface v1alpha11.CoreV1alpha1Interface) *Interface_CoreV1alpha1_Call {
+func (_c *Interface_CoreV1alpha1_Call) Return(coreV1alpha1Interface v1alpha12.CoreV1alpha1Interface) *Interface_CoreV1alpha1_Call {
 	_c.Call.Return(coreV1alpha1Interface)
 	return _c
 }
 
-func (_c *Interface_CoreV1alpha1_Call) RunAndReturn(run func() v1alpha11.CoreV1alpha1Interface) *Interface_CoreV1alpha1_Call {
+func (_c *Interface_CoreV1alpha1_Call) RunAndReturn(run func() v1alpha12.CoreV1alpha1Interface) *Interface_CoreV1alpha1_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // Discovery provides a mock function for the type Interface
-func (_mock *Interface) Discovery() discovery.DiscoveryInterface {
+func (_mock *Interface) Discovery() discovery.DiscoveryInterfaces {
 	ret := _mock.Called()
 
 	if len(ret) == 0 {
 		panic("no return value specified for Discovery")
 	}
 
-	var r0 discovery.DiscoveryInterface
-	if returnFunc, ok := ret.Get(0).(func() discovery.DiscoveryInterface); ok {
+	var r0 discovery.DiscoveryInterfaces
+	if returnFunc, ok := ret.Get(0).(func() discovery.DiscoveryInterfaces); ok {
 		r0 = returnFunc()
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(discovery.DiscoveryInterface)
+			r0 = ret.Get(0).(discovery.DiscoveryInterfaces)
 		}
 	}
 	return r0
@@ -288,30 +335,30 @@ func (_c *Interface_Discovery_Call) Run(run func()) *Interface_Discovery_Call {
 	return _c
 }
 
-func (_c *Interface_Discovery_Call) Return(discoveryInterface discovery.DiscoveryInterface) *Interface_Discovery_Call {
-	_c.Call.Return(discoveryInterface)
+func (_c *Interface_Discovery_Call) Return(discoveryInterfaces discovery.DiscoveryInterfaces) *Interface_Discovery_Call {
+	_c.Call.Return(discoveryInterfaces)
 	return _c
 }
 
-func (_c *Interface_Discovery_Call) RunAndReturn(run func() discovery.DiscoveryInterface) *Interface_Discovery_Call {
+func (_c *Interface_Discovery_Call) RunAndReturn(run func() discovery.DiscoveryInterfaces) *Interface_Discovery_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // MigrationV1alpha1 provides a mock function for the type Interface
-func (_mock *Interface) MigrationV1alpha1() v1alpha12.MigrationV1alpha1Interface {
+func (_mock *Interface) MigrationV1alpha1() v1alpha13.MigrationV1alpha1Interface {
 	ret := _mock.Called()
 
 	if len(ret) == 0 {
 		panic("no return value specified for MigrationV1alpha1")
 	}
 
-	var r0 v1alpha12.MigrationV1alpha1Interface
-	if returnFunc, ok := ret.Get(0).(func() v1alpha12.MigrationV1alpha1Interface); ok {
+	var r0 v1alpha13.MigrationV1alpha1Interface
+	if returnFunc, ok := ret.Get(0).(func() v1alpha13.MigrationV1alpha1Interface); ok {
 		r0 = returnFunc()
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(v1alpha12.MigrationV1alpha1Interface)
+			r0 = ret.Get(0).(v1alpha13.MigrationV1alpha1Interface)
 		}
 	}
 	return r0
@@ -334,30 +381,30 @@ func (_c *Interface_MigrationV1alpha1_Call) Run(run func()) *Interface_Migration
 	return _c
 }
 
-func (_c *Interface_MigrationV1alpha1_Call) Return(migrationV1alpha1Interface v1alpha12.MigrationV1alpha1Interface) *Interface_MigrationV1alpha1_Call {
+func (_c *Interface_MigrationV1alpha1_Call) Return(migrationV1alpha1Interface v1alpha13.MigrationV1alpha1Interface) *Interface_MigrationV1alpha1_Call {
 	_c.Call.Return(migrationV1alpha1Interface)
 	return _c
 }
 
-func (_c *Interface_MigrationV1alpha1_Call) RunAndReturn(run func() v1alpha12.MigrationV1alpha1Interface) *Interface_MigrationV1alpha1_Call {
+func (_c *Interface_MigrationV1alpha1_Call) RunAndReturn(run func() v1alpha13.MigrationV1alpha1Interface) *Interface_MigrationV1alpha1_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // TenancyV1alpha1 provides a mock function for the type Interface
-func (_mock *Interface) TenancyV1alpha1() v1alpha13.TenancyV1alpha1Interface {
+func (_mock *Interface) TenancyV1alpha1() v1alpha14.TenancyV1alpha1Interface {
 	ret := _mock.Called()
 
 	if len(ret) == 0 {
 		panic("no return value specified for TenancyV1alpha1")
 	}
 
-	var r0 v1alpha13.TenancyV1alpha1Interface
-	if returnFunc, ok := ret.Get(0).(func() v1alpha13.TenancyV1alpha1Interface); ok {
+	var r0 v1alpha14.TenancyV1alpha1Interface
+	if returnFunc, ok := ret.Get(0).(func() v1alpha14.TenancyV1alpha1Interface); ok {
 		r0 = returnFunc()
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(v1alpha13.TenancyV1alpha1Interface)
+			r0 = ret.Get(0).(v1alpha14.TenancyV1alpha1Interface)
 		}
 	}
 	return r0
@@ -380,30 +427,30 @@ func (_c *Interface_TenancyV1alpha1_Call) Run(run func()) *Interface_TenancyV1al
 	return _c
 }
 
-func (_c *Interface_TenancyV1alpha1_Call) Return(tenancyV1alpha1Interface v1alpha13.TenancyV1alpha1Interface) *Interface_TenancyV1alpha1_Call {
+func (_c *Interface_TenancyV1alpha1_Call) Return(tenancyV1alpha1Interface v1alpha14.TenancyV1alpha1Interface) *Interface_TenancyV1alpha1_Call {
 	_c.Call.Return(tenancyV1alpha1Interface)
 	return _c
 }
 
-func (_c *Interface_TenancyV1alpha1_Call) RunAndReturn(run func() v1alpha13.TenancyV1alpha1Interface) *Interface_TenancyV1alpha1_Call {
+func (_c *Interface_TenancyV1alpha1_Call) RunAndReturn(run func() v1alpha14.TenancyV1alpha1Interface) *Interface_TenancyV1alpha1_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // TopologyV1alpha1 provides a mock function for the type Interface
-func (_mock *Interface) TopologyV1alpha1() v1alpha14.TopologyV1alpha1Interface {
+func (_mock *Interface) TopologyV1alpha1() v1alpha15.TopologyV1alpha1Interface {
 	ret := _mock.Called()
 
 	if len(ret) == 0 {
 		panic("no return value specified for TopologyV1alpha1")
 	}
 
-	var r0 v1alpha14.TopologyV1alpha1Interface
-	if returnFunc, ok := ret.Get(0).(func() v1alpha14.TopologyV1alpha1Interface); ok {
+	var r0 v1alpha15.TopologyV1alpha1Interface
+	if returnFunc, ok := ret.Get(0).(func() v1alpha15.TopologyV1alpha1Interface); ok {
 		r0 = returnFunc()
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(v1alpha14.TopologyV1alpha1Interface)
+			r0 = ret.Get(0).(v1alpha15.TopologyV1alpha1Interface)
 		}
 	}
 	return r0
@@ -426,12 +473,12 @@ func (_c *Interface_TopologyV1alpha1_Call) Run(run func()) *Interface_TopologyV1
 	return _c
 }
 
-func (_c *Interface_TopologyV1alpha1_Call) Return(topologyV1alpha1Interface v1alpha14.TopologyV1alpha1Interface) *Interface_TopologyV1alpha1_Call {
+func (_c *Interface_TopologyV1alpha1_Call) Return(topologyV1alpha1Interface v1alpha15.TopologyV1alpha1Interface) *Interface_TopologyV1alpha1_Call {
 	_c.Call.Return(topologyV1alpha1Interface)
 	return _c
 }
 
-func (_c *Interface_TopologyV1alpha1_Call) RunAndReturn(run func() v1alpha14.TopologyV1alpha1Interface) *Interface_TopologyV1alpha1_Call {
+func (_c *Interface_TopologyV1alpha1_Call) RunAndReturn(run func() v1alpha15.TopologyV1alpha1Interface) *Interface_TopologyV1alpha1_Call {
 	_c.Call.Return(run)
 	return _c
 }
