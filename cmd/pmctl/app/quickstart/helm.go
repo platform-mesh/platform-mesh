@@ -192,7 +192,7 @@ func (h *helmClient) render(ctx context.Context, name, ref, version string, char
 
 // withKindValues applies the chart's bundled kind overlay beneath quickstart's
 // explicit settings, like passing it with Helm's --values. Older charts have no
-// overlay and continue using their profile defaults.
+// overlay and continue using their chart defaults.
 func withKindValues(chrt *chart.Chart, overrides map[string]any) (map[string]any, error) {
 	for _, file := range chrt.Files {
 		if file.Name != "files/kind-values.yaml" {

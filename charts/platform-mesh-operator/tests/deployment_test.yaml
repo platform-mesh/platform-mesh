@@ -98,7 +98,6 @@ tests:
   set:
     ocm:
       enabled: true
-      profile: kind
     gateway:
       baseDomain: portal.localhost
     kcp:
@@ -148,7 +147,6 @@ tests:
   set:
     ocm:
       enabled: true
-      profile: production
     gateway:
       baseDomain: platform.example.com
   asserts:

@@ -119,46 +119,6 @@ func (r *PlatformMeshReconciler) mapValuesSecretToPlatformMesh(ctx context.Conte
 	return requests
 }
 
-// mapConfigMapToPlatformMesh finds all PlatformMesh resources that reference the given ConfigMap
-// via spec.profileConfigMap and returns reconcile requests for them.
-func (r *PlatformMeshReconciler) mapConfigMapToPlatformMesh(ctx context.Context, obj ctrlruntimeclient.Object) []reconcile.Request {
-	var requests []reconcile.Request
-	configMap, ok := obj.(*corev1.ConfigMap)
-	if !ok {
-		return requests
-	}
-
-	platformMeshList := &pmcorev1alpha1.PlatformMeshList{}
-	if err := r.client.List(ctx, platformMeshList); err != nil {
-		return requests
-	}
-
-	for _, pm := range platformMeshList.Items {
-		configMapNamespace := pm.Namespace
-
-		var configMapName string
-		if pm.Spec.ProfileConfigMap != nil {
-			configMapName = pm.Spec.ProfileConfigMap.Name
-			if pm.Spec.ProfileConfigMap.Namespace != "" {
-				configMapNamespace = pm.Spec.ProfileConfigMap.Namespace
-			}
-		} else {
-			configMapName = pm.Name + "-profile"
-		}
-
-		if configMap.Name == configMapName && configMap.Namespace == configMapNamespace {
-			requests = append(requests, reconcile.Request{
-				NamespacedName: types.NamespacedName{
-					Name:      pm.Name,
-					Namespace: pm.Namespace,
-				},
-			})
-		}
-	}
-
-	return requests
-}
-
 func NewPlatformMeshReconciler(mgr mcmanager.Manager, cfg *config.OperatorConfig, commonCfg *pmconfig.CommonServiceConfig, clientInfra ctrlruntimeclient.Client, imageVersionStore *pmsubs.ImageVersionStore) (*PlatformMeshReconciler, error) {
 	kcpUrl := fmt.Sprintf("https://%s-front-proxy.%s:%s", cfg.KCP.FrontProxyName, cfg.KCP.Namespace, cfg.KCP.FrontProxyPort)
 	if cfg.KCP.Url != "" {

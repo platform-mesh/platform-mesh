@@ -160,12 +160,10 @@ func Test_injectInfraFeatureOverrides_ActiveToggles(t *testing.T) {
 }
 
 func Test_buildComponentsTemplateVars_InjectsFeatureHelmValues(t *testing.T) {
-	const profile = `
-infra: {}
-components:
-  services:
-    infra:
-      values: {}
+	const configuration = `
+services:
+  infra:
+    values: {}
 `
 	for _, tc := range []struct {
 		name          string
@@ -180,7 +178,7 @@ components:
 		{name: "malformed flag", override: `{"services":{"infra":{"values":{"kcp":{"webhook":{"enabled":"false"}}}}}}`, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			sub, inst := newSubroutineForProfile(t, profile, platformMeshNamespace)
+			sub, inst := newSubroutineForServices(t, configuration, platformMeshNamespace)
 			inst.Spec.Services = &pmcorev1alpha1.ServicesConfiguration{
 				Infra: &pmcorev1alpha1.ServiceConfiguration{Enabled: !tc.disabledInfra},
 			}

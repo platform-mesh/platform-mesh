@@ -29,12 +29,12 @@ import (
 	"go.platform-mesh.io/platform-mesh-operator/gotemplates"
 	"go.platform-mesh.io/platform-mesh-operator/internal/config"
 
-	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/yaml"
 )
 
 type DeploymentFuncsTestSuite struct {
@@ -582,51 +582,53 @@ func (s *TemplateVarsTestSuite) SetupSuite() {
 	s.Require().NoError(pmcorev1alpha1.AddToScheme(s.scheme))
 }
 
-// newSubroutineWithProfile creates a DeploymentSubroutine backed by a fake
-// clientRuntime that already contains a profile ConfigMap for the given inst.
-func (s *TemplateVarsTestSuite) newSubroutineWithProfile(profileYAML string, remoteRuntime config.RemoteClusterConfig) (*DeploymentSubroutine, *pmcorev1alpha1.PlatformMesh) {
-	return newSubroutineWithProfile(s.T(), profileYAML, "test-pm", "test-ns", remoteRuntime)
+// newSubroutineWithServices creates a subroutine backed by CR service metadata and values Secrets.
+func (s *TemplateVarsTestSuite) newSubroutineWithServices(servicesYAML string, remoteRuntime config.RemoteClusterConfig) (*DeploymentSubroutine, *pmcorev1alpha1.PlatformMesh) {
+	return newSubroutineWithServices(s.T(), servicesYAML, "test-pm", "test-ns", remoteRuntime)
 }
 
-// newSubroutineWithProfile creates a DeploymentSubroutine backed by a fake clientRuntime
-// that contains profile metadata and migrated service values Secrets for the instance it returns. Package-level so
-// both the suite and plain Test_ functions can stand up the same subroutine.
-func newSubroutineWithProfile(t *testing.T, profileYAML, name, namespace string, remoteRuntime config.RemoteClusterConfig) (*DeploymentSubroutine, *pmcorev1alpha1.PlatformMesh) {
+func newSubroutineWithServices(t *testing.T, servicesYAML, name, namespace string, remoteRuntime config.RemoteClusterConfig) (*DeploymentSubroutine, *pmcorev1alpha1.PlatformMesh) {
 	t.Helper()
-
 	scheme := runtime.NewScheme()
 	require.NoError(t, clientgoscheme.AddToScheme(scheme))
 	require.NoError(t, pmcorev1alpha1.AddToScheme(scheme))
-
+	var fixture struct {
+		Services map[string]any `json:"services"`
+	}
+	require.NoError(t, yaml.Unmarshal([]byte(servicesYAML), &fixture))
+	metadata := make(map[string]any, len(fixture.Services))
+	for service, raw := range fixture.Services {
+		settings, ok := raw.(map[string]any)
+		if !ok {
+			metadata[service] = raw
+			continue
+		}
+		settingsCopy := make(map[string]any, len(settings))
+		for key, value := range settings {
+			if key != "values" {
+				settingsCopy[key] = value
+			}
+		}
+		metadata[service] = settingsCopy
+	}
+	var overrides struct {
+		Services map[string]any `json:"services"`
+	}
+	overrides.Services = metadata
+	raw, err := json.Marshal(overrides)
+	require.NoError(t, err)
 	inst := &pmcorev1alpha1.PlatformMesh{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
-			Namespace: namespace,
-		},
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
 		Spec: pmcorev1alpha1.PlatformMeshSpec{
+			Values: apiextensionsv1.JSON{Raw: raw},
 			OCM: &pmcorev1alpha1.OCMConfig{
 				Component: &pmcorev1alpha1.ComponentConfig{Name: "platform-mesh"},
 				Repo:      &pmcorev1alpha1.RepoConfig{Name: "platform-mesh"},
 			},
 		},
 	}
-
-	cm := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      inst.Name + defaultProfileConfigMapSuffix,
-			Namespace: inst.Namespace,
-		},
-		Data: map[string]string{
-			profileConfigMapKey: profileYAML,
-		},
-	}
-
-	fakeClient := fake.NewClientBuilder().
-		WithScheme(scheme).
-		WithObjects(inst, cm).
-		WithObjects(serviceValuesSecretsFromProfile(t, profileYAML, inst.Namespace)...).
-		Build()
-
+	fakeClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(inst).
+		WithObjects(serviceValuesSecrets(t, fixture.Services, namespace)...).Build()
 	operatorCfg := config.NewOperatorConfig()
 	operatorCfg.RemoteRuntime = remoteRuntime
 	return &DeploymentSubroutine{
@@ -638,53 +640,27 @@ func newSubroutineWithProfile(t *testing.T, profileYAML, name, namespace string,
 	}, inst
 }
 
-// minimalProfileYAML is a valid profile with empty infra and components sections.
-const minimalProfileYAML = `
-infra:
-  baseDomain: example.com
-components:
-  services: {}
+// minimalServicesYAML contains no service overrides.
+const minimalServicesYAML = `
+services: {}
 `
 
 func (s *TemplateVarsTestSuite) Test_buildRuntimeTemplateVars_BasicMerge() {
-	profileYAML := `
-infra:
-  baseDomain: profile.example.com
-  infraKey: fromProfile
-components:
-  services: {}
+	servicesYAML := `
+services: {}
 `
-	sub, inst := s.newSubroutineWithProfile(profileYAML, config.RemoteClusterConfig{})
+	sub, inst := s.newSubroutineWithServices(servicesYAML, config.RemoteClusterConfig{})
 
-	templateVars := apiextensionsv1.JSON{Raw: []byte(`{"templateKey":"fromTemplateVars"}`)}
+	templateVars := apiextensionsv1.JSON{Raw: []byte(`{"templateKey":"fromTemplateVars","baseDomain":"example.com"}`)}
 	result, err := sub.buildRuntimeTemplateVars(context.Background(), inst, templateVars)
 
 	s.Require().NoError(err)
-	s.Equal("profile.example.com", result["baseDomain"])
-	s.Equal("fromProfile", result["infraKey"])
+	s.Equal("example.com", result["baseDomain"])
 	s.Equal("fromTemplateVars", result["templateKey"])
 }
 
-func (s *TemplateVarsTestSuite) Test_buildRuntimeTemplateVars_TemplateVarsOverrideProfile() {
-	profileYAML := `
-infra:
-  baseDomain: profile.example.com
-  sharedKey: fromProfile
-components:
-  services: {}
-`
-	sub, inst := s.newSubroutineWithProfile(profileYAML, config.RemoteClusterConfig{})
-
-	templateVars := apiextensionsv1.JSON{Raw: []byte(`{"sharedKey":"fromTemplateVars"}`)}
-	result, err := sub.buildRuntimeTemplateVars(context.Background(), inst, templateVars)
-
-	s.Require().NoError(err)
-	// templateVars should win over profile
-	s.Equal("fromTemplateVars", result["sharedKey"])
-}
-
 func (s *TemplateVarsTestSuite) Test_buildRuntimeTemplateVars_SpecValuesOverride() {
-	sub, inst := s.newSubroutineWithProfile(minimalProfileYAML, config.RemoteClusterConfig{})
+	sub, inst := s.newSubroutineWithServices(minimalServicesYAML, config.RemoteClusterConfig{})
 
 	specValues := map[string]any{"specKey": "fromSpec"}
 	raw, err := json.Marshal(specValues)
@@ -698,7 +674,7 @@ func (s *TemplateVarsTestSuite) Test_buildRuntimeTemplateVars_SpecValuesOverride
 }
 
 func (s *TemplateVarsTestSuite) Test_buildRuntimeTemplateVars_OCMConfigMerged() {
-	sub, inst := s.newSubroutineWithProfile(minimalProfileYAML, config.RemoteClusterConfig{})
+	sub, inst := s.newSubroutineWithServices(minimalServicesYAML, config.RemoteClusterConfig{})
 
 	inst.Spec.OCM = &pmcorev1alpha1.OCMConfig{
 		Repo:      &pmcorev1alpha1.RepoConfig{Name: "my-repo"},
@@ -725,7 +701,7 @@ func (s *TemplateVarsTestSuite) Test_buildRuntimeTemplateVars_OCMConfigMerged() 
 }
 
 func (s *TemplateVarsTestSuite) Test_buildRuntimeTemplateVars_KubeConfigDisabled() {
-	sub, inst := s.newSubroutineWithProfile(minimalProfileYAML, config.RemoteClusterConfig{})
+	sub, inst := s.newSubroutineWithServices(minimalServicesYAML, config.RemoteClusterConfig{})
 
 	result, err := sub.buildRuntimeTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
 
@@ -741,7 +717,7 @@ func (s *TemplateVarsTestSuite) Test_buildRuntimeTemplateVars_KubeConfigEnabled(
 		InfraSecretName: "infra-secret",
 		InfraSecretKey:  "kubeconfig",
 	}
-	sub, inst := s.newSubroutineWithProfile(minimalProfileYAML, remoteRuntime)
+	sub, inst := s.newSubroutineWithServices(minimalServicesYAML, remoteRuntime)
 
 	result, err := sub.buildRuntimeTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
 
@@ -752,7 +728,7 @@ func (s *TemplateVarsTestSuite) Test_buildRuntimeTemplateVars_KubeConfigEnabled(
 }
 
 func (s *TemplateVarsTestSuite) Test_buildRuntimeTemplateVars_ReleaseNamespace() {
-	sub, inst := s.newSubroutineWithProfile(minimalProfileYAML, config.RemoteClusterConfig{})
+	sub, inst := s.newSubroutineWithServices(minimalServicesYAML, config.RemoteClusterConfig{})
 
 	result, err := sub.buildRuntimeTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
 
@@ -761,34 +737,14 @@ func (s *TemplateVarsTestSuite) Test_buildRuntimeTemplateVars_ReleaseNamespace()
 	s.Equal("test-ns", result["helmReleaseNamespace"])
 }
 
-func (s *TemplateVarsTestSuite) Test_buildRuntimeTemplateVars_MissingConfigMap() {
-	// Subroutine with no ConfigMap in the fake store
-	fakeClient := fake.NewClientBuilder().WithScheme(s.scheme).Build()
-	operatorCfg := &config.OperatorConfig{}
-	cfg := &pmconfig.CommonServiceConfig{}
-	sub := &DeploymentSubroutine{
-		clientRuntime: fakeClient,
-		cfg:           cfg,
-		cfgOperator:   operatorCfg,
-	}
-	inst := &pmcorev1alpha1.PlatformMesh{
-		ObjectMeta: metav1.ObjectMeta{Name: "test-pm", Namespace: "test-ns"},
-	}
-
-	_, err := sub.buildRuntimeTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
-	s.Error(err, "expected error when profile ConfigMap is missing")
-}
-
-func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_BasicProfile() {
-	profileYAML := `
-infra: {}
-components:
-  services:
-    myservice:
-      enabled: true
-      namespace: default
+func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_BasicServices() {
+	servicesYAML := `
+services:
+  myservice:
+    enabled: true
+    namespace: default
 `
-	sub, inst := s.newSubroutineWithProfile(profileYAML, config.RemoteClusterConfig{})
+	sub, inst := s.newSubroutineWithServices(servicesYAML, config.RemoteClusterConfig{})
 
 	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
 
@@ -799,12 +755,12 @@ components:
 	s.Require().True(ok, "expected services key")
 	myService, ok := services["myservice"].(map[string]any)
 	s.Require().True(ok, "expected myservice in services")
-	s.Equal(false, myService["enabled"], "profile enablement is ignored when spec.services is absent")
+	s.Equal(false, myService["enabled"], "spec.values enablement is ignored when spec.services is absent")
 	s.Equal("default", myService["namespace"], "deployment settings are retained")
 }
 
 func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_ReleaseNamespace() {
-	sub, inst := s.newSubroutineWithProfile(minimalProfileYAML, config.RemoteClusterConfig{})
+	sub, inst := s.newSubroutineWithServices(minimalServicesYAML, config.RemoteClusterConfig{})
 
 	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
 
@@ -813,14 +769,12 @@ func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_ReleaseNamespac
 }
 
 func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_SpecValuesServices() {
-	profileYAML := `
-infra: {}
-components:
-  services:
-    base:
-      enabled: true
+	servicesYAML := `
+services:
+  base:
+    enabled: true
 `
-	sub, inst := s.newSubroutineWithProfile(profileYAML, config.RemoteClusterConfig{})
+	sub, inst := s.newSubroutineWithServices(servicesYAML, config.RemoteClusterConfig{})
 	inst.Spec.Services = &pmcorev1alpha1.ServicesConfiguration{}
 
 	specValues := map[string]any{
@@ -839,15 +793,15 @@ components:
 	s.Require().True(ok)
 	services, ok := values["services"].(map[string]any)
 	s.Require().True(ok)
-	// Both base (from profile) and override (from spec.Values) should be present
-	s.Contains(services, "base")
+	// Built-in defaults and CR overrides are both present.
+	s.Contains(services, "portal")
 	s.Contains(services, "override")
-	s.Equal(false, services["base"].(map[string]any)["enabled"])
+	s.Equal(false, services["portal"].(map[string]any)["enabled"])
 	s.Equal(false, services["override"].(map[string]any)["enabled"], "spec.values enablement is ignored when spec.services is empty")
 }
 
 func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_DeploymentTechnologyDefault() {
-	sub, inst := s.newSubroutineWithProfile(minimalProfileYAML, config.RemoteClusterConfig{})
+	sub, inst := s.newSubroutineWithServices(minimalServicesYAML, config.RemoteClusterConfig{})
 
 	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
 
@@ -856,7 +810,7 @@ func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_DeploymentTechn
 }
 
 func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_DeploymentTechnologyFromConfig() {
-	sub, inst := s.newSubroutineWithProfile("infra:\n  deploymentTechnology: fluxcd\ncomponents:\n  deploymentTechnology: fluxcd\n  services: {}\n", config.RemoteClusterConfig{})
+	sub, inst := s.newSubroutineWithServices("\nservices: {}\n", config.RemoteClusterConfig{})
 
 	sub.cfgOperator.Infra.DeploymentTechnology = "ArgoCD"
 	templateVars := apiextensionsv1.JSON{Raw: []byte(`{"deploymentTechnology":"fluxcd"}`)}
@@ -864,7 +818,7 @@ func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_DeploymentTechn
 
 	s.Require().NoError(err)
 	s.Equal("argocd", result["deploymentTechnology"])
-	infraVars, err := sub.templateVarsFromProfileInfra(context.Background(), inst, templateVars, sub.cfgOperator)
+	infraVars, err := sub.buildInfraTemplateVars(context.Background(), inst, templateVars, sub.cfgOperator)
 	s.Require().NoError(err)
 	s.Equal("argocd", infraVars["deploymentTechnology"])
 	runtimeVars, err := sub.buildRuntimeTemplateVars(context.Background(), inst, templateVars)
@@ -873,7 +827,7 @@ func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_DeploymentTechn
 }
 
 func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_DeploymentTechnologyInvalidDefaultsToFluxcd() {
-	sub, inst := s.newSubroutineWithProfile(minimalProfileYAML, config.RemoteClusterConfig{})
+	sub, inst := s.newSubroutineWithServices(minimalServicesYAML, config.RemoteClusterConfig{})
 
 	sub.cfgOperator.Infra.DeploymentTechnology = "helm"
 	templateVars := apiextensionsv1.JSON{Raw: []byte(`{"deploymentTechnology":"helm"}`)}
@@ -889,7 +843,7 @@ func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_KubeConfigEnabl
 		InfraSecretName: "infra-secret",
 		InfraSecretKey:  "kubeconfig",
 	}
-	sub, inst := s.newSubroutineWithProfile(minimalProfileYAML, remoteRuntime)
+	sub, inst := s.newSubroutineWithServices(minimalServicesYAML, remoteRuntime)
 
 	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
 
@@ -900,7 +854,7 @@ func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_KubeConfigEnabl
 }
 
 func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_BaseDomainFields() {
-	sub, inst := s.newSubroutineWithProfile(minimalProfileYAML, config.RemoteClusterConfig{})
+	sub, inst := s.newSubroutineWithServices(minimalServicesYAML, config.RemoteClusterConfig{})
 	inst.Spec.Exposure = &pmcorev1alpha1.ExposureConfig{
 		BaseDomain: "my.domain.com",
 		Port:       8443,
@@ -915,7 +869,7 @@ func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_BaseDomainField
 }
 
 func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_BaseDomainWithDefaultPort() {
-	sub, inst := s.newSubroutineWithProfile(minimalProfileYAML, config.RemoteClusterConfig{})
+	sub, inst := s.newSubroutineWithServices(minimalServicesYAML, config.RemoteClusterConfig{})
 	inst.Spec.Exposure = &pmcorev1alpha1.ExposureConfig{
 		BaseDomain: "my.domain.com",
 	}
@@ -926,80 +880,6 @@ func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_BaseDomainWithD
 	s.Equal("8443", result["port"])
 	// When port is 8443 (non-standard), baseDomainWithPort includes the port
 	s.Equal("my.domain.com:8443", result["baseDomainWithPort"])
-}
-
-// ---- loadProfileSections tests ----
-
-func (s *DeploymentFuncsTestSuite) Test_loadProfileSections_Success() {
-	scheme := runtime.NewScheme()
-	_ = clientgoscheme.AddToScheme(scheme)
-	_ = pmcorev1alpha1.AddToScheme(scheme)
-
-	profileYAML := `infra:
-  deploymentTechnology: argocd
-  certManager:
-    enabled: true
-components:
-  keycloak:
-    enabled: true
-`
-	cm := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: "platform-mesh-profile", Namespace: "platform-mesh-system"},
-		Data:       map[string]string{"profile.yaml": profileYAML},
-	}
-	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(cm).Build()
-	sub := &DeploymentSubroutine{clientRuntime: cl}
-
-	inst := &pmcorev1alpha1.PlatformMesh{
-		ObjectMeta: metav1.ObjectMeta{Name: "platform-mesh", Namespace: "platform-mesh-system"},
-	}
-
-	infraYAML, componentsYAML, err := sub.loadProfileSections(context.Background(), inst)
-	s.Require().NoError(err)
-	s.Contains(infraYAML, "deploymentTechnology")
-	s.Contains(infraYAML, "argocd")
-	s.Contains(componentsYAML, "keycloak")
-}
-
-func (s *DeploymentFuncsTestSuite) Test_loadProfileSections_MissingConfigMap() {
-	scheme := runtime.NewScheme()
-	_ = clientgoscheme.AddToScheme(scheme)
-	_ = pmcorev1alpha1.AddToScheme(scheme)
-
-	cl := fake.NewClientBuilder().WithScheme(scheme).Build()
-	sub := &DeploymentSubroutine{clientRuntime: cl}
-
-	inst := &pmcorev1alpha1.PlatformMesh{
-		ObjectMeta: metav1.ObjectMeta{Name: "platform-mesh", Namespace: "platform-mesh-system"},
-	}
-
-	_, _, err := sub.loadProfileSections(context.Background(), inst)
-	s.Require().Error(err)
-}
-
-func (s *DeploymentFuncsTestSuite) Test_loadProfileSections_CustomConfigMapRef() {
-	scheme := runtime.NewScheme()
-	_ = clientgoscheme.AddToScheme(scheme)
-	_ = pmcorev1alpha1.AddToScheme(scheme)
-
-	cm := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: "custom-profile", Namespace: "other-ns"},
-		Data:       map[string]string{"profile.yaml": "infra:\n  enabled: true\ncomponents:\n  svc: true\n"},
-	}
-	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(cm).Build()
-	sub := &DeploymentSubroutine{clientRuntime: cl}
-
-	inst := &pmcorev1alpha1.PlatformMesh{
-		ObjectMeta: metav1.ObjectMeta{Name: "platform-mesh", Namespace: "platform-mesh-system"},
-		Spec: pmcorev1alpha1.PlatformMeshSpec{
-			ProfileConfigMap: &pmcorev1alpha1.ConfigMapReference{Name: "custom-profile", Namespace: "other-ns"},
-		},
-	}
-
-	infraYAML, componentsYAML, err := sub.loadProfileSections(context.Background(), inst)
-	s.Require().NoError(err)
-	s.Contains(infraYAML, "enabled")
-	s.Contains(componentsYAML, "svc")
 }
 
 func TestBuildHelmValuesNormalizedPort(t *testing.T) {
@@ -1061,7 +941,7 @@ func TestInjectHelmValuesPreservesServiceSettings(t *testing.T) {
 			"enabled":   false,
 			"values": map[string]any{
 				"replicas": float64(2),
-				"exposure": map[string]any{"baseDomain": "profile.example.com", "normalizedPort": ":9443"},
+				"exposure": map[string]any{"baseDomain": "configured.example.com", "normalizedPort": ":9443"},
 				"kcp":      map[string]any{"auth": map[string]any{"enabled": true}},
 			},
 		},
@@ -1080,5 +960,5 @@ func TestInjectHelmValuesPreservesServiceSettings(t *testing.T) {
 	require.Equal(t, "", chartValues["exposure"].(map[string]any)["normalizedPort"])
 	require.Equal(t, map[string]any{"enabled": true}, chartValues["kcp"].(map[string]any)["auth"])
 	require.Equal(t, services["external"], resolved["external"])
-	require.Equal(t, "profile.example.com", services["portal"].(map[string]any)["values"].(map[string]any)["exposure"].(map[string]any)["baseDomain"])
+	require.Equal(t, "configured.example.com", services["portal"].(map[string]any)["values"].(map[string]any)["exposure"].(map[string]any)["baseDomain"])
 }

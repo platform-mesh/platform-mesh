@@ -310,6 +310,9 @@ var DefaultImageResources = []ServiceDefaults{
 	// Platform Mesh services.
 	{
 		ServiceName: pmcorev1alpha1.Infra,
+		DependsOn: []ServiceDependency{
+			{Name: pmcorev1alpha1.KCPOperator},
+		},
 		ImageResources: []ImageResource{
 			{
 				Name:         "keycloak-image",
@@ -621,8 +624,9 @@ var DefaultImageResources = []ServiceDefaults{
 		},
 	},
 	{
-		ServiceName: pmcorev1alpha1.Observability,
-		SyncWave:    4,
+		ServiceName:     pmcorev1alpha1.Observability,
+		SyncWave:        4,
+		TargetNamespace: "observability",
 		ImageResources: []ImageResource{
 			{
 				Name:         "otel-collector-image",

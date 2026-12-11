@@ -246,41 +246,10 @@ func dependencyKey(entry any, defaultNamespace string) (string, bool) {
 	return helmReleaseKey(namespace, name), true
 }
 
-// infraHelmReleaseNamespace resolves where the infra HelmReleases are rendered:
-// deploymentNamespace, then helmReleaseNamespace, then the fallback. The infra render and the
-// dependency pruning must agree here, so both call this with the infra profile merged with
-// templateVars and inst.Namespace as fallback. Anything else and the pruning stops matching.
-func infraHelmReleaseNamespace(infraVars map[string]any, fallback string) string {
-	if deployNs, ok := infraVars["deploymentNamespace"].(string); ok && deployNs != "" {
-		return deployNs
-	}
-	if hrNs, ok := infraVars["helmReleaseNamespace"].(string); ok && hrNs != "" {
-		return hrNs
-	}
-	return fallback
-}
-
 // disabledHelmReleases collects the HelmReleases we deliberately do not render, keyed as
-// Flux resolves dependsOn. Mirrors the template gates: infra components are gated on
-// "<component>.enabled" (missing flag counts as off), services additionally on
-// skipHelmRelease.
-func disabledHelmReleases(infraProfile, services map[string]any, infraNamespace, componentsNamespace string) map[string]struct{} {
+// Flux resolves dependsOn. Mirrors service enablement and skipHelmRelease template gates.
+func disabledHelmReleases(services map[string]any, namespace string) map[string]struct{} {
 	disabled := make(map[string]struct{})
-
-	for _, component := range infraProfile {
-		config, ok := component.(map[string]any)
-		if !ok {
-			continue
-		}
-		// Only entries with a release name describe a HelmRelease.
-		name, ok := config["name"].(string)
-		if !ok || name == "" {
-			continue
-		}
-		if isZeroValue(config["enabled"]) {
-			disabled[helmReleaseKey(infraNamespace, name)] = struct{}{}
-		}
-	}
 
 	for service, serviceConfig := range services {
 		config, ok := serviceConfig.(map[string]any)
@@ -288,7 +257,7 @@ func disabledHelmReleases(infraProfile, services map[string]any, infraNamespace,
 			continue
 		}
 		if isZeroValue(config["enabled"]) || !isZeroValue(config["skipHelmRelease"]) {
-			disabled[helmReleaseKey(componentsNamespace, service)] = struct{}{}
+			disabled[helmReleaseKey(namespace, service)] = struct{}{}
 		}
 	}
 
@@ -364,7 +333,7 @@ func pruneHelmReleases(
 	maps.Copy(keep, infraRendered)
 	maps.Copy(keep, componentsRendered)
 
-	// Nothing rendered means ArgoCD or a broken profile, neither may uninstall a live stack.
+	// Nothing rendered means ArgoCD or invalid configuration, neither may uninstall a live stack.
 	if len(keep) == 0 {
 		return nil
 	}

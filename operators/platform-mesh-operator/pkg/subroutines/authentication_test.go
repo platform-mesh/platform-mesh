@@ -30,24 +30,22 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 )
 
-const oidcTestProfile = `
-infra: {}
-components:
-  services:
-    infra:
-      enabled: true
-      values:
-        kcp:
-          auth:
-            serviceAccount:
-              enabled: true
-    portal:
-      enabled: true
-      values:
+const oidcTestServices = `
+services:
+  infra:
+    enabled: true
+    values:
+      kcp:
         auth:
-          default:
-            clientId: welcome
-            discoveryUrl: https://keycloak.example/realms/welcome/.well-known/openid-configuration
+          serviceAccount:
+            enabled: true
+  portal:
+    enabled: true
+    values:
+      auth:
+        default:
+          clientId: welcome
+          discoveryUrl: https://keycloak.example/realms/welcome/.well-known/openid-configuration
 `
 
 func Test_oidcServiceValues(t *testing.T) {
@@ -192,11 +190,11 @@ func Test_oidcServiceValues(t *testing.T) {
 }
 
 // oidcTestInstance returns a subroutine and a PlatformMesh with Keycloak
-// disabled and an OIDC issuer set, on top of profileYAML.
-func oidcTestInstance(t *testing.T, profileYAML string) (*DeploymentSubroutine, *pmcorev1alpha1.PlatformMesh) {
+// disabled and an OIDC issuer set, on top of servicesYAML.
+func oidcTestInstance(t *testing.T, servicesYAML string) (*DeploymentSubroutine, *pmcorev1alpha1.PlatformMesh) {
 	t.Helper()
 
-	sub, inst := newSubroutineWithProfile(t, profileYAML, "test-pm", "test-ns", config.RemoteClusterConfig{})
+	sub, inst := newSubroutineWithServices(t, servicesYAML, "test-pm", "test-ns", config.RemoteClusterConfig{})
 	sub.cfgOperator.KCP = config.KCPConfig{
 		Namespace:      "platform-mesh-system",
 		FrontProxyName: "frontproxy",
@@ -239,10 +237,10 @@ func Test_buildComponentsTemplateVars_OIDCAuthentication(t *testing.T) {
 	}
 	const expectedFrontProxyURL = "https://frontproxy-front-proxy.platform-mesh-system:8443"
 
-	t.Run("merges the issuer over the profile and keeps what the profile set", func(t *testing.T) {
+	t.Run("merges the issuer over the configuration and keeps what the configuration set", func(t *testing.T) {
 		t.Parallel()
 
-		sub, inst := oidcTestInstance(t, oidcTestProfile)
+		sub, inst := oidcTestInstance(t, oidcTestServices)
 		services := servicesOf(t, sub, inst)
 
 		infra, ok := services["infra"].(map[string]any)
@@ -268,7 +266,7 @@ func Test_buildComponentsTemplateVars_OIDCAuthentication(t *testing.T) {
 					},
 				},
 			},
-		}, infra["values"], "service account authentication of the profile stays")
+		}, infra["values"], "service account authentication of the configuration stays")
 		assert.Equal(t, map[string]any{
 			"exposure": expectedExposure,
 			"kcp": map[string]any{
@@ -280,13 +278,13 @@ func Test_buildComponentsTemplateVars_OIDCAuthentication(t *testing.T) {
 					"discoveryUrl": "https://issuer.example/dex/.well-known/openid-configuration",
 				},
 			},
-		}, portal["values"], "the Keycloak discovery URL of the profile is replaced")
+		}, portal["values"], "the Keycloak discovery URL of the configuration is replaced")
 	})
 
 	t.Run("spec.values overrides authentication settings", func(t *testing.T) {
 		t.Parallel()
 
-		sub, inst := oidcTestInstance(t, oidcTestProfile)
+		sub, inst := oidcTestInstance(t, oidcTestServices)
 		raw, err := json.Marshal(map[string]any{
 			"services": map[string]any{
 				"infra": map[string]any{
@@ -330,16 +328,14 @@ func Test_buildComponentsTemplateVars_OIDCAuthentication(t *testing.T) {
 		}, infra["values"])
 	})
 
-	t.Run("a service absent from the profile receives authentication settings", func(t *testing.T) {
+	t.Run("a service absent from the configuration receives authentication settings", func(t *testing.T) {
 		t.Parallel()
 
 		sub, inst := oidcTestInstance(t, `
-infra: {}
-components:
-  services:
-    infra:
-      enabled: true
-      values: {}
+services:
+  infra:
+    enabled: true
+    values: {}
 `)
 		inst.Spec.Services = &pmcorev1alpha1.ServicesConfiguration{
 			Portal: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
@@ -360,7 +356,7 @@ components:
 	t.Run("refused while Keycloak is not disabled", func(t *testing.T) {
 		t.Parallel()
 
-		sub, inst := oidcTestInstance(t, oidcTestProfile)
+		sub, inst := oidcTestInstance(t, oidcTestServices)
 		inst.Spec.FeatureToggles = nil
 
 		_, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
@@ -369,10 +365,10 @@ components:
 		assert.ErrorContains(t, err, "spec.authentication.oidc needs the feature toggle "+FeatureDisableKeycloak)
 	})
 
-	t.Run("without spec.authentication the profile authentication is preserved", func(t *testing.T) {
+	t.Run("without spec.authentication the configuration authentication is preserved", func(t *testing.T) {
 		t.Parallel()
 
-		sub, inst := oidcTestInstance(t, oidcTestProfile)
+		sub, inst := oidcTestInstance(t, oidcTestServices)
 		inst.Spec.Authentication = nil
 
 		services := servicesOf(t, sub, inst)

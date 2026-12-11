@@ -29,33 +29,6 @@ helm upgrade platform-mesh-operator ./charts/platform-mesh-operator \
 
 This preserves existing overrides while applying the new chart defaults.
 
-## Profile lifecycle
-
-With `ocm.enabled=true`, Helm creates `platform-mesh-profile` once during install,
-if the ConfigMap does not already exist. Upgrades do not create or update it, even
-when `ocm.profile`, gateway values, or the bundled profile contents change. Maintain
-the deployment metadata explicitly in your own configuration or GitOps source after
-installation. Service values in an existing profile are ignored; move customized
-`components.services.<service>.values` into `services.<service>.values` Helm overrides before
-upgrading the chart and operator together.
-
-The profile has `helm.sh/resource-policy: keep`, so it survives Helm upgrades and
-uninstall. Remove it explicitly when decommissioning the installation. Keep
-`ocm.enabled=true` on upgrades if this release manages the OCM and PlatformMesh
-resources; the install-only behavior applies specifically to the profile.
-
-Before upgrading a release that already manages the profile without this
-annotation, preserve it once:
-
-```shell
-kubectl annotate configmap platform-mesh-profile -n platform-mesh-system \
-  helm.sh/resource-policy=keep --overwrite
-```
-
-The chart blocks an upgrade of an unprotected profile owned by the same release.
-This check uses Helm's live cluster lookup; use `--dry-run=server` when previewing
-an upgrade. Offline `helm template` cannot inspect existing resources. Tools that
-repeatedly apply install-mode renders must manage the profile separately.
 ## Values
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
@@ -77,7 +50,7 @@ repeatedly apply install-mode renders must manage the profile separately.
 | gateway | object | `{"baseDomain":"","className":"","clusterIP":"","port":8443}` | Gateway/exposure configuration (used when ocm.enabled=true). |
 | gateway.baseDomain | string | `""` | Public DNS name used for Platform Mesh endpoints. |
 | gateway.className | string | `""` | Name of the GatewayClass the Platform Mesh Gateway attaches to. Set this to the GatewayClass registered by your own controller (e.g. `envoy`, `istio`) to run Platform Mesh on a different Gateway API implementation. |
-| gateway.clusterIP | string | `""` | ClusterIP of the gateway controller Service. Required with the kind profile for service host aliases; production uses public DNS. |
+| gateway.clusterIP | string | `""` | ClusterIP of the gateway controller Service. Required when enabled service host aliases use this IP, as in the bundled kind overlay; production uses public DNS. |
 | gateway.port | int | `8443` | External HTTPS port exposed by the Gateway. |
 | idp.registrationAllowed | bool | `false` |  |
 | image.digest | string | `""` | The image digest (when set, overrides tag: registry/repository@digest) |
@@ -89,12 +62,11 @@ repeatedly apply install-mode renders must manage the profile separately.
 | kcp | object | `{"frontProxyPort":null}` | kcp connectivity configuration (used when ocm.enabled=true). |
 | kcp.frontProxyPort | string | `nil` | Internal kcp front-proxy Service port; empty uses gateway.port, matching the derived FrontProxy external port. |
 | log.level | string | `"info"` | log level. Permissible values: debug, info, warn, error |
-| ocm | object | `{"bundledTrustedRoot":true,"component":{"name":"platform-mesh"},"enabled":false,"installSigningCertificate":true,"profile":"production","repo":{"name":"platform-mesh"},"repository":"ghcr.io/platform-mesh","signatureName":"platform-mesh","signingIdentity":"","signingIssuer":"https://token.actions.githubusercontent.com","version":"0.5.2"}` | When enabled, manages the OCM Repository/Component CRs and the PlatformMesh CR, and creates the profile ConfigMap once on Helm install if absent. Helm upgrades preserve the existing deployment metadata profile. Service values Secrets are managed on every render, including operator-only installations. Disable to supply PlatformMesh resources from a separate GitOps source. |
+| ocm | object | `{"bundledTrustedRoot":true,"component":{"name":"platform-mesh"},"enabled":false,"installSigningCertificate":true,"repo":{"name":"platform-mesh"},"repository":"ghcr.io/platform-mesh","signatureName":"platform-mesh","signingIdentity":"","signingIssuer":"https://token.actions.githubusercontent.com","version":"0.5.2"}` | When enabled, manages the OCM Repository/Component CRs and the PlatformMesh CR. Service values Secrets are managed on every render, including operator-only installations. Disable to supply PlatformMesh resources from a separate GitOps source. |
 | ocm.bundledTrustedRoot | bool | `true` | Verify keyless signatures with the Sigstore trusted root bundled in the chart, without access to Sigstore. Set to false to have the OCM controller fetch the current trusted root instead. |
 | ocm.component.name | string | `"platform-mesh"` | Name of the OCM Component resource referenced by PlatformMesh.spec.ocm. |
 | ocm.enabled | bool | `false` | Enable the bundled installation resources. Keep enabled on upgrades to continue managing the OCM and PlatformMesh resources. |
 | ocm.installSigningCertificate | bool | `true` | Set to false when the OCM component is signed by a different trusted key, the Secret ocm-signing-public-cert must then exist with a .ocmconfig key verifying ocm.signatureName. |
-| ocm.profile | string | `"production"` | Initial profile, applied only on Helm install when no profile ConfigMap exists. Changes on upgrade do not update the profile. Profiles contain deployment metadata only. For kind service settings, also pass the bundled `files/kind-values.yaml` overlay. |
 | ocm.repo.name | string | `"platform-mesh"` | Name of the OCM Repository resource referenced by PlatformMesh.spec.ocm. |
 | ocm.repository | string | `"ghcr.io/platform-mesh"` | OCI registry (and optional path) the Platform Mesh OCM components are read from. Point this at a mirror, or at a fork's registry, to install from there. |
 | ocm.signatureName | string | `"platform-mesh"` | Name of the OCM signature the components are verified against. `platform-mesh` is the keyless signature of a release. Releases signed with a key need their name: `v26.11.platform-mesh.platform-mesh`, or `platform-mesh.platform-mesh` for Platform Mesh 26.10.x and older. |
@@ -105,7 +77,7 @@ repeatedly apply install-mode renders must manage the profile separately.
 | platformMesh | object | `{"authentication":{},"extraFeatureToggles":[],"values":{}}` | Additions to the PlatformMesh resource (used when ocm.enabled=true). |
 | platformMesh.authentication | object | `{}` | `spec.authentication` of the PlatformMesh resource: the OIDC issuer kcp and the portal use instead of Keycloak. Needs the `feature-disable-keycloak` toggle. |
 | platformMesh.extraFeatureToggles | list | `[]` | Feature toggles to set on the PlatformMesh resource, next to the ones the chart sets, e.g. `feature-disable-keycloak`. |
-| platformMesh.values | object | `{}` | `spec.values` of the PlatformMesh resource: component chart values and deployment settings merged over service values Secrets and profile metadata. Set service enabled flags in the top-level services map; they become spec.services. |
+| platformMesh.values | object | `{}` | `spec.values` of the PlatformMesh resource: component chart values and deployment settings merged over service values Secrets and built-in metadata. Set service enabled flags in the top-level services map; they become spec.services. |
 | remoteInfra.enabled | bool | `false` | Enables reconciliation of PlatformMesh resources on remote clusters |
 | remoteInfra.secretKey | string | `"kubeconfig"` |  |
 | remoteInfra.secretName | string | `"platform-mesh-kubeconfig"` | Name of the secret containing the kubeconfig for remote cluster access where the PlatformMesh resources will be deployed |

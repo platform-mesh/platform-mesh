@@ -31,42 +31,29 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 )
 
-// disabledDependencyProfileYAML has observability wanted but cert-manager off, and
-// opentelemetry-operator off too — the second link of the chain, where a service depends
-// directly on an infra HelmRelease.
-const disabledDependencyProfileYAML = `
-infra:
-  certManager:
+// disabledDependencyServicesYAML exercises dependencies on enabled and disabled services.
+const disabledDependencyServicesYAML = `
+services:
+  observability:
     enabled: false
-    name: cert-manager
-  prometheusOperatorCRDs:
+    dependsOn:
+    - name: portal
+      namespace: test-ns
+    - name: keycloak-operator
+      namespace: test-ns
+    values: {}
+  portal:
     enabled: true
-    name: prometheus-operator-crds
-  opentelemetryOperator:
-    enabled: false
-    name: opentelemetry-operator
-components:
-  services:
-    observability:
-      enabled: false
-      dependsOn:
-      - name: prometheus-operator-crds
-        namespace: test-ns
-      - name: opentelemetry-operator
-        namespace: test-ns
-      values: {}
-    portal:
-      enabled: true
-      dependsOn:
-      - name: keycloak-operator
-      values: {}
-    keycloak-operator:
-      enabled: true
-      values: {}
+    dependsOn:
+    - name: keycloak-operator
+    values: {}
+  keycloak-operator:
+    enabled: true
+    values: {}
 `
 
 func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_DropsDependenciesOnDisabledComponents() {
-	sub, inst := s.newSubroutineWithProfile(disabledDependencyProfileYAML, config.RemoteClusterConfig{})
+	sub, inst := s.newSubroutineWithServices(disabledDependencyServicesYAML, config.RemoteClusterConfig{})
 	inst.Spec.Services = &pmcorev1alpha1.ServicesConfiguration{
 		Observability: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
 		Portal:        &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
@@ -79,74 +66,35 @@ func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_DropsDependenci
 	services := values["services"].(map[string]any)
 
 	observability := services["observability"].(map[string]any)
-	s.Equal(true, observability["enabled"], "the CR enables observability despite its profile flag")
-	s.Equal(false, services["keycloak-operator"].(map[string]any)["enabled"], "omitted services are disabled despite their profile flags")
+	s.Equal(true, observability["enabled"], "the CR enables observability despite its service value flag")
+	s.Equal(false, services["keycloak-operator"].(map[string]any)["enabled"], "omitted services are disabled despite their service value flags")
 	s.Equal([]any{
-		map[string]any{"name": "prometheus-operator-crds", "namespace": "test-ns"},
+		map[string]any{"name": "portal", "namespace": "test-ns"},
 	}, observability["dependsOn"],
-		"the disabled opentelemetry-operator must be dropped, the enabled CRD release kept")
+		"the disabled keycloak-operator must be dropped, the enabled portal release kept")
 
 	portal := services["portal"].(map[string]any)
 	s.Empty(portal["dependsOn"],
 		"a namespace-less dependency on a disabled component service must be dropped too")
 }
 
-// Components can move their releases elsewhere while infra stays in the instance namespace.
-// The disabled-set keys must follow the infra render, or the pruning matches nothing.
-func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_ResolvesInfraNamespaceIndependently() {
-	profile := `
-infra:
-  opentelemetryOperator:
-    enabled: false
-    name: opentelemetry-operator
-components:
-  deploymentNamespace: components-ns
-  services:
-    observability:
-      enabled: true
-      dependsOn:
-      - name: opentelemetry-operator
-        namespace: test-ns
-      values: {}
-`
-	sub, inst := s.newSubroutineWithProfile(profile, config.RemoteClusterConfig{})
-	inst.Spec.Services = &pmcorev1alpha1.ServicesConfiguration{
-		Observability: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
-	}
-
-	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
-	s.Require().NoError(err)
-
-	s.Equal("components-ns", result["deploymentNamespace"], "components keep their own namespace")
-
-	services := result["values"].(map[string]any)["services"].(map[string]any)
-	s.Empty(services["observability"].(map[string]any)["dependsOn"],
-		"the infra release lives in the instance namespace, so the dependency on it must still be dropped")
-}
-
 func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_KeepsDependenciesOnEnabledComponents() {
-	profile := `
-infra:
-  prometheusOperatorCRDs:
+	configuration := `
+services:
+  observability:
     enabled: true
-    name: prometheus-operator-crds
-  opentelemetryOperator:
-    enabled: true
-    name: opentelemetry-operator
-components:
-  services:
-    observability:
-      enabled: true
-      dependsOn:
-      - name: prometheus-operator-crds
-        namespace: test-ns
-      - name: opentelemetry-operator
-        namespace: test-ns
-      values: {}
+    dependsOn:
+    - name: portal
+      namespace: test-ns
+    - name: keycloak-operator
+      namespace: test-ns
+    values: {}
 `
-	sub, inst := s.newSubroutineWithProfile(profile, config.RemoteClusterConfig{})
+	sub, inst := s.newSubroutineWithServices(configuration, config.RemoteClusterConfig{})
 	inst.Spec.Services = &pmcorev1alpha1.ServicesConfiguration{
-		Observability: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+		Observability:    &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+		Portal:           &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+		KeycloakOperator: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
 	}
 
 	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
@@ -163,7 +111,7 @@ func testLogger(t *testing.T) *logger.Logger {
 	return testlogger.New().HideLogOutput().Logger
 }
 
-// dep builds a dependsOn entry as it arrives from the profile YAML.
+// dep builds a dependsOn entry as it arrives from the service YAML.
 func dep(name, namespace string) map[string]any {
 	entry := map[string]any{"name": name}
 	if namespace != "" {
@@ -173,29 +121,19 @@ func dep(name, namespace string) map[string]any {
 }
 
 func Test_disabledHelmReleases(t *testing.T) {
-	infraProfile := map[string]any{
-		"deploymentTechnology": "fluxcd", // not a component, must be ignored
-		"ocm": map[string]any{ // no name/enabled pair, must be ignored
-			"component": map[string]any{"name": "platform-mesh"},
-		},
-		"certManager":           map[string]any{"enabled": false, "name": "cert-manager"},
-		"opentelemetryOperator": map[string]any{"enabled": true, "name": "opentelemetry-operator"},
-	}
 	services := map[string]any{
 		"observability":     map[string]any{"enabled": true},
 		"keycloak-operator": map[string]any{"enabled": false},
 		"cnpg-operator":     map[string]any{"enabled": true, "skipHelmRelease": true},
 	}
 
-	disabled := disabledHelmReleases(infraProfile, services, "infra-ns", "components-ns")
+	disabled := disabledHelmReleases(services, "components-ns")
 
-	assert.Contains(t, disabled, "infra-ns/cert-manager")
 	assert.Contains(t, disabled, "components-ns/keycloak-operator")
 	assert.Contains(t, disabled, "components-ns/cnpg-operator", "skipHelmRelease means no HelmRelease is rendered")
 
-	assert.NotContains(t, disabled, "infra-ns/opentelemetry-operator")
 	assert.NotContains(t, disabled, "components-ns/observability")
-	assert.Len(t, disabled, 3)
+	assert.Len(t, disabled, 2)
 }
 
 func Test_pruneDisabledDependencies(t *testing.T) {
@@ -355,24 +293,22 @@ func Test_featureToggleConflicts(t *testing.T) {
 }
 
 func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_RefusesTogglesConflictingWithServices() {
-	profile := `
-infra: {}
-components:
-  services:
-    pm-keycloak-operator:
-      enabled: true
-      values: {}
-    infra:
-      enabled: true
-      values:
-        keycloak:
-          operator:
-            enabled: true
-    portal:
-      enabled: true
-      values: {}
+	configuration := `
+services:
+  pm-keycloak-operator:
+    enabled: true
+    values: {}
+  infra:
+    enabled: true
+    values:
+      keycloak:
+        operator:
+          enabled: true
+  portal:
+    enabled: true
+    values: {}
 `
-	sub, inst := s.newSubroutineWithProfile(profile, config.RemoteClusterConfig{})
+	sub, inst := s.newSubroutineWithServices(configuration, config.RemoteClusterConfig{})
 	inst.Spec.Services = &pmcorev1alpha1.ServicesConfiguration{
 		PMKeycloakOperator: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
 		Infra:              &pmcorev1alpha1.ServiceConfiguration{Enabled: true},

@@ -35,12 +35,10 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
-	"sigs.k8s.io/yaml"
 )
 
 const (
@@ -50,10 +48,6 @@ const (
 	// gatewaySelector selects the Service of the gateway, Traefik from the
 	// prerequisites chart.
 	gatewaySelector = "app.kubernetes.io/name=traefik"
-	// profileConfigMap is the installation profile the operator reads,
-	// under profileKey.
-	profileConfigMap = "platform-mesh-profile"
-	profileKey       = "profile.yaml"
 	// ocmConfigSecret is the Secret the operator chart's Component reads
 	// its OCM configuration from, under ocmConfigKey.
 	ocmConfigSecret = "ocm-signing-public-cert"
@@ -155,7 +149,6 @@ func (o *Options) operatorValues(src *source, gatewayClusterIP string) operatorV
 	values := operatorValues{
 		OCM: ocmValues{
 			Enabled:         true,
-			Profile:         "kind",
 			Version:         o.Version,
 			Repository:      o.OCMRepository,
 			SignatureName:   src.signature,
@@ -261,14 +254,7 @@ func (o *Options) install(ctx context.Context, helm *helmClient, src *source) er
 	}
 
 	err = o.step("Installing Platform Mesh operator", func() error {
-		if upgrading {
-			// The chart refuses to upgrade over a profile it created
-			// without deletion protection.
-			if err := protectProfile(ctx, kube); err != nil {
-				return err
-			}
-		}
-		// On upgrade, wait for the new operator before replacing the profile.
+		// Wait for the upgraded operator before preparing deployment sources.
 		if err := helm.installOrUpgrade(ctx, operatorChart, src.operator, src.chartVersion, values, upgrading, helmTimeout); err != nil {
 			return err
 		}
@@ -284,17 +270,7 @@ func (o *Options) install(ctx context.Context, helm *helmClient, src *source) er
 				return err
 			}
 		}
-		if !upgrading {
-			return nil
-		}
-		// Temporary migration step while charts ship profiles: Helm keeps the
-		// installed profile, so apply the target one explicitly. Remove this
-		// step when profiles disappear; pause/prepare/resume remains necessary.
-		manifest, err := helm.render(ctx, operatorChart, src.operator, src.chartVersion, values)
-		if err != nil {
-			return err
-		}
-		return o.applyProfile(ctx, kube, manifest)
+		return nil
 	})
 	if err != nil || !upgrading {
 		return err
@@ -311,17 +287,6 @@ func (o *Options) kubeClient() (kubernetes.Interface, error) {
 		return nil, fmt.Errorf("loading %s: %w", o.Kubeconfig, err)
 	}
 	return kubernetes.NewForConfig(restConfig)
-}
-
-// protectProfile marks the profile ConfigMap as kept by helm.
-// TODO(mjudeikis): Remove this once we get lifecycle handled.
-func protectProfile(ctx context.Context, kube kubernetes.Interface) error {
-	patch := []byte(`{"metadata":{"annotations":{"helm.sh/resource-policy":"keep"}}}`)
-	_, err := kube.CoreV1().ConfigMaps(namespace).Patch(ctx, profileConfigMap, types.MergePatchType, patch, metav1.PatchOptions{})
-	if apierrors.IsNotFound(err) {
-		return nil
-	}
-	return err
 }
 
 // applyOCMConfig writes the Secret holding the OCM configuration that
@@ -387,56 +352,6 @@ func indent(s, prefix string) string {
 	return prefix + strings.ReplaceAll(s, "\n", "\n"+prefix)
 }
 
-// applyProfile replaces the data of the installed profile with the profile
-// in manifest, a rendering of the operator chart, and has the operator
-// reconcile it.
-func (o *Options) applyProfile(ctx context.Context, kube kubernetes.Interface, manifest string) error {
-	profile, err := profileOf(manifest)
-	if err != nil {
-		return err
-	}
-
-	installed, err := kube.CoreV1().ConfigMaps(namespace).Get(ctx, profileConfigMap, metav1.GetOptions{})
-	if err != nil {
-		return fmt.Errorf("reading the installed profile: %w", err)
-	}
-	installed.Data = profile.Data
-	installed.BinaryData = profile.BinaryData
-	if _, err := kube.CoreV1().ConfigMaps(namespace).Update(ctx, installed, metav1.UpdateOptions{}); err != nil {
-		return fmt.Errorf("applying the profile: %w", err)
-	}
-
-	restConfig, err := clientcmd.BuildConfigFromFlags("", o.Kubeconfig)
-	if err != nil {
-		return err
-	}
-	client, err := dynamic.NewForConfig(restConfig)
-	if err != nil {
-		return err
-	}
-	patch := fmt.Appendf(nil, `{"metadata":{"annotations":{"reconcile.fluxcd.io/requestedAt":%q}}}`, time.Now().UTC().Format(time.RFC3339))
-	_, err = client.Resource(platformMeshGVR).Namespace(namespace).Patch(ctx, "platform-mesh", types.MergePatchType, patch, metav1.PatchOptions{})
-	if err != nil {
-		return fmt.Errorf("requesting a reconcile of PlatformMesh: %w", err)
-	}
-	return nil
-}
-
-// profileOf returns the profile ConfigMap in manifest, a rendering of the
-// operator chart.
-func profileOf(manifest string) (*corev1.ConfigMap, error) {
-	for doc := range strings.SplitSeq(manifest, "\n---") {
-		var cm corev1.ConfigMap
-		if err := yaml.Unmarshal([]byte(doc), &cm); err != nil {
-			continue
-		}
-		if cm.Kind == "ConfigMap" && cm.Name == profileConfigMap {
-			return &cm, nil
-		}
-	}
-	return nil, fmt.Errorf("the %s chart renders no %s ConfigMap", operatorChart, profileConfigMap)
-}
-
 // enableFeatureToggle adds a feature toggle to the PlatformMesh resource
 // unless it is there already. Charts up to v26.10 have no value for the
 // toggles, so the ones the chart does not set are added after helm.
@@ -471,7 +386,7 @@ func (o *Options) enableFeatureToggle(ctx context.Context, name string) error {
 }
 
 // gatewayClusterIPOf returns the ClusterIP of the gateway Service. The kind
-// profile points the Platform Mesh hostnames at it through host aliases, so
+// values overlay points the Platform Mesh hostnames at it through host aliases, so
 // that pods reach the gateway under the names the host uses.
 func gatewayClusterIPOf(ctx context.Context, kube kubernetes.Interface) (string, error) {
 	services, err := kube.CoreV1().Services(namespace).List(ctx, metav1.ListOptions{LabelSelector: gatewaySelector})
