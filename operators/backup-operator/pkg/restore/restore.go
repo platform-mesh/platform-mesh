@@ -77,8 +77,10 @@ func ParseParts(names []string) ([]Part, error) {
 const ReplicasAnnotation = "backup.platform-mesh.io/replicas"
 
 type Options struct {
-	Namespace            string
-	KcpOperator          string
+	Namespace   string
+	KcpOperator string
+	// KcpOperatorNamespace is the namespace of kcp-operator. Default is Namespace.
+	KcpOperatorNamespace string
 	PlatformMeshOperator string
 	Parts                []Part
 	// SettleTime is how long restored secrets must stay unchanged. Default 10s.
@@ -219,8 +221,9 @@ func (r *Restore) Preflight(ctx context.Context) error {
 	if msg := compareTopology(m.Topology, current); msg != "" {
 		return errors.New("kcp topology is not the same as in the backup: " + msg)
 	}
-	if err := r.cl.Get(ctx, types.NamespacedName{Namespace: r.opts.Namespace, Name: r.opts.KcpOperator}, &appsv1.Deployment{}); err != nil {
-		return fmt.Errorf("kcp-operator deployment %s: %w", r.opts.KcpOperator, err)
+	kcpOperator := types.NamespacedName{Namespace: r.kcpOperatorNamespace(), Name: r.opts.KcpOperator}
+	if err := r.cl.Get(ctx, kcpOperator, &appsv1.Deployment{}); err != nil {
+		return fmt.Errorf("kcp-operator deployment %s: %w", kcpOperator, err)
 	}
 	if r.has(PartEtcd) {
 		var etcds []druidv1alpha1.Etcd
@@ -267,4 +270,19 @@ func compareTopology(want, got archivev1alpha1.Topology) string {
 		}
 	}
 	return strings.Join(diffs, ", ")
+}
+
+func (r *Restore) kcpOperatorNamespace() string {
+	if r.opts.KcpOperatorNamespace != "" {
+		return r.opts.KcpOperatorNamespace
+	}
+	return r.opts.Namespace
+}
+
+// namespaces are the namespaces of the Deployments the restore stops.
+func (r *Restore) namespaces() []string {
+	if ns := r.kcpOperatorNamespace(); ns != r.opts.Namespace {
+		return []string{r.opts.Namespace, ns}
+	}
+	return []string{r.opts.Namespace}
 }

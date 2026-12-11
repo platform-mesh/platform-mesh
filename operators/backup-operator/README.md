@@ -65,7 +65,7 @@ backup-operator restore --name before-upgrade \
   --key-file backup.key
 ```
 
-`--only secrets,certificates,etcd` restores some parts, default is all. The steps:
+`--only secrets,certificates,etcd` restores some parts, default is all. `--kcp-operator-namespace` is the namespace of kcp-operator when it does not run next to kcp: the default profile installs it in `kcp-operator`. The steps:
 
 1. Download the archive and check every entry with the key. Check that the namespace, the kcp topology and the etcd store prefixes are the same as in the backup. If not, the restore fails and nothing is changed.
 2. Stop platform-mesh-operator, kcp-operator, the kcp Deployments and the kcp clients (every Deployment that mounts a `*-kubeconfig` secret, like the portal and the security-operator). The replicas are kept in the annotation `backup.platform-mesh.io/replicas`.
