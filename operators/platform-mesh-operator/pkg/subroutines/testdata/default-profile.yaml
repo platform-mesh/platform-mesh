@@ -28,6 +28,8 @@ data:
         targetNamespace: default
         values:
           installCRDs: true
+          startupapicheck:
+            enabled: false
       etcdDruid:
         enabled: false
         interval: 1m
@@ -236,7 +238,7 @@ data:
                 serviceAccount:
                   enabled: true
               image:
-                tag: v0.33.1
+                tag: v0.33.6
               rootShard:
                 extraArgs:
                 - --feature-gates=WorkspaceAuthentication=true
@@ -408,11 +410,6 @@ data:
               existingSecret: cnpg-openfga-user
               maxOpenConns: 30
               migrationType: initContainer
-              migrations:
-                image:
-                  pullPolicy: Always
-                  repository: groundnuty/k8s-wait-for
-                  tag: v2.0
               secretKeys:
                 passwordKey: password
                 usernameKey: username
@@ -432,7 +429,7 @@ data:
                   - key: ca.crt
                     path: ca.crt
             image:
-              tag: v1.11.2
+              tag: v1.22.1
             log:
               level: info
             migrate:
@@ -557,8 +554,6 @@ data:
           enabled: true
           values:
             kubeconfigSecret: provider-operator-kubeconfig
-        terminal-controller-manager:
-          enabled: false
         extension-manager-virtual-workspace:
           imageResources:
           - annotations:
@@ -654,7 +649,7 @@ data:
               for: observability
               path: otelCollector.image.tag
           - name: prometheus-server-image
-            resource: prometheus-server-image
+            resource: prometheus-image
             annotations:
               repo: oci
               artifact: image

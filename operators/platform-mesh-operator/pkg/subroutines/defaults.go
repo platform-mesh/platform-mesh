@@ -667,7 +667,7 @@ var DefaultImageResources = []ServiceDefaults{
 			},
 			{
 				Name:     "prometheus-server-image",
-				Resource: "prometheus-server-image",
+				Resource: "prometheus-image",
 				Annotations: ImageResourceAnnotations{
 					Repo:     "oci",
 					Artifact: "image",
