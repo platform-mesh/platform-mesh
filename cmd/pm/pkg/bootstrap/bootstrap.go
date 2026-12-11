@@ -15,8 +15,8 @@ limitations under the License.
 */
 
 // Package bootstrap installs the Platform Mesh workspace tree into a kcp:
-// :root:platform-mesh-system with the APIExports, the org/orgs/account
-// WorkspaceTypes and :root:orgs.
+// :root:platform-mesh-system with the APIExports, the org/orgs/account and
+// providers/provider WorkspaceTypes, :root:orgs and :root:providers.
 //
 // It is the single-binary counterpart of the platform-mesh-operator's
 // KcpSetup subroutine, applying the same embedded manifests with Keycloak
@@ -64,6 +64,9 @@ const (
 	SystemWorkspace = "platform-mesh-system"
 	// OrgsWorkspace is the workspace under :root holding the orgs.
 	OrgsWorkspace = "orgs"
+	// ProvidersWorkspace is the workspace under :root holding the provider
+	// workspaces, which the provider-operator creates.
+	ProvidersWorkspace = "providers"
 
 	apisGroup = "apis.kcp.io"
 	timeout   = 2 * time.Minute
@@ -75,6 +78,8 @@ var workspaceTypeFiles = []string{
 	"02-root/workspace-type-org.yaml",
 	"02-root/01-workspace-type-orgs.yaml",
 	"02-root/workspace-type-account.yaml",
+	"workspace-type-providers.yaml",
+	"02-root/workspace-type-provider.yaml",
 }
 
 // newManifestData returns what the manifest templates are rendered with.
@@ -143,7 +148,7 @@ var accountWebhookFiles = map[string]string{
 
 // Platform is an installed workspace tree.
 type Platform struct {
-	Root, System, Orgs logicalcluster.Path
+	Root, System, Orgs, Providers logicalcluster.Path
 }
 
 // Scheme returns a scheme with the kcp APIs bootstrap reads and writes.
@@ -175,7 +180,7 @@ func Install(ctx context.Context, cfg *rest.Config, o Options) (*Platform, error
 		return nil, fmt.Errorf("building kcp cluster client: %w", err)
 	}
 	root := core.RootCluster.Path()
-	p := &Platform{Root: root, System: root.Join(SystemWorkspace), Orgs: root.Join(OrgsWorkspace)}
+	p := &Platform{Root: root, System: root.Join(SystemWorkspace), Orgs: root.Join(OrgsWorkspace), Providers: root.Join(ProvidersWorkspace)}
 	rootClient, systemClient, orgsClient := cluster.Cluster(p.Root), cluster.Cluster(p.System), cluster.Cluster(p.Orgs)
 
 	log.Info("creating workspace", "path", p.System)
@@ -269,6 +274,11 @@ func Install(ctx context.Context, cfg *rest.Config, o Options) (*Platform, error
 		return nil, err
 	}
 
+	log.Info("creating workspace", "path", p.Providers)
+	if err := createWorkspace(ctx, rootClient, ProvidersWorkspace, &kcptenancyv1alpha1.WorkspaceTypeReference{Name: "providers", Path: root.String()}); err != nil {
+		return nil, err
+	}
+
 	log.Info("creating workspace", "path", p.Orgs)
 	if err := createWorkspace(ctx, rootClient, OrgsWorkspace, &kcptenancyv1alpha1.WorkspaceTypeReference{Name: "orgs", Path: root.String()}); err != nil {
 		return nil, err
@@ -305,7 +315,7 @@ func Install(ctx context.Context, cfg *rest.Config, o Options) (*Platform, error
 			return nil, err
 		}
 	}
-	log.Info("platform mesh workspaces are ready", "system", p.System, "orgs", p.Orgs)
+	log.Info("platform mesh workspaces are ready", "system", p.System, "orgs", p.Orgs, "providers", p.Providers)
 	return p, nil
 }
 

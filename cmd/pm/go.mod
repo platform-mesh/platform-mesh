@@ -14,6 +14,7 @@ replace (
 	go.platform-mesh.io/marketplace => ../../services/marketplace
 	go.platform-mesh.io/pm-openfga-authz-webhook => ../../services/pm-openfga-authz-webhook
 	go.platform-mesh.io/pm-openfga-operator => ../../operators/pm-openfga-operator
+	go.platform-mesh.io/provider-operator => ../../operators/provider-operator
 	go.platform-mesh.io/subroutines => ../../subroutines
 )
 
@@ -81,6 +82,7 @@ require (
 	go.platform-mesh.io/marketplace v0.0.0-00010101000000-000000000000
 	go.platform-mesh.io/pm-openfga-authz-webhook v0.0.0-00010101000000-000000000000
 	go.platform-mesh.io/pm-openfga-operator v0.0.0-00010101000000-000000000000
+	go.platform-mesh.io/provider-operator v0.0.0-00010101000000-000000000000
 	golang.org/x/sync v0.24.0
 	google.golang.org/grpc v1.85.0
 	k8s.io/apimachinery v0.37.0

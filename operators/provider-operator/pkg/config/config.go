@@ -74,13 +74,22 @@ func (c *OperatorConfig) Validate() error {
 	if c.KCP.Kubeconfig == "" {
 		errs = append(errs, errors.New("--kcp-kubeconfig is required"))
 	}
-	if c.Providers.APIExportEndpointSliceName == "" {
+	errs = append(errs, c.Providers.Validate())
+	return errors.Join(errs...)
+}
+
+// Validate reports Provider controller settings that are missing or out of
+// range. Unlike OperatorConfig.Validate it does not need a kubeconfig path,
+// for callers that hand the operator a rest config instead.
+func (c *ProvidersConfig) Validate() error {
+	var errs []error
+	if c.APIExportEndpointSliceName == "" {
 		errs = append(errs, errors.New("--providers-apiexport-endpointslice-name must not be empty"))
 	}
-	if c.Providers.KubeconfigServerURL == "" {
+	if c.KubeconfigServerURL == "" {
 		errs = append(errs, errors.New("--provider-kubeconfig-server-url is required"))
 	}
-	if c.Providers.KubeconfigTokenExpiration < 10*time.Minute {
+	if c.KubeconfigTokenExpiration < 10*time.Minute {
 		errs = append(errs, errors.New("--provider-kubeconfig-token-expiration must be at least 10m"))
 	}
 	return errors.Join(errs...)
