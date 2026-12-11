@@ -175,6 +175,34 @@ spec:
 
 ### Authentication
 
+Users authenticate with OIDC tokens. kcp trusts no issuer globally: every
+issuer is trusted per workspace, through a
+WorkspaceAuthenticationConfiguration in `root:orgs`. There is one for
+`root:orgs` itself and one per organization, in every setup:
+
+| | Keycloak (default) | External issuer |
+|---|---|---|
+| Issuer of an organization | the organization's realm | the one issuer, shared by all organizations |
+| What separates organizations | the issuer | a group in the token, `organizationGroupPrefix` followed by the organization's name |
+| Issuer of `root:orgs` | the `welcome` realm | the same issuer, without a group |
+| Who publishes the organization's issuer in its AccountInfo | pm-keycloak-operator | account-operator |
+| Invites, user management (iam-service) | yes | no |
+
+The parts and who owns them:
+
+- `orgs-authentication`, the configuration of `root:orgs`, where users list
+  and create organizations before they are in one: rendered by this operator.
+- The configuration of an organization, named after it: created by the
+  [pm-authentication-operator](../pm-authentication-operator) from
+  `spec.oidc` of the organization's AccountInfo. That field is the contract
+  between whatever provides identity and the rest of Platform Mesh; see the
+  pm-authentication-operator for its fields.
+
+Outside of the organizations and `root:orgs`, for example in `root`, only
+kcp's own credentials (client certificates, service accounts) authenticate.
+
+#### External issuer
+
 An external OIDC issuer replaces Keycloak as the identity provider of kcp and the portal:
 
 ```yaml
@@ -199,16 +227,28 @@ token in the workspaces of the organization `acme` only if its groups claim
 contains that group, and only members of the group can create `acme`. kcp
 administrators are exempt from the latter.
 
-kcp does not trust the issuer globally, which would let every user of the
-issuer into every workspace. It trusts it per workspace, the same way as with
-Keycloak:
+Trusting the issuer globally would let every user of the issuer into every
+workspace. Instead:
 
-- in `root:orgs`, where users list and create organizations, through the
-  `orgs-authentication` WorkspaceAuthenticationConfiguration, for `clientID`
-  and `kubectlClientID`, without a group;
-- in each organization through a WorkspaceAuthenticationConfiguration the
-  pm-authentication-operator creates from the issuer the account-operator
-  publishes in the organization's AccountInfo, with the group rule.
+- `orgs-authentication` trusts it for `clientID` and `kubectlClientID`,
+  without a group: every user of the issuer can list the organizations;
+- the configuration of each organization trusts it with the group rule. The
+  account-operator publishes the same issuer in every organization's
+  AccountInfo.
+
+What the identity provider has to deliver:
+
+- the groups of a user in the claim named by `groupsClaim`, as a list or a
+  single string, in the tokens of the portal and of kubeconfigs. Clients have
+  to request the scope that adds it (`groups` for Dex): `kubectlScopes` for
+  kubeconfigs, the environment variable `OIDC_SCOPE` of the portal
+  (`extraEnvVars` of its chart) for the portal. The operator does not set
+  the latter;
+- a group per organization, with its members. Platform Mesh does not create
+  or change groups in the identity provider.
+
+A token without the organization's group gets `401 Unauthorized` in the
+organization, not `403`: kcp does not authenticate it there at all.
 
 The operator turns the block into values of these services, when they are configured:
 

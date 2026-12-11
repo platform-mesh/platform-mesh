@@ -34,7 +34,7 @@ This repository is the Platform Mesh **monorepo**: it consolidates the shared li
 | [extension-manager-operator](operators/extension-manager-operator) | Lifecycle management of `ContentConfiguration` resources for Micro Frontends. |
 | [extension-manager-virtual-workspace](operators/extension-manager-operator/virtual-workspace) | kcp virtual workspace serving the `ContentConfiguration` resources that apply to a workspace. |
 | [pm-authentication-operator](operators/pm-authentication-operator) | Turns the OIDC information an identity provider publishes for an organization into kcp authentication configuration. Provider-neutral. |
-| [pm-keycloak-operator](operators/pm-keycloak-operator) | Manages the Keycloak identity provider: realms and OIDC clients (`IdentityProviderConfiguration`), user invites (`Invite`) and the per-organization kcp authentication configuration. |
+| [pm-keycloak-operator](operators/pm-keycloak-operator) | Manages the Keycloak identity provider: realms and OIDC clients (`IdentityProviderConfiguration`), user invites (`Invite`). Publishes each organization's realm for the pm-authentication-operator. |
 | [pm-openfga-operator](operators/pm-openfga-operator) | Manages OpenFGA authorization: stores, authorization models, tuples (`Store`, `AuthorizationModel`) and provider access to organizations (`APIExportPolicy`). |
 | [provider-operator](operators/provider-operator) | Onboards providers: for each `Provider` a workspace under `root:providers` and a scoped kubeconfig for it. |
 | [terminal-controller-manager](operators/terminal-controller-manager) | Manages browser-based terminal sessions (ephemeral pods) to kcp workspaces. |
@@ -111,6 +111,7 @@ task tilt:e2e # runs the tests/e2e Go suites, then the portal e2e tests, against
 task tilt:up -- core                # kcp, platform-mesh-operator, PlatformMesh, account-operator
 task tilt:up -- core iam-service    # groups and single components mix
 task tilt:up -- --without=keycloak  # everything except Keycloak and what depends on it
+task tilt:up -- --with=dex          # Dex instead of Keycloak: one issuer for all organizations
 task tilt:help                      # all groups and options
 ```
 

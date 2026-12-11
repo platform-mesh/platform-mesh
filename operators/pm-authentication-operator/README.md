@@ -54,6 +54,26 @@ The platform-mesh-operator sets both from `spec.authentication.oidc` of the
 PlatformMesh resource, and makes the account-operator refuse the creation of
 an organization by someone who is not in its group.
 
+A token without the group gets `401 Unauthorized` in the organization: kcp
+does not authenticate it. That includes tokens issued without the scope that
+adds the groups claim.
+
+## Limits
+
+- kcp accepts a configuration it cannot use and only logs
+  `Failed to start workspace authenticator` in the front proxy; every token
+  is then answered with `401` in that organization. The rule this operator
+  generates is tested against kcp's own compiler, but an issuer kcp cannot
+  reach or verify shows up the same way.
+- kcp caches the authenticators it built from a configuration. A changed
+  issuer can take up to two hours until every shard uses it.
+- An organization that existed before this operator was installed has no
+  `root:authentication` terminator: its configuration stays in `root:orgs`
+  when the organization is deleted.
+- The configuration of `root:orgs` carries no group rule: every user of a
+  shared issuer can list all organizations. What they can do there is a
+  matter of authorization.
+
 ## Roles
 
 One command, `server`, runs the roles named by `--roles` (all by default),

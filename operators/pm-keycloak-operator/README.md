@@ -19,14 +19,35 @@ deprecated `core.platform-mesh.io` kinds of the same shape while the
 - **Invite** - invites a person to an organization by email: a Keycloak user is
   created in the organization's realm and the account-setup email is sent.
 
+## Place in authentication
+
+Every organization gets a Keycloak realm of its own, so the issuer alone
+separates organizations. The operator provisions the realm and its clients
+and publishes the result in `spec.oidc` of the organization's AccountInfo:
+the realm's issuer URL and the clients. That is all it contributes to
+authentication in kcp: the
+[pm-authentication-operator](../pm-authentication-operator) turns the
+published information into the organization's
+WorkspaceAuthenticationConfiguration, the same way it does for any other
+identity provider.
+
+An installation with an external OIDC issuer runs without this operator
+(`feature-disable-keycloak`); it then has no Invites.
+
 ## Commands
 
-| Command | Purpose |
+`server` runs the roles named by `--roles` (all by default), each on a
+manager of its own. `operator`, `initializer` and `terminator` are deprecated
+names for `server` and for single roles.
+
+| Role | Purpose |
 | --- | --- |
-| `operator` | IdentityProviderConfiguration and Invite reconcilers (engaged through the `keycloak.platform-mesh.io` APIExport), the organization LogicalCluster reconciler and the IdentityProviderConfiguration validating webhook. With `LegacyAPIs=true` also the deprecated core kinds through the `system`/`core` exports. |
-| `initializer` | Initializer `root:keycloak` for organization workspaces: creates the IdentityProviderConfiguration and the creator's Invite. The organization's WorkspaceAuthenticationConfiguration is created by the pm-authentication-operator from the OIDC information this operator publishes in the AccountInfo. |
+| `controller` | IdentityProviderConfiguration and Invite reconcilers (engaged through the `keycloak.platform-mesh.io` APIExport), the organization LogicalCluster reconciler and the IdentityProviderConfiguration validating webhook. With `LegacyAPIs=true` also the deprecated core kinds through the `system`/`core` exports. |
+| `initializer` | Initializer `root:keycloak` for organization workspaces: creates the IdentityProviderConfiguration and the creator's Invite. |
 | `terminator` | Terminator `root:keycloak`: removes what the initializer created. |
-| `init-container` | Bootstraps the Keycloak service-account clients in the `master` realm. |
+
+`init-container` is a command of its own: it bootstraps the Keycloak
+service-account clients in the `master` realm.
 
 ## Feature gates
 
