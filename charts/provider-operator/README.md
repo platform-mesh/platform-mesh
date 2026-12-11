@@ -6,13 +6,14 @@ Onboards providers into Platform Mesh (providers.platform-mesh.io)
 ## Values
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| clusterScopedName.prefix | string | `""` | Prefix for the names of the ClusterRole and ClusterRoleBinding, so several installations can share a cluster. A global.clusterScopedName value takes precedence |
-| clusterScopedName.suffix | string | `""` |  |
+| exposure.baseDomain | string | `""` | Public hostname without protocol or port. Required. |
+| exposure.port | int | `443` | Public port. |
 | extraArgs | list | `[]` |  |
+| hostAliases | object | `{"enabled":false,"entries":[]}` | Static host entries for the pods, e.g. to reach kcp's virtual workspace URLs (the shard hostnames) where DNS does not resolve them |
 | image.digest | string | `""` | When set, the image is pulled by digest instead of by tag |
 | image.registry | string | `"ghcr.io"` |  |
 | image.repository | string | `"platform-mesh/platform-mesh/provider-operator"` |  |
-| kcp.frontProxyPort | int | `443` | Port of the kcp front-proxy Service in the release namespace: 443 in production, 8443 on kind |
+| kubeconfigSecret | string | `"provider-operator-kubeconfig"` | Secret holding the operator's kcp kubeconfig (key: kubeconfig), mounted at /kcp-kubeconfig. platform-mesh-operator creates it |
 
 ## Overriding Values
 

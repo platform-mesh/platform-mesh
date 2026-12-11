@@ -206,6 +206,7 @@ func TestVersionsAtCommits(t *testing.T) {
 
 	write("charts/portal/Chart.yaml", "appVersion: \"v0.27.32\"\nsources:\n  - https://example.com/docs\n  - https://github.com/platform-mesh/portal.git\n")
 	write("charts/iam-ui/Chart.yaml", "appVersion: \"v0.12.30\"\n")
+	write("charts/marketplace-ui/Chart.yaml", "appVersion: \"v0.14.1\"\nsources:\n  - https://github.com/platform-mesh/ui\nannotations:\n  platform-mesh.io/source-tag-prefix: marketplace-ui/\n  platform-mesh.io/source-path: apps/marketplace-ui\n")
 	write("third_party/kcp/component-constructor.yaml", "components:\n  - name: github.com/kcp-dev/kcp\n    resources:\n      - name: image\n        version: v0.33.6\n      - name: chart\n        version: 0.1.0\n")
 	write("third_party/README.md", "x\n")
 	repo.Commit("end")
@@ -232,7 +233,7 @@ func TestVersionsAtCommits(t *testing.T) {
 	t.Run("chartNames", func(t *testing.T) {
 		names, err := releasenotes.ChartNames(t.Context(), end)
 		require.NoError(t, err)
-		assert.Equal(t, []string{"account-operator", "common", "iam-ui", "portal"}, names)
+		assert.Equal(t, []string{"account-operator", "common", "iam-ui", "marketplace-ui", "portal"}, names)
 	})
 
 	t.Run("readChart", func(t *testing.T) {
@@ -254,9 +255,13 @@ func TestVersionsAtCommits(t *testing.T) {
 		require.NoError(t, err)
 		want := []releasenotes.VersionRow{
 			{Name: "iam-ui", From: releasenotes.Absent, To: "v0.12.30", Changed: true},
+			{
+				Name: "marketplace-ui", From: releasenotes.Absent, To: "v0.14.1", Changed: true,
+				Source: "https://github.com/platform-mesh/ui", TagPrefix: "marketplace-ui/", SourcePath: "apps/marketplace-ui",
+			},
 			{Name: "portal", From: "v0.27.20", To: "v0.27.32", Changed: true, Source: "https://github.com/platform-mesh/portal"},
 		}
-		assert.Equal(t, want, rows, "0.0.0 and charts without appVersion are not other components; the first GitHub source wins, .git stripped")
+		assert.Equal(t, want, rows, "0.0.0 and charts without appVersion are not other components; the first GitHub source wins, .git stripped; the source annotations are read")
 	})
 
 	t.Run("thirdPartyVersions", func(t *testing.T) {

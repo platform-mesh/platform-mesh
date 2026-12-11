@@ -177,10 +177,14 @@ func Run(parent context.Context, o *Options) error {
 	// so granted explicitly.
 	serveDebug := debug != nil && len(o.DebugGroups) > 0
 	if serveDebug {
-		recommended.Authorization.Authorizer = union.New(
-			recommended.Authorization.Authorizer,
-			pathScopedAuthorizer(debugGraphPath, groupAuthorizer(o.DebugGroups)),
+		unioned, err := union.New(
+			union.NamedAuthorizer{AuthorizerName: "virtual-workspaces", Authorizer: recommended.Authorization.Authorizer},
+			union.NamedAuthorizer{AuthorizerName: "debug-graph", Authorizer: pathScopedAuthorizer(debugGraphPath, groupAuthorizer(o.DebugGroups))},
 		)
+		if err != nil {
+			return fmt.Errorf("union debug authorizer: %w", err)
+		}
+		recommended.Authorization.Authorizer = unioned
 	}
 
 	completed := rootCfg.Complete()

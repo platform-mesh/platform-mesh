@@ -44,6 +44,21 @@ const RootPath = "/services/" + VirtualWorkspaceName
 // clustersSegment separates RootPath from the workspace a request is scoped to.
 const clustersSegment = "/clusters/"
 
+// clusterPathWildcard names the http.ServeMux wildcard of the scoped pattern
+// that holds the workspace path or logical cluster name. It is deliberately
+// not framework.ClusterWildcard: the framework resolves that one itself and
+// only accepts logical cluster names, while this VW is also addressed by
+// workspace path.
+const clusterPathWildcard = "clusterPath"
+
+// Patterns returns the http.ServeMux patterns the VW is served at: RootPath
+// for unscoped requests and RootPath/clusters/{clusterPath} for requests
+// scoped to a workspace. The framework registers each as is and with a
+// trailing /{trail...} for the API path.
+func Patterns() []string {
+	return []string{RootPath, RootPath + clustersSegment + "{" + clusterPathWildcard + "}"}
+}
+
 type clusterKey struct{}
 
 // WithCluster returns a context carrying the workspace a request was scoped
@@ -66,20 +81,15 @@ func ClusterFrom(ctx context.Context) string {
 // The front-proxy authenticates a scoped request with the authenticators of
 // that workspace, when its path mapping has the {cluster} placeholder; an
 // unscoped request only with the global ones.
-func resolveRootPath(urlPath string, ctx context.Context) (bool, string, context.Context) { //nolint:revive // signature of framework.RootPathResolverFunc
-	if urlPath != RootPath && !strings.HasPrefix(urlPath, RootPath+"/") {
-		return false, "", ctx
-	}
-
-	rest, scoped := strings.CutPrefix(urlPath, RootPath+clustersSegment)
-	if !scoped {
-		return true, RootPath, ctx
-	}
-
-	cluster, _, _ := strings.Cut(rest, "/")
+func resolveRootPath(ctx context.Context, match framework.PathMatch) (bool, string, context.Context) {
+	cluster := match.Value(clusterPathWildcard)
 	if cluster == "" {
-		// /services/access/clusters/ names no cluster: nothing is served there.
-		return false, "", ctx
+		// Unscoped. The framework routes /services/access/clusters/ (naming
+		// no cluster) here as well: nothing is served there.
+		if match.Trail == "clusters" || strings.HasPrefix(match.Trail, "clusters/") {
+			return false, "", ctx
+		}
+		return true, RootPath, ctx
 	}
 	// The cluster ends up in URLs of requests to kcp (the lookups of the
 	// OpenFGA provider), so nothing but a workspace path or a logical cluster
@@ -88,7 +98,7 @@ func resolveRootPath(urlPath string, ctx context.Context) (bool, string, context
 		return false, "", ctx
 	}
 
-	return true, RootPath + clustersSegment + cluster, WithCluster(ctx, cluster)
+	return true, match.PrefixToStrip(), WithCluster(ctx, cluster)
 }
 
 // NewVirtualWorkspace builds the Access VW: a fixed-group-version
@@ -121,6 +131,7 @@ func NewVirtualWorkspace(provider accessprovider.AccessProvider) rootapiserver.N
 
 	return rootapiserver.NamedVirtualWorkspace{
 		Name:             VirtualWorkspaceName,
+		Patterns:         Patterns(),
 		VirtualWorkspace: &virtual.WithoutAdmission{CoreVirtualWorkspace: vw},
 	}
 }

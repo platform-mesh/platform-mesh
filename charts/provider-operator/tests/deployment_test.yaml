@@ -5,40 +5,83 @@ chart:
 release:
   name: provider-operator
   namespace: platform-mesh-system
+# What the platform-mesh operator supplies.
+set:
+  exposure:
+    baseDomain: example.com
+    port: 8443
 tests:
   - it: operator matches the snapshot
     asserts:
       - matchSnapshot: {}
-  - it: points the operator at kcp in the release namespace
+  - it: mounts the kcp kubeconfig Secret created by platform-mesh-operator
     template: deployment.yaml
     asserts:
       - contains:
           path: spec.template.spec.containers[0].args
-          content: --kcp-namespace=platform-mesh-system
+          content: --kcp-kubeconfig=/kcp-kubeconfig/kubeconfig
       - contains:
-          path: spec.template.spec.containers[0].args
-          content: --kcp-front-proxy-port=443
-  - it: takes the kcp front-proxy port from values
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: kcp-kubeconfig
+            mountPath: /kcp-kubeconfig
+            readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: kcp-kubeconfig
+            secret:
+              secretName: provider-operator-kubeconfig
+  - it: takes the kcp kubeconfig Secret from values
     template: deployment.yaml
     set:
-      kcp:
-        frontProxyPort: 8443
+      kubeconfigSecret: other-kubeconfig
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: kcp-kubeconfig
+            secret:
+              secretName: other-kubeconfig
+  - it: fails without a kcp kubeconfig Secret
+    template: deployment.yaml
+    set:
+      kubeconfigSecret: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: kubeconfigSecret is required
+  - it: writes the external kcp front-proxy into provider kubeconfigs
+    template: deployment.yaml
     asserts:
       - contains:
           path: spec.template.spec.containers[0].args
-          content: --kcp-front-proxy-port=8443
-  - it: grants no list or watch on Secrets
-    template: cluster-role.yaml
+          content: --provider-kubeconfig-server-url=https://kcp.api.example.com:8443
+  - it: fails without exposure.baseDomain
+    template: deployment.yaml
+    set:
+      exposure:
+        baseDomain: ""
     asserts:
-      - contains:
-          path: rules
-          content:
-            apiGroups:
-              - ""
-            resources:
-              - secrets
-            verbs:
-              - create
-              - delete
-              - get
-              - update
+      - failedTemplate:
+          errorMessage: exposure.baseDomain is required
+  - it: renders no hostAliases by default
+    template: deployment.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.hostAliases
+  - it: renders hostAliases when enabled
+    template: deployment.yaml
+    set:
+      hostAliases:
+        enabled: true
+        entries:
+          - ip: 10.96.188.4
+            hostnames:
+              - root.kcp.portal.localhost
+    asserts:
+      - equal:
+          path: spec.template.spec.hostAliases
+          value:
+            - ip: 10.96.188.4
+              hostnames:
+                - root.kcp.portal.localhost

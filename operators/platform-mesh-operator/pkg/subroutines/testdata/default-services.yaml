@@ -37,6 +37,9 @@ services:
   portal: {}
   pm-openfga-authz-webhook: {}
   pm-openfga-operator: {}
+  provider-operator:
+    values:
+      kubeconfigSecret: provider-operator-kubeconfig
   terminal-controller-manager: {}
   extension-manager-virtual-workspace:
     targetNamespace: platform-mesh-system

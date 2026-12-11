@@ -85,6 +85,12 @@ func newManifestData() map[string]any {
 		"apiExportRootTenancyKcpIoIdentityHash":  "",
 		"featureDisableKeycloak":                 true,
 		"featureDisableOpenFGA":                  true,
+
+		// Used by the account-operator webhook templates; renderFile
+		// fails on missing keys. The empty URL renders the in-cluster
+		// URL, which installAccountWebhooks rewrites.
+		"accountOperatorWebhooksDisabled": false,
+		"accountOperatorWebhookURL":       "",
 	}
 }
 

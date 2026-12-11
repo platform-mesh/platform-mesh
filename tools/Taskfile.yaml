@@ -183,16 +183,6 @@ tasks:
         vars: { tool: kcp-front-proxy, source: 'https://github.com/kcp-dev/kcp/releases/download/v{VERSION}/kcp-front-proxy_{VERSION}_{GOOS}_{GOARCH}.tar.gz', version: '{{ .KCP_VERSION }}' }
       - task: uget
         vars: { tool: sharded-test-server, source: 'https://github.com/kcp-dev/kcp/releases/download/v{VERSION}/sharded-test-server_{VERSION}_{GOOS}_{GOARCH}.tar.gz', version: '{{ .KCP_VERSION }}' }
-      # TEMPORARY: the tests use kcp, kcp-front-proxy and cache-server from this image until a
-      # v0.33.x release has kcp-dev/kcp#4384; then remove this step.
-      - |
-        [ -x {{.KCP}} ] && [ -x {{.KCP_FRONT_PROXY}} ] && [ -x {{.CACHE_SERVER}} ] && exit 0
-        container=$(docker create ghcr.io/kcp-dev/kcp:{{.KCP_VERSION}})
-        docker cp $container:/kcp {{.KCP}}
-        docker cp $container:/kcp-front-proxy {{.KCP_FRONT_PROXY}}
-        docker cp $container:/cache-server {{.CACHE_SERVER}}
-        docker rm $container
-
       # the kcp test framework (sharded-test-server) needs binaries without any suffixes
       - 'ln -sf {{.CACHE_SERVER}} {{.BIN}}/cache-server'
       - 'ln -sf {{.KCP}} {{.BIN}}/kcp'

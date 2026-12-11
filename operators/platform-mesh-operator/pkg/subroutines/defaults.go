@@ -34,8 +34,13 @@ var DefaultCASecretKey = "ca.crt"
 var AccountOperatorMutatingWebhookName = "account-operator.webhooks.core.platform-mesh.io"
 var AccountOperatorValidatingWebhookName = "organization-validator.webhooks.core.platform-mesh.io"
 
-// KeycloakOperatorWebhookCASecretName is the CA secret of the pm-keycloak-operator webhook chart PKI.
-var KeycloakOperatorWebhookCASecretName = "pm-keycloak-operator-ca-secret"
+// KeycloakOperatorWebhookSecretName is the serving certificate Secret of the
+// pm-keycloak-operator webhook. Its ca.crt is the CA that signed the served
+// certificate. The chart's CA Secret (pm-keycloak-operator-ca-secret) is not
+// used on purpose: cert-manager may re-issue the CA after signing the leaf
+// (it does not re-issue leaves on CA rotation), and then the CA Secret no
+// longer verifies the certificate the webhook serves.
+var KeycloakOperatorWebhookSecretName = "pm-keycloak-operator-webhook-server-cert"
 var IdentityProviderValidatingWebhookName = "identityproviderconfiguration-validator.webhooks.core.platform-mesh.io"
 var AccountOperatorWorkspace = "root:platform-mesh-system"
 
@@ -103,6 +108,16 @@ var DefaultProviderConnections = []pmcorev1alpha1.ProviderConnection{
 	{
 		Path:      "root:platform-mesh-system",
 		Secret:    "kubernetes-graphql-gateway-kubeconfig",
+		AdminAuth: ptr.To(true),
+	},
+	{
+		// provider-operator reconciles Providers through the providers.platform-mesh.io
+		// APIExportEndpointSlice in this workspace. It is admin because it also creates
+		// workspaces under root:providers and ServiceAccounts, cluster-admin bindings and
+		// tokens inside them, which a scoped kubeconfig cannot grant to a ServiceAccount
+		// of another workspace.
+		Path:      "root:platform-mesh-system",
+		Secret:    "provider-operator-kubeconfig",
 		AdminAuth: ptr.To(true),
 	},
 	{
@@ -202,7 +217,7 @@ var DEFAULT_VALIDATING_WEBHOOK_CONFIGURATION = pmcorev1alpha1.WebhookConfigurati
 
 var DEFAULT_IDENTITY_PROVIDER_VALIDATING_WEBHOOK_CONFIGURATION = pmcorev1alpha1.WebhookConfiguration{
 	SecretRef: pmcorev1alpha1.SecretReference{
-		Name:      KeycloakOperatorWebhookCASecretName,
+		Name:      KeycloakOperatorWebhookSecretName,
 		Namespace: AccountOperatorWebhookSecretNamespace,
 	},
 	SecretData: DefaultCASecretKey,
@@ -301,6 +316,21 @@ var DefaultImageResources = []ServiceDefaults{
 					Repo:      "oci",
 					Artifact:  "image",
 					For:       "pm-openfga-operator",
+					Unsuspend: "true",
+				},
+			},
+		},
+	},
+	{
+		ServiceName: pmcorev1alpha1.ProviderOperator,
+		Suspend:     true,
+		SyncWave:    4,
+		ImageResources: []ImageResource{
+			{
+				Annotations: ImageResourceAnnotations{
+					Repo:      "oci",
+					Artifact:  "image",
+					For:       "provider-operator",
 					Unsuspend: "true",
 				},
 			},

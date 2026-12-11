@@ -66,7 +66,8 @@ func CreateStorageProviderFunc(clusterClient dynamic.ClusterInterface, filters .
 				wrappers = append(wrappers, filter)
 			}
 
-			storage, statusStorage := registry.NewStorage(
+			// The scale subresource storage is not exposed by this virtual workspace.
+			storage, statusStorage, _ := registry.NewStorage(
 				ctx,
 				resource,
 				"",

@@ -14,11 +14,12 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package test
+package provideroperator
 
 import "embed"
 
-// Resources holds the fixtures shared by the subroutines tests (e.g. kubeconfig.yaml).
+// Resources holds the APIExports and APIResourceSchemas apigen generates for
+// provider-operator (`task generate` in that component writes here).
 //
 //go:embed *.yaml
 var Resources embed.FS

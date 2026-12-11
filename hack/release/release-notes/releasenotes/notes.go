@@ -134,13 +134,20 @@ func otherChanges(ctx context.Context, client *github.Client, rows []VersionRow)
 		if err != nil {
 			return nil, err
 		}
-		commits, err := compare(ctx, client, owner, repo, row.From, row.To)
+		base, head := row.TagPrefix+row.From, row.TagPrefix+row.To
+		commits, err := compare(ctx, client, owner, repo, base, head)
 		if isNotFound(err) {
-			log.Printf("warning: %s has no tags %s...%s, skipping its commits", row.Source, row.From, row.To)
+			log.Printf("warning: %s has no tags %s...%s, skipping its commits", row.Source, base, head)
 			continue
 		}
 		if err != nil {
 			return nil, err
+		}
+		if row.SourcePath != "" {
+			commits, err = onlyPath(ctx, client, owner, repo, head, row.SourcePath, commits)
+			if err != nil {
+				return nil, err
+			}
 		}
 		result = append(result, upstreamChanges{
 			Chart:   row.Name,

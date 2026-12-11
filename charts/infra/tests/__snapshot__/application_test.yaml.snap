@@ -178,7 +178,7 @@ Gateway API enabled:
           - http://etcd-cache-client.platform-mesh-system.svc.cluster.local:2379
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
   6: |
     apiVersion: operator.kcp.io/v1alpha1
     kind: FrontProxy
@@ -221,7 +221,7 @@ Gateway API enabled:
         - --feature-gates=WorkspaceAuthentication=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       replicas: 1
       rootShard:
         ref:
@@ -342,7 +342,7 @@ Gateway API enabled:
         - --feature-gates=WorkspaceAuthentication=true,CacheAPIs=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       proxy:
         deploymentTemplate:
           spec:
@@ -350,7 +350,7 @@ Gateway API enabled:
               spec: null
         image:
           repository: ghcr.io/kcp-dev/kcp
-          tag: v0.33.6
+          tag: v0.34.1
       replicas: 1
       shardBaseURL: https://root.kcp.example.com/
   10: |
@@ -471,7 +471,7 @@ Gateway API enabled:
         - --feature-gates=WorkspaceAuthentication=true,CacheAPIs=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       proxy:
         deploymentTemplate:
           spec:
@@ -479,7 +479,7 @@ Gateway API enabled:
               spec: null
         image:
           repository: ghcr.io/kcp-dev/kcp
-          tag: v0.33.6
+          tag: v0.34.1
       replicas: 1
       rootShard:
         ref:
@@ -603,7 +603,7 @@ Gateway API enabled:
         - --feature-gates=WorkspaceAuthentication=true,CacheAPIs=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       proxy:
         deploymentTemplate:
           spec:
@@ -611,7 +611,7 @@ Gateway API enabled:
               spec: null
         image:
           repository: ghcr.io/kcp-dev/kcp
-          tag: v0.33.6
+          tag: v0.34.1
       replicas: 1
       rootShard:
         ref:
@@ -862,7 +862,7 @@ Istio disabled:
           - http://etcd-cache-client.platform-mesh-system.svc.cluster.local:2379
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
   6: |
     apiVersion: operator.kcp.io/v1alpha1
     kind: FrontProxy
@@ -905,7 +905,7 @@ Istio disabled:
         - --feature-gates=WorkspaceAuthentication=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       replicas: 1
       rootShard:
         ref:
@@ -1026,7 +1026,7 @@ Istio disabled:
         - --feature-gates=WorkspaceAuthentication=true,CacheAPIs=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       proxy:
         deploymentTemplate:
           spec:
@@ -1034,7 +1034,7 @@ Istio disabled:
               spec: null
         image:
           repository: ghcr.io/kcp-dev/kcp
-          tag: v0.33.6
+          tag: v0.34.1
       replicas: 1
       shardBaseURL: https://root.kcp.example.com/
   10: |
@@ -1155,7 +1155,7 @@ Istio disabled:
         - --feature-gates=WorkspaceAuthentication=true,CacheAPIs=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       proxy:
         deploymentTemplate:
           spec:
@@ -1163,7 +1163,7 @@ Istio disabled:
               spec: null
         image:
           repository: ghcr.io/kcp-dev/kcp
-          tag: v0.33.6
+          tag: v0.34.1
       replicas: 1
       rootShard:
         ref:
@@ -1287,7 +1287,7 @@ Istio disabled:
         - --feature-gates=WorkspaceAuthentication=true,CacheAPIs=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       proxy:
         deploymentTemplate:
           spec:
@@ -1295,7 +1295,7 @@ Istio disabled:
               spec: null
         image:
           repository: ghcr.io/kcp-dev/kcp
-          tag: v0.33.6
+          tag: v0.34.1
       replicas: 1
       rootShard:
         ref:
@@ -1546,7 +1546,7 @@ Istio enabled:
           - http://etcd-cache-client.platform-mesh-system.svc.cluster.local:2379
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
   6: |
     apiVersion: operator.kcp.io/v1alpha1
     kind: FrontProxy
@@ -1589,7 +1589,7 @@ Istio enabled:
         - --feature-gates=WorkspaceAuthentication=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       replicas: 1
       rootShard:
         ref:
@@ -1710,7 +1710,7 @@ Istio enabled:
         - --feature-gates=WorkspaceAuthentication=true,CacheAPIs=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       proxy:
         deploymentTemplate:
           spec:
@@ -1718,7 +1718,7 @@ Istio enabled:
               spec: null
         image:
           repository: ghcr.io/kcp-dev/kcp
-          tag: v0.33.6
+          tag: v0.34.1
       replicas: 1
       shardBaseURL: https://root.kcp.example.com/
   10: |
@@ -1839,7 +1839,7 @@ Istio enabled:
         - --feature-gates=WorkspaceAuthentication=true,CacheAPIs=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       proxy:
         deploymentTemplate:
           spec:
@@ -1847,7 +1847,7 @@ Istio enabled:
               spec: null
         image:
           repository: ghcr.io/kcp-dev/kcp
-          tag: v0.33.6
+          tag: v0.34.1
       replicas: 1
       rootShard:
         ref:
@@ -1971,7 +1971,7 @@ Istio enabled:
         - --feature-gates=WorkspaceAuthentication=true,CacheAPIs=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       proxy:
         deploymentTemplate:
           spec:
@@ -1979,7 +1979,7 @@ Istio enabled:
               spec: null
         image:
           repository: ghcr.io/kcp-dev/kcp
-          tag: v0.33.6
+          tag: v0.34.1
       replicas: 1
       rootShard:
         ref:
@@ -2163,7 +2163,7 @@ configure etcd backup store:
         - --feature-gates=WorkspaceAuthentication=true,CacheAPIs=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       proxy:
         deploymentTemplate:
           spec:
@@ -2171,7 +2171,7 @@ configure etcd backup store:
               spec: null
         image:
           repository: ghcr.io/kcp-dev/kcp
-          tag: v0.33.6
+          tag: v0.34.1
       replicas: 1
       shardBaseURL: https://root.kcp.example.com/
   3: |
@@ -2238,7 +2238,7 @@ configure frontproxy resources:
         - --feature-gates=WorkspaceAuthentication=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       replicas: 1
       resources:
         limits:
@@ -2359,7 +2359,7 @@ configure rootshard resources:
         - --feature-gates=WorkspaceAuthentication=true,CacheAPIs=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       proxy:
         deploymentTemplate:
           spec:
@@ -2367,7 +2367,7 @@ configure rootshard resources:
               spec: null
         image:
           repository: ghcr.io/kcp-dev/kcp
-          tag: v0.33.6
+          tag: v0.34.1
       replicas: 1
       resources:
         limits:
@@ -3262,7 +3262,7 @@ match snapshots w. hostAliases enabled:
           - http://etcd-cache-client.platform-mesh-system.svc.cluster.local:2379
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
   6: |
     apiVersion: operator.kcp.io/v1alpha1
     kind: FrontProxy
@@ -3306,7 +3306,7 @@ match snapshots w. hostAliases enabled:
         - --feature-gates=WorkspaceAuthentication=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       replicas: 1
       rootShard:
         ref:
@@ -3429,7 +3429,7 @@ match snapshots w. hostAliases enabled:
         - --feature-gates=WorkspaceAuthentication=true,CacheAPIs=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       proxy:
         deploymentTemplate:
           spec:
@@ -3438,7 +3438,7 @@ match snapshots w. hostAliases enabled:
                 hostAliases: []
         image:
           repository: ghcr.io/kcp-dev/kcp
-          tag: v0.33.6
+          tag: v0.34.1
       replicas: 1
       shardBaseURL: https://root.kcp.example.com/
   10: |
@@ -3560,7 +3560,7 @@ match snapshots w. hostAliases enabled:
         - --feature-gates=WorkspaceAuthentication=true,CacheAPIs=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       proxy:
         deploymentTemplate:
           spec:
@@ -3569,7 +3569,7 @@ match snapshots w. hostAliases enabled:
                 hostAliases: []
         image:
           repository: ghcr.io/kcp-dev/kcp
-          tag: v0.33.6
+          tag: v0.34.1
       replicas: 1
       rootShard:
         ref:
@@ -3694,7 +3694,7 @@ match snapshots w. hostAliases enabled:
         - --feature-gates=WorkspaceAuthentication=true,CacheAPIs=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       proxy:
         deploymentTemplate:
           spec:
@@ -3703,7 +3703,7 @@ match snapshots w. hostAliases enabled:
                 hostAliases: []
         image:
           repository: ghcr.io/kcp-dev/kcp
-          tag: v0.33.6
+          tag: v0.34.1
       replicas: 1
       rootShard:
         ref:
@@ -4638,7 +4638,7 @@ match snapshots with mailpit enabled:
           - http://etcd-cache-client.platform-mesh-system.svc.cluster.local:2379
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
   6: |
     apiVersion: operator.kcp.io/v1alpha1
     kind: FrontProxy
@@ -4681,7 +4681,7 @@ match snapshots with mailpit enabled:
         - --feature-gates=WorkspaceAuthentication=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       replicas: 1
       rootShard:
         ref:
@@ -4802,7 +4802,7 @@ match snapshots with mailpit enabled:
         - --feature-gates=WorkspaceAuthentication=true,CacheAPIs=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       proxy:
         deploymentTemplate:
           spec:
@@ -4810,7 +4810,7 @@ match snapshots with mailpit enabled:
               spec: null
         image:
           repository: ghcr.io/kcp-dev/kcp
-          tag: v0.33.6
+          tag: v0.34.1
       replicas: 1
       shardBaseURL: https://root.kcp.example.com/
   10: |
@@ -4931,7 +4931,7 @@ match snapshots with mailpit enabled:
         - --feature-gates=WorkspaceAuthentication=true,CacheAPIs=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       proxy:
         deploymentTemplate:
           spec:
@@ -4939,7 +4939,7 @@ match snapshots with mailpit enabled:
               spec: null
         image:
           repository: ghcr.io/kcp-dev/kcp
-          tag: v0.33.6
+          tag: v0.34.1
       replicas: 1
       rootShard:
         ref:
@@ -5063,7 +5063,7 @@ match snapshots with mailpit enabled:
         - --feature-gates=WorkspaceAuthentication=true,CacheAPIs=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       proxy:
         deploymentTemplate:
           spec:
@@ -5071,7 +5071,7 @@ match snapshots with mailpit enabled:
               spec: null
         image:
           repository: ghcr.io/kcp-dev/kcp
-          tag: v0.33.6
+          tag: v0.34.1
       replicas: 1
       rootShard:
         ref:
@@ -5240,7 +5240,7 @@ render additional shard with explicit hostname:
         - --feature-gates=WorkspaceAuthentication=true,CacheAPIs=true
       image:
         repository: ghcr.io/kcp-dev/kcp
-        tag: v0.33.6
+        tag: v0.34.1
       proxy:
         deploymentTemplate:
           spec:
@@ -5248,7 +5248,7 @@ render additional shard with explicit hostname:
               spec: null
         image:
           repository: ghcr.io/kcp-dev/kcp
-          tag: v0.33.6
+          tag: v0.34.1
       replicas: 2
       rootShard:
         ref:

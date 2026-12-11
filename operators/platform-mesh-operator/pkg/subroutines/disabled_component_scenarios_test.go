@@ -84,6 +84,7 @@ func shippedServices() *pmcorev1alpha1.ServicesConfiguration {
 		Portal:                           &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
 		PMOpenFGAAuthzWebhook:            &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
 		PMOpenFGAOperator:                &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+		ProviderOperator:                 &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
 		ExtensionManagerVirtualWorkspace: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
 		Marketplace:                      &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
 		MarketplaceUI:                    &pmcorev1alpha1.ServiceConfiguration{Enabled: true},

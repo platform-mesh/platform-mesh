@@ -27,12 +27,12 @@ require (
 	github.com/gardener/etcd-druid/api v0.36.4
 	github.com/google/go-github/v84 v84.0.0
 	github.com/jarcoal/httpmock v1.4.2
-	github.com/kcp-dev/kcp-operator/sdk v0.10.3
-	github.com/kcp-dev/kcp-testcontainers v0.0.3
+	github.com/kcp-dev/kcp-operator/sdk v0.11.1
+	github.com/kcp-dev/kcp-testcontainers v0.0.4
 	github.com/kcp-dev/logicalcluster/v3 v3.0.5
 	github.com/kcp-dev/multicluster-provider v0.9.0
 	github.com/kcp-dev/multicluster-provider/client v0.9.0
-	github.com/kcp-dev/sdk v0.33.6
+	github.com/kcp-dev/sdk v0.34.1
 	github.com/kubernetes-sigs/kro v0.9.4
 	github.com/mattn/go-runewidth v0.0.24
 	github.com/moby/moby/api v1.56.1
@@ -158,7 +158,7 @@ require (
 	github.com/jellydator/ttlcache/v3 v3.4.1 // indirect
 	github.com/jmoiron/sqlx v1.4.0 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
-	github.com/kcp-dev/apimachinery/v2 v2.33.6 // indirect
+	github.com/kcp-dev/apimachinery/v2 v2.34.1 // indirect
 	github.com/klauspost/compress v1.20.2 // indirect
 	github.com/klauspost/cpuid/v2 v2.4.0 // indirect
 	github.com/klauspost/crc32 v1.3.0 // indirect

@@ -20,24 +20,34 @@ import (
 	"context"
 	"crypto/tls"
 	"net/http"
+	"time"
 
 	"github.com/spf13/cobra"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	pmcontext "go.platform-mesh.io/golang-commons/context"
+	"go.platform-mesh.io/golang-commons/kcpconfig"
 	"go.platform-mesh.io/golang-commons/traces"
-	"go.platform-mesh.io/provider-operator/internal/controller/providers"
+	"go.platform-mesh.io/provider-operator/internal/controller/provider"
 
-	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/clientcmd"
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
-	mcmultiprovider "sigs.k8s.io/multicluster-runtime/providers/multi"
+
+	mcapiexportprovider "github.com/kcp-dev/multicluster-provider/apiexport"
+	mcclient "github.com/kcp-dev/multicluster-provider/client"
 
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 )
+
+// apiExportProviderRetryPeriod is how often the operator retries reaching the
+// APIExportEndpointSlice on startup.
+const apiExportProviderRetryPeriod = 15 * time.Second
 
 var operatorCmd = &cobra.Command{
 	Use:   "operator",
@@ -48,20 +58,22 @@ var operatorCmd = &cobra.Command{
 func RunController(_ *cobra.Command, _ []string) { // coverage-ignore
 	ctrl.SetLogger(log.ComponentLogger("controller-runtime").Logr())
 
+	if err := operatorCfg.Validate(); err != nil {
+		log.Fatal().Err(err).Msg("invalid configuration")
+	}
+
 	log.Info().Msg("Starting provider-operator")
 	defer log.Info().Msg("Shutting down provider-operator")
 
 	ctx, _, shutdown := pmcontext.StartContext(log, operatorCfg, defaultCfg.ShutdownTimeout)
 	defer shutdown()
 
-	disableHTTP2 := func(c *tls.Config) {
-		log.Info().Msg("disabling http/2")
-		c.NextProtos = []string{"http/1.1"}
-	}
-
 	var tlsOpts []func(*tls.Config)
 	if !defaultCfg.EnableHTTP2 {
-		tlsOpts = append(tlsOpts, disableHTTP2)
+		tlsOpts = append(tlsOpts, func(c *tls.Config) {
+			log.Info().Msg("disabling http/2")
+			c.NextProtos = []string{"http/1.1"}
+		})
 	}
 
 	if defaultCfg.Tracing.Enabled {
@@ -76,22 +88,59 @@ func RunController(_ *cobra.Command, _ []string) { // coverage-ignore
 		}()
 	}
 
-	restCfg := ctrl.GetConfigOrDie()
-	restCfg.Wrap(func(rt http.RoundTripper) http.RoundTripper {
+	// The operator works on kcp only. Its kubeconfig points at the workspace of the
+	// providers APIExportEndpointSlice.
+	kcpCfg, err := clientcmd.BuildConfigFromFlags("", operatorCfg.KCP.Kubeconfig)
+	if err != nil {
+		log.Fatal().Err(err).Str("path", operatorCfg.KCP.Kubeconfig).Msg("failed to load kcp kubeconfig")
+	}
+	kcpCfg.Wrap(func(rt http.RoundTripper) http.RoundTripper {
 		return otelhttp.NewTransport(rt)
 	})
 
-	// NOTE: We are using MC multi provider. When adding new controllers, remember to
-	// set your WithEngageWithLocalCluster and/or WithEngageWithProviderClusters ForOption
-	// in For() [mcbuilder.TypedBuilder] appropriately, so that your reconciler receives
-	// only events for the cluster(s) it is supposed to.
-	mgr, err := mcmanager.New(restCfg, mcmultiprovider.New(mcmultiprovider.Options{}), mcmanager.Options{
+	// The provider workspaces are not bound to the APIExport, so the reconcilers reach
+	// them by path from the kcp base URL instead of through the manager.
+	kcpRootCfg, err := kcpconfig.Root(kcpCfg)
+	if err != nil {
+		log.Fatal().Err(err).Msg("failed to derive the kcp base config")
+	}
+
+	// One HTTP client shared by the clients of all workspaces.
+	kcpHTTPClient, err := rest.HTTPClientFor(kcpRootCfg)
+	if err != nil {
+		log.Fatal().Err(err).Msg("failed to create kcp HTTP client")
+	}
+	kcpAdminClient, err := mcclient.New(kcpRootCfg, ctrlruntimeclient.Options{Scheme: scheme, HTTPClient: kcpHTTPClient})
+	if err != nil {
+		log.Fatal().Err(err).Msg("failed to create kcp client")
+	}
+
+	// Leases live on the cluster the operator runs in, not in kcp.
+	var leaderElectionCfg *rest.Config
+	if defaultCfg.LeaderElectionEnabled {
+		if leaderElectionCfg, err = ctrl.GetConfig(); err != nil {
+			log.Fatal().Err(err).Msg("failed to load the config for leader election")
+		}
+	}
+
+	sliceName := operatorCfg.Providers.APIExportEndpointSliceName
+	var apiExportProvider *mcapiexportprovider.Provider
+	err = wait.PollUntilContextCancel(ctx, apiExportProviderRetryPeriod, true, func(context.Context) (bool, error) {
+		var err error
+		apiExportProvider, err = mcapiexportprovider.New(rest.CopyConfig(kcpCfg), sliceName, mcapiexportprovider.Options{
+			Scheme: scheme,
+		})
+		if err != nil {
+			log.Error().Err(err).Str("endpointslice", sliceName).Msg("failed to create apiexport provider, retrying")
+		}
+		return err == nil, nil
+	})
+	if err != nil {
+		log.Fatal().Err(err).Msg("failed to create apiexport provider")
+	}
+
+	mgr, err := mcmanager.New(kcpCfg, apiExportProvider, mcmanager.Options{
 		Scheme: scheme,
-		Client: ctrlruntimeclient.Options{
-			Cache: &ctrlruntimeclient.CacheOptions{
-				DisableFor: []ctrlruntimeclient.Object{&corev1.Secret{}},
-			},
-		},
 		Metrics: metricsserver.Options{
 			BindAddress:   defaultCfg.Metrics.BindAddress,
 			SecureServing: defaultCfg.Metrics.Secure,
@@ -102,20 +151,24 @@ func RunController(_ *cobra.Command, _ []string) { // coverage-ignore
 		LeaderElection:                defaultCfg.LeaderElectionEnabled,
 		LeaderElectionID:              "provider-operator.platform-mesh.io",
 		LeaderElectionReleaseOnCancel: true,
+		LeaderElectionConfig:          leaderElectionCfg,
 	})
 	if err != nil {
 		log.Fatal().Err(err).Msg("unable to create manager")
 	}
 
-	managedProvidersReconciler, err := providers.NewManagedProviderReconciler(mgr, &operatorCfg, defaultCfg)
+	providerController, err := provider.NewController(mgr, kcpAdminClient, provider.Options{
+		FrontProxyURL:           operatorCfg.Providers.KubeconfigServerURL,
+		TokenExpiration:         operatorCfg.Providers.KubeconfigTokenExpiration,
+		MaxConcurrentReconciles: defaultCfg.MaxConcurrentReconciles,
+		DebugLabelValue:         defaultCfg.DebugLabelValue,
+	})
 	if err != nil {
-		log.Fatal().Err(err).Msg("unable to create ManagedProvider reconciler")
+		log.Fatal().Err(err).Msg("unable to create Provider controller")
 	}
-	if err := managedProvidersReconciler.SetupWithManager(mgr, defaultCfg); err != nil {
-		log.Fatal().Err(err).Str("controller", "ManagedProvider").Msg("unable to create controller")
+	if err := providerController.SetupWithManager(mgr); err != nil {
+		log.Fatal().Err(err).Str("controller", provider.ControllerName).Msg("unable to set up controller")
 	}
-
-	// +kubebuilder:scaffold:builder
 
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
 		log.Fatal().Err(err).Msg("unable to set up health check")
@@ -125,7 +178,7 @@ func RunController(_ *cobra.Command, _ []string) { // coverage-ignore
 	}
 
 	log.Info().Msg("starting manager")
-	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {
+	if err := mgr.Start(ctx); err != nil {
 		log.Fatal().Err(err).Msg("problem running manager")
 	}
 }

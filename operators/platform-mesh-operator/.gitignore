@@ -5,6 +5,3 @@
 **/__debug_bin*
 gha-logs.txt
 *.kubeconfig
-
-config/crd/apigen/crds/
-config/crd/apigen/out/

@@ -64,7 +64,8 @@ func BuildVirtualWorkspace(
 	clusterResolver := proxy.NewClusterResolver(kcpClusterClient)
 
 	return virtualrootapiserver.NamedVirtualWorkspace{
-		Name: Name,
+		Name:     Name,
+		Patterns: []string{vwspath.Pattern(virtualWorkspaceBaseURL)},
 		VirtualWorkspace: &virtualworkspacesdynamic.DynamicVirtualWorkspace{
 			RootPathResolver: vwspath.NewPathResolver(clusterResolver, virtualWorkspaceBaseURL),
 			Authorizer: authorization.NewAttributesKeeper(

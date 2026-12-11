@@ -128,14 +128,14 @@ func TestOperatorConfigAddFlagsProviders(t *testing.T) {
 	assert.Equal(t, "root:custom-ws", cfg.Providers.ProvidersAPIExportEndpointSliceWorkspace)
 }
 
-func TestOperatorConfigManagedProviderController(t *testing.T) {
+func TestOperatorConfigProviderController(t *testing.T) {
 	tests := []struct {
 		name   string
 		args   []string
 		expect bool
 	}{
-		{name: "enabled by default when no flag is passed", args: nil, expect: true},
-		{name: "is switched off via the flag", args: []string{"--controllers-managed-provider-enabled=false"}, expect: false},
+		{name: "disabled by default when no flag is passed", args: nil, expect: false},
+		{name: "is switched on via the flag", args: []string{"--controllers-provider-enabled=true"}, expect: true},
 	}
 
 	for _, tc := range tests {
@@ -147,7 +147,7 @@ func TestOperatorConfigManagedProviderController(t *testing.T) {
 			err := fs.Parse(tc.args)
 
 			assert.NoError(t, err)
-			assert.Equal(t, tc.expect, cfg.Controllers.ManagedProvider.Enabled, "ManagedProvider controller enabled")
+			assert.Equal(t, tc.expect, cfg.Controllers.Provider.Enabled, "Provider controller enabled")
 		})
 	}
 }

@@ -22,8 +22,8 @@ components:
         type: OCIImage/v1
         relation: local
         # renovate: datasource=docker depName=ghcr.io/kcp-dev/kcp
-        version: v0.33.6
+        version: v0.34.1
         access:
           type: OCIImage/v1
           # renovate: datasource=docker depName=ghcr.io/kcp-dev/kcp
-          imageReference: "ghcr.io/kcp-dev/kcp:v0.33.6"
+          imageReference: "ghcr.io/kcp-dev/kcp:v0.34.1"
