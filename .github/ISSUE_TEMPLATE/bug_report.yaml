@@ -39,12 +39,11 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: Include the relevant Platform Mesh version, operating system, browser, and device details.
+      description: Include the Platform Mesh version, deployment environment, and browser version (for UI bugs only).
       placeholder: |
         - Platform Mesh version:
-        - OS and version:
-        - Browser and version (if applicable):
-        - Device (if applicable):
+        - Environment (e.g. Kind/Gardener/EKS/AKS):
+        - Browser and version (for UI bug only):
 
   - type: textarea
     id: additional-context
