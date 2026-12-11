@@ -248,8 +248,8 @@ github.com/kcp-dev/apimachinery/v2 v2.34.1 h1:INGDuUkhQu2Nkv1aLCddRx+/gAWTgt5bRQ
 github.com/kcp-dev/apimachinery/v2 v2.34.1/go.mod h1:Ofl5G63tVCGIjnjOjKo3mvveWJpstPrgWdXxmFTEzpE=
 github.com/kcp-dev/kcp-operator/sdk v0.11.1 h1:wX99G00wsztHfpzPts7uqF2HFTpTZHF8S+ntrdjfm2o=
 github.com/kcp-dev/kcp-operator/sdk v0.11.1/go.mod h1:OIQxxvUz19yZBhSPPHpgc4k5VRP33Re0KMDOPy+TEgc=
-github.com/kcp-dev/kcp-testcontainers v0.0.3 h1:yTY0X5zfVm2UBUpsKj0eXvEGRPkcv+Q/2sudyZAX9c8=
-github.com/kcp-dev/kcp-testcontainers v0.0.3/go.mod h1:uy9W7QLTR29Mi2PBD2bOZzTDRevdr3jgA2W/GsFY4aY=
+github.com/kcp-dev/kcp-testcontainers v0.0.4 h1:UkFWpRrdRkoaOo5RIMbbCKQ7HFDNlvjLcXKSFVFUzJA=
+github.com/kcp-dev/kcp-testcontainers v0.0.4/go.mod h1:Plwe4A0tmoqE/64n/3XbSkdeGFcFNcHwx0Efpi6Lg8Y=
 github.com/kcp-dev/logicalcluster/v3 v3.0.5 h1:JbYakokb+5Uinz09oTXomSUJVQsqfxEvU4RyHUYxHOU=
 github.com/kcp-dev/logicalcluster/v3 v3.0.5/go.mod h1:EWBUBxdr49fUB1cLMO4nOdBWmYifLbP1LfoL20KkXYY=
 github.com/kcp-dev/multicluster-provider v0.9.0 h1:LpjZaQH7c2HrVADtm1OtuptHj8hZAGsor8T5VC/lvTM=
