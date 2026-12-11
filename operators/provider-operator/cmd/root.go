@@ -19,22 +19,12 @@ package cmd
 import (
 	"github.com/spf13/cobra"
 
-	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
 	pmconfig "go.platform-mesh.io/golang-commons/config"
 	"go.platform-mesh.io/golang-commons/logger"
-	"go.platform-mesh.io/provider-operator/internal/config"
-
-	"k8s.io/apimachinery/pkg/runtime"
-	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
-	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
-
-	kcpapisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
-	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
-	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
+	"go.platform-mesh.io/provider-operator/pkg/config"
 )
 
 var (
-	scheme      = runtime.NewScheme()
 	defaultCfg  *pmconfig.CommonServiceConfig
 	operatorCfg config.OperatorConfig
 	log         *logger.Logger
@@ -46,13 +36,6 @@ var rootCmd = &cobra.Command{
 }
 
 func init() {
-	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
-	utilruntime.Must(pmprovidersv1alpha1.AddToScheme(scheme))
-	utilruntime.Must(kcpapisv1alpha1.AddToScheme(scheme))
-	utilruntime.Must(kcpcorev1alpha1.AddToScheme(scheme))
-	utilruntime.Must(kcptenancyv1alpha1.AddToScheme(scheme))
-	// +kubebuilder:scaffold:scheme
-
 	rootCmd.AddCommand(operatorCmd)
 
 	defaultCfg = pmconfig.NewDefaultConfig()

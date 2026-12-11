@@ -16,8 +16,9 @@
 
 ## Project Structure
 - `main.go`: entry point, calls `cmd.Execute()`.
-- `cmd`: cobra root command, scheme, and the `operator` subcommand that builds the manager and registers the controller.
-- `internal/config`: operator flags (`--kcp-kubeconfig`, `--providers-*`, `--provider-kubeconfig-*`).
+- `cmd`: cobra root command and the `operator` subcommand: flags, logging, signals, tracing, loading `--kcp-kubeconfig`; then it calls `pkg/app.Run`.
+- `pkg/app`: the wiring (scheme, manager, controller) behind a `Run(ctx, kcpCfg, cfg, Deps)` that takes a rest config. `cmd` and `pm start` (`cmd/pm` at the repository root, which runs the operator in its own process) both go through it; keep process-wide state (signal handlers, logger setup, exits) out of it.
+- `pkg/config`: operator flags (`--kcp-kubeconfig`, `--providers-*`, `--provider-kubeconfig-*`). `ProvidersConfig.Validate` checks what `app.Run` needs, without the kubeconfig path.
 - `internal/controller/provider`: the Provider controller, laid out like kcp's controllers:
   - `provider_controller.go`: options, `SetupWithManager`, `Reconcile` (read, run the reconcilers on a copy, patch finalizers and status);
   - `provider_reconcile.go`: the ordered list of reconcilers and the loop that runs them;
@@ -28,8 +29,8 @@
 
 ### Runtime model
 - The operator talks to kcp only, through `--kcp-kubeconfig` (an admin kubeconfig for `root:platform-mesh-system`, created by platform-mesh-operator as `provider-operator-kubeconfig`). The cluster it runs in holds only the leader-election lease.
-- `cmd/operator.go` creates an `mcmanager.Manager` with the `apiexport` provider pointed at the `providers.platform-mesh.io` APIExportEndpointSlice. Controllers set `WithEngageWithLocalCluster(false)` and `WithEngageWithProviderClusters(true)`.
-- Workspaces outside the APIExport (`root:providers` and the provider workspaces) are reached by path through a `github.com/kcp-dev/multicluster-provider/client` `ClusterClient`, built in `cmd/operator.go` from the kcp base URL (`golang-commons/kcpconfig.Root`).
+- `pkg/app` creates an `mcmanager.Manager` with the `apiexport` provider pointed at the `providers.platform-mesh.io` APIExportEndpointSlice. Controllers set `WithEngageWithLocalCluster(false)` and `WithEngageWithProviderClusters(true)`.
+- Workspaces outside the APIExport (`root:providers` and the provider workspaces) are reached by path through a `github.com/kcp-dev/multicluster-provider/client` `ClusterClient`, built in `pkg/app` from the kcp base URL (`golang-commons/kcpconfig.Root`).
 
 ### Reconciliation model
 - `Reconcile` hands the reconcilers the cluster's cached client, which reaches the user's workspace through the APIExport virtual workspace. The operator's view of the user's Secrets is limited by the permission claims, not by avoiding the cache; reads of Secrets cache whatever the `secrets` claim exposes.
