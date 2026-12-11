@@ -27,6 +27,7 @@ import (
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	kcpmanifests "go.platform-mesh.io/apis/static-assets/kcp"
+	"go.platform-mesh.io/platform-mesh/tests/framework/e2e"
 	"go.platform-mesh.io/platform-mesh/tests/framework/fixtures"
 	"go.platform-mesh.io/platform-mesh/tests/framework/wait"
 
@@ -63,6 +64,7 @@ const (
 // AdminAuth connection (provider3) points at the front-proxy. A readOnly
 // connection (provider2) only reads, and readOnly with adminAuth is rejected.
 func TestScopedKubeconfig(t *testing.T) {
+	e2e.Suite(t, e2e.Parallel)
 	cl := kubeClient(t)
 	waitPlatformMeshReady(t, cl)
 

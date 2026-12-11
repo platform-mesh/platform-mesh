@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+	"go.platform-mesh.io/platform-mesh/tests/framework/e2e"
 	"go.platform-mesh.io/platform-mesh/tests/framework/keycloak"
 	"go.platform-mesh.io/platform-mesh/tests/framework/pm"
 	"go.platform-mesh.io/platform-mesh/tests/framework/tenant"
@@ -46,6 +47,8 @@ import (
 // workspace; an invite puts a second user into the realm; and the users can
 // be given a password. Account and organization can be deleted again.
 func TestOrganizationAccountAndUsers(t *testing.T) {
+	e2e.Suite(t, e2e.Parallel)
+	e2e.RequireKeycloak(t)
 	const (
 		account  = "team-a"
 		password = "MyPass1234"

@@ -1,6 +1,6 @@
 # backup-operator e2e tests
 
-The tests run against a Platform Mesh in kind with a root shard and a `triton` shard, etcd-druid with an S3 store (LocalStack or MinIO), and the backup-operator. They stop kcp and restore etcd, so they do not run next to the other suites: `go test ./e2e/...` skips them, they only run with `task tests:e2e:backup`.
+The tests run against a Platform Mesh in kind with a root shard and a `triton` shard, etcd-druid with an S3 store (LocalStack or MinIO), and the backup-operator. They stop kcp and restore etcd, so they are in the serial suite and do not run next to the other suites: `go test ./e2e/...` skips them, they only run with `task tests:e2e:backup` (which sets `E2E_SUITES=serial`).
 
 ## Setup
 

@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
+	"go.platform-mesh.io/platform-mesh/tests/framework/e2e"
 	"go.platform-mesh.io/platform-mesh/tests/framework/wait"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -56,6 +57,7 @@ const (
 // prereq.Tiltfile sets flux2.enabled=false), so the test is disabled until
 // the e2e environment ships Flux.
 func TestManagedProviderLifecycle(t *testing.T) {
+	e2e.Suite(t, e2e.Parallel)
 	t.Skip("disabled: ManagedProvider runtimeDeployments need Flux and the Tilt cluster has none (flux2.enabled=false in contrib/tilt/tiltfiles/prereq.Tiltfile)")
 
 	cl := kubeClient(t)
