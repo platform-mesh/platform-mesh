@@ -339,7 +339,7 @@ func TestApply(t *testing.T) {
 		require.Equal(t, before.ClusterRoles, after.ClusterRoles, "a ClusterRole the marketplace did not write must not be overwritten")
 	})
 
-	t.Run("ProviderCannotBeReached_ReportedAndTheOtherProviderStillWritten", func(t *testing.T) {
+	t.Run("one of two providers does not take part", func(t *testing.T) {
 		policies := makePolicy(
 			pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"},
 			pmmarketplacev1alpha1.ExportReference{Cluster: "provider2", Name: "catalog"},
@@ -350,9 +350,26 @@ func TestApply(t *testing.T) {
 
 		err := policy.Apply(t.Context(), clients, clients.client, rbac)
 
-		require.ErrorContains(t, err, "provider1", "the provider workspace that does not bind the provider export must be reported")
+		require.EqualError(t, err,
+			"getting a client for provider workspace provider1 to write ClusterRole marketplace:org1:engineering:offer: provider workspace provider1 does not bind the provider export",
+			"the provider workspace that does not bind the provider export must be reported once, with the ClusterRole that could not be written")
 		found := objectsIn(t, provider2)
-		require.Equal(t, rbac["provider2"], found, "provider2 must hold its objects although provider1 could not be reached")
+		require.Equal(t, rbac["provider2"], found,
+			"the other provider must still be written: provider2 must hold its objects although provider1 could not be reached")
+	})
+
+	t.Run("provider that holds only leftover objects does not take part", func(t *testing.T) {
+		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
+		listed := providers{"provider1": fake.NewClientBuilder().Build()}
+		require.NoError(t, policy.Apply(t.Context(), listed, listed.client, policy.RBAC(policies, workspaces)),
+			"what the list shows: the objects of a policy in provider1")
+		clients := providers{}
+		rbac := policy.RBAC(nil, workspaces)
+
+		err := policy.Apply(t.Context(), listed, clients.client, rbac)
+
+		require.ErrorContains(t, err, "provider1",
+			"the provider workspace must be reported although no policy asks for anything there: its leftover objects could not be deleted")
 	})
 
 	t.Run("ClusterRoleCannotBeWritten_SkipsItsClusterRoleBindingAndWritesTheOthers", func(t *testing.T) {

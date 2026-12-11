@@ -18,10 +18,14 @@ package policy
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 
 	pmmarketplacev1alpha1 "go.platform-mesh.io/apis/marketplace/v1alpha1"
 
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	mcreconcile "sigs.k8s.io/multicluster-runtime/pkg/reconcile"
@@ -38,20 +42,23 @@ type Reconciler struct {
 	workspaces     mcpcache.Lister
 	providers      mcpcache.Lister
 	providerClient func(context.Context, string) (ctrlruntimeclient.Client, error)
+	policyClient   func(context.Context, string) (ctrlruntimeclient.Client, error)
 }
 
 // NewReconciler takes one lister per APIExport of the marketplace: policies lists the
 // Policies, workspaces the LogicalClusters, providers the RBAC in the provider workspaces.
-// providerClient gives the client of one provider workspace.
+// providerClient gives the client of one provider workspace, policyClient the client of one
+// workspace that holds Policies.
 func NewReconciler(
 	policies, workspaces, providers mcpcache.Lister,
-	providerClient func(context.Context, string) (ctrlruntimeclient.Client, error),
+	providerClient, policyClient func(context.Context, string) (ctrlruntimeclient.Client, error),
 ) *Reconciler {
 	return &Reconciler{
 		policies:       policies,
 		workspaces:     workspaces,
 		providers:      providers,
 		providerClient: providerClient,
+		policyClient:   policyClient,
 	}
 }
 
@@ -78,8 +85,53 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ mcreconcile.Request) (reco
 			Path:    cluster.Annotations[kcpcore.LogicalClusterPathAnnotationKey],
 		})
 	}
-	if err := Apply(ctx, r.providers, r.providerClient, RBAC(policies.Items, workspaces)); err != nil {
+	err := Apply(ctx, r.providers, r.providerClient, RBAC(policies.Items, workspaces))
+	// Apply joins what it could not write. Any other error is a list that failed before
+	// anything was written, and then nothing is known about any Policy.
+	joined, ok := err.(interface{ Unwrap() []error })
+	if err != nil && !ok {
 		return reconcile.Result{}, err
 	}
-	return reconcile.Result{}, nil
+	errs := []error{err}
+	for _, policy := range policies.Items {
+		cluster := logicalcluster.From(&policy).String()
+		condition := metav1.Condition{
+			Type:               readyCondition,
+			Status:             metav1.ConditionTrue,
+			Reason:             appliedReason,
+			Message:            "The ClusterRoles and ClusterRoleBindings for the exports are in the provider workspaces.",
+			ObservedGeneration: policy.Generation,
+		}
+		if len(groups(policy, workspaces)) == 0 {
+			condition.Status = metav1.ConditionFalse
+			condition.Reason = noWorkspacesReason
+			condition.Message = "No subject names a workspace that the marketplace knows inside the workspace of the Policy."
+		}
+		var failed []string
+		if ok {
+			for _, each := range joined.Unwrap() {
+				var f *failure
+				if errors.As(each, &f) && f.cluster == cluster && f.name == policy.Name {
+					failed = append(failed, f.Error())
+				}
+			}
+		}
+		if len(failed) > 0 {
+			condition.Status = metav1.ConditionFalse
+			condition.Reason = applyFailedReason
+			condition.Message = strings.Join(failed, "\n")
+		}
+		if !meta.SetStatusCondition(&policy.Status.Conditions, condition) {
+			continue
+		}
+		cl, err := r.policyClient(ctx, cluster)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("getting a client for workspace %s to write the status of Policy %s: %w", cluster, policy.Name, err))
+			continue
+		}
+		if err := cl.Status().Update(ctx, &policy); err != nil {
+			errs = append(errs, fmt.Errorf("writing the status of Policy %s in workspace %s: %w", policy.Name, cluster, err))
+		}
+	}
+	return reconcile.Result{}, errors.Join(errs...)
 }

@@ -39,10 +39,19 @@ const (
 	policyAnnotation        = "marketplace.platform-mesh.io/policy"
 	exportAnnotation        = "marketplace.platform-mesh.io/export"
 
+	readyCondition = "Ready"
+)
+
+// Policy reasons.
+const (
+	appliedReason      = "Applied"
+	noWorkspacesReason = "NoWorkspaces"
+	applyFailedReason  = "ApplyFailed"
+)
+
+const (
 	// clusterGroupPrefix is the group prefix kcp puts on a requester with scoped identity.
 	clusterGroupPrefix = "system:cluster:"
-
-	wildcard = ":*"
 
 	apisGroup          = "apis.kcp.io"
 	apiExportsResource = "apiexports"
@@ -110,7 +119,7 @@ func groups(policy pmmarketplacev1alpha1.Policy, workspaces []Workspace) []rbacv
 	}
 	clusters := sets.New[string]()
 	for _, subject := range policy.Spec.Subjects {
-		path, descendants := strings.CutSuffix(subject.Path, wildcard)
+		path, descendants := strings.CutSuffix(subject.Path, ":*")
 		top := logicalcluster.NewPath(path)
 		if !top.HasPrefix(own) {
 			continue
