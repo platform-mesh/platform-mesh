@@ -38,6 +38,7 @@ import (
 	"go.platform-mesh.io/platform-mesh-operator/internal/config"
 	"go.platform-mesh.io/platform-mesh-operator/internal/metrics"
 	"go.platform-mesh.io/platform-mesh-operator/pkg/merge"
+	"go.platform-mesh.io/platform-mesh-operator/pkg/ownership"
 	"go.platform-mesh.io/subroutines"
 
 	corev1 "k8s.io/api/core/v1"
@@ -87,8 +88,8 @@ const (
 func NewDeploymentSubroutine(clientRuntime ctrlruntimeclient.Client, clientInfra ctrlruntimeclient.Client, cfg *pmconfig.CommonServiceConfig, operatorCfg *config.OperatorConfig) *DeploymentSubroutine {
 	sub := &DeploymentSubroutine{
 		cfg:           cfg,
-		clientInfra:   clientInfra,
-		clientRuntime: clientRuntime,
+		clientInfra:   ownership.WrapClient(clientInfra, "infra", ""),
+		clientRuntime: ownership.WrapClient(clientRuntime, "runtime", ""),
 		k8sManifests:  k8smanifests.Resources,
 		gotemplates:   gotemplates.Resources,
 		cfgOperator:   operatorCfg,
@@ -202,6 +203,7 @@ func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlrunti
 		metrics.SubroutineDuration.WithLabelValues(r.GetName()).Observe(time.Since(start).Seconds())
 	}()
 	inst := runtimeObj.(*pmcorev1alpha1.PlatformMesh)
+	ctx = ownership.WithOwner(ctx, inst, r.clientRuntime)
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
 
@@ -1153,12 +1155,17 @@ func (r *DeploymentSubroutine) createKCPWebhookSecret(ctx context.Context, inst 
 	log := logger.LoadLoggerFromContext(ctx)
 	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
 	webhookSecret := operatorCfg.Subroutines.Deployment.AuthorizationWebhookSecretName
-	_, err := GetSecret(r.clientRuntime, webhookSecret, inst.Namespace)
+	existing, err := GetSecret(r.clientRuntime, webhookSecret, inst.Namespace)
 	if err != nil && !apierrors.IsNotFound(err) {
 		log.Error().Err(err).Str("secret", webhookSecret).Str("namespace", inst.Namespace).Msg("Failed to get kcp webhook secret")
 		return err
 	}
 	if err == nil {
+		if ownership.OwnerFromContext(ctx) != nil {
+			before := existing.DeepCopy()
+			ownership.MarkOutput(ctx, existing)
+			return r.clientRuntime.Patch(ownership.OutputContext(ctx), existing, ctrlruntimeclient.MergeFrom(before))
+		}
 		return nil
 	}
 
@@ -1300,7 +1307,8 @@ func (r *DeploymentSubroutine) updateKcpWebhookSecret(ctx context.Context, inst 
 	kcpWebhookSecret.SetManagedFields(nil)
 
 	// Apply the updated secret using SSA
-	err = r.clientRuntime.Patch(ctx, kcpWebhookSecret, ctrlruntimeclient.Apply, ctrlruntimeclient.FieldOwner(fieldManagerDeployment), ctrlruntimeclient.ForceOwnership) //nolint:staticcheck // Apply via Patch is required for unstructured objects
+	ownership.MarkOutput(ctx, kcpWebhookSecret)
+	err = r.clientRuntime.Patch(ownership.OutputContext(ctx), kcpWebhookSecret, ctrlruntimeclient.Apply, ctrlruntimeclient.FieldOwner(fieldManagerDeployment), ctrlruntimeclient.ForceOwnership) //nolint:staticcheck // Apply via Patch is required for unstructured objects
 	if err != nil {
 		log.Error().Err(err).Str("secret", webhookSecret).Str("namespace", operatorCfg.KCP.Namespace).Msg("Failed to update kcp webhook secret")
 		return subroutines.OK(), err

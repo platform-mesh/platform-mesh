@@ -27,6 +27,7 @@ import (
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/platform-mesh-operator/internal/config"
 	"go.platform-mesh.io/platform-mesh-operator/internal/metrics"
+	"go.platform-mesh.io/platform-mesh-operator/pkg/ownership"
 	"go.platform-mesh.io/subroutines"
 
 	"k8s.io/client-go/rest"
@@ -57,7 +58,7 @@ type FeatureToggleSubroutine struct {
 
 func NewFeatureToggleSubroutine(client ctrlruntimeclient.Client, helper KcpHelper, manifests fs.FS, kcpUrl string) *FeatureToggleSubroutine {
 	return &FeatureToggleSubroutine{
-		client:            client,
+		client:            ownership.WrapClient(client, "runtime", ""),
 		manifests:         manifests,
 		kcpUrl:            kcpUrl,
 		kubeconfigBuilder: defaultKubeconfigBuilder{},
@@ -91,6 +92,7 @@ func (r *FeatureToggleSubroutine) Process(ctx context.Context, runtimeObj ctrlru
 	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
 
 	inst := runtimeObj.(*pmcorev1alpha1.PlatformMesh)
+	ctx = ownership.WithOwner(ctx, inst, r.client)
 	for _, ft := range inst.Spec.FeatureToggles {
 		switch ft.Name {
 		case "feature-enable-getting-started":
@@ -175,6 +177,7 @@ func (r *FeatureToggleSubroutine) applyKcpManifests(
 	operatorCfg config.OperatorConfig,
 	kcpDir string,
 ) (subroutines.Result, error) {
+	ctx = ownership.WithOwner(ctx, inst, r.client)
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 
 	// Implement the logic to enable the getting started feature

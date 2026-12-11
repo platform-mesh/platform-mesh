@@ -30,6 +30,7 @@ import (
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/platform-mesh-operator/internal/config"
 	"go.platform-mesh.io/platform-mesh-operator/internal/metrics"
+	"go.platform-mesh.io/platform-mesh-operator/pkg/ownership"
 	"go.platform-mesh.io/subroutines"
 
 	corev1 "k8s.io/api/core/v1"
@@ -69,7 +70,7 @@ func NewProviderSecretSubroutine(
 	kcpUrl string,
 ) *ProvidersecretSubroutine {
 	sub := &ProvidersecretSubroutine{
-		client:    client,
+		client:    ownership.WrapClient(client, "runtime", ""),
 		kcpUrl:    kcpUrl,
 		kcpHelper: helper,
 		helm:      helm,
@@ -93,7 +94,7 @@ const (
 func (r *ProvidersecretSubroutine) Finalize(
 	ctx context.Context, runtimeObj ctrlruntimeclient.Object,
 ) (subroutines.Result, error) {
-	return subroutines.OK(), nil // TODO: Implement
+	return subroutines.OK(), nil
 }
 
 func (r *ProvidersecretSubroutine) Process(
@@ -116,6 +117,7 @@ func (r *ProvidersecretSubroutine) Process(
 	}
 
 	instance := runtimeObj.(*pmcorev1alpha1.PlatformMesh)
+	ctx = ownership.WithOwner(ctx, instance, r.client)
 	log := logger.LoadLoggerFromContext(ctx)
 
 	// Wait for kcp release to be ready before continuing
@@ -200,7 +202,7 @@ func (r *ProvidersecretSubroutine) Process(
 }
 
 func (r *ProvidersecretSubroutine) Finalizers(instance ctrlruntimeclient.Object) []string { // coverage-ignore
-	return []string{ProvidersecretSubroutineFinalizer}
+	return []string{}
 }
 
 func (r *ProvidersecretSubroutine) GetName() string {
@@ -210,6 +212,7 @@ func (r *ProvidersecretSubroutine) GetName() string {
 func (r *ProvidersecretSubroutine) HandleProviderConnection(
 	ctx context.Context, instance *pmcorev1alpha1.PlatformMesh, pc pmcorev1alpha1.ProviderConnection, cfg *rest.Config,
 ) (subroutines.Result, error) {
+	ctx = ownership.WithOwner(ctx, instance, r.client)
 	log := logger.LoadLoggerFromContext(ctx)
 	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
 
@@ -224,7 +227,7 @@ func (r *ProvidersecretSubroutine) HandleProviderConnection(
 	var address *url.URL
 
 	if ptr.Deref(pc.EndpointSliceName, "") != "" {
-		kcpClient, err := r.kcpHelper.NewKcpClient(cfg, pc.Path)
+		kcpClient, err := newOwnedKcpClient(r.kcpHelper, cfg, pc.Path)
 		if err != nil {
 			log.Error().Err(err).Msg("Failed to create KCP client")
 			return subroutines.OK(), err
@@ -299,9 +302,10 @@ func (r *ProvidersecretSubroutine) HandleProviderConnection(
 func (r *ProvidersecretSubroutine) HandleInitializerConnection(
 	ctx context.Context, instance *pmcorev1alpha1.PlatformMesh, ic pmcorev1alpha1.InitializerConnection, restCfg *rest.Config,
 ) (subroutines.Result, error) {
+	ctx = ownership.WithOwner(ctx, instance, r.client)
 	log := logger.LoadLoggerFromContext(ctx)
 
-	kcpClient, err := r.kcpHelper.NewKcpClient(restCfg, ic.Path)
+	kcpClient, err := newOwnedKcpClient(r.kcpHelper, restCfg, ic.Path)
 	if err != nil {
 		log.Error().Err(err).Msg("creating kcp client for initializer")
 		return subroutines.OK(), err
@@ -351,7 +355,8 @@ func (r *ProvidersecretSubroutine) HandleInitializerConnection(
 			Namespace: namespace,
 		},
 	}
-	_, err = controllerutil.CreateOrUpdate(ctx, r.client, initializerSecret, func() error {
+	_, err = controllerutil.CreateOrUpdate(ownership.OutputContext(ctx), r.client, initializerSecret, func() error {
+		ownership.MarkOutput(ctx, initializerSecret)
 		initializerSecret.Data = map[string][]byte{"kubeconfig": data}
 		return err
 	})
@@ -426,6 +431,7 @@ func writeProviderSecretFromKcpOperatorAdminKubeconfig(
 	frontProxyCAData []byte,
 	providerSecretName, providerSecretNamespace string,
 ) error {
+	k8sClient = ownership.WrapClient(k8sClient, "runtime", "")
 	apiCfg, err := clientcmd.Load(adminKubeconfigData)
 	if err != nil {
 		return fmt.Errorf("load kcp-operator admin kubeconfig: %w", err)
@@ -451,7 +457,8 @@ func writeProviderSecretFromKcpOperatorAdminKubeconfig(
 			Namespace: providerSecretNamespace,
 		},
 	}
-	_, err = controllerutil.CreateOrUpdate(ctx, k8sClient, providerSecret, func() error {
+	_, err = controllerutil.CreateOrUpdate(ownership.OutputContext(ctx), k8sClient, providerSecret, func() error {
+		ownership.MarkOutput(ctx, providerSecret)
 		providerSecret.Data = map[string][]byte{
 			"kubeconfig": out,
 		}
