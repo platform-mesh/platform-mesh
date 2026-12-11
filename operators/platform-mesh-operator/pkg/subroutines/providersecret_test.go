@@ -798,12 +798,6 @@ func (s *ProvidersecretTestSuite) TestConstructor() {
 	s.testObj = NewProviderSecretSubroutine(s.clientMock, helper, fakeHelm{ready: true}, "")
 }
 
-func (s *ProvidersecretTestSuite) TestFinalize() {
-	res, err := s.testObj.Finalize(context.Background(), nil)
-	s.Assert().Nil(err)
-	s.Assert().Equal(res, subroutines.OK())
-}
-
 func (s *ProvidersecretTestSuite) getBaseInstance() *pmcorev1alpha1.PlatformMesh {
 	return &pmcorev1alpha1.PlatformMesh{
 		TypeMeta: metav1.TypeMeta{

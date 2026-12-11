@@ -109,6 +109,11 @@ func (r *DeploymentSubroutine) renderAndApplyTemplates(
 				}
 			}
 
+			if r.teardown != nil {
+				r.teardown(templateType, k8sClient, obj)
+				continue
+			}
+
 			// Apply the rendered manifest
 			if err := k8sClient.Patch(ctx, obj, ctrlruntimeclient.Apply, ctrlruntimeclient.FieldOwner(fieldManagerDeployment), ctrlruntimeclient.ForceOwnership); err != nil { //nolint:staticcheck // Apply via Patch is required for unstructured objects
 				return errors.Wrap(err, "Failed to apply rendered manifest from template: %s (%s/%s)", path, obj.GetKind(), obj.GetName())

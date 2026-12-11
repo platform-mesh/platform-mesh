@@ -73,6 +73,9 @@ type DeploymentSubroutine struct {
 	gotemplates       fs.FS
 	cfgOperator       *config.OperatorConfig
 	imageVersionStore *ImageVersionStore
+	// teardown, when set, receives every object the templates render instead of
+	// the cluster: deleting a PlatformMesh renders what installing it applies.
+	teardown func(stage string, client ctrlruntimeclient.Client, obj *unstructured.Unstructured)
 }
 
 const (
@@ -183,12 +186,8 @@ func (r *DeploymentSubroutine) GetName() string {
 	return DeploymentSubroutineName
 }
 
-func (r *DeploymentSubroutine) Finalize(_ context.Context, _ ctrlruntimeclient.Object) (subroutines.Result, error) {
-	return subroutines.OK(), nil
-}
-
 func (r *DeploymentSubroutine) Finalizers(instance ctrlruntimeclient.Object) []string { // coverage-ignore
-	return []string{}
+	return []string{DeploymentSubroutineFinalizer}
 }
 
 func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlruntimeclient.Object) (res subroutines.Result, err error) {
@@ -1100,6 +1099,10 @@ func (r *DeploymentSubroutine) renderAndApplyRuntimeTemplates(ctx context.Contex
 		if obj.GetAPIVersion() == "delivery.ocm.software/v1alpha1" && obj.GetKind() == "Resource" {
 			targetClient = r.clientRuntime
 		}
+		if r.teardown != nil {
+			r.teardown("runtime", targetClient, obj)
+			return nil
+		}
 		return targetClient.Patch(ctx, obj, ctrlruntimeclient.Apply, ctrlruntimeclient.FieldOwner(fieldManagerDeployment), ctrlruntimeclient.ForceOwnership) //nolint:staticcheck // Apply via Patch is required for unstructured objects
 	}
 
@@ -1119,8 +1122,10 @@ func (r *DeploymentSubroutine) renderAndApplyComponentsInfraTemplates(ctx contex
 		log.Error().Err(err).Msg("Failed to build components template data for infra")
 		return "", nil, err
 	}
-	if err := r.ensureInfraCredentials(ctx, inst, tmplVars); err != nil {
-		return "", nil, err
+	if r.teardown == nil {
+		if err := r.ensureInfraCredentials(ctx, inst, tmplVars); err != nil {
+			return "", nil, err
+		}
 	}
 
 	deploymentTech, _ := tmplVars["deploymentTechnology"].(string)
@@ -1453,7 +1458,7 @@ func (r *DeploymentSubroutine) hasIstioProxyInjected(ctx context.Context, labelS
 
 func (r *DeploymentSubroutine) manageAuthorizationWebhookSecrets(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh) (subroutines.Result, error) {
 	// The serving certificate is signed by a long-lived CA, so renewing it keeps the CA that kcp trusts.
-	for _, file := range []string{"selfsigned-issuer.yaml", "ca-cert.yaml", "ca-issuer.yaml", "webhook-cert.yaml"} {
+	for _, file := range authzWebhookManifests {
 		if err := applyManifestFromFileWithMergedValues(ctx, r.k8sManifests, "pm-openfga-authz-webhook/"+file, r.clientRuntime, map[string]any{}); err != nil {
 			return subroutines.OK(), err
 		}
