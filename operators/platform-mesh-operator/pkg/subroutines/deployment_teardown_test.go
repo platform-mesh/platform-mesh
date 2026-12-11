@@ -75,6 +75,17 @@ func (s *DeploymentProcessTestSuite) Test_Finalize_RemovesWhatProcessApplied() {
 	for _, key := range rendered {
 		s.Require().NoError(cl.Get(ctx, key, &corev1.ConfigMap{}), "Process applies %s", key.Name)
 	}
+
+	// Delete finds objects by rendering, not by remembering: it has to render exactly what Process applied.
+	templateVars, err := TemplateVars(ctx, inst, cl)
+	s.Require().NoError(err)
+	desired, _, err := sub.desiredObjects(ctx, inst, templateVars)
+	s.Require().NoError(err)
+	got := make([]string, 0, len(desired))
+	for _, o := range desired {
+		got = append(got, o.obj.GetKind()+"/"+o.obj.GetNamespace()+"/"+o.obj.GetName())
+	}
+	s.ElementsMatch([]string{"ConfigMap/" + ns + "/cert-manager-rendered", "ConfigMap/" + ns + "/cert-manager-runtime-rendered"}, got)
 	// The fake API server records who applied an object, like a real one.
 	// An object of the same name that the operator did not apply must survive.
 	foreign := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "cert-manager-rendered", Namespace: "other"}}

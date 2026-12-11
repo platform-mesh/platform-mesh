@@ -67,20 +67,17 @@ func updateObjectMetadata(existing, desired *unstructured.Unstructured) {
 	}
 }
 
-// renderAndApplyTemplates renders and applies all YAML templates under dir of r.gotemplates.
+// walkTemplates renders the YAML templates under dir of r.gotemplates, in file order, and calls
+// visit with every object they produce.
 // skipFile, if non-nil, is called for each file; returning true skips that file.
-// postProcessObj, if non-nil, is called on each rendered object before applying.
-func (r *DeploymentSubroutine) renderAndApplyTemplates(
-	ctx context.Context,
+func (r *DeploymentSubroutine) walkTemplates(
 	dir string,
 	tmplVars map[string]any,
-	k8sClient ctrlruntimeclient.Client,
-	log *logger.Logger,
-	templateType string,
 	skipFile func(fileName string) bool,
-	postProcessObj func(ctx context.Context, obj *unstructured.Unstructured) error,
+	log *logger.Logger,
+	visit func(path string, obj *unstructured.Unstructured) error,
 ) error {
-	err := fs.WalkDir(r.gotemplates, dir, func(path string, d fs.DirEntry, err error) error {
+	return fs.WalkDir(r.gotemplates, dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -100,29 +97,43 @@ func (r *DeploymentSubroutine) renderAndApplyTemplates(
 		}
 
 		for _, obj := range objs {
-			if postProcessObj != nil {
-				if err := postProcessObj(ctx, obj); err != nil {
-					if stderrors.Is(err, errSkipObject) {
-						continue
-					}
-					return errors.Wrap(err, "Failed to post-process rendered object from template: %s (%s/%s)", path, obj.GetKind(), obj.GetName())
+			if err := visit(path, obj); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// renderAndApplyTemplates renders and applies all YAML templates under dir of r.gotemplates.
+// skipFile, if non-nil, is called for each file; returning true skips that file.
+// postProcessObj, if non-nil, is called on each rendered object before applying.
+func (r *DeploymentSubroutine) renderAndApplyTemplates(
+	ctx context.Context,
+	dir string,
+	tmplVars map[string]any,
+	k8sClient ctrlruntimeclient.Client,
+	log *logger.Logger,
+	templateType string,
+	skipFile func(fileName string) bool,
+	postProcessObj func(ctx context.Context, obj *unstructured.Unstructured) error,
+) error {
+	err := r.walkTemplates(dir, tmplVars, skipFile, log, func(path string, obj *unstructured.Unstructured) error {
+		if postProcessObj != nil {
+			if err := postProcessObj(ctx, obj); err != nil {
+				if stderrors.Is(err, errSkipObject) {
+					return nil
 				}
-			}
-
-			if r.teardown != nil {
-				r.teardown(templateType, k8sClient, obj)
-				continue
-			}
-
-			// Apply the rendered manifest
-			if err := k8sClient.Patch(ctx, obj, ctrlruntimeclient.Apply, ctrlruntimeclient.FieldOwner(fieldManagerDeployment), ctrlruntimeclient.ForceOwnership); err != nil { //nolint:staticcheck // Apply via Patch is required for unstructured objects
-				return errors.Wrap(err, "Failed to apply rendered manifest from template: %s (%s/%s)", path, obj.GetKind(), obj.GetName())
+				return errors.Wrap(err, "Failed to post-process rendered object from template: %s (%s/%s)", path, obj.GetKind(), obj.GetName())
 			}
 		}
 
+		// Apply the rendered manifest
+		if err := k8sClient.Patch(ctx, obj, ctrlruntimeclient.Apply, ctrlruntimeclient.FieldOwner(fieldManagerDeployment), ctrlruntimeclient.ForceOwnership); err != nil { //nolint:staticcheck // Apply via Patch is required for unstructured objects
+			return errors.Wrap(err, "Failed to apply rendered manifest from template: %s (%s/%s)", path, obj.GetKind(), obj.GetName())
+		}
 		return nil
 	})
-
 	if err != nil {
 		log.Error().Err(err).Str("type", templateType).Msg("Failed to render and apply templates")
 		return err
@@ -142,33 +153,12 @@ func (r *DeploymentSubroutine) renderAndApplyTemplatesWithRouter(
 	skipFile func(fileName string) bool,
 	applyFunc func(ctx context.Context, obj *unstructured.Unstructured) error,
 ) error {
-	err := fs.WalkDir(r.gotemplates, dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+	err := r.walkTemplates(dir, tmplVars, skipFile, log, func(path string, obj *unstructured.Unstructured) error {
+		if err := applyFunc(ctx, obj); err != nil {
+			return errors.Wrap(err, "Failed to apply rendered manifest from template: %s (%s/%s)", path, obj.GetKind(), obj.GetName())
 		}
-
-		if d.IsDir() || !strings.HasSuffix(d.Name(), ".yaml") {
-			return nil
-		}
-
-		if skipFile != nil && skipFile(d.Name()) {
-			return nil
-		}
-
-		objs, err := r.renderTemplateFile(path, tmplVars, log)
-		if err != nil {
-			return errors.Wrap(err, "Failed to render template: %s", path)
-		}
-
-		for _, obj := range objs {
-			if err := applyFunc(ctx, obj); err != nil {
-				return errors.Wrap(err, "Failed to apply rendered manifest from template: %s (%s/%s)", path, obj.GetKind(), obj.GetName())
-			}
-		}
-
 		return nil
 	})
-
 	if err != nil {
 		log.Error().Err(err).Str("type", templateType).Msg("Failed to render and apply templates")
 		return err

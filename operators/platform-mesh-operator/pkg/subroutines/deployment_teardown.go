@@ -27,6 +27,7 @@ import (
 	"go.platform-mesh.io/subroutines"
 
 	corev1 "k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -59,8 +60,8 @@ type teardownObject struct {
 
 // Finalize removes what Process applied. It renders the same templates, so the
 // profile and the PlatformMesh stay the single source of what exists, and deletes
-// the result in reverse install order: services (highest sync wave first), then
-// the controllers, the OCM Resources and the Flux sources. A step is only started
+// the result in reverse install order: services (dependents first), then the
+// controllers, the OCM Resources and the Flux sources. A step is only started
 // once the previous one is gone, so a controller never disappears before the
 // objects it finalizes. Volumes are never deleted.
 func (r *DeploymentSubroutine) Finalize(ctx context.Context, runtimeObj ctrlruntimeclient.Object) (subroutines.Result, error) {
@@ -71,29 +72,10 @@ func (r *DeploymentSubroutine) Finalize(ctx context.Context, runtimeObj ctrlrunt
 		return subroutines.OK(), err
 	}
 
-	var rendered []teardownObject
-	td := *r
-	td.teardown = func(stage string, c ctrlruntimeclient.Client, obj *unstructured.Unstructured) {
-		rendered = append(rendered, teardownObject{client: c, obj: obj, stage: stage})
-	}
-	if _, _, err = td.renderAndApplyInfraTemplates(ctx, inst, templateVars); err != nil {
-		return subroutines.OK(), err
-	}
-	if err = td.renderAndApplyRuntimeTemplates(ctx, inst, templateVars); err != nil {
-		return subroutines.OK(), err
-	}
-	if err = td.renderAndApplyComponentsRuntimeTemplates(ctx, inst, templateVars); err != nil {
-		return subroutines.OK(), err
-	}
-	if _, _, err = td.renderAndApplyComponentsInfraTemplates(ctx, inst, templateVars); err != nil {
-		return subroutines.OK(), err
-	}
-	componentVars, _, err := td.buildComponentsTemplateVars(ctx, inst, templateVars)
+	rendered, services, err := r.desiredObjects(ctx, inst, templateVars)
 	if err != nil {
 		return subroutines.OK(), err
 	}
-	values, _ := componentVars["values"].(map[string]any)
-	services, _ := values["services"].(map[string]any)
 
 	webhook, err := r.webhookObjects(ctx, inst)
 	if err != nil {
@@ -123,6 +105,63 @@ func (r *DeploymentSubroutine) Finalize(ctx context.Context, runtimeObj ctrlrunt
 	}
 	logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName()).Info().Msg("Deployed resources deleted")
 	return subroutines.OK(), nil
+}
+
+// desiredObjects renders what Process applies, from the same profile, PlatformMesh and
+// templates, and returns it without touching the cluster. Objects are paired with the
+// client Process applies them with. It also returns the services of the profile.
+func (r *DeploymentSubroutine) desiredObjects(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, templateVars apiextensionsv1.JSON) ([]teardownObject, map[string]any, error) {
+	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
+	var objs []teardownObject
+	collect := func(stage string, client func(*unstructured.Unstructured) ctrlruntimeclient.Client) func(string, *unstructured.Unstructured) error {
+		return func(_ string, obj *unstructured.Unstructured) error {
+			objs = append(objs, teardownObject{client: client(obj), obj: obj, stage: stage})
+			return nil
+		}
+	}
+	infra := func(*unstructured.Unstructured) ctrlruntimeclient.Client { return r.clientInfra }
+	runtime := func(*unstructured.Unstructured) ctrlruntimeclient.Client { return r.clientRuntime }
+	routed := func(obj *unstructured.Unstructured) ctrlruntimeclient.Client {
+		if obj.GetAPIVersion() == "delivery.ocm.software/v1alpha1" && obj.GetKind() == "Resource" {
+			return r.clientRuntime
+		}
+		return r.clientInfra
+	}
+	skipFile := func(vars map[string]any) func(string) bool {
+		tech, _ := vars["deploymentTechnology"].(string)
+		return deploymentTechFileFilter(strings.ToLower(tech), log)
+	}
+
+	infraVars, err := r.templateVarsFromProfileInfra(ctx, inst, templateVars, r.cfgOperator)
+	if err != nil {
+		return nil, nil, err
+	}
+	runtimeVars, err := r.buildRuntimeTemplateVars(ctx, inst, templateVars)
+	if err != nil {
+		return nil, nil, err
+	}
+	componentVars, _, err := r.buildComponentsTemplateVars(ctx, inst, templateVars)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, stage := range []struct {
+		name, dir string
+		vars      map[string]any
+		skip      func(string) bool
+		client    func(*unstructured.Unstructured) ctrlruntimeclient.Client
+	}{
+		{"infra", "infra/infra", infraVars, skipFile(infraVars), infra},
+		{"runtime", "infra/runtime", runtimeVars, nil, routed},
+		{"components-runtime", "components/runtime", componentVars, nil, runtime},
+		{"components-infra", "components/infra", componentVars, skipFile(componentVars), infra},
+	} {
+		if err := r.walkTemplates(stage.dir, stage.vars, stage.skip, log, collect(stage.name, stage.client)); err != nil {
+			return nil, nil, err
+		}
+	}
+	values, _ := componentVars["values"].(map[string]any)
+	services, _ := values["services"].(map[string]any)
+	return objs, services, nil
 }
 
 // crdProvidersLast splits a group into two steps: the releases that ship CRDs go
