@@ -8,6 +8,7 @@ require (
 	github.com/kcp-dev/kcp-operator/sdk v0.10.3
 	github.com/minio/minio-go/v7 v7.4.1
 	github.com/minio/sio v0.5.1
+	github.com/robfig/cron/v3 v3.0.1
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	github.com/stretchr/testify v1.12.1

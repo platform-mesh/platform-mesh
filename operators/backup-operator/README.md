@@ -55,6 +55,29 @@ backup-operator backup --name before-upgrade \
 
 `--etcd-store-endpoint` replaces the endpoint of the druid stores, when the one in the `Etcd` only works inside the cluster.
 
+### Scheduled backups
+
+A `BackupSchedule` creates a `Backup` on a cron schedule, like a Kubernetes CronJob:
+
+```yaml
+apiVersion: backup.platform-mesh.io/v1alpha1
+kind: BackupSchedule
+metadata:
+  name: nightly
+  namespace: platform-mesh-system
+spec:
+  schedule: "0 2 * * *"   # five fields, UTC
+  storageRef:
+    name: default
+  successfulBackupsHistoryLimit: 7   # default 7
+  failedBackupsHistoryLimit: 3       # default 3
+```
+
+- The Backups are named `<schedule>-<yyyymmdd-hhmm>`, have the label `backup.platform-mesh.io/schedule` and are owned by the schedule.
+- When the Backup of the run before still runs, the run is skipped. After a downtime only the last missed run is taken.
+- Completed and failed Backups over the limits are deleted, the oldest first: first the archive in S3, then the `Backup`. Backups that were not created by the schedule are not touched.
+- `suspend: true` stops new runs. Deleting the schedule deletes its `Backup` objects, but not their archives.
+
 ## Restore
 
 A restore is disaster recovery, so it is a command and not an object. It needs a Platform Mesh with the same topology: the same cluster, or a new install with the same RootShard, Shards, CacheServer, FrontProxy and Etcd names and store prefixes.

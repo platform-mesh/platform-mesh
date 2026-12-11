@@ -89,6 +89,9 @@ func RunController(_ *cobra.Command, _ []string) { // coverage-ignore
 	if err := controller.NewBackupReconciler(mgr, storage.S3Factory{}).SetupWithManager(mgr, defaultCfg.MaxConcurrentReconciles); err != nil {
 		log.Fatal().Err(err).Str("controller", "Backup").Msg("unable to create controller")
 	}
+	if err := controller.NewBackupScheduleReconciler(mgr).SetupWithManager(mgr, defaultCfg.MaxConcurrentReconciles); err != nil {
+		log.Fatal().Err(err).Str("controller", "BackupSchedule").Msg("unable to create controller")
+	}
 
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
 		log.Fatal().Err(err).Msg("unable to set up health check")
