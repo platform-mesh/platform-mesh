@@ -31,6 +31,7 @@ import (
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
+	"k8s.io/klog/v2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/cluster"
@@ -76,6 +77,7 @@ var controllerCmd = &cobra.Command{
 	Use:   "controller",
 	Short: "Write the RBAC the Policies ask for into the provider workspaces",
 	RunE: func(*cobra.Command, []string) error {
+		ctrl.SetLogger(klog.Background())
 		cfg, err := clientcmd.BuildConfigFromFlags("", controllerKubeconfig)
 		if err != nil {
 			return fmt.Errorf("loading the kubeconfig: %w", err)
