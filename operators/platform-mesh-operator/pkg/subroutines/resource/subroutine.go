@@ -26,12 +26,10 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/platform-mesh-operator/internal/config"
 	"go.platform-mesh.io/platform-mesh-operator/internal/metrics"
 	"go.platform-mesh.io/platform-mesh-operator/internal/ociref"
-	"go.platform-mesh.io/platform-mesh-operator/pkg/ownership"
 	"go.platform-mesh.io/platform-mesh-operator/pkg/subroutines"
 	subroutineslib "go.platform-mesh.io/subroutines"
 
@@ -90,7 +88,7 @@ type ResourceSubroutine struct {
 }
 
 func NewResourceSubroutine(client ctrlruntimeclient.Client, cfg *config.OperatorConfig, imageVersionStore *subroutines.ImageVersionStore) *ResourceSubroutine {
-	return &ResourceSubroutine{client: ownership.WrapClient(client, "infra", ""), clientRuntime: client, cfg: cfg, imageVersionStore: imageVersionStore}
+	return &ResourceSubroutine{client: client, clientRuntime: client, cfg: cfg, imageVersionStore: imageVersionStore}
 }
 
 // SetRuntimeClient sets the runtime client for reading profile ConfigMaps
@@ -145,23 +143,6 @@ func (r *ResourceSubroutine) Process(ctx context.Context, runtimeObj ctrlruntime
 		metrics.SubroutineDuration.WithLabelValues(r.GetName()).Observe(time.Since(start).Seconds())
 	}()
 	inst := runtimeObj.(*unstructured.Unstructured)
-	if uid := inst.GetLabels()[ownership.UIDLabel]; uid != "" {
-		pm := &pmcorev1alpha1.PlatformMesh{}
-		key := ctrlruntimeclient.ObjectKey{Name: inst.GetAnnotations()[ownership.NameAnnotation], Namespace: inst.GetAnnotations()[ownership.NamespaceAnnotation]}
-		if key.Name == "" || key.Namespace == "" {
-			return subroutineslib.OK(), fmt.Errorf("resource has incomplete PlatformMesh ownership metadata")
-		}
-		if getErr := r.clientRuntime.Get(ctx, key, pm); getErr != nil {
-			if apierrors.IsNotFound(getErr) {
-				return subroutineslib.OK(), nil
-			}
-			return subroutineslib.OK(), getErr
-		}
-		if string(pm.UID) != uid || !pm.DeletionTimestamp.IsZero() || !inst.GetDeletionTimestamp().IsZero() {
-			return subroutineslib.OK(), nil
-		}
-		ctx = ownership.WithOwner(ctx, pm, r.clientRuntime)
-	}
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("name", r.GetName())
 
 	deploymentTech := r.cfg.Infra.GetDeploymentTechnology()

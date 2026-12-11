@@ -38,7 +38,6 @@ import (
 	"go.platform-mesh.io/platform-mesh-operator/internal/config"
 	"go.platform-mesh.io/platform-mesh-operator/internal/metrics"
 	"go.platform-mesh.io/platform-mesh-operator/pkg/merge"
-	"go.platform-mesh.io/platform-mesh-operator/pkg/ownership"
 	"go.platform-mesh.io/subroutines"
 
 	corev1 "k8s.io/api/core/v1"
@@ -74,6 +73,9 @@ type DeploymentSubroutine struct {
 	gotemplates       fs.FS
 	cfgOperator       *config.OperatorConfig
 	imageVersionStore *ImageVersionStore
+	// teardown, when set, receives every object the templates render instead of
+	// the cluster: deleting a PlatformMesh renders what installing it applies.
+	teardown func(stage string, client ctrlruntimeclient.Client, obj *unstructured.Unstructured)
 }
 
 const (
@@ -88,8 +90,8 @@ const (
 func NewDeploymentSubroutine(clientRuntime ctrlruntimeclient.Client, clientInfra ctrlruntimeclient.Client, cfg *pmconfig.CommonServiceConfig, operatorCfg *config.OperatorConfig) *DeploymentSubroutine {
 	sub := &DeploymentSubroutine{
 		cfg:           cfg,
-		clientInfra:   ownership.WrapClient(clientInfra, "infra", ""),
-		clientRuntime: ownership.WrapClient(clientRuntime, "runtime", ""),
+		clientInfra:   clientInfra,
+		clientRuntime: clientRuntime,
 		k8sManifests:  k8smanifests.Resources,
 		gotemplates:   gotemplates.Resources,
 		cfgOperator:   operatorCfg,
@@ -184,12 +186,8 @@ func (r *DeploymentSubroutine) GetName() string {
 	return DeploymentSubroutineName
 }
 
-func (r *DeploymentSubroutine) Finalize(_ context.Context, _ ctrlruntimeclient.Object) (subroutines.Result, error) {
-	return subroutines.OK(), nil
-}
-
 func (r *DeploymentSubroutine) Finalizers(instance ctrlruntimeclient.Object) []string { // coverage-ignore
-	return []string{}
+	return []string{DeploymentSubroutineFinalizer}
 }
 
 func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlruntimeclient.Object) (res subroutines.Result, err error) {
@@ -203,7 +201,6 @@ func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlrunti
 		metrics.SubroutineDuration.WithLabelValues(r.GetName()).Observe(time.Since(start).Seconds())
 	}()
 	inst := runtimeObj.(*pmcorev1alpha1.PlatformMesh)
-	ctx = ownership.WithOwner(ctx, inst, r.clientRuntime)
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
 
@@ -1102,6 +1099,10 @@ func (r *DeploymentSubroutine) renderAndApplyRuntimeTemplates(ctx context.Contex
 		if obj.GetAPIVersion() == "delivery.ocm.software/v1alpha1" && obj.GetKind() == "Resource" {
 			targetClient = r.clientRuntime
 		}
+		if r.teardown != nil {
+			r.teardown("runtime", targetClient, obj)
+			return nil
+		}
 		return targetClient.Patch(ctx, obj, ctrlruntimeclient.Apply, ctrlruntimeclient.FieldOwner(fieldManagerDeployment), ctrlruntimeclient.ForceOwnership) //nolint:staticcheck // Apply via Patch is required for unstructured objects
 	}
 
@@ -1121,8 +1122,10 @@ func (r *DeploymentSubroutine) renderAndApplyComponentsInfraTemplates(ctx contex
 		log.Error().Err(err).Msg("Failed to build components template data for infra")
 		return "", nil, err
 	}
-	if err := r.ensureInfraCredentials(ctx, inst, tmplVars); err != nil {
-		return "", nil, err
+	if r.teardown == nil {
+		if err := r.ensureInfraCredentials(ctx, inst, tmplVars); err != nil {
+			return "", nil, err
+		}
 	}
 
 	deploymentTech, _ := tmplVars["deploymentTechnology"].(string)
@@ -1155,17 +1158,12 @@ func (r *DeploymentSubroutine) createKCPWebhookSecret(ctx context.Context, inst 
 	log := logger.LoadLoggerFromContext(ctx)
 	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
 	webhookSecret := operatorCfg.Subroutines.Deployment.AuthorizationWebhookSecretName
-	existing, err := GetSecret(r.clientRuntime, webhookSecret, inst.Namespace)
+	_, err := GetSecret(r.clientRuntime, webhookSecret, inst.Namespace)
 	if err != nil && !apierrors.IsNotFound(err) {
 		log.Error().Err(err).Str("secret", webhookSecret).Str("namespace", inst.Namespace).Msg("Failed to get kcp webhook secret")
 		return err
 	}
 	if err == nil {
-		if ownership.OwnerFromContext(ctx) != nil {
-			before := existing.DeepCopy()
-			ownership.MarkOutput(ctx, existing)
-			return r.clientRuntime.Patch(ownership.OutputContext(ctx), existing, ctrlruntimeclient.MergeFrom(before))
-		}
 		return nil
 	}
 
@@ -1307,8 +1305,7 @@ func (r *DeploymentSubroutine) updateKcpWebhookSecret(ctx context.Context, inst 
 	kcpWebhookSecret.SetManagedFields(nil)
 
 	// Apply the updated secret using SSA
-	ownership.MarkOutput(ctx, kcpWebhookSecret)
-	err = r.clientRuntime.Patch(ownership.OutputContext(ctx), kcpWebhookSecret, ctrlruntimeclient.Apply, ctrlruntimeclient.FieldOwner(fieldManagerDeployment), ctrlruntimeclient.ForceOwnership) //nolint:staticcheck // Apply via Patch is required for unstructured objects
+	err = r.clientRuntime.Patch(ctx, kcpWebhookSecret, ctrlruntimeclient.Apply, ctrlruntimeclient.FieldOwner(fieldManagerDeployment), ctrlruntimeclient.ForceOwnership) //nolint:staticcheck // Apply via Patch is required for unstructured objects
 	if err != nil {
 		log.Error().Err(err).Str("secret", webhookSecret).Str("namespace", operatorCfg.KCP.Namespace).Msg("Failed to update kcp webhook secret")
 		return subroutines.OK(), err
@@ -1461,7 +1458,7 @@ func (r *DeploymentSubroutine) hasIstioProxyInjected(ctx context.Context, labelS
 
 func (r *DeploymentSubroutine) manageAuthorizationWebhookSecrets(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh) (subroutines.Result, error) {
 	// The serving certificate is signed by a long-lived CA, so renewing it keeps the CA that kcp trusts.
-	for _, file := range []string{"selfsigned-issuer.yaml", "ca-cert.yaml", "ca-issuer.yaml", "webhook-cert.yaml"} {
+	for _, file := range authzWebhookManifests {
 		if err := applyManifestFromFileWithMergedValues(ctx, r.k8sManifests, "pm-openfga-authz-webhook/"+file, r.clientRuntime, map[string]any{}); err != nil {
 			return subroutines.OK(), err
 		}

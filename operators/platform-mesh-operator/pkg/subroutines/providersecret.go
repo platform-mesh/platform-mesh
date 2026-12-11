@@ -25,16 +25,17 @@ import (
 	"time"
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
 	pmconfig "go.platform-mesh.io/golang-commons/config"
 	gcerrors "go.platform-mesh.io/golang-commons/errors"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/platform-mesh-operator/internal/config"
 	"go.platform-mesh.io/platform-mesh-operator/internal/metrics"
-	"go.platform-mesh.io/platform-mesh-operator/pkg/ownership"
 	"go.platform-mesh.io/subroutines"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -70,7 +71,7 @@ func NewProviderSecretSubroutine(
 	kcpUrl string,
 ) *ProvidersecretSubroutine {
 	sub := &ProvidersecretSubroutine{
-		client:    ownership.WrapClient(client, "runtime", ""),
+		client:    client,
 		kcpUrl:    kcpUrl,
 		kcpHelper: helper,
 		helm:      helm,
@@ -87,60 +88,14 @@ type ProvidersecretSubroutine struct {
 
 const (
 	ProvidersecretSubroutineName         = "ProvidersecretSubroutine"
-	ProvidersecretSubroutineFinalizer    = "platform-mesh.core.platform-mesh.io/finalizer"
+	ProvidersecretSubroutineFinalizer    = "platform-mesh.core.platform-mesh.io/providersecret-finalizer"
 	KcpOperatorAdminKubeconfigSecretName = "kubeconfig-kcp-admin"
 )
 
-func (r *ProvidersecretSubroutine) Finalize(
-	ctx context.Context, runtimeObj ctrlruntimeclient.Object,
-) (subroutines.Result, error) {
-	return subroutines.OK(), nil
-}
-
-func (r *ProvidersecretSubroutine) Process(
-	ctx context.Context, runtimeObj ctrlruntimeclient.Object,
-) (res subroutines.Result, err error) {
-	start := time.Now()
-	defer func() {
-		labelResult := "success"
-		if err != nil {
-			labelResult = "error"
-		}
-		metrics.SubroutineTotal.WithLabelValues(r.GetName(), labelResult).Inc()
-		metrics.SubroutineDuration.WithLabelValues(r.GetName()).Observe(time.Since(start).Seconds())
-	}()
-	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
-
-	scheme := r.client.Scheme()
-	if scheme == nil {
-		return subroutines.StopWithRequeue(DefaultRequeueInterval, "client scheme is nil"), nil
-	}
-
-	instance := runtimeObj.(*pmcorev1alpha1.PlatformMesh)
-	ctx = ownership.WithOwner(ctx, instance, r.client)
-	log := logger.LoadLoggerFromContext(ctx)
-
-	// Wait for kcp release to be ready before continuing
-	rootShard := &unstructured.Unstructured{}
-	rootShard.SetGroupVersionKind(schema.GroupVersionKind{Group: "operator.kcp.io", Version: "v1alpha1", Kind: "RootShard"})
-	// Wait for root shard to be ready
-	err = r.client.Get(ctx, types.NamespacedName{Name: operatorCfg.KCP.RootShardName, Namespace: operatorCfg.KCP.Namespace}, rootShard)
-	if err != nil || !matchesConditionWithStatus(rootShard, "Available", "True") {
-		log.Info().Msg("RootShard is not ready..")
-		return subroutines.StopWithRequeue(DefaultRequeueInterval, "RootShard is not ready"), nil
-	}
-
-	frontProxy := &unstructured.Unstructured{}
-	frontProxy.SetGroupVersionKind(schema.GroupVersionKind{Group: "operator.kcp.io", Version: "v1alpha1", Kind: "FrontProxy"})
-	// Wait for root shard to be ready
-	err = r.client.Get(ctx, types.NamespacedName{Name: operatorCfg.KCP.FrontProxyName, Namespace: operatorCfg.KCP.Namespace}, frontProxy)
-
-	if err != nil || !matchesConditionWithStatus(frontProxy, "Available", "True") {
-		log.Info().Msg("FrontProxy is not ready..")
-		return subroutines.StopWithRequeue(DefaultRequeueInterval, "FrontProxy is not ready"), nil
-	}
-
-	// Determine which provider connections to use based on configuration:
+// providerConnections returns the connections the PlatformMesh asks for: the
+// defaults unless it names its own, plus the extra ones and what its feature
+// toggles add or remove.
+func providerConnections(instance *pmcorev1alpha1.PlatformMesh) []pmcorev1alpha1.ProviderConnection {
 	var providers []pmcorev1alpha1.ProviderConnection
 	hasProv := len(instance.Spec.Kcp.ProviderConnections) > 0
 	hasExtraProv := len(instance.Spec.Kcp.ExtraProviderConnections) > 0
@@ -172,6 +127,102 @@ func (r *ProvidersecretSubroutine) Process(
 			return pc.Secret == OpenfgaAuthzWebhookKubeconfigSecret
 		})
 	}
+	return providers
+}
+
+// Finalize removes what Process wrote on the runtime cluster: the kubeconfig
+// Secret of every provider connection. The ManagedProviders that reference the
+// PlatformMesh go first and clean up after themselves, while their kubeconfigs
+// still exist. Content in kcp stays with the kcp volume.
+func (r *ProvidersecretSubroutine) Finalize(
+	ctx context.Context, runtimeObj ctrlruntimeclient.Object,
+) (subroutines.Result, error) {
+	instance := runtimeObj.(*pmcorev1alpha1.PlatformMesh)
+	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
+
+	managed := &pmprovidersv1alpha1.ManagedProviderList{}
+	if err := r.client.List(ctx, managed, ctrlruntimeclient.InNamespace(instance.Namespace)); err != nil && !meta.IsNoMatchError(err) {
+		return subroutines.OK(), err
+	}
+	pending := false
+	for i := range managed.Items {
+		provider := &managed.Items[i]
+		if provider.Spec.PlatformMeshReference.Name != instance.Name {
+			continue
+		}
+		pending = true
+		if provider.DeletionTimestamp.IsZero() {
+			if err := r.client.Delete(ctx, provider, ctrlruntimeclient.Preconditions{UID: ptr.To(provider.UID)}); ctrlruntimeclient.IgnoreNotFound(err) != nil {
+				return subroutines.OK(), err
+			}
+		}
+	}
+	if pending {
+		return subroutines.StopWithRequeue(DefaultRequeueInterval, "Waiting for the ManagedProviders to be deleted"), nil
+	}
+
+	ownedByKcpSetup := componentKubeconfigSecrets(instance, &operatorCfg)
+	for _, pc := range providerConnections(instance) {
+		// Where Process writes the Secret: kcp-setup and scoped ones default to the kcp namespace, admin ones to platform-mesh-system.
+		namespace := operatorCfg.KCP.Namespace
+		if ptr.Deref(pc.AdminAuth, false) && !writtenByKcpSetup(ownedByKcpSetup, &operatorCfg, pc) {
+			namespace = "platform-mesh-system"
+		}
+		if ns := ptr.Deref(pc.Namespace, ""); ns != "" {
+			namespace = ns
+		}
+		secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: pc.Secret, Namespace: namespace}}
+		if err := r.client.Delete(ctx, secret); ctrlruntimeclient.IgnoreNotFound(err) != nil {
+			return subroutines.OK(), err
+		}
+	}
+	return subroutines.OK(), nil
+}
+
+func (r *ProvidersecretSubroutine) Process(
+	ctx context.Context, runtimeObj ctrlruntimeclient.Object,
+) (res subroutines.Result, err error) {
+	start := time.Now()
+	defer func() {
+		labelResult := "success"
+		if err != nil {
+			labelResult = "error"
+		}
+		metrics.SubroutineTotal.WithLabelValues(r.GetName(), labelResult).Inc()
+		metrics.SubroutineDuration.WithLabelValues(r.GetName()).Observe(time.Since(start).Seconds())
+	}()
+	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
+
+	scheme := r.client.Scheme()
+	if scheme == nil {
+		return subroutines.StopWithRequeue(DefaultRequeueInterval, "client scheme is nil"), nil
+	}
+
+	instance := runtimeObj.(*pmcorev1alpha1.PlatformMesh)
+	log := logger.LoadLoggerFromContext(ctx)
+
+	// Wait for kcp release to be ready before continuing
+	rootShard := &unstructured.Unstructured{}
+	rootShard.SetGroupVersionKind(schema.GroupVersionKind{Group: "operator.kcp.io", Version: "v1alpha1", Kind: "RootShard"})
+	// Wait for root shard to be ready
+	err = r.client.Get(ctx, types.NamespacedName{Name: operatorCfg.KCP.RootShardName, Namespace: operatorCfg.KCP.Namespace}, rootShard)
+	if err != nil || !matchesConditionWithStatus(rootShard, "Available", "True") {
+		log.Info().Msg("RootShard is not ready..")
+		return subroutines.StopWithRequeue(DefaultRequeueInterval, "RootShard is not ready"), nil
+	}
+
+	frontProxy := &unstructured.Unstructured{}
+	frontProxy.SetGroupVersionKind(schema.GroupVersionKind{Group: "operator.kcp.io", Version: "v1alpha1", Kind: "FrontProxy"})
+	// Wait for root shard to be ready
+	err = r.client.Get(ctx, types.NamespacedName{Name: operatorCfg.KCP.FrontProxyName, Namespace: operatorCfg.KCP.Namespace}, frontProxy)
+
+	if err != nil || !matchesConditionWithStatus(frontProxy, "Available", "True") {
+		log.Info().Msg("FrontProxy is not ready..")
+		return subroutines.StopWithRequeue(DefaultRequeueInterval, "FrontProxy is not ready"), nil
+	}
+
+	// Determine which provider connections to use based on configuration
+	providers := providerConnections(instance)
 
 	// Build kcp kubeonfig
 	cfg, err := buildKubeconfig(ctx, r.client, r.kcpUrl)
@@ -202,7 +253,7 @@ func (r *ProvidersecretSubroutine) Process(
 }
 
 func (r *ProvidersecretSubroutine) Finalizers(instance ctrlruntimeclient.Object) []string { // coverage-ignore
-	return []string{}
+	return []string{ProvidersecretSubroutineFinalizer}
 }
 
 func (r *ProvidersecretSubroutine) GetName() string {
@@ -212,7 +263,6 @@ func (r *ProvidersecretSubroutine) GetName() string {
 func (r *ProvidersecretSubroutine) HandleProviderConnection(
 	ctx context.Context, instance *pmcorev1alpha1.PlatformMesh, pc pmcorev1alpha1.ProviderConnection, cfg *rest.Config,
 ) (subroutines.Result, error) {
-	ctx = ownership.WithOwner(ctx, instance, r.client)
 	log := logger.LoadLoggerFromContext(ctx)
 	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
 
@@ -227,7 +277,7 @@ func (r *ProvidersecretSubroutine) HandleProviderConnection(
 	var address *url.URL
 
 	if ptr.Deref(pc.EndpointSliceName, "") != "" {
-		kcpClient, err := newOwnedKcpClient(r.kcpHelper, cfg, pc.Path)
+		kcpClient, err := r.kcpHelper.NewKcpClient(cfg, pc.Path)
 		if err != nil {
 			log.Error().Err(err).Msg("Failed to create KCP client")
 			return subroutines.OK(), err
@@ -302,10 +352,9 @@ func (r *ProvidersecretSubroutine) HandleProviderConnection(
 func (r *ProvidersecretSubroutine) HandleInitializerConnection(
 	ctx context.Context, instance *pmcorev1alpha1.PlatformMesh, ic pmcorev1alpha1.InitializerConnection, restCfg *rest.Config,
 ) (subroutines.Result, error) {
-	ctx = ownership.WithOwner(ctx, instance, r.client)
 	log := logger.LoadLoggerFromContext(ctx)
 
-	kcpClient, err := newOwnedKcpClient(r.kcpHelper, restCfg, ic.Path)
+	kcpClient, err := r.kcpHelper.NewKcpClient(restCfg, ic.Path)
 	if err != nil {
 		log.Error().Err(err).Msg("creating kcp client for initializer")
 		return subroutines.OK(), err
@@ -355,8 +404,7 @@ func (r *ProvidersecretSubroutine) HandleInitializerConnection(
 			Namespace: namespace,
 		},
 	}
-	_, err = controllerutil.CreateOrUpdate(ownership.OutputContext(ctx), r.client, initializerSecret, func() error {
-		ownership.MarkOutput(ctx, initializerSecret)
+	_, err = controllerutil.CreateOrUpdate(ctx, r.client, initializerSecret, func() error {
 		initializerSecret.Data = map[string][]byte{"kubeconfig": data}
 		return err
 	})
@@ -431,7 +479,6 @@ func writeProviderSecretFromKcpOperatorAdminKubeconfig(
 	frontProxyCAData []byte,
 	providerSecretName, providerSecretNamespace string,
 ) error {
-	k8sClient = ownership.WrapClient(k8sClient, "runtime", "")
 	apiCfg, err := clientcmd.Load(adminKubeconfigData)
 	if err != nil {
 		return fmt.Errorf("load kcp-operator admin kubeconfig: %w", err)
@@ -457,8 +504,7 @@ func writeProviderSecretFromKcpOperatorAdminKubeconfig(
 			Namespace: providerSecretNamespace,
 		},
 	}
-	_, err = controllerutil.CreateOrUpdate(ownership.OutputContext(ctx), k8sClient, providerSecret, func() error {
-		ownership.MarkOutput(ctx, providerSecret)
+	_, err = controllerutil.CreateOrUpdate(ctx, k8sClient, providerSecret, func() error {
 		providerSecret.Data = map[string][]byte{
 			"kubeconfig": out,
 		}

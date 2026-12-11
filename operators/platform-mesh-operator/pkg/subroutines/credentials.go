@@ -25,7 +25,6 @@ import (
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	"go.platform-mesh.io/golang-commons/logger"
-	"go.platform-mesh.io/platform-mesh-operator/pkg/ownership"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -115,15 +114,6 @@ func (r *DeploymentSubroutine) ensureCredential(ctx context.Context, namespace s
 		}
 		syncOptions := strings.Join(append(options, "Prune=false"), ",")
 		if secret.Annotations[helmResourcePolicyAnnotation] == helmResourcePolicyKeep && secret.Annotations[argoSyncOptionsAnnotation] == syncOptions {
-			if owner := ownership.OwnerFromContext(ctx); owner != nil && secret.Labels[operatorCreatedLabel] == "true" {
-				if secret.Labels[ownership.UIDLabel] != string(owner.UID) {
-					if err := r.clientRuntime.Patch(ctx, secret, ctrlruntimeclient.MergeFrom(secret.DeepCopy())); err != nil {
-						return fmt.Errorf("cannot attribute credential Secret %s/%s (%s)", namespace, cred.name, apierrors.ReasonForError(err))
-					}
-				} else {
-					return ownership.Record(ctx, r.clientRuntime, owner, ownership.Entry{Target: "runtime", APIVersion: "v1", Kind: "Secret", Namespace: secret.Namespace, Name: secret.Name, UID: secret.UID})
-				}
-			}
 			return nil
 		}
 		patch := ctrlruntimeclient.MergeFrom(secret.DeepCopy())

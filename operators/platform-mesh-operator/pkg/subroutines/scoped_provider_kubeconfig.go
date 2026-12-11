@@ -31,7 +31,6 @@ import (
 	"go.platform-mesh.io/golang-commons/errors"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/platform-mesh-operator/internal/config"
-	"go.platform-mesh.io/platform-mesh-operator/pkg/ownership"
 
 	authenticationv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -72,7 +71,7 @@ func resolveAPIExport(ctx context.Context, kcpHelper KcpHelper, cfg *rest.Config
 		return nil, fmt.Errorf("cannot resolve APIExport: workspace path is required")
 	}
 
-	kcpClient, err := newOwnedKcpClient(kcpHelper, rest.CopyConfig(cfg), apiExportPath)
+	kcpClient, err := kcpHelper.NewKcpClient(rest.CopyConfig(cfg), apiExportPath)
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +219,6 @@ func ensureScopedProviderServiceAccountAndRBAC(
 	if err := ensureScopedNamespaceExists(ctx, kcpClient, saNamespace); err != nil {
 		return "", fmt.Errorf("ensure namespace %s for scoped ServiceAccount: %w", saNamespace, err)
 	}
-	ctx = ownership.OutputContext(ctx)
 
 	sa := &corev1.ServiceAccount{
 		ObjectMeta: metav1.ObjectMeta{
@@ -228,13 +226,7 @@ func ensureScopedProviderServiceAccountAndRBAC(
 			Name:      saName,
 		},
 	}
-	var saErr error
-	if ownership.OwnerFromContext(ctx) != nil {
-		_, saErr = controllerutil.CreateOrUpdate(ctx, kcpClient, sa, func() error { ownership.MarkOutput(ctx, sa); return nil })
-	} else {
-		saErr = kcpClient.Create(ctx, sa)
-	}
-	if err := saErr; err != nil {
+	if err := kcpClient.Create(ctx, sa); err != nil {
 		if !apierrors.IsAlreadyExists(err) {
 			return "", fmt.Errorf("create ServiceAccount %s: %w", saName, err)
 		}
@@ -250,7 +242,6 @@ func ensureScopedProviderServiceAccountAndRBAC(
 			ObjectMeta: metav1.ObjectMeta{Name: crName},
 		}
 		if _, err := controllerutil.CreateOrUpdate(ctx, kcpClient, cr, func() error {
-			ownership.MarkOutput(ctx, cr)
 			cr.Rules = spec.Rules
 			return nil
 		}); err != nil {
@@ -261,7 +252,6 @@ func ensureScopedProviderServiceAccountAndRBAC(
 			ObjectMeta: metav1.ObjectMeta{Name: crName},
 		}
 		if _, err := controllerutil.CreateOrUpdate(ctx, kcpClient, crb, func() error {
-			ownership.MarkOutput(ctx, crb)
 			crb.RoleRef = rbacv1.RoleRef{
 				APIGroup: rbacv1.GroupName,
 				Kind:     "ClusterRole",
@@ -284,7 +274,6 @@ func ensureScopedProviderServiceAccountAndRBAC(
 		ObjectMeta: metav1.ObjectMeta{Name: workspaceAccessCRBName},
 	}
 	if _, err := controllerutil.CreateOrUpdate(ctx, kcpClient, workspaceAccessCRB, func() error {
-		ownership.MarkOutput(ctx, workspaceAccessCRB)
 		workspaceAccessCRB.RoleRef = rbacv1.RoleRef{
 			APIGroup: rbacv1.GroupName,
 			Kind:     "ClusterRole",
@@ -416,7 +405,7 @@ func resolveAPIExportVirtualWorkspaceRawPath(ctx context.Context, kcpHelper KcpH
 		return "", fmt.Errorf("APIExportEndpointSlice workspace path is empty")
 	}
 	name := sliceName
-	sliceClient, err := newOwnedKcpClient(kcpHelper, rest.CopyConfig(baseCfg), sliceWorkspacePath)
+	sliceClient, err := kcpHelper.NewKcpClient(rest.CopyConfig(baseCfg), sliceWorkspacePath)
 	if err != nil {
 		return "", fmt.Errorf("kcp client for APIExportEndpointSlice workspace: %w", err)
 	}
@@ -491,8 +480,6 @@ func writeScopedKubeconfigToSecret(
 	instance *pmcorev1alpha1.PlatformMesh,
 	pc pmcorev1alpha1.ProviderConnection,
 ) error {
-	ctx = ownership.WithOwner(ctx, instance, k8sClient)
-	k8sClient = ownership.WrapClient(k8sClient, "runtime", "")
 	log := logger.LoadLoggerFromContext(ctx)
 	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
 
@@ -506,7 +493,7 @@ func writeScopedKubeconfigToSecret(
 		return err
 	}
 
-	kcpWorkspaceClient, err := newOwnedKcpClient(kcpHelper, rest.CopyConfig(cfg), pcPath)
+	kcpWorkspaceClient, err := kcpHelper.NewKcpClient(rest.CopyConfig(cfg), pcPath)
 	if err != nil {
 		return errors.Wrap(err, "kcp client for provider workspace")
 	}
@@ -643,8 +630,7 @@ func writeScopedTokenSecret(
 		return errors.Wrap(err, "write kubeconfig")
 	}
 
-	_, err = controllerutil.CreateOrUpdate(ownership.OutputContext(ctx), k8sClient, secret, func() error {
-		ownership.MarkOutput(ctx, secret)
+	_, err = controllerutil.CreateOrUpdate(ctx, k8sClient, secret, func() error {
 		secret.Data = map[string][]byte{
 			scopedKubeconfigSecretKey: kubeconfigBytes,
 			scopedTokenSecretKey:      []byte(token),

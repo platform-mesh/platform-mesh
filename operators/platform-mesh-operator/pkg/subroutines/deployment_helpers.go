@@ -31,14 +31,10 @@ import (
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	"go.platform-mesh.io/golang-commons/errors"
 	"go.platform-mesh.io/golang-commons/logger"
-	"go.platform-mesh.io/platform-mesh-operator/pkg/ownership"
 
-	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/client-go/tools/clientcmd"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 )
@@ -113,21 +109,11 @@ func (r *DeploymentSubroutine) renderAndApplyTemplates(
 				}
 			}
 
-			if obj.GetKind() == "HelmRelease" || obj.GetKind() == "Application" {
-				annotations := obj.GetAnnotations()
-				if annotations == nil {
-					annotations = map[string]string{}
-				}
-				phase := cleanupPhase(ownership.Entry{Kind: obj.GetKind(), Name: obj.GetName()})
-				if templateType == "infra" {
-					phase = "controllers"
-				}
-				annotations["core.platform-mesh.io/cleanup-phase"] = phase
-				obj.SetAnnotations(annotations)
-				if err := r.ensureDeploymentNamespace(ctx, obj); err != nil {
-					return err
-				}
+			if r.teardown != nil {
+				r.teardown(templateType, k8sClient, obj)
+				continue
 			}
+
 			// Apply the rendered manifest
 			if err := k8sClient.Patch(ctx, obj, ctrlruntimeclient.Apply, ctrlruntimeclient.FieldOwner(fieldManagerDeployment), ctrlruntimeclient.ForceOwnership); err != nil { //nolint:staticcheck // Apply via Patch is required for unstructured objects
 				return errors.Wrap(err, "Failed to apply rendered manifest from template: %s (%s/%s)", path, obj.GetKind(), obj.GetName())
@@ -143,55 +129,6 @@ func (r *DeploymentSubroutine) renderAndApplyTemplates(
 	}
 
 	return nil
-}
-
-func (r *DeploymentSubroutine) ensureDeploymentNamespace(ctx context.Context, obj *unstructured.Unstructured) error {
-	if ownership.OwnerFromContext(ctx) == nil {
-		return nil
-	}
-	target := r.clientInfra
-	namespace := obj.GetNamespace()
-	if obj.GetKind() == "Application" {
-		namespace, _, _ = unstructured.NestedString(obj.Object, "spec", "destination", "namespace")
-		server, _, _ := unstructured.NestedString(obj.Object, "spec", "destination", "server")
-		if server != "" && server != "https://kubernetes.default.svc" {
-			if r.cfgOperator == nil || !r.cfgOperator.RemoteRuntime.IsEnabled() {
-				return nil
-			}
-			cfg, err := clientcmd.BuildConfigFromFlags("", r.cfgOperator.RemoteRuntime.Kubeconfig)
-			if err != nil {
-				return err
-			}
-			if strings.TrimSuffix(server, "/") != strings.TrimSuffix(cfg.Host, "/") {
-				return nil
-			}
-			target = r.clientRuntime
-		}
-	} else {
-		if ns, _, _ := unstructured.NestedString(obj.Object, "spec", "targetNamespace"); ns != "" {
-			namespace = ns
-		}
-		if _, found, _ := unstructured.NestedMap(obj.Object, "spec", "kubeConfig"); found {
-			name, _, _ := unstructured.NestedString(obj.Object, "spec", "kubeConfig", "secretRef", "name")
-			if r.cfgOperator == nil || name != r.cfgOperator.RemoteRuntime.InfraSecretName {
-				return nil
-			}
-			target = r.clientRuntime
-		}
-	}
-	if namespace == "" {
-		return nil
-	}
-	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}
-	err := target.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(ns), ns)
-	if err == nil {
-		return nil
-	}
-	if !apierrors.IsNotFound(err) {
-		return err
-	}
-	ns.Annotations = map[string]string{"core.platform-mesh.io/cleanup-phase": "secrets"}
-	return target.Create(ctx, ns)
 }
 
 // renderAndApplyTemplatesWithRouter is like renderAndApplyTemplates but instead of applying to a
@@ -441,10 +378,6 @@ func pruneHelmReleases(
 	if infraNamespace == "" || componentsNamespace == "" {
 		return errors.New("refusing to prune HelmReleases without a namespace")
 	}
-	selector := ctrlruntimeclient.MatchingLabels{operatorCreatedLabel: "true"}
-	if owner := ownership.OwnerFromContext(ctx); owner != nil {
-		selector[ownership.UIDLabel] = string(owner.UID)
-	}
 
 	for _, namespace := range slices.Compact([]string{infraNamespace, componentsNamespace}) {
 		list := &unstructured.UnstructuredList{}
@@ -455,7 +388,7 @@ func pruneHelmReleases(
 		})
 		err := infraClient.List(ctx, list,
 			ctrlruntimeclient.InNamespace(namespace),
-			selector,
+			ctrlruntimeclient.MatchingLabels{operatorCreatedLabel: "true"},
 		)
 		if err != nil {
 			return errors.Wrap(err, "failed to list HelmReleases in %s", namespace)

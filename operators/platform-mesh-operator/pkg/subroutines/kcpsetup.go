@@ -37,7 +37,6 @@ import (
 	"go.platform-mesh.io/platform-mesh-operator/internal/config"
 	"go.platform-mesh.io/platform-mesh-operator/internal/metrics"
 	"go.platform-mesh.io/platform-mesh-operator/pkg/migrations"
-	"go.platform-mesh.io/platform-mesh-operator/pkg/ownership"
 	"go.platform-mesh.io/subroutines"
 
 	corev1 "k8s.io/api/core/v1"
@@ -98,7 +97,7 @@ func initializingComponents(inst *pmcorev1alpha1.PlatformMesh) []pmbootstrap.Com
 
 func NewKcpsetupSubroutine(client ctrlruntimeclient.Client, helper KcpHelper, cfg *config.OperatorConfig, manifests ManifestTree, kcpUrl string) *KcpsetupSubroutine {
 	return &KcpsetupSubroutine{
-		client:        ownership.WrapClient(client, "runtime", ""),
+		client:        client,
 		manifests:     manifests,
 		kcpHelper:     helper,
 		helm:          DefaultHelmGetter{},
@@ -120,7 +119,7 @@ func (r *KcpsetupSubroutine) Finalize(
 }
 
 func (r *KcpsetupSubroutine) Finalizers(_ ctrlruntimeclient.Object) []string { // coverage-ignore
-	return []string{}
+	return []string{KcpsetupSubroutineFinalizer}
 }
 
 func (r *KcpsetupSubroutine) Process(ctx context.Context, runtimeObj ctrlruntimeclient.Object) (res subroutines.Result, err error) {
@@ -137,7 +136,6 @@ func (r *KcpsetupSubroutine) Process(ctx context.Context, runtimeObj ctrlruntime
 	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
 
 	inst := runtimeObj.(*pmcorev1alpha1.PlatformMesh)
-	ctx = ownership.WithOwner(ctx, inst, r.client)
 	log.Debug().Str("subroutine", r.GetName()).Str("name", inst.Name).Msg("Processing Platform Mesh resource")
 
 	rootShard := &unstructured.Unstructured{}
@@ -205,7 +203,6 @@ func (r *KcpsetupSubroutine) Process(ctx context.Context, runtimeObj ctrlruntime
 }
 
 func (r *KcpsetupSubroutine) createKcpResources(ctx context.Context, config *rest.Config, inst *pmcorev1alpha1.PlatformMesh) error {
-	ctx = ownership.WithOwner(ctx, inst, r.client)
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 	// Get API export hashes
 	apiExportHashes, err := r.getAPIExportHashInventory(ctx, config)
@@ -241,7 +238,7 @@ func (r *KcpsetupSubroutine) createKcpResources(ctx context.Context, config *res
 	templateData["welcomeAdditionalPostLogoutRedirectUris"] = r.cfg.IDP.WelcomeAdditionalPostLogoutRedirectUris
 	templateData["userClaim"] = r.cfg.IDP.UserClaim
 
-	pmSystemClient, err := newOwnedKcpClient(r.kcpHelper, config, "root:platform-mesh-system")
+	pmSystemClient, err := r.kcpHelper.NewKcpClient(config, "root:platform-mesh-system")
 	if err != nil {
 		log.Err(err).Msg("Failed to create kcp client for platform-mesh-system workspace")
 		return gcerrors.Wrap(err, "Failed to create kcp client for platform-mesh-system workspace")
@@ -422,7 +419,7 @@ func (r *KcpsetupSubroutine) getAPIExportHashInventory(ctx context.Context, conf
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 	inventory := map[string]string{}
 
-	cs, err := newOwnedKcpClient(r.kcpHelper, config, "root")
+	cs, err := r.kcpHelper.NewKcpClient(config, "root")
 	if err != nil {
 		return inventory, err
 	}
@@ -441,7 +438,6 @@ func (r *KcpsetupSubroutine) getAPIExportHashInventory(ctx context.Context, conf
 }
 
 func (r *KcpsetupSubroutine) applyExtraWorkspaces(ctx context.Context, config *rest.Config, inst *pmcorev1alpha1.PlatformMesh) error {
-	ctx = ownership.WithOwner(ctx, inst, r.client)
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 
 	if inst.Spec.Kcp.ExtraWorkspaces == nil {
@@ -459,7 +455,7 @@ func (r *KcpsetupSubroutine) applyExtraWorkspaces(ctx context.Context, config *r
 
 		log.Debug().Str("parentPath", parentPath).Str("workspaceName", workspaceName).Msg("Processing extra workspace")
 
-		k8sClient, err := newOwnedKcpClient(r.kcpHelper, config, parentPath)
+		k8sClient, err := r.kcpHelper.NewKcpClient(config, parentPath)
 		if err != nil {
 			return gcerrors.Wrap(err, "Failed to create kcp client for parent workspace %s", parentPath)
 		}

@@ -785,7 +785,7 @@ func (s *ProvidersecretTestSuite) TestErrorGettingSecret() {
 
 func (s *ProvidersecretTestSuite) TestFinalizers() {
 	res := s.testObj.Finalizers(s.getBaseInstance())
-	s.Assert().Empty(res)
+	s.Assert().Equal(res, []string{ProvidersecretSubroutineFinalizer})
 }
 
 func (s *ProvidersecretTestSuite) TestGetName() {
@@ -796,12 +796,6 @@ func (s *ProvidersecretTestSuite) TestGetName() {
 func (s *ProvidersecretTestSuite) TestConstructor() {
 	helper := &Helper{}
 	s.testObj = NewProviderSecretSubroutine(s.clientMock, helper, fakeHelm{ready: true}, "")
-}
-
-func (s *ProvidersecretTestSuite) TestFinalize() {
-	res, err := s.testObj.Finalize(context.Background(), nil)
-	s.Assert().Nil(err)
-	s.Assert().Equal(res, subroutines.OK())
 }
 
 func (s *ProvidersecretTestSuite) getBaseInstance() *pmcorev1alpha1.PlatformMesh {

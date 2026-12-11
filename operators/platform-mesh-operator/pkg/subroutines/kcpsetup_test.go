@@ -727,7 +727,7 @@ func (s *KcpsetupTestSuite) Test_getAPIExportHashInventory() {
 
 func (s *KcpsetupTestSuite) TestFinalizers() {
 	res := s.testObj.Finalizers(&pmcorev1alpha1.PlatformMesh{})
-	s.Assert().Empty(res)
+	s.Assert().Equal(res, []string{KcpsetupSubroutineFinalizer})
 }
 
 func (s *KcpsetupTestSuite) TestGetName() {
