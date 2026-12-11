@@ -519,7 +519,7 @@ func TestAuthorizationModelGeneration_Process(t *testing.T) {
 			},
 		},
 		{
-			name:    "generate model in Process with longestRelationName > 50",
+			name:    "generate model when the resource name leaves no room for the group",
 			binding: newApiBinding("foo", "bar"),
 			mockSetup: func(manager *mocks.MockManager, lister *mocks.MockLister, cluster *mocks.MockCluster, kcpClient *mocks.MockClient) {
 				manager.EXPECT().ClusterFromContext(mock.Anything).Return(cluster, nil)
@@ -541,16 +541,28 @@ func TestAuthorizationModelGeneration_Process(t *testing.T) {
 				}).Once()
 				kcpClient.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
 					if rs, ok := o.(*kcpapisv1alpha1.APIResourceSchema); ok {
-						rs.Spec.Group = "veryverylonggroup.platform-mesh.org"
-						rs.Spec.Names.Plural = "plural"
-						rs.Spec.Names.Singular = "singular"
+						rs.Spec.Group = "generators.external-secrets.io"
+						rs.Spec.Names.Plural = "beyondtrustworkloadcredentialsdynamicsecrets"
+						rs.Spec.Names.Singular = "beyondtrustworkloadcredentialsdynamicsecret"
 						rs.Spec.Scope = apiextensionsv1.ClusterScoped
 						return nil
 					}
 					return nil
 				}).Once()
 				kcpClient.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything).Return(nil)
-				kcpClient.EXPECT().Update(mock.Anything, mock.Anything).Return(nil).Maybe()
+				kcpClient.EXPECT().Update(mock.Anything, mock.MatchedBy(func(obj ctrlruntimeclient.Object) bool {
+					_, ok := obj.(*pmopenfgav1alpha1.AuthorizationModel)
+					return ok
+				})).RunAndReturn(func(_ context.Context, obj ctrlruntimeclient.Object, _ ...ctrlruntimeclient.UpdateOption) error {
+					model := obj.(*pmopenfgav1alpha1.AuthorizationModel)
+					assert.Contains(t, model.Spec.Model, "\ntype _beyondtrustworkloadcredentialsdynamicsecret\n")
+					assert.Contains(t, model.Spec.Model, "define create_eyondtrustworkloadcredentialsdynamicsecrets:")
+					return nil
+				}).Once()
+				kcpClient.EXPECT().Update(mock.Anything, mock.MatchedBy(func(obj ctrlruntimeclient.Object) bool {
+					_, ok := obj.(*pmopenfgav1alpha1.AuthorizationModel)
+					return !ok
+				})).Return(nil).Maybe()
 				kcpClient.EXPECT().Create(mock.Anything, mock.Anything).Return(nil).Maybe()
 			},
 		},
@@ -1447,4 +1459,74 @@ func expectNoLegacyModelCluster(manager *mocks.MockManager) {
 	manager.EXPECT().GetCluster(mock.Anything, mock.MatchedBy(func(name multicluster.ClusterName) bool {
 		return strings.HasPrefix(string(name), config.ProviderFgaProviderName+config.ProviderSeparator)
 	})).Return(nil, multicluster.ErrClusterNotFound).Maybe()
+}
+
+// A provider watch override makes the resource watch resolve through the
+// collection relation on the parent. With a long resource name, that relation
+// is capped, so the reference must use the capped name too.
+func TestAuthorizationModelGeneration_LongNameWatchOverride(t *testing.T) {
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	require.NoError(t, pmcorev1alpha1.AddToScheme(scheme))
+	require.NoError(t, pmopenfgav1alpha1.AddToScheme(scheme))
+	require.NoError(t, pmprovidersv1alpha1.AddToScheme(scheme))
+	require.NoError(t, kcpapisv1alpha1.AddToScheme(scheme))
+	require.NoError(t, kcpapisv1alpha2.AddToScheme(scheme))
+
+	const (
+		group    = "generators.external-secrets.io"
+		plural   = "beyondtrustworkloadcredentialsdynamicsecrets"
+		singular = "beyondtrustworkloadcredentialsdynamicsecret"
+	)
+	accountInfo := &pmcorev1alpha1.AccountInfo{ObjectMeta: metav1.ObjectMeta{Name: "account"}}
+	accountInfo.Spec.Organization.Name = "org"
+	accountInfo.Spec.Organization.OriginClusterId = "orgs"
+	apiExport := &kcpapisv1alpha2.APIExport{
+		ObjectMeta: metav1.ObjectMeta{Name: group},
+		Spec: kcpapisv1alpha2.APIExportSpec{Resources: []kcpapisv1alpha2.ResourceSchema{
+			{Schema: "v1." + plural + "." + group},
+		}},
+	}
+	client := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		accountInfo, apiExport,
+		&pmopenfgav1alpha1.Store{ObjectMeta: metav1.ObjectMeta{Name: "org"}},
+		&kcpapisv1alpha1.APIResourceSchema{
+			ObjectMeta: metav1.ObjectMeta{Name: "v1." + plural + "." + group},
+			Spec: kcpapisv1alpha1.APIResourceSchemaSpec{
+				Group: group,
+				Names: apiextensionsv1.CustomResourceDefinitionNames{Singular: singular, Plural: plural},
+				Scope: apiextensionsv1.ClusterScoped,
+			},
+		},
+		&pmprovidersv1alpha1.ProviderPermissions{
+			ObjectMeta: metav1.ObjectMeta{Name: "secrets", Generation: 1},
+			Spec: pmprovidersv1alpha1.ProviderPermissionsSpec{
+				APIExport: pmprovidersv1alpha1.APIExport{Ref: pmprovidersv1alpha1.APIExportReference{Name: apiExport.Name}},
+				Permissions: map[string]pmprovidersv1alpha1.ResourcePermissions{
+					singular + "." + group: {DefaultPermissions: pmprovidersv1alpha1.DefaultPermissions{Watch: "authenticated_user or member"}},
+				},
+			},
+		},
+	).WithStatusSubresource(&pmprovidersv1alpha1.ProviderPermissions{}).Build()
+	manager := mocks.NewMockManager(t)
+	cluster := mocks.NewMockCluster(t)
+	cluster.EXPECT().GetClient().Return(client)
+	manager.EXPECT().ClusterFromContext(mock.Anything).Return(cluster, nil)
+	manager.EXPECT().GetCluster(mock.Anything, mock.Anything).Return(cluster, nil)
+	processor := subroutine.NewAuthorizationModelGenerationSubroutine(manager, mocks.NewMockLister(t))
+	_, err := processor.Process(ctx, providerBoundBinding(apiExport.Name, "root:providers:secrets", "consumer", "provider"))
+	require.NoError(t, err)
+
+	var list pmopenfgav1alpha1.AuthorizationModelList
+	require.NoError(t, client.List(ctx, &list))
+	require.Len(t, list.Items, 1)
+	generated := list.Items[0].Spec.Model
+	assert.Contains(t, generated, "define watch_eyondtrustworkloadcredentialsdynamicsecrets: authenticated_user or member")
+	assert.Contains(t, generated, "define watch: watch_eyondtrustworkloadcredentialsdynamicsecrets from parent")
+
+	_, err = language.TransformModuleFilesToModel([]language.ModuleFile{
+		{Name: "core.fga", Contents: collectionPermissionsCoreModule},
+		{Name: "secrets.fga", Contents: generated},
+	}, "1.2")
+	require.NoError(t, err, "the watch reference must name a relation that exists")
 }
