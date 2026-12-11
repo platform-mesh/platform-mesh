@@ -24,23 +24,6 @@ spec:
 
 The `PlatformMesh` resource provides a comprehensive way to configure your platform-mesh environment. Below is a detailed explanation of each section and field available in the resource specification:
 
-### Profile ConfigMap
-
-The operator reads deployment metadata from a profile ConfigMap. By default it looks for a ConfigMap named `<instance-name>-profile` in the instance namespace. This can be overridden:
-
-```yaml
-spec:
-  profileConfigMap:
-    name: platform-mesh-profile
-    namespace: platform-mesh-system
-```
-
-The PlatformMesh resource and its profile ConfigMap are linked by naming convention: a PlatformMesh instance named `foo` in namespace `bar` expects a ConfigMap named `foo-profile` in the same namespace. Alternatively, use `spec.profileConfigMap` to point to a specific ConfigMap by name and namespace. Both resources must live on the same cluster (the runtime cluster in remote deployments).
-
-The ConfigMap must contain a `profile.yaml` key with two top-level sections: `infra` and `components`. The operator renders Go templates inside the profile at reconcile time, substituting variables like `{{ .baseDomainPort }}` and `{{ .baseDomain }}` from the exposure configuration.
-
-Legacy prerequisite values in the separate `infra` section remain supported.
-
 ### Service Values Secrets
 
 Configure each service through the operator chart's `services.<service>.values` map:
@@ -53,11 +36,11 @@ services:
       replicaCount: 1
 ```
 
-Helm stores those values in an `Opaque` Secret named `values-openfga`, with a `values.yaml` key. The chart creates a Secret for every service in its `services` map, including disabled services and when `ocm.enabled=false`. Secrets live in the PlatformMesh namespace on the operator's runtime cluster, even when deployment resources live on another cluster or in another namespace.
+Helm stores those values in an `Opaque` Secret named `values-openfga`, with a `values.yaml` key. The chart creates a Secret for every service in its `services` map, including disabled services and when `ocm.enabled=false`. Secrets live in the PlatformMesh namespace on the operator's runtime cluster, even when deployment resources live on another cluster.
 
 The operator reads and watches `values-*` Secrets labelled `platform-mesh.io/service-values: "true"`, resolves supported template substitutions and writes the merged values inline into HelmRelease `spec.values` or Application `spec.source.helm.values`. A missing or unlabelled Secret supplies empty values; a labelled Secret requires a `values.yaml` key containing a YAML mapping. All configuration Secret changes trigger reconciliation, including metadata changes and adding or removing the label.
 
-Quickstart and Tilt apply the bundled kind overlay automatically. For manual kind installations, pass `--values charts/platform-mesh-operator/files/kind-values.yaml` before your own values file. Upgrade the operator image and chart together, and transfer customized profile service values into Helm overrides before upgrading. Existing retained profile ConfigMaps remain in place. Helm values are the supported source for service configuration; configuration Secrets remain mutable Kubernetes objects.
+Quickstart and Tilt apply the bundled kind overlay automatically. For manual kind installations, pass `--values charts/platform-mesh-operator/files/kind-values.yaml` before your own values file. Upgrade the operator image and chart together. Built-in service defaults make infra depend on `kcp-operator` and set the observability HelmRelease's target namespace to `observability` in both production and kind installations. Dependencies on disabled services are removed. Existing retained profile ConfigMaps are ignored by the operator. Helm values are the supported source for service chart configuration; configuration Secrets remain mutable Kubernetes objects.
 
 ### Exposure Configuration
 
@@ -263,7 +246,7 @@ If `spec.wait` is not specified, the subroutine uses default configurations that
 
 ## Configuration Flow
 
-This section describes how operator-level configuration, the PlatformMesh CR, and the profile ConfigMap combine to produce downstream Kubernetes resources.
+This section describes how operator-level configuration, the PlatformMesh CR, and service values Secrets combine to produce downstream Kubernetes resources.
 
 ### Operator Configuration
 
@@ -308,18 +291,13 @@ PlatformMesh CR (spec.values.services.<name>.values)                  ← per-in
 Go Templates (gotemplates/) → HelmRelease spec.values / ArgoCD Application helm.values
 ```
 
-**Values Secrets** provide the base chart configuration for services. **Profile ConfigMaps** retain deployment metadata such as dependencies, target namespaces, chart sources and image mappings.
+**Values Secrets** provide the base chart configuration for services. Built-in service defaults supply deployment metadata and image mappings. Customize dependencies, target namespaces and chart sources through `spec.values.services.<name>`. Service enablement comes from `spec.services`.
 
 **PlatformMesh CR** (`spec.values`) provides **per-instance customization and overrides**. Values here are deep-merged over Secret values and OIDC defaults. Operator-owned exposure, KCP and feature inputs are applied afterward; OCM image versions are injected into the resulting deployment resource.
 
 After merging, the combined values are processed through Go template rendering (resolving expressions like `{{ .baseDomain }}`) and then passed **1-to-1** to each service's downstream deployment resource:
 - For **FluxCD**: the merged `services.<name>.values` map is set directly as the HelmRelease's `spec.values`
 - For **ArgoCD**: the merged values are rendered into the Application's `spec.source.helm.values`
-
-The profile has two top-level sections:
-
-- `infra` — defines infrastructure components (cert-manager, etcd-druid, gateway-api) with their enabled state, intervals, namespaces, values
-- `components` — defines application services with enabled state, chart source, dependsOn, syncWave, imageResources
 
 ### Merge Hierarchy
 
@@ -335,29 +313,29 @@ Service chart values are built with the following precedence (highest wins):
 
 For **infra templates** (`gotemplates/infra/infra`):
 ```
-profile.infra (base) → TemplateVars → remote config (kubeConfigEnabled, etc.)
+TemplateVars → operator config → remote config (kubeConfigEnabled, etc.)
 ```
 
 For **runtime templates** (`gotemplates/infra/runtime`):
 ```
-profile.infra (base) → TemplateVars → spec.Values → spec.OCM → profile.components.services
+TemplateVars → spec.Values → operator config → spec.OCM
 ```
 
 For **component templates** (`gotemplates/components/infra` and `gotemplates/components/runtime`):
 ```
-profile.components (metadata) + values Secrets → OIDC defaults → spec.Values.services → operator-owned inputs
+Built-in service metadata + values Secrets → OIDC defaults → spec.Values.services → operator-owned inputs
 ```
 
 ### How Configuration Reflects on Downstream Resources
 
 | Downstream Resource | Created by | Key configuration sources |
 |--------------------|-----------|--------------------------|
-| **HelmRelease** | `gotemplates/infra/infra/*.yaml` or `gotemplates/components/infra/helmreleases.yaml` | Profile deployment metadata, service values Secrets and CR overrides, legacy prerequisite values, remote kubeConfig |
+| **HelmRelease** | `gotemplates/infra/infra/*.yaml` or `gotemplates/components/infra/helmreleases.yaml` | Built-in service metadata, service values Secrets, CR overrides and remote kubeConfig |
 | **OCIRepository** | ResourceSubroutine (from OCM Resource status) | OCM image reference and version from Resource `.status.resource.access.imageReference` |
 | **HelmRepository** | ResourceSubroutine (from OCM Resource status) | Helm repo URL from Resource `.status.resource.access.helmRepository` |
 | **GitRepository** | ResourceSubroutine (from OCM Resource status) | Git URL and ref from Resource `.status.resource.access.repository` |
-| **ArgoCD Application** | `gotemplates/infra/infra/*.yaml` or `gotemplates/components/infra/applications.yaml` | Profile deployment metadata, service values Secrets and CR overrides, destinationServer, repoURL/targetRevision from ResourceSubroutine |
-| **OCM Resource** | `gotemplates/infra/runtime/*.yaml` or `gotemplates/components/runtime/*.yaml` | OCM repo name, component name, referencePath from profile + spec.OCM |
+| **ArgoCD Application** | `gotemplates/infra/infra/*.yaml` or `gotemplates/components/infra/applications.yaml` | Built-in service metadata, service values Secrets, CR overrides and repoURL/targetRevision from ResourceSubroutine |
+| **OCM Resource** | `gotemplates/infra/runtime/*.yaml` or `gotemplates/components/runtime/*.yaml` | OCM repo name, component name, referencePath from service metadata and spec.OCM |
 
 ## Architecture
 
@@ -384,11 +362,11 @@ The operator renders deployment manifests directly from Go templates located in:
 - `gotemplates/infra/` — infrastructure components (cert-manager, gateway-api, etcd-druid, kcp-operator)
 - `gotemplates/components/` — application components (HelmReleases, OCM Resources for each service)
 
-These templates combine profile deployment metadata with service values Secrets, CR overrides and exposure-derived template variables (`baseDomain`, `baseDomainPort`, `port`, `protocol`, `gatewayServiceClusterIP`, `internalFrontProxyUrl`). The gotemplates replace the previously used `platform-mesh-operator-components` and `platform-mesh-operator-infra-components` Helm charts.
+These templates combine built-in service metadata with service values Secrets, CR overrides and exposure-derived template variables (`baseDomain`, `baseDomainPort`, `port`, `protocol`, `gatewayServiceClusterIP`, `internalFrontProxyUrl`). The gotemplates replace the previously used `platform-mesh-operator-components` and `platform-mesh-operator-infra-components` Helm charts.
 
 ### Deployment Technologies
 
-The operator supports two deployment technologies (configured per-section in the profile):
+The operator supports two deployment technologies (configured with `--deployment-technology`):
 - **FluxCD** (`fluxcd`): Creates HelmRelease and OCM Resource objects. FluxCD reconciles them into the cluster.
 - **ArgoCD** (`argocd`): Creates ArgoCD Application objects. The ResourceSubroutine manages OCI repository references for ArgoCD.
 
@@ -453,19 +431,16 @@ gotemplates/
 
 #### Template Variables
 
-**Infra templates** (`gotemplates/infra/infra/`) receive the profile's `infra` section merged with:
+**Infra templates** (`gotemplates/infra/infra/`) receive operator configuration and exposure-derived variables:
 
 | Variable | Source | Target cluster |
 |----------|--------|----------------|
 | `releaseNamespace` | PlatformMesh instance namespace (e.g., `platform-mesh-system`) | Runtime — namespace where OCM Resource CRs are created |
-| `deploymentNamespace` | Profile `infra.deploymentNamespace` (falls back to instance namespace) | Infra |
-| `helmReleaseNamespace` | Same as `deploymentNamespace` | Infra — namespace where ArgoCD/Flux apps are created |
-| `deploymentTechnology` | Profile or templateVars (`fluxcd` / `argocd`) |
+| `helmReleaseNamespace` | PlatformMesh instance namespace | Infra — namespace where ArgoCD/Flux apps are created |
+| `deploymentTechnology` | Operator configuration (`fluxcd` / `argocd`) |
 | `kubeConfigEnabled` | `true` if `--remote-runtime-kubeconfig` is set |
 | `kubeConfigSecretName` | `--remote-runtime-infra-secret-name` |
 | `kubeConfigSecretKey` | `--remote-runtime-infra-secret-key` |
-| `<component>.enabled` | From profile infra section (e.g., `.certManager.enabled`) |
-| `<component>.values` | Helm values from profile |
 | `baseDomain`, `baseDomainPort`, `port`, `protocol`, `internalFrontProxyUrl` | Exposure-derived (from `spec.exposure`; see [Exposure Configuration](#exposure-configuration)) |
 | `gatewayServiceClusterIP` | Operator flag `--gateway-service-cluster-ip` (see [Exposure Configuration](#exposure-configuration)) |
 
@@ -473,15 +448,14 @@ gotemplates/
 
 | Variable | Source |
 |----------|--------|
-| `values` | Profile metadata + service values Secrets + spec.Values (contains `services` map) |
+| `values` | Built-in service metadata + service values Secrets + spec.Values (contains `services` map) |
 | `values.services.<name>.enabled` | Per-service enabled flag |
 | `values.services.<name>.values` | Secret values merged with OIDC defaults, CR overrides and operator-owned inputs |
 | `releaseNamespace` | PlatformMesh instance namespace |
-| `deploymentNamespace` | Profile `components.deploymentNamespace` (falls back to instance namespace) |
+| `deploymentNamespace` | PlatformMesh instance namespace |
 | `kubeConfigEnabled` | Remote runtime flag |
 | `kubeConfigSecretName` / `kubeConfigSecretKey` | Remote runtime secret ref |
 | `deploymentTechnology` | `fluxcd` or `argocd` |
-| `destinationServer` | ArgoCD destination (from profile's `components.destinationServer`) |
 | `baseDomain` | From `spec.exposure.baseDomain` |
 | `baseDomainPort` | `baseDomain` with `:port` suffix (omitted for ports 80/443) |
 | `baseDomainWithPort` | `baseDomain` with `:port` suffix (omitted only for port 443) |
@@ -490,24 +464,7 @@ gotemplates/
 | `gatewayServiceClusterIP` | Operator flag `--gateway-service-cluster-ip` |
 | `internalFrontProxyUrl` | In-cluster KCP front-proxy URL, derived from operator KCP config |
 
-##### deploymentNamespace (Two-Cluster Setup)
-
-When ArgoCD runs on a separate infra cluster, deployment CRs (Application / HelmRelease) must be created in a different namespace than where workloads deploy. Set `deploymentNamespace` in the profile to control where these CRs are placed:
-
-```yaml
-# profile.yaml
-infra:
-  deploymentNamespace: argocd-apps    # namespace on infra cluster where ArgoCD watches
-  deploymentTechnology: argocd
-components:
-  deploymentNamespace: argocd-apps    # same — controls Application CR metadata.namespace
-  services:
-    my-service:
-      enabled: true
-      targetNamespace: platform-mesh-system  # where workloads actually deploy
-```
-
-Result: `metadata.namespace: argocd-apps` (where the CR lives), `spec.destination.namespace: platform-mesh-system` (where workloads deploy). If omitted, both default to the PlatformMesh CR namespace.
+Deployment CRs and their OCM Resources use the PlatformMesh instance namespace. Flux workloads can use a service-specific `targetNamespace` in `spec.values.services.<name>`.
 
 **Runtime templates** (`gotemplates/infra/runtime/` and `gotemplates/components/runtime/`) are applied to the **runtime cluster**. Use `releaseNamespace` for `metadata.namespace` of resources created here (not `helmReleaseNamespace`, which targets the infra cluster). Additionally receive:
 
@@ -516,7 +473,7 @@ Result: `metadata.namespace: argocd-apps` (where the CR lives), `spec.destinatio
 | `ocm.repo.name` | OCM repository name |
 | `ocm.component.name` | OCM component name |
 | `ocm.referencePath` | Reference path list |
-| `services` | Merged services from profile.components |
+| `services` | Built-in services merged with Secret values and CR overrides |
 
 #### Service Values as Templates
 
@@ -532,7 +489,7 @@ services:
         port: "{{ .port }}"
 ```
 
-Available service value variables include `baseDomain`, `baseDomainPort`, `baseDomainWithPort`, `port`, `protocol`, `gatewayServiceClusterIP` and `internalFrontProxyUrl`. Both `{{ .baseDomain }}` and `{{ .Values.baseDomain }}` syntax are supported. Profile metadata still supports its existing template context.
+Available service value variables include `baseDomain`, `baseDomainPort`, `baseDomainWithPort`, `port`, `protocol`, `gatewayServiceClusterIP` and `internalFrontProxyUrl`. Both `{{ .baseDomain }}` and `{{ .Values.baseDomain }}` syntax are supported. Deployment metadata in `spec.values.services` supports the same template context.
 
 #### Template Syntax Examples
 
@@ -574,14 +531,7 @@ spec:
 
 ### Using External Cert-Manager
 
-If cert-manager is already installed in your cluster (via ArgoCD, manual installation, or another operator), you can disable the platform-mesh-operator's cert-manager deployment by setting `certManager.enabled: false` in your profile:
-
-```yaml
-# profile.yaml
-infra:
-  certManager:
-    enabled: false
-```
+Install cert-manager through the prerequisites chart, or use an existing installation. The operator validates that its CRDs exist before creating Certificate resources.
 
 **Requirements:**
 
@@ -609,7 +559,6 @@ graph LR
 
     subgraph Runtime["Runtime cluster"]
         PM["PlatformMesh CR"]
-        PROF["Profile ConfigMap"]
         KCP["kcp (RootShard, FrontProxy)"]
         OCM["OCM Resources"]
     end
@@ -622,7 +571,6 @@ graph LR
     end
 
     OP -->|"reconciles (remote-runtime-kubeconfig)"| PM
-    OP -->|"reads"| PROF
     OP -->|"creates OCM Resources"| OCM
     OP -->|"creates HelmReleases / Apps"| HR
     OP -->|"creates HelmReleases / Apps"| APPS
@@ -634,12 +582,12 @@ graph LR
 | Cluster | What lives there | Client used |
 |---------|-----------------|-------------|
 | **Local** | Operator pod, leader election | In-cluster config |
-| **Runtime** | KCP (RootShard, FrontProxy), OCM Resources, PlatformMesh CR, profile ConfigMap | `clientRuntime` |
+| **Runtime** | KCP (RootShard, FrontProxy), OCM Resources, PlatformMesh CR, service values Secrets | `clientRuntime` |
 | **Infra** | FluxCD (HelmReleases, OCIRepositories, HelmRepositories) or ArgoCD (Applications, AppProjects) | `clientInfra` |
 
 Remote deployment is considered when **Runtime** and **Infra** are different clusters. In a single-cluster deployment all three roles collapse into one cluster (`clientRuntime == clientInfra`).
 
-When using remote deployment, the **PlatformMesh resource** and the **profile ConfigMap** must be created on the runtime cluster — the operator reconciles them remotely via `--remote-runtime-kubeconfig`.
+When using remote deployment, the **PlatformMesh resource** and its **service values Secrets** must be created on the runtime cluster — the operator reconciles them remotely via `--remote-runtime-kubeconfig`.
 
 ### Enabling Remote Deployment
 
@@ -660,7 +608,7 @@ func (r *RemoteClusterConfig) IsEnabled() bool {
 }
 ```
 
-- `--remote-runtime-kubeconfig` — tells the operator to watch and reconcile PlatformMesh resources on a remote runtime cluster (KCP workspace). The manager's REST config points to this cluster. The PlatformMesh CR and profile ConfigMap live on this remote cluster.
+- `--remote-runtime-kubeconfig` — tells the operator to watch and reconcile PlatformMesh resources on a remote runtime cluster (KCP workspace). The manager's REST config points to this cluster. The PlatformMesh CR and service values Secrets live on this remote cluster.
 - `--remote-infra-kubeconfig` — only needed when the operator does not run on the infra cluster (i.e., **Local** != **Infra**). Makes the operator create FluxCD/ArgoCD resources on a separate infra cluster instead of the local cluster.
 
 ### How Remote Differs from Local
@@ -670,7 +618,7 @@ func (r *RemoteClusterConfig) IsEnabled() bool {
 | Manager REST config | In-cluster | `--remote-runtime-kubeconfig` |
 | Infra client | Same as runtime | Separate `--remote-infra-kubeconfig` or in-cluster |
 | HelmRelease spec | No `kubeConfig` field | Includes `spec.kubeConfig.secretRef` |
-| ArgoCD Application | `destination.server: https://kubernetes.default.svc` | `destination.server` set to remote cluster endpoint via `destinationServer` profile field |
+| ArgoCD Application | `destination.server: https://kubernetes.default.svc` | `destination.server: https://kubernetes.default.svc` |
 | OCM Resources | Applied locally | Applied to runtime cluster |
 | FluxCD sources | Applied locally | Applied to infra cluster |
 
@@ -694,13 +642,7 @@ spec:
       key: <secret-key>
 ```
 
-**ArgoCD Applications** use the `destinationServer` field from the profile to point to the remote cluster:
-
-```yaml
-spec:
-  destination:
-    server: https://remote-cluster-api:6443  # from profile's destinationServer
-```
+**ArgoCD Applications** use `https://kubernetes.default.svc` as their destination server. Profile-based destination overrides are no longer supported.
 
 **OCM Resources** are always applied to the runtime cluster (where the OCM controller runs), regardless of remote mode.
 
@@ -716,7 +658,7 @@ The platform-mesh-operator processes the PlatformMesh resource through several s
 
 The Deployment subroutine manages the deployment of platform-mesh components:
 
-- Reads profile deployment metadata and service values Secrets, then renders Go templates from `gotemplates/infra/` and `gotemplates/components/`
+- Reads service values Secrets and PlatformMesh overrides, applies built-in deployment metadata, then renders Go templates from `gotemplates/infra/` and `gotemplates/components/`
 - Creates OCM Resources, HelmReleases (or ArgoCD Applications) for each enabled service
 - Manages authorization webhook secrets (issuer, certificate, KCP webhook secret with CA bundle)
 - Waits for cert-manager to be ready before proceeding
@@ -815,7 +757,7 @@ Relevant annotations (all optional unless noted):
 
 | Annotation | Default | Purpose |
 |-----------|---------|---------|
-| `for` | Resource's own name; namespace from the profile's `deploymentNamespace`, else the Resource's own | Target `HelmRelease`/Application, as `name` or `namespace/name` |
+| `for` | Resource's own name; namespace from the Resource itself | Target `HelmRelease`/Application, as `name` or `namespace/name` |
 | `path` | `image.tag` | Dot-path under `spec.values` where the tag is written |
 | `version-path` | `status.resource.version` | Dot-path on the Resource to fall back to when no localized tag is present |
 | `image-ref` | _(split)_ | Set to `combined` for charts expecting a single host-qualified `repository` instead of separate `registry`/`repository` |

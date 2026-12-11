@@ -15,9 +15,6 @@
 # Kind overrides for the platform-mesh-operator chart.
 # Quickstart and Tilt apply this overlay before explicit service overrides.
 # Shared production settings come from the operator chart defaults.
-ocm:
-  profile: kind
-
 services:
   account-operator:
     values:

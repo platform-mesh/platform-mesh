@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# The PlatformMesh and profile the Tilt environment hands to platform-mesh-operator.
+# The PlatformMesh the Tilt environment hands to platform-mesh-operator.
 # components/platformmesh/Tiltfile fills in the __PLACEHOLDERS__: base domain,
 # port, HTTPBin namespace, the feature toggle list and, with dex,
 # spec.authentication.
@@ -51,30 +51,3 @@ __AUTHENTICATION__
   # to wait on anything
   wait:
     resourceTypes: []
----
-# TODO: remove with the profile map itself
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: platform-mesh-profile
-  namespace: platform-mesh-system
-data:
-  profile.yaml: |
-    infra:
-      deploymentTechnology: fluxcd
-      certManager:
-        enabled: false
-      gatewayApi:
-        enabled: false
-      etcdDruid:
-        enabled: false
-      prometheusOperatorCRDs:
-        enabled: false
-      opentelemetryOperator:
-        enabled: false
-    components:
-      deploymentTechnology: fluxcd
-      targetNamespace: platform-mesh-system
-      services:
-        infra:
-          enabled: false

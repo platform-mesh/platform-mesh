@@ -29,11 +29,11 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
-// renderServiceHelmReleases renders gotemplates/components/infra/helmreleases.yaml for a profile
+// renderServiceHelmReleases renders gotemplates/components/infra/helmreleases.yaml for a configuration
 // and returns the HelmReleases keyed by name.
-func renderServiceHelmReleases(t *testing.T, profileYAML string) map[string]*unstructured.Unstructured {
+func renderServiceHelmReleases(t *testing.T, servicesYAML string) map[string]*unstructured.Unstructured {
 	t.Helper()
-	sub, inst := newSubroutineForProfile(t, profileYAML, platformMeshNamespace)
+	sub, inst := newSubroutineForServices(t, servicesYAML, platformMeshNamespace)
 	inst.Spec.Services = &pmcorev1alpha1.ServicesConfiguration{
 		Infra:       &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
 		KCPOperator: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
@@ -54,17 +54,17 @@ func renderServiceHelmReleases(t *testing.T, profileYAML string) map[string]*uns
 	return releases
 }
 
-// A service's postRenderers block is passed through to the HelmRelease verbatim, so a profile
+// A service's postRenderers block is passed through to the HelmRelease verbatim, so a configuration
 // can patch chart output the chart itself has no values for. Services without one get no key.
 func Test_ServiceHelmRelease_PostRenderersPassThrough(t *testing.T) {
-	releases := renderServiceHelmReleases(t, loadShippedProfile(t))
+	releases := renderServiceHelmReleases(t, loadServiceFixture(t))
 
 	infra, ok := releases["infra"]
-	require.True(t, ok, "the shipped profile must render the infra HelmRelease")
+	require.True(t, ok, "the shipped configuration must render the infra HelmRelease")
 
 	postRenderers, found, err := unstructured.NestedSlice(infra.Object, "spec", "postRenderers")
 	require.NoError(t, err)
-	require.True(t, found, "infra carries postRenderers in the shipped profile")
+	require.True(t, found, "infra carries postRenderers in the shipped configuration")
 	require.Len(t, postRenderers, 1)
 
 	patches, found, err := unstructured.NestedSlice(postRenderers[0].(map[string]any), "kustomize", "patches")

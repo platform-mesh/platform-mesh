@@ -23,19 +23,18 @@ import (
 
 // PlatformMeshSpec defines the desired state of PlatformMesh
 type PlatformMeshSpec struct {
-	Exposure         *ExposureConfig      `json:"exposure,omitempty"`
-	Kcp              Kcp                  `json:"kcp,omitempty"`
-	Values           apiextensionsv1.JSON `json:"values,omitempty"`
-	OCM              *OCMConfig           `json:"ocm,omitempty"`
-	FeatureToggles   []FeatureToggle      `json:"featureToggles,omitempty"`
-	InfraValues      apiextensionsv1.JSON `json:"infraValues,omitempty"`
-	Wait             *WaitConfig          `json:"wait,omitempty"`
-	ProfileConfigMap *ConfigMapReference  `json:"profileConfigMap,omitempty"`
+	Exposure       *ExposureConfig      `json:"exposure,omitempty"`
+	Kcp            Kcp                  `json:"kcp,omitempty"`
+	Values         apiextensionsv1.JSON `json:"values,omitempty"`
+	OCM            *OCMConfig           `json:"ocm,omitempty"`
+	FeatureToggles []FeatureToggle      `json:"featureToggles,omitempty"`
+	InfraValues    apiextensionsv1.JSON `json:"infraValues,omitempty"`
+	Wait           *WaitConfig          `json:"wait,omitempty"`
 
 	// Services is the source of truth for component service enablement.
 	// Only entries with enabled=true are selected; omitted services are disabled.
 	// An absent or empty object selects no component services. Service enablement
-	// flags in the profile and spec.values are ignored.
+	// flags in spec.values are ignored.
 	// Available services: account-operator, extension-manager-operator,
 	// pm-keycloak-operator, pm-openfga-operator, provider-operator, infra, kubernetes-graphql-gateway,
 	// iam-service, pm-openfga-authz-webhook, extension-manager-virtual-workspace,
@@ -182,13 +181,6 @@ type SecretKeyReference struct {
 	Name string `json:"name"`
 	// +kubebuilder:validation:MinLength=1
 	Key string `json:"key"`
-}
-
-type ConfigMapReference struct {
-	// +kubebuilder:validation:MinLength=1
-	Name string `json:"name"`
-	// +optional
-	Namespace string `json:"namespace,omitempty"`
 }
 
 type WaitConfig struct {

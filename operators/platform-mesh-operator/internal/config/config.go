@@ -52,7 +52,7 @@ type ExposureConfig struct {
 	// GatewayClassName selects the Gateway API controller for first-party charts.
 	GatewayClassName string
 	// GatewayServiceClusterIP is the ClusterIP of the gateway controller Service. It anchors the
-	// legacy template variables. Kind profile aliases use the gateway IP substituted at bootstrap.
+	// legacy template variables. Kind host aliases use the gateway IP rendered from service values.
 	GatewayServiceClusterIP string
 }
 

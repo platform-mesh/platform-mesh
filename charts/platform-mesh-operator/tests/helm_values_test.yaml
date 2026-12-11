@@ -1,7 +1,6 @@
 suite: Service configuration resource budgets
 templates:
   - service-values.yaml
-  - installation-profile.yaml
 set:
   ocm.enabled: true
   gateway.baseDomain: portal.localhost
@@ -56,24 +55,3 @@ tests:
       - matchRegex:
           path: stringData["values.yaml"]
           pattern: '(?s)shards:\s+- name: nereus\s+- name: triton'
-  - it: retains kind dependencies and target namespaces without chart values
-    values:
-      - ../files/kind-values.yaml
-    template: installation-profile.yaml
-    asserts:
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?s)infra:\s+dependsOn:\s+- name: kcp-operator'
-      - matchRegex:
-          path: data["profile.yaml"]
-          pattern: '(?s)observability:\s+targetNamespace: observability'
-      - notMatchRegex:
-          path: data["profile.yaml"]
-          pattern: 'values:|hostAliasesEntries:'
-  - it: rejects the removed headless profile
-    template: installation-profile.yaml
-    set:
-      ocm.profile: kind-headless
-    asserts:
-      - failedTemplate:
-          errorMessage: 'unknown ocm.profile "kind-headless": no files/kind-headless-profile.yaml exists'

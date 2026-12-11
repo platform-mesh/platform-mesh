@@ -32,7 +32,7 @@ const oidcDiscoveryPath = "/.well-known/openid-configuration"
 const kubectlClientName = "kubectl"
 
 // applyOIDCAuthentication merges the values for inst's spec.authentication.oidc
-// over the services the profile has, in place.
+// over the configured services, in place.
 // Refused without FeatureDisableKeycloak: Keycloak and an external issuer are alternatives.
 func applyOIDCAuthentication(inst *pmcorev1alpha1.PlatformMesh, services map[string]any, log *logger.Logger) error {
 	if inst.Spec.Authentication == nil || inst.Spec.Authentication.OIDC == nil {
@@ -57,7 +57,7 @@ func applyOIDCAuthentication(inst *pmcorev1alpha1.PlatformMesh, services map[str
 }
 
 // oidcServiceValues returns what makes kcp, the portal and the account-operator
-// use oidc, keyed by profile service.
+// use oidc, keyed by service.
 // Claims and prefixes left empty are omitted, so the charts' defaults apply.
 func oidcServiceValues(oidc *pmcorev1alpha1.OIDCAuthentication) map[string]map[string]any {
 	kcpOIDC := map[string]any{

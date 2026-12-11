@@ -43,7 +43,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -51,7 +50,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/clientcmd"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/yaml"
 )
 
 const DeploymentSubroutineName = "DeploymentSubroutine"
@@ -76,8 +74,6 @@ type DeploymentSubroutine struct {
 }
 
 const (
-	profileConfigMapKey           = "profile.yaml"
-	defaultProfileConfigMapSuffix = "-profile"
 	// argoPlaceholderRepoURL is set by templates and replaced by ResourceSubroutine with actual OCM values
 	argoPlaceholderRepoURL = "PLACEHOLDER_TO_BE_SET_BY_RESOURCE_SUBROUTINE"
 	// kcpWebhookSecretManifest is the kcp webhook secret in k8sManifests.
@@ -101,82 +97,6 @@ func NewDeploymentSubroutine(clientRuntime ctrlruntimeclient.Client, clientInfra
 // Resource-managed image versions into ArgoCD Application helm values.
 func (r *DeploymentSubroutine) SetImageVersionStore(store *ImageVersionStore) {
 	r.imageVersionStore = store
-}
-
-// getProfileConfigMap returns the profile ConfigMap for the given instance.
-func (r *DeploymentSubroutine) getProfileConfigMap(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh) (*corev1.ConfigMap, error) {
-	var configMapName, configMapNamespace string
-	if inst.Spec.ProfileConfigMap != nil {
-		configMapName = inst.Spec.ProfileConfigMap.Name
-		configMapNamespace = inst.Spec.ProfileConfigMap.Namespace
-		if configMapNamespace == "" {
-			configMapNamespace = inst.Namespace
-		}
-	} else {
-		// Use default ConfigMap name
-		configMapName = inst.Name + defaultProfileConfigMapSuffix
-		configMapNamespace = inst.Namespace
-	}
-
-	configMap := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      configMapName,
-			Namespace: configMapNamespace,
-		},
-	}
-
-	// Try to get existing ConfigMap
-	err := r.clientRuntime.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(configMap), configMap)
-	if err == nil {
-		// ConfigMap exists, verify it has the required key
-		if _, ok := configMap.Data[profileConfigMapKey]; !ok {
-			return nil, fmt.Errorf("configMap %s/%s exists but does not contain key %s", configMapNamespace, configMapName, profileConfigMapKey)
-		}
-		return configMap, nil
-	}
-
-	return nil, err
-}
-
-// loadProfileSections returns the infra and components deployment sections.
-func (r *DeploymentSubroutine) loadProfileSections(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh) (infraProfile string, componentsProfile string, err error) {
-	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
-
-	configMap, err := r.getProfileConfigMap(ctx, inst)
-	if err != nil {
-		return "", "", errors.Wrap(err, "failed to get or create profile ConfigMap")
-	}
-
-	profileYAML, ok := configMap.Data[profileConfigMapKey]
-	if !ok {
-		return "", "", fmt.Errorf("configMap %s/%s does not contain key %s", configMap.Namespace, configMap.Name, profileConfigMapKey)
-	}
-
-	// Parse unified profile
-	var unifiedProfile map[string]any
-	if err := yaml.Unmarshal([]byte(profileYAML), &unifiedProfile); err != nil {
-		return "", "", errors.Wrap(err, "failed to parse profile YAML from ConfigMap")
-	}
-
-	// Extract infra section
-	infraData := unifiedProfile["infra"]
-	if infraData == nil {
-		infraData = map[string]any{}
-	}
-	infraYAML, err := yaml.Marshal(infraData)
-	if err != nil {
-		return "", "", errors.Wrap(err, "failed to marshal infra profile")
-	}
-
-	// Extract components section
-	componentsData := unifiedProfile["components"]
-	componentsYAML, err := yaml.Marshal(componentsData)
-	if err != nil {
-		return "", "", errors.Wrap(err, "Failed to marshal components profile")
-	}
-
-	log.Debug().Str("configmap", configMap.Name).Str("namespace", configMap.Namespace).Msg("Loaded profile from ConfigMap")
-	return string(infraYAML), string(componentsYAML), nil
 }
 
 func (r *DeploymentSubroutine) GetName() string {
@@ -211,7 +131,7 @@ func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlrunti
 		return subroutines.OK(), err
 	}
 
-	// Render and apply infra templates directly from gotemplates/infra/infra using profile
+	// Render and apply infra templates directly from gotemplates/infra/infra using configuration
 	infraNamespace, infraRendered, oErr := r.renderAndApplyInfraTemplates(ctx, inst, templateVars)
 	if oErr != nil {
 		log.Error().Err(oErr).Msg("Failed to render and apply infra templates")
@@ -337,103 +257,56 @@ func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlrunti
 	return webhookResult, nil
 }
 
-// templateVarsFromProfileInfra parses the infra profile and merges it with templateVars for rendering gotemplates/infra
-func (r *DeploymentSubroutine) templateVarsFromProfileInfra(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, templateVars apiextensionsv1.JSON, config *config.OperatorConfig) (map[string]any, error) {
-	// Load profile from ConfigMap
-	infraProfileYaml, _, err := r.loadProfileSections(ctx, inst)
-	if err != nil {
-		return nil, errors.Wrap(err, "Failed to load profile from ConfigMap")
-	}
-
-	// Parse profile YAML to map
-	var infraProfileMap map[string]any
-	if err := yaml.Unmarshal([]byte(infraProfileYaml), &infraProfileMap); err != nil {
-		return nil, errors.Wrap(err, "Failed to parse profile yaml")
-	}
-
-	// Parse templateVars JSON to map
-	var templateVarsMap map[string]any
+// buildInfraTemplateVars builds infrastructure inputs from template variables and operator configuration.
+func (r *DeploymentSubroutine) buildInfraTemplateVars(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, templateVars apiextensionsv1.JSON, config *config.OperatorConfig) (map[string]any, error) {
+	tmplVars := make(map[string]any)
 	if len(templateVars.Raw) > 0 {
-		if err := json.Unmarshal(templateVars.Raw, &templateVarsMap); err != nil {
+		if err := json.Unmarshal(templateVars.Raw, &tmplVars); err != nil {
 			return nil, errors.Wrap(err, "Failed to parse templateVars")
 		}
-	} else {
-		templateVarsMap = make(map[string]any)
 	}
-
-	// Add instance-specific fields
-	infraProfileMap["releaseNamespace"] = inst.Namespace
-	infraProfileMap["kubeConfigEnabled"] = config.RemoteRuntime.IsEnabled()
+	if tmplVars == nil {
+		tmplVars = make(map[string]any)
+	}
+	tmplVars["releaseNamespace"] = inst.Namespace
+	tmplVars["helmReleaseNamespace"] = inst.Namespace
+	tmplVars["kubeConfigEnabled"] = config.RemoteRuntime.IsEnabled()
 	if config.RemoteRuntime.IsEnabled() {
-		infraProfileMap["kubeConfigSecretName"] = config.RemoteRuntime.InfraSecretName
-		infraProfileMap["kubeConfigSecretKey"] = config.RemoteRuntime.InfraSecretKey
-	}
-
-	// Merge infra profile (base) with templateVars (overrides)
-	// templateVars take precedence over profile values
-	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
-	tmplVars, err := merge.MergeMaps(infraProfileMap, templateVarsMap, log)
-	if err != nil {
-		return nil, errors.Wrap(err, "Failed to merge infra profile with templateVars")
+		tmplVars["kubeConfigSecretName"] = config.RemoteRuntime.InfraSecretName
+		tmplVars["kubeConfigSecretKey"] = config.RemoteRuntime.InfraSecretKey
 	}
 	tmplVars["deploymentTechnology"] = config.Infra.GetDeploymentTechnology()
-	tmplVars["ocm"], err = ocmTemplateVars(inst.Spec.OCM)
+	ocmVars, err := ocmTemplateVars(inst.Spec.OCM)
 	if err != nil {
 		return nil, err
 	}
-
-	// Ensure helmReleaseNamespace is set: prefer deploymentNamespace, then existing helmReleaseNamespace, then inst.Namespace
-	tmplVars["helmReleaseNamespace"] = infraHelmReleaseNamespace(tmplVars, inst.Namespace)
-
-	// Inject exposure-derived vars so the infra profile can use {{ .gatewayServiceClusterIP }} etc.
+	tmplVars["ocm"] = ocmVars
 	for k, v := range getExposureParams(inst, r.cfgOperator.Exposure).templateVars(r.cfgOperator.KCP) {
 		tmplVars[k] = v
 	}
-
-	// Render any {{ }} template syntax embedded in profile values (e.g. service.spec.clusterIP)
-	// using the now-complete tmplVars as data.
 	rendered, err := renderTemplatesInValue(tmplVars, tmplVars)
 	if err != nil {
-		return nil, errors.Wrap(err, "Failed to render template vars in infra profile")
+		return nil, errors.Wrap(err, "Failed to render infrastructure template vars")
 	}
 	if renderedMap, ok := rendered.(map[string]any); ok {
 		tmplVars = renderedMap
 	}
-
 	return tmplVars, nil
 }
 
-// buildRuntimeTemplateVars merges infra profile, templateVars, PlatformMesh.spec, and profile-components.yaml services
-// for rendering gotemplates/infra/runtime templates
+// buildRuntimeTemplateVars merges templateVars and PlatformMesh.spec for runtime templates.
 func (r *DeploymentSubroutine) buildRuntimeTemplateVars(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, templateVars apiextensionsv1.JSON) (map[string]any, error) {
 	log := logger.LoadLoggerFromContext(ctx)
 
-	// Load profile from ConfigMap
-	infraProfile, componentsProfile, err := r.loadProfileSections(ctx, inst)
-	if err != nil {
-		return nil, errors.Wrap(err, "Failed to load profile from ConfigMap")
-	}
-
-	// Start with infra profile as base (runtime templates need infra profile data)
-	var profileData map[string]any
-	if err := yaml.Unmarshal([]byte(infraProfile), &profileData); err != nil {
-		return nil, errors.Wrap(err, "Failed to parse infra profile for runtime templates")
-	}
-
-	// Parse templateVars JSON
-	var templateVarsMap map[string]any
+	baseVars := make(map[string]any)
 	if len(templateVars.Raw) > 0 {
-		if err := json.Unmarshal(templateVars.Raw, &templateVarsMap); err != nil {
+		if err := json.Unmarshal(templateVars.Raw, &baseVars); err != nil {
 			return nil, errors.Wrap(err, "Failed to parse templateVars")
 		}
-	} else {
-		templateVarsMap = make(map[string]any)
 	}
 
-	// Merge infra profile (base) with templateVars (overrides)
-	baseVars, err := merge.MergeMaps(profileData, templateVarsMap, log)
-	if err != nil {
-		return nil, errors.Wrap(err, "Failed to merge infra profile with templateVars")
+	if baseVars == nil {
+		baseVars = make(map[string]any)
 	}
 
 	// Merge PlatformMesh.spec.Values
@@ -450,52 +323,14 @@ func (r *DeploymentSubroutine) buildRuntimeTemplateVars(ctx context.Context, ins
 	}
 
 	baseVars["deploymentTechnology"] = r.cfgOperator.Infra.GetDeploymentTechnology()
-	baseVars["ocm"], err = ocmTemplateVars(inst.Spec.OCM)
+	ocmVars, err := ocmTemplateVars(inst.Spec.OCM)
 	if err != nil {
 		return nil, err
 	}
+	baseVars["ocm"] = ocmVars
 
-	// Get profile-components.yaml services
-	// Render profile-components.yaml as a Go template with templateVars
-	tmpl, err := template.New("profile-components").Funcs(templateFuncMap()).Parse(componentsProfile)
-	if err != nil {
-		return nil, errors.Wrap(err, "Failed to parse profile-components.yaml template")
-	}
-
-	var buf bytes.Buffer
-	// Render profile-components.yaml template with baseVars directly (not wrapped in Values)
-	// This allows templates to use {{ .baseDomain }} instead of {{ .Values.baseDomain }}
-	if err := tmpl.Execute(&buf, baseVars); err != nil {
-		return nil, errors.Wrap(err, "Failed to execute profile-components.yaml template")
-	}
-
-	// Parse the rendered YAML
-	var profileComponentsData map[string]any
-	if err := yaml.Unmarshal(buf.Bytes(), &profileComponentsData); err != nil {
-		return nil, errors.Wrap(err, "Failed to unmarshal rendered profile-components.yaml")
-	}
-
-	// Extract services from profile-components.yaml
-	if services, ok := profileComponentsData["services"].(map[string]any); ok {
-		// Merge services into baseVars
-		if existingServices, ok := baseVars["services"].(map[string]any); ok {
-			// Merge services from profile into existing services
-			mergedServices, err := merge.MergeMaps(existingServices, services, log)
-			if err != nil {
-				return nil, errors.Wrap(err, "Failed to merge services from profile-components.yaml")
-			}
-			baseVars["services"] = mergedServices
-		} else {
-			baseVars["services"] = services
-		}
-	}
-	// Add instance-specific fields
 	baseVars["releaseNamespace"] = inst.Namespace
-	if deployNs, ok := baseVars["deploymentNamespace"].(string); ok && deployNs != "" {
-		baseVars["helmReleaseNamespace"] = deployNs
-	} else {
-		baseVars["helmReleaseNamespace"] = inst.Namespace
-	}
+	baseVars["helmReleaseNamespace"] = inst.Namespace
 	baseVars["kubeConfigEnabled"] = r.cfgOperator.RemoteRuntime.IsEnabled()
 	if r.cfgOperator.RemoteRuntime.IsEnabled() {
 		baseVars["kubeConfigSecretName"] = r.cfgOperator.RemoteRuntime.InfraSecretName
@@ -517,99 +352,19 @@ func ocmTemplateVars(spec *pmcorev1alpha1.OCMConfig) (map[string]any, error) {
 	return data, nil
 }
 
-// buildComponentsTemplateVars parses components profile using TemplateVars and produces the data
+// buildComponentsTemplateVars combines service defaults, values Secrets and CR overrides into the data
 // structure expected by gotemplates/components (root keys: values, releaseNamespace).
 // The second return value is the set of HelmRelease keys ("namespace/name") that are disabled and meant to be removed.
-func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, templateVars apiextensionsv1.JSON) (map[string]any, map[string]struct{}, error) {
+func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, _ apiextensionsv1.JSON) (map[string]any, map[string]struct{}, error) {
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
-
-	// The infra section is needed too: services may depend on infra HelmReleases, which
-	// carry their own enabled flags.
-	infraProfileYaml, componentsProfileYaml, err := r.loadProfileSections(ctx, inst)
-	if err != nil {
-		return nil, nil, errors.Wrap(err, "Failed to load profile from ConfigMap")
-	}
-
-	// Parse components profile as YAML to get the base structure
-	var componentsProfileMap map[string]any
-	if err := yaml.Unmarshal([]byte(componentsProfileYaml), &componentsProfileMap); err != nil {
-		return nil, nil, errors.Wrap(err, "Failed to parse components profile as YAML")
-	}
-
-	var infraProfileMap map[string]any
-	if err := yaml.Unmarshal([]byte(infraProfileYaml), &infraProfileMap); err != nil {
-		return nil, nil, errors.Wrap(err, "Failed to parse infra profile as YAML")
-	}
 
 	exposure := getExposureParams(inst, r.cfgOperator.Exposure)
 	exposureTemplateVars := exposure.templateVars(r.cfgOperator.KCP)
-
-	// Parse templateVars JSON into a map
-	var templateVarsMap map[string]any
-	if len(templateVars.Raw) > 0 {
-		if err := json.Unmarshal(templateVars.Raw, &templateVarsMap); err != nil {
-			return nil, nil, errors.Wrap(err, "Failed to unmarshal templateVars for components profile")
-		}
-	} else {
-		templateVarsMap = make(map[string]any)
-	}
-
-	// Resolve the infra namespace the same way templateVarsFromProfileInfra does. Must happen
-	// before templateVarsMap is merged with the components profile below, otherwise component
-	// keys leak into the infra resolution.
-	infraVars, err := merge.MergeMaps(infraProfileMap, templateVarsMap, log)
-	if err != nil {
-		return nil, nil, errors.Wrap(err, "Failed to merge infra profile with templateVars")
-	}
-	infraNamespace := infraHelmReleaseNamespace(infraVars, inst.Namespace)
 	ocmVars, err := ocmTemplateVars(inst.Spec.OCM)
 	if err != nil {
 		return nil, nil, err
 	}
-
-	// Merge components profile (base) with templateVars (overrides)
-	// templateVars take precedence over profile values
-	templateVarsMap, err = merge.MergeMaps(componentsProfileMap, templateVarsMap, log)
-	if err != nil {
-		return nil, nil, errors.Wrap(err, "Failed to merge profile-components.yaml with templateVars")
-	}
-
-	// Inject exposure-derived vars so profile templates like {{ .gatewayServiceClusterIP }} render correctly.
-	// These are added after the templateVars merge so they can't be overridden by the profile config,
-	// but they are available when the profile YAML itself is rendered as a template.
-	{
-		for k, v := range exposureTemplateVars {
-			templateVarsMap[k] = v
-		}
-	}
-
-	// Render profile-components.yaml as a Go template with tv directly (merged values)
-	// Templates can use {{ .baseDomain }} instead of {{ .Values.baseDomain }}
-	tmpl, err := template.New("profile-components").Funcs(templateFuncMap()).Parse(componentsProfileYaml)
-	if err != nil {
-		return nil, nil, errors.Wrap(err, "Failed to parse profile-components.yaml template")
-	}
-
-	var buf bytes.Buffer
-	// Render profile-components.yaml template with tv directly (not wrapped in Values)
-	// This allows templates to use {{ .baseDomain }} instead of {{ .Values.baseDomain }}
-	if err := tmpl.Execute(&buf, templateVarsMap); err != nil {
-		return nil, nil, errors.Wrap(err, "Failed to execute profile-components.yaml template")
-	}
-
-	// Now parse the rendered YAML into a generic values map
-	values := map[string]any{}
-	if err := yaml.Unmarshal(buf.Bytes(), &values); err != nil {
-		return nil, nil, errors.Wrap(err, "Failed to unmarshal rendered profile-components.yaml")
-	}
-
-	// Extract services from the rendered profile-components.yaml
-	var baseServices map[string]any
-	if services, ok := values["services"].(map[string]any); ok {
-		baseServices = services
-	} else {
-		baseServices = make(map[string]any)
-	}
+	baseServices := make(map[string]any)
 	if err := injectServiceDefaults(baseServices); err != nil {
 		return nil, nil, err
 	}
@@ -664,7 +419,7 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 	// Deep merge specServices into baseServices (specServices takes precedence)
 	mergedServices, err := merge.MergeMaps(baseServices, specServices, log)
 	if err != nil {
-		return nil, nil, errors.Wrap(err, "Failed to merge services from PlatformMesh.spec.Values with profile-components.yaml services")
+		return nil, nil, errors.Wrap(err, "Failed to merge services from PlatformMesh.spec.Values with service configuration services")
 	}
 
 	mergedServices, err = applyServiceEnablement(mergedServices, inst.Spec.Services)
@@ -687,19 +442,16 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 		return nil, nil, err
 	}
 
-	// deploymentNamespace: where deployment CRs live (configurable via profile)
 	componentsNamespace := inst.Namespace
-	if deployNs, ok := values["deploymentNamespace"].(string); ok && deployNs != "" {
-		componentsNamespace = deployNs
-	}
 
 	// Drop dependencies on switched-off components: they are never rendered, so Flux would
 	// hold the dependent release in DependencyNotReady forever. Also keeps calculateSyncWaves
 	// below from ordering against a service that does not exist.
-	disabled := disabledHelmReleases(infraProfileMap, mergedServices, infraNamespace, componentsNamespace)
+	disabled := disabledHelmReleases(mergedServices, componentsNamespace)
 	pruneDisabledDependencies(mergedServices, disabled, componentsNamespace, log)
 
 	// Put the merged services back into values
+	values := make(map[string]any)
 	values["services"] = mergedServices
 	values["ocm"] = ocmVars
 
@@ -725,11 +477,6 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 		if err := calculateSyncWaves(mergedServices); err != nil {
 			log.Warn().Err(err).Msg("Failed to calculate sync waves, continuing without sync wave annotations")
 		}
-	}
-
-	// Extract destinationServer from components profile and add it to root level for template access
-	if destinationServer, ok := values["destinationServer"].(string); ok && destinationServer != "" {
-		data["destinationServer"] = destinationServer
 	}
 
 	for k, v := range exposureTemplateVars {
@@ -784,7 +531,7 @@ func calculateSyncWaves(services map[string]any) error {
 		}
 	}
 
-	// First, collect user-configured syncWave values (from profile or PlatformMesh.spec.Values)
+	// First, collect user-configured syncWave values (from PlatformMesh.spec.Values)
 	// These should be preserved and not overwritten by automatic calculation
 	userConfiguredSyncWaves := make(map[string]int)
 	for serviceName, serviceConfig := range services {
@@ -868,7 +615,7 @@ func calculateSyncWaves(services map[string]any) error {
 
 	// Add sync wave to each service config
 	// Only overwrite if not user-configured, otherwise preserve user value
-	// Note: ignoreDifferences is also preserved from the profile components section
+	// Note: ignoreDifferences is also preserved from the service configuration
 	// and will be available in the config for use in templates
 	for serviceName, serviceConfig := range services {
 		config, ok := serviceConfig.(map[string]any)
@@ -891,7 +638,7 @@ func calculateSyncWaves(services map[string]any) error {
 		// Set syncWave field (only if not user-configured)
 		config["syncWave"] = wave
 
-		// ignoreDifferences is preserved from the profile components section
+		// ignoreDifferences is preserved from the service configuration
 		// It is already in the config map from the merged services, so no explicit
 		// handling is needed here - it will be available in templates via $config.ignoreDifferences
 	}
@@ -1057,9 +804,9 @@ func (r *DeploymentSubroutine) mergeImageVersionsIntoHelmReleaseValues(obj *unst
 func (r *DeploymentSubroutine) renderAndApplyInfraTemplates(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, templateVars apiextensionsv1.JSON) (string, map[string]struct{}, error) {
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 
-	tmplVars, err := r.templateVarsFromProfileInfra(ctx, inst, templateVars, r.cfgOperator)
+	tmplVars, err := r.buildInfraTemplateVars(ctx, inst, templateVars, r.cfgOperator)
 	if err != nil {
-		log.Error().Err(err).Msg("Failed to build template variables from profile")
+		log.Error().Err(err).Msg("Failed to build infrastructure template variables")
 		return "", nil, err
 	}
 
@@ -1108,7 +855,7 @@ func (r *DeploymentSubroutine) renderAndApplyRuntimeTemplates(ctx context.Contex
 	return r.renderAndApplyTemplatesWithRouter(ctx, "infra/runtime", tmplVars, log, "runtime", nil, routingPostProcess)
 }
 
-// renderAndApplyComponentsInfraTemplates renders gotemplates/components/infra with profile-components.yaml
+// renderAndApplyComponentsInfraTemplates renders gotemplates/components/infra with service configuration
 // and applies the resulting manifests to the infra cluster.
 // Returns the namespace the HelmReleases are rendered into and their keys.
 func (r *DeploymentSubroutine) renderAndApplyComponentsInfraTemplates(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, templateVars apiextensionsv1.JSON) (string, map[string]struct{}, error) {
@@ -1135,7 +882,7 @@ func (r *DeploymentSubroutine) renderAndApplyComponentsInfraTemplates(ctx contex
 	return componentsNamespace, rendered, err
 }
 
-// renderAndApplyComponentsRuntimeTemplates renders gotemplates/components/runtime with profile-components.yaml
+// renderAndApplyComponentsRuntimeTemplates renders gotemplates/components/runtime with service configuration
 // and applies the resulting manifests to the runtime cluster (OCM Resources).
 func (r *DeploymentSubroutine) renderAndApplyComponentsRuntimeTemplates(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, templateVars apiextensionsv1.JSON) error {
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())

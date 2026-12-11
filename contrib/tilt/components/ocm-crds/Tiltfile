@@ -44,8 +44,8 @@ def _deploy(c, ctx):
     )
 
 
-# PMO watches delivery.ocm.software Resources at startup whatever the profile
-# says, so the OCM CRDs must exist; the controller behind them is not needed.
+# PMO watches delivery.ocm.software Resources at startup even when component
+# deployment is disabled, so the CRDs must exist; their controller is not needed.
 COMPONENT = component(
     name="ocm-crds",
     label="prereq",

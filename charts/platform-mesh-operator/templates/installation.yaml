@@ -1,7 +1,9 @@
 {{- if .Values.ocm.enabled }}
 {{- $_ := required "gateway.baseDomain must be set when ocm.enabled=true" .Values.gateway.baseDomain }}
-{{- if eq .Values.ocm.profile "kind" }}
-{{- $_ = required "gateway.clusterIP must be set to the ClusterIP of the gateway controller Service when using the kind profile" .Values.gateway.clusterIP }}
+{{- range $service, $config := .Values.services }}
+{{- if and $config.enabled (dig "values" "hostAliases" "enabled" false $config) (contains "gatewayServiceClusterIP" (toYaml (dig "values" "hostAliases" (dict) $config))) }}
+{{- $_ = required "gateway.clusterIP must be set to the ClusterIP of the gateway controller Service when gateway host aliases are enabled" $.Values.gateway.clusterIP }}
+{{- end }}
 {{- end }}
 apiVersion: delivery.ocm.software/v1alpha1
 kind: Repository

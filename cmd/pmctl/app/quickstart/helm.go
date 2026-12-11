@@ -191,8 +191,8 @@ func (h *helmClient) render(ctx context.Context, name, ref, version string, char
 }
 
 // withKindValues applies the chart's bundled kind overlay beneath quickstart's
-// explicit settings, like passing it with Helm's --values. Older charts have no
-// overlay and continue using their profile defaults.
+// explicit settings, like passing it with Helm's --values. Historical charts
+// that still declare ocm.profile use their kind profile instead.
 func withKindValues(chrt *chart.Chart, overrides map[string]any) (map[string]any, error) {
 	for _, file := range chrt.Files {
 		if file.Name != "files/kind-values.yaml" {
@@ -203,6 +203,21 @@ func withKindValues(chrt *chart.Chart, overrides map[string]any) (map[string]any
 			return nil, fmt.Errorf("reading kind values from chart %s: %w", chrt.Name(), err)
 		}
 		return mergeValues(values, overrides), nil
+	}
+	if ocm, ok := chrt.Values["ocm"].(map[string]any); ok {
+		if _, legacy := ocm["profile"]; legacy {
+			var kindValues struct {
+				OCM struct {
+					Profile string `json:"profile"`
+				} `json:"ocm"`
+			}
+			kindValues.OCM.Profile = "kind"
+			values, err := helmValues(kindValues)
+			if err != nil {
+				return nil, err
+			}
+			return mergeValues(values, overrides), nil
+		}
 	}
 	return overrides, nil
 }
