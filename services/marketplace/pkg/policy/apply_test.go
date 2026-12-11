@@ -101,9 +101,11 @@ func objectsIn(t *testing.T, cl ctrlruntimeclient.Client) policy.Objects {
 	require.NoError(t, cl.List(t.Context(), &bindings), "listing the ClusterRoleBindings of a provider workspace")
 	for i := range roles.Items {
 		roles.Items[i].ResourceVersion = ""
+		delete(roles.Items[i].Annotations, "kcp.io/cluster")
 	}
 	for i := range bindings.Items {
 		bindings.Items[i].ResourceVersion = ""
+		delete(bindings.Items[i].Annotations, "kcp.io/cluster")
 	}
 	return policy.Objects{ClusterRoles: roles.Items, ClusterRoleBindings: bindings.Items}
 }
@@ -193,6 +195,50 @@ func TestApply(t *testing.T) {
 		require.NoError(t, err, "second run, after the ClusterRole was changed in the provider workspace")
 		found := objectsIn(t, provider1)
 		require.Equal(t, rbac["provider1"], found, "the ClusterRole in provider1 must allow the bind on offer only again")
+	})
+
+	t.Run("ClusterRoleBindingAnnotatedByKcp_UpdateKeepsTheAnnotation", func(t *testing.T) {
+		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
+		rbac := policy.RBAC(policies, workspaces)
+		provider1 := fake.NewClientBuilder().Build()
+		clients := providers{"provider1": provider1}
+		require.NoError(t, policy.Apply(t.Context(), clients, clients.client, rbac), "first run, creating the objects")
+		key := ctrlruntimeclient.ObjectKey{Name: "marketplace:org1:engineering:offer"}
+		var binding rbacv1.ClusterRoleBinding
+		require.NoError(t, provider1.Get(t.Context(), key, &binding), "reading the ClusterRoleBinding the first run created")
+		metav1.SetMetaDataAnnotation(&binding.ObjectMeta, "internal.kcp.io/replicate", "apis.kcp.io")
+		binding.Subjects = nil
+		require.NoError(t, provider1.Update(t.Context(), &binding), "adding the annotation kcp adds and removing the subjects")
+
+		err := policy.Apply(t.Context(), clients, clients.client, rbac)
+
+		require.NoError(t, err, "second run, after the ClusterRoleBinding lost its subjects")
+		var found rbacv1.ClusterRoleBinding
+		require.NoError(t, provider1.Get(t.Context(), key, &found), "reading the ClusterRoleBinding after the second run")
+		require.Equal(t, rbac["provider1"].ClusterRoleBindings[0].Subjects, found.Subjects, "the ClusterRoleBinding must name the org workspace again")
+		require.Equal(t, "apis.kcp.io", found.Annotations["internal.kcp.io/replicate"], "the update must leave the annotation of kcp, kcp refuses an update that removes it")
+	})
+
+	t.Run("ClusterRoleAnnotatedByKcp_UpdateKeepsTheAnnotation", func(t *testing.T) {
+		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
+		rbac := policy.RBAC(policies, workspaces)
+		provider1 := fake.NewClientBuilder().Build()
+		clients := providers{"provider1": provider1}
+		require.NoError(t, policy.Apply(t.Context(), clients, clients.client, rbac), "first run, creating the objects")
+		key := ctrlruntimeclient.ObjectKey{Name: "marketplace:org1:engineering:offer"}
+		var role rbacv1.ClusterRole
+		require.NoError(t, provider1.Get(t.Context(), key, &role), "reading the ClusterRole the first run created")
+		metav1.SetMetaDataAnnotation(&role.ObjectMeta, "internal.kcp.io/replicate", "apis.kcp.io")
+		role.Rules[0].ResourceNames = nil
+		require.NoError(t, provider1.Update(t.Context(), &role), "adding the annotation kcp adds and allowing the bind on every export")
+
+		err := policy.Apply(t.Context(), clients, clients.client, rbac)
+
+		require.NoError(t, err, "second run, after the ClusterRole was changed in the provider workspace")
+		var found rbacv1.ClusterRole
+		require.NoError(t, provider1.Get(t.Context(), key, &found), "reading the ClusterRole after the second run")
+		require.Equal(t, rbac["provider1"].ClusterRoles[0].Rules, found.Rules, "the ClusterRole must allow the bind on offer only again")
+		require.Equal(t, "apis.kcp.io", found.Annotations["internal.kcp.io/replicate"], "the update must leave the annotation of kcp, kcp refuses an update that removes it")
 	})
 
 	t.Run("ObjectsAlreadyAsThePolicyAsks_LeavesThemAlone", func(t *testing.T) {

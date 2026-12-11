@@ -89,9 +89,9 @@ func Apply(
 			if equality.Semantic.DeepEqual(current.Rules, role.Rules) {
 				continue
 			}
-			// check for conflict:
-			updated := role.DeepCopy()
-			updated.ResourceVersion = current.ResourceVersion
+			// kcp annotates the object and updates must include the annotation.
+			updated := current.DeepCopy()
+			updated.Rules = role.DeepCopy().Rules
 			if err := cl.Update(ctx, updated); err != nil {
 				errs = append(errs, fmt.Errorf("updating ClusterRole %s in provider workspace %s: %w", role.Name, cluster, err))
 				failed.Insert(role.Name)
@@ -116,8 +116,8 @@ func Apply(
 			if equality.Semantic.DeepEqual(current.Subjects, binding.Subjects) {
 				continue
 			}
-			updated := binding.DeepCopy()
-			updated.ResourceVersion = current.ResourceVersion
+			updated := current.DeepCopy()
+			updated.Subjects = binding.DeepCopy().Subjects
 			if err := cl.Update(ctx, updated); err != nil {
 				errs = append(errs, fmt.Errorf("updating ClusterRoleBinding %s in provider workspace %s: %w", binding.Name, cluster, err))
 			}
