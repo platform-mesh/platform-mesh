@@ -132,7 +132,7 @@ func TestApply(t *testing.T) {
 		{Cluster: "team1", Path: "root:orgs:acme:team-a"},
 	}
 
-	t.Run("ObjectsMissingInOneProvider_CreatesThem", func(t *testing.T) {
+	t.Run("empty provider workspace", func(t *testing.T) {
 		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		rbac := policy.RBAC(policies, workspaces)
 		provider1 := fake.NewClientBuilder().Build()
@@ -140,12 +140,14 @@ func TestApply(t *testing.T) {
 
 		err := policy.Apply(t.Context(), clients, clients.client, rbac)
 
-		require.NoError(t, err, "creating the objects of one policy in an empty provider workspace")
+		require.NoError(t, err,
+			"creating the objects of one policy in an empty provider workspace must succeed")
 		found := objectsIn(t, provider1)
-		require.Equal(t, rbac["provider1"], found, "provider1 must hold the ClusterRole and the ClusterRoleBinding the policy asks for")
+		require.Equal(t, rbac["provider1"], found,
+			"the missing objects must be created: provider1 must hold the ClusterRole and the ClusterRoleBinding the policy asks for")
 	})
 
-	t.Run("ObjectsMissingInTwoProviders_CreatesThemInEach", func(t *testing.T) {
+	t.Run("two empty provider workspaces", func(t *testing.T) {
 		policies := makePolicy(
 			pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"},
 			pmmarketplacev1alpha1.ExportReference{Cluster: "provider2", Name: "catalog"},
@@ -157,47 +159,56 @@ func TestApply(t *testing.T) {
 
 		err := policy.Apply(t.Context(), clients, clients.client, rbac)
 
-		require.NoError(t, err, "creating the objects of one policy in two empty provider workspaces")
+		require.NoError(t, err,
+			"creating the objects of one policy in two empty provider workspaces must succeed")
 		found1 := objectsIn(t, provider1)
-		require.Equal(t, rbac["provider1"], found1, "provider1 must hold the objects for its export offer and nothing for catalog")
+		require.Equal(t, rbac["provider1"], found1,
+			"the objects must be created in each provider: provider1 must hold those for its export offer and nothing for catalog")
 		found2 := objectsIn(t, provider2)
-		require.Equal(t, rbac["provider2"], found2, "provider2 must hold the objects for its export catalog and nothing for offer")
+		require.Equal(t, rbac["provider2"], found2,
+			"the objects must be created in each provider: provider2 must hold those for its export catalog and nothing for offer")
 	})
 
-	t.Run("PolicyNamesMoreWorkspacesThanBefore_UpdatesClusterRoleBinding", func(t *testing.T) {
+	t.Run("policy widened to more workspaces", func(t *testing.T) {
 		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		provider1 := fake.NewClientBuilder().Build()
 		clients := providers{"provider1": provider1}
-		require.NoError(t, policy.Apply(t.Context(), clients, clients.client, policy.RBAC(policies, workspaces)), "first run, while the policy names the org workspace only")
+		require.NoError(t, policy.Apply(t.Context(), clients, clients.client, policy.RBAC(policies, workspaces)),
+			"first run, while the policy names the org workspace only")
 		policies[0].Spec.Subjects[0].Path = "root:orgs:acme:*"
 		rbac := policy.RBAC(policies, workspaces)
 
 		err := policy.Apply(t.Context(), clients, clients.client, rbac)
 
-		require.NoError(t, err, "second run, after the policy was changed to name the org and every workspace under it")
+		require.NoError(t, err,
+			"the run after the policy was changed to name the org and every workspace under it must succeed")
 		found := objectsIn(t, provider1)
-		require.Equal(t, rbac["provider1"], found, "the ClusterRoleBinding in provider1 must name the org and the team workspace")
+		require.Equal(t, rbac["provider1"], found,
+			"the ClusterRoleBinding in provider1 must be updated: it names the org and the team workspace")
 	})
 
-	t.Run("ClusterRoleChangedInProvider_RestoresIt", func(t *testing.T) {
+	t.Run("ClusterRole changed in the provider workspace", func(t *testing.T) {
 		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		rbac := policy.RBAC(policies, workspaces)
 		provider1 := fake.NewClientBuilder().Build()
 		clients := providers{"provider1": provider1}
 		require.NoError(t, policy.Apply(t.Context(), clients, clients.client, rbac), "first run, creating the objects")
 		var role rbacv1.ClusterRole
-		require.NoError(t, provider1.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "marketplace:org1:engineering:offer"}, &role), "reading the ClusterRole the first run created")
+		require.NoError(t, provider1.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "marketplace:org1:engineering:offer"}, &role),
+			"reading the ClusterRole the first run created")
 		role.Rules[0].ResourceNames = nil
 		require.NoError(t, provider1.Update(t.Context(), &role), "changing the ClusterRole to allow the bind on every export")
 
 		err := policy.Apply(t.Context(), clients, clients.client, rbac)
 
-		require.NoError(t, err, "second run, after the ClusterRole was changed in the provider workspace")
+		require.NoError(t, err,
+			"the run after the ClusterRole was changed in the provider workspace must succeed")
 		found := objectsIn(t, provider1)
-		require.Equal(t, rbac["provider1"], found, "the ClusterRole in provider1 must allow the bind on offer only again")
+		require.Equal(t, rbac["provider1"], found,
+			"the ClusterRole in provider1 must be restored: it allows the bind on offer only again")
 	})
 
-	t.Run("ClusterRoleBindingAnnotatedByKcp_UpdateKeepsTheAnnotation", func(t *testing.T) {
+	t.Run("ClusterRoleBinding annotated by kcp, then changed", func(t *testing.T) {
 		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		rbac := policy.RBAC(policies, workspaces)
 		provider1 := fake.NewClientBuilder().Build()
@@ -212,14 +223,18 @@ func TestApply(t *testing.T) {
 
 		err := policy.Apply(t.Context(), clients, clients.client, rbac)
 
-		require.NoError(t, err, "second run, after the ClusterRoleBinding lost its subjects")
+		require.NoError(t, err,
+			"the run after the ClusterRoleBinding lost its subjects must succeed")
 		var found rbacv1.ClusterRoleBinding
-		require.NoError(t, provider1.Get(t.Context(), key, &found), "reading the ClusterRoleBinding after the second run")
-		require.Equal(t, rbac["provider1"].ClusterRoleBindings[0].Subjects, found.Subjects, "the ClusterRoleBinding must name the org workspace again")
-		require.Equal(t, "apis.kcp.io", found.Annotations["internal.kcp.io/replicate"], "the update must leave the annotation of kcp, kcp refuses an update that removes it")
+		require.NoError(t, provider1.Get(t.Context(), key, &found),
+			"reading the ClusterRoleBinding after the second run")
+		require.Equal(t, rbac["provider1"].ClusterRoleBindings[0].Subjects, found.Subjects,
+			"the ClusterRoleBinding must be restored: it names the org workspace again")
+		require.Equal(t, "apis.kcp.io", found.Annotations["internal.kcp.io/replicate"],
+			"the update must keep the annotation kcp put on the object: kcp refuses an update that removes it")
 	})
 
-	t.Run("ClusterRoleAnnotatedByKcp_UpdateKeepsTheAnnotation", func(t *testing.T) {
+	t.Run("ClusterRole annotated by kcp, then changed", func(t *testing.T) {
 		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		rbac := policy.RBAC(policies, workspaces)
 		provider1 := fake.NewClientBuilder().Build()
@@ -230,18 +245,23 @@ func TestApply(t *testing.T) {
 		require.NoError(t, provider1.Get(t.Context(), key, &role), "reading the ClusterRole the first run created")
 		metav1.SetMetaDataAnnotation(&role.ObjectMeta, "internal.kcp.io/replicate", "apis.kcp.io")
 		role.Rules[0].ResourceNames = nil
-		require.NoError(t, provider1.Update(t.Context(), &role), "adding the annotation kcp adds and allowing the bind on every export")
+		require.NoError(t, provider1.Update(t.Context(), &role),
+			"adding the annotation kcp adds and allowing the bind on every export")
 
 		err := policy.Apply(t.Context(), clients, clients.client, rbac)
 
-		require.NoError(t, err, "second run, after the ClusterRole was changed in the provider workspace")
+		require.NoError(t, err,
+			"the run after the ClusterRole was changed in the provider workspace must succeed")
 		var found rbacv1.ClusterRole
-		require.NoError(t, provider1.Get(t.Context(), key, &found), "reading the ClusterRole after the second run")
-		require.Equal(t, rbac["provider1"].ClusterRoles[0].Rules, found.Rules, "the ClusterRole must allow the bind on offer only again")
-		require.Equal(t, "apis.kcp.io", found.Annotations["internal.kcp.io/replicate"], "the update must leave the annotation of kcp, kcp refuses an update that removes it")
+		require.NoError(t, provider1.Get(t.Context(), key, &found),
+			"reading the ClusterRole after the second run")
+		require.Equal(t, rbac["provider1"].ClusterRoles[0].Rules, found.Rules,
+			"the ClusterRole must be restored: it allows the bind on offer only again")
+		require.Equal(t, "apis.kcp.io", found.Annotations["internal.kcp.io/replicate"],
+			"the update must keep the annotation kcp put on the object: kcp refuses an update that removes it")
 	})
 
-	t.Run("ObjectsAlreadyAsThePolicyAsks_LeavesThemAlone", func(t *testing.T) {
+	t.Run("second run with nothing changed", func(t *testing.T) {
 		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		rbac := policy.RBAC(policies, workspaces)
 		provider1 := fake.NewClientBuilder().Build()
@@ -251,45 +271,54 @@ func TestApply(t *testing.T) {
 
 		err := policy.Apply(t.Context(), clients, clients.client, rbac)
 
-		require.NoError(t, err, "second run with the same policy")
+		require.NoError(t, err,
+			"a second run with the same policy must succeed")
 		after := resourceVersionsIn(t, provider1)
-		require.Equal(t, before, after, "objects that already are as the policy asks must not be written again")
+		require.Equal(t, before, after,
+			"objects that already are as the policy asks must be left alone: no resourceVersion may change")
 	})
 
-	t.Run("PolicyNoLongerNamesAnExport_DeletesTheObjectsForIt", func(t *testing.T) {
+	t.Run("export taken out of the policy", func(t *testing.T) {
 		policies := makePolicy(
 			pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"},
 			pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "catalog"},
 		)
 		provider1 := fake.NewClientBuilder().Build()
 		clients := providers{"provider1": provider1}
-		require.NoError(t, policy.Apply(t.Context(), clients, clients.client, policy.RBAC(policies, workspaces)), "first run, while the policy names offer and catalog")
+		require.NoError(t, policy.Apply(t.Context(), clients, clients.client, policy.RBAC(policies, workspaces)),
+			"first run, while the policy names offer and catalog")
 		policies[0].Spec.Rules[0].Exports = []pmmarketplacev1alpha1.ExportReference{{Cluster: "provider1", Name: "offer"}}
 		rbac := policy.RBAC(policies, workspaces)
 
 		err := policy.Apply(t.Context(), clients, clients.client, rbac)
 
-		require.NoError(t, err, "second run, after catalog was taken out of the policy")
+		require.NoError(t, err,
+			"the run after catalog was taken out of the policy must succeed")
 		found := objectsIn(t, provider1)
-		require.Equal(t, rbac["provider1"], found, "provider1 must hold the objects for offer and none for catalog")
+		require.Equal(t, rbac["provider1"], found,
+			"the objects for catalog must be deleted: provider1 must hold the objects for offer and none for catalog")
 	})
 
-	t.Run("PolicyDeleted_DeletesItsObjectsInAProviderNoPolicyNames", func(t *testing.T) {
+	t.Run("only policy deleted", func(t *testing.T) {
 		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		provider1 := fake.NewClientBuilder().Build()
 		clients := providers{"provider1": provider1}
-		require.NoError(t, policy.Apply(t.Context(), clients, clients.client, policy.RBAC(policies, workspaces)), "first run, while the policy exists")
+		require.NoError(t, policy.Apply(t.Context(), clients, clients.client, policy.RBAC(policies, workspaces)),
+			"first run, while the policy exists")
 		rbac := policy.RBAC(nil, workspaces)
 
 		err := policy.Apply(t.Context(), clients, clients.client, rbac)
 
-		require.NoError(t, err, "second run, after the only policy was deleted")
+		require.NoError(t, err,
+			"the run after the only policy was deleted must succeed")
 		found := objectsIn(t, provider1)
-		require.Empty(t, found.ClusterRoles, "provider1 must not keep the ClusterRole of a policy that is gone")
-		require.Empty(t, found.ClusterRoleBindings, "provider1 must not keep the ClusterRoleBinding of a policy that is gone")
+		require.Empty(t, found.ClusterRoles,
+			"provider1 must not keep the ClusterRole of a policy that is gone, also when no policy names provider1 any more")
+		require.Empty(t, found.ClusterRoleBindings,
+			"provider1 must not keep the ClusterRoleBinding of a policy that is gone, also when no policy names provider1 any more")
 	})
 
-	t.Run("ObjectsWithoutTheMarketplaceLabel_NeverTouched", func(t *testing.T) {
+	t.Run("RBAC of the provider without the marketplace label", func(t *testing.T) {
 		provider1 := fake.NewClientBuilder().WithObjects(
 			&rbacv1.ClusterRole{
 				ObjectMeta: metav1.ObjectMeta{Name: "offer-admin"},
@@ -311,12 +340,14 @@ func TestApply(t *testing.T) {
 
 		err := policy.Apply(t.Context(), clients, clients.client, rbac)
 
-		require.NoError(t, err, "a run without policies over a provider workspace that holds its own RBAC")
+		require.NoError(t, err,
+			"a run without policies over a provider workspace that holds its own RBAC must succeed")
 		after := objectsIn(t, provider1)
-		require.Equal(t, before, after, "the provider's own ClusterRole and ClusterRoleBinding must stay as they are")
+		require.Equal(t, before, after,
+			"objects without the marketplace's label are never touched: the provider's own ClusterRole and ClusterRoleBinding must stay as they are")
 	})
 
-	t.Run("ClusterRoleOfAWantedNameWithoutTheMarketplaceLabel_NotOverwrittenAndReported", func(t *testing.T) {
+	t.Run("foreign ClusterRole of a wanted name", func(t *testing.T) {
 		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		rbac := policy.RBAC(policies, workspaces)
 		provider1 := fake.NewClientBuilder().WithObjects(
@@ -334,9 +365,11 @@ func TestApply(t *testing.T) {
 
 		err := policy.Apply(t.Context(), clients, clients.client, rbac)
 
-		require.Error(t, err, "a ClusterRole of the wanted name that the marketplace did not write must be reported")
+		require.Error(t, err,
+			"a ClusterRole of the wanted name that the marketplace did not write must be reported as an error")
 		after := objectsIn(t, provider1)
-		require.Equal(t, before.ClusterRoles, after.ClusterRoles, "a ClusterRole the marketplace did not write must not be overwritten")
+		require.Equal(t, before.ClusterRoles, after.ClusterRoles,
+			"a ClusterRole the marketplace did not write must not be overwritten")
 	})
 
 	t.Run("one of two providers does not take part", func(t *testing.T) {
@@ -372,7 +405,7 @@ func TestApply(t *testing.T) {
 			"the provider workspace must be reported although no policy asks for anything there: its leftover objects could not be deleted")
 	})
 
-	t.Run("ClusterRoleCannotBeWritten_SkipsItsClusterRoleBindingAndWritesTheOthers", func(t *testing.T) {
+	t.Run("foreign ClusterRole of a wanted name, next to a second export", func(t *testing.T) {
 		policies := makePolicy(
 			pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"},
 			pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "catalog"},
@@ -392,7 +425,8 @@ func TestApply(t *testing.T) {
 
 		err := policy.Apply(t.Context(), clients, clients.client, rbac)
 
-		require.Error(t, err, "the ClusterRole for offer exists without the marketplace's label and must be reported")
+		require.Error(t, err,
+			"the ClusterRole for offer exists without the marketplace's label and must be reported as an error")
 		found := objectsIn(t, provider1)
 		names := map[string][]string{}
 		for _, role := range found.ClusterRoles {
@@ -405,10 +439,11 @@ func TestApply(t *testing.T) {
 			"ClusterRole":        {"marketplace:org1:engineering:catalog", "marketplace:org1:engineering:offer"},
 			"ClusterRoleBinding": {"marketplace:org1:engineering:catalog"},
 		}
-		require.Equal(t, expected, names, "catalog must get its ClusterRole and ClusterRoleBinding; no ClusterRoleBinding may point at the ClusterRole for offer, which the marketplace did not write")
+		require.Equal(t, expected, names,
+			"catalog must get its ClusterRole and ClusterRoleBinding; no ClusterRoleBinding may point at the ClusterRole for offer, which the marketplace did not write")
 	})
 
-	t.Run("APIServerRefusesACreate_ErrorIsReturned", func(t *testing.T) {
+	t.Run("create forbidden by the API server", func(t *testing.T) {
 		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		rbac := policy.RBAC(policies, workspaces)
 		refused := apierrors.NewForbidden(schema.GroupResource{Group: "rbac.authorization.k8s.io", Resource: "clusterroles"}, "marketplace:org1:engineering:offer", errors.New("the permission claim was not accepted"))
@@ -421,20 +456,25 @@ func TestApply(t *testing.T) {
 
 		err := policy.Apply(t.Context(), clients, clients.client, rbac)
 
-		require.ErrorIs(t, err, refused, "what the API server answered to the create must reach the caller")
+		require.ErrorIs(t, err, refused,
+			"the error the API server answered to the create must be returned to the caller")
 	})
 
-	t.Run("ClusterRoleBindingChangedSinceItWasListed_ConflictIsReturnedAndTheOtherProviderStillWritten", func(t *testing.T) {
+	t.Run("ClusterRoleBinding changed since it was listed", func(t *testing.T) {
 		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		listed := providers{"provider1": fake.NewClientBuilder().Build()}
-		require.NoError(t, policy.Apply(t.Context(), listed, listed.client, policy.RBAC(policies, workspaces)), "what the list shows: the objects as the first run wrote them")
+		require.NoError(t, policy.Apply(t.Context(), listed, listed.client, policy.RBAC(policies, workspaces)),
+			"what the list shows: the objects as the first run wrote them")
 		provider1 := fake.NewClientBuilder().Build()
 		clients := providers{"provider1": provider1}
-		require.NoError(t, policy.Apply(t.Context(), clients, clients.client, policy.RBAC(policies, workspaces)), "what provider1 holds: the same objects")
+		require.NoError(t, policy.Apply(t.Context(), clients, clients.client, policy.RBAC(policies, workspaces)),
+			"what provider1 holds: the same objects")
 		var binding rbacv1.ClusterRoleBinding
-		require.NoError(t, provider1.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "marketplace:org1:engineering:offer"}, &binding), "reading the ClusterRoleBinding in provider1")
+		require.NoError(t, provider1.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "marketplace:org1:engineering:offer"}, &binding),
+			"reading the ClusterRoleBinding in provider1")
 		binding.Subjects = nil
-		require.NoError(t, provider1.Update(t.Context(), &binding), "changing the ClusterRoleBinding in provider1 after it was listed")
+		require.NoError(t, provider1.Update(t.Context(), &binding),
+			"changing the ClusterRoleBinding in provider1 after it was listed")
 		policies[0].Spec.Subjects[0].Path = "root:orgs:acme:*"
 		policies[0].Spec.Rules[0].Exports = append(policies[0].Spec.Rules[0].Exports, pmmarketplacev1alpha1.ExportReference{Cluster: "provider2", Name: "catalog"})
 		rbac := policy.RBAC(policies, workspaces)
@@ -443,12 +483,14 @@ func TestApply(t *testing.T) {
 
 		err := policy.Apply(t.Context(), listed, clients.client, rbac)
 
-		require.True(t, apierrors.IsConflict(err), "the update must carry the resourceVersion that was listed and so be refused as a conflict, got: %v", err)
+		require.True(t, apierrors.IsConflict(err),
+			"the update must carry the resourceVersion that was listed and so be refused as a conflict, got: %v", err)
 		found := objectsIn(t, provider2)
-		require.Equal(t, rbac["provider2"], found, "provider2 must hold its objects although the update in provider1 was refused")
+		require.Equal(t, rbac["provider2"], found,
+			"the other provider must still be written: provider2 must hold its objects although the update in provider1 was refused")
 	})
 
-	t.Run("ClusterRoleChangedSinceItWasListed_ConflictIsReturnedAndItsClusterRoleBindingHeldBack", func(t *testing.T) {
+	t.Run("ClusterRole changed since it was listed", func(t *testing.T) {
 		policies := makePolicy(
 			pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"},
 			pmmarketplacev1alpha1.ExportReference{Cluster: "provider2", Name: "catalog"},
@@ -459,7 +501,8 @@ func TestApply(t *testing.T) {
 		listed := providers{"provider1": fake.NewClientBuilder().WithObjects(widened.DeepCopy()).Build()}
 		provider1 := fake.NewClientBuilder().WithObjects(widened.DeepCopy()).Build()
 		var role rbacv1.ClusterRole
-		require.NoError(t, provider1.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "marketplace:org1:engineering:offer"}, &role), "reading the ClusterRole in provider1")
+		require.NoError(t, provider1.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "marketplace:org1:engineering:offer"}, &role),
+			"reading the ClusterRole in provider1")
 		role.Rules[0].Verbs = []string{"*"}
 		require.NoError(t, provider1.Update(t.Context(), &role), "changing the ClusterRole in provider1 after it was listed")
 		provider2 := fake.NewClientBuilder().Build()
@@ -467,14 +510,17 @@ func TestApply(t *testing.T) {
 
 		err := policy.Apply(t.Context(), listed, clients.client, rbac)
 
-		require.True(t, apierrors.IsConflict(err), "the update must carry the resourceVersion that was listed and so be refused as a conflict, got: %v", err)
+		require.True(t, apierrors.IsConflict(err),
+			"the update must carry the resourceVersion that was listed and so be refused as a conflict, got: %v", err)
 		found1 := objectsIn(t, provider1)
-		require.Empty(t, found1.ClusterRoleBindings, "the ClusterRoleBinding for offer must wait until its ClusterRole could be written")
+		require.Empty(t, found1.ClusterRoleBindings,
+			"the ClusterRoleBinding for offer must be held back until its ClusterRole could be written")
 		found2 := objectsIn(t, provider2)
-		require.Equal(t, rbac["provider2"], found2, "provider2 must hold its objects although the update in provider1 was refused")
+		require.Equal(t, rbac["provider2"], found2,
+			"the other provider must still be written: provider2 must hold its objects although the update in provider1 was refused")
 	})
 
-	t.Run("ClusterRoleBindingCannotBeCreated_ReportedAndTheOtherProviderStillWritten", func(t *testing.T) {
+	t.Run("ClusterRoleBinding refused on create", func(t *testing.T) {
 		policies := makePolicy(
 			pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"},
 			pmmarketplacev1alpha1.ExportReference{Cluster: "provider2", Name: "catalog"},
@@ -494,12 +540,14 @@ func TestApply(t *testing.T) {
 
 		err := policy.Apply(t.Context(), clients, clients.client, rbac)
 
-		require.ErrorIs(t, err, refused, "what the API server answered to the create of the ClusterRoleBinding must reach the caller")
+		require.ErrorIs(t, err, refused,
+			"what the API server answered to the create of the ClusterRoleBinding must reach the caller")
 		found := objectsIn(t, provider2)
-		require.Equal(t, rbac["provider2"], found, "provider2 must hold its objects although the create in provider1 was refused")
+		require.Equal(t, rbac["provider2"], found,
+			"the other provider must still be written: provider2 must hold its objects although the create in provider1 was refused")
 	})
 
-	t.Run("ObjectsCannotBeDeleted_ReportedAndTheOtherProviderStillWritten", func(t *testing.T) {
+	t.Run("export moved to another provider, deletes refused", func(t *testing.T) {
 		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		refusedRole := errors.New("the API server refused to delete the ClusterRole")
 		refusedBinding := errors.New("the API server refused to delete the ClusterRoleBinding")
@@ -513,19 +561,23 @@ func TestApply(t *testing.T) {
 		}).Build()
 		provider2 := fake.NewClientBuilder().Build()
 		clients := providers{"provider1": provider1, "provider2": provider2}
-		require.NoError(t, policy.Apply(t.Context(), clients, clients.client, policy.RBAC(policies, workspaces)), "first run, while the policy names offer in provider1")
+		require.NoError(t, policy.Apply(t.Context(), clients, clients.client, policy.RBAC(policies, workspaces)),
+			"first run, while the policy names offer in provider1")
 		policies[0].Spec.Rules[0].Exports = []pmmarketplacev1alpha1.ExportReference{{Cluster: "provider2", Name: "catalog"}}
 		rbac := policy.RBAC(policies, workspaces)
 
 		err := policy.Apply(t.Context(), clients, clients.client, rbac)
 
-		require.ErrorIs(t, err, refusedBinding, "what the API server answered to the delete of the ClusterRoleBinding must reach the caller")
-		require.ErrorIs(t, err, refusedRole, "what the API server answered to the delete of the ClusterRole must reach the caller")
+		require.ErrorIs(t, err, refusedBinding,
+			"what the API server answered to the delete of the ClusterRoleBinding must reach the caller")
+		require.ErrorIs(t, err, refusedRole,
+			"what the API server answered to the delete of the ClusterRole must reach the caller")
 		found := objectsIn(t, provider2)
-		require.Equal(t, rbac["provider2"], found, "provider2 must hold its objects although the deletes in provider1 were refused")
+		require.Equal(t, rbac["provider2"], found,
+			"the other provider must still be written: provider2 must hold its objects although the deletes in provider1 were refused")
 	})
 
-	t.Run("ExportOfSameNameInTwoProviders_DeletesOnlyWhereThePolicyNoLongerNamesIt", func(t *testing.T) {
+	t.Run("export of the same name in two providers, one taken out", func(t *testing.T) {
 		policies := makePolicy(
 			pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"},
 			pmmarketplacev1alpha1.ExportReference{Cluster: "provider2", Name: "offer"},
@@ -533,33 +585,40 @@ func TestApply(t *testing.T) {
 		provider1 := fake.NewClientBuilder().Build()
 		provider2 := fake.NewClientBuilder().Build()
 		clients := providers{"provider1": provider1, "provider2": provider2}
-		require.NoError(t, policy.Apply(t.Context(), clients, clients.client, policy.RBAC(policies, workspaces)), "first run, while the policy names offer in both provider workspaces")
+		require.NoError(t, policy.Apply(t.Context(), clients, clients.client, policy.RBAC(policies, workspaces)),
+			"first run, while the policy names offer in both provider workspaces")
 		policies[0].Spec.Rules[0].Exports = []pmmarketplacev1alpha1.ExportReference{{Cluster: "provider1", Name: "offer"}}
 		rbac := policy.RBAC(policies, workspaces)
 
 		err := policy.Apply(t.Context(), clients, clients.client, rbac)
 
-		require.NoError(t, err, "second run, after offer of provider2 was taken out of the policy")
+		require.NoError(t, err,
+			"the run after offer of provider2 was taken out of the policy must succeed")
 		found1 := objectsIn(t, provider1)
-		require.Equal(t, rbac["provider1"], found1, "provider1 must keep the objects for its export offer")
+		require.Equal(t, rbac["provider1"], found1,
+			"objects are deleted only where the policy no longer names the export: provider1 must keep the objects for its export offer")
 		found2 := objectsIn(t, provider2)
-		require.Empty(t, found2.ClusterRoles, "provider2 must not keep the ClusterRole for its export offer")
-		require.Empty(t, found2.ClusterRoleBindings, "provider2 must not keep the ClusterRoleBinding for its export offer")
+		require.Empty(t, found2.ClusterRoles,
+			"provider2 must not keep the ClusterRole for its export offer")
+		require.Empty(t, found2.ClusterRoleBindings,
+			"provider2 must not keep the ClusterRoleBinding for its export offer")
 	})
 
-	t.Run("ObjectsAlreadyGoneWhenDeleted_NoError", func(t *testing.T) {
+	t.Run("leftover objects already gone", func(t *testing.T) {
 		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		listed := providers{"provider1": fake.NewClientBuilder().Build()}
-		require.NoError(t, policy.Apply(t.Context(), listed, listed.client, policy.RBAC(policies, workspaces)), "what the list shows: the objects of a policy")
+		require.NoError(t, policy.Apply(t.Context(), listed, listed.client, policy.RBAC(policies, workspaces)),
+			"what the list shows: the objects of a policy")
 		clients := providers{"provider1": fake.NewClientBuilder().Build()}
 		rbac := policy.RBAC(nil, workspaces)
 
 		err := policy.Apply(t.Context(), listed, clients.client, rbac)
 
-		require.NoError(t, err, "deleting objects that provider1 no longer holds")
+		require.NoError(t, err,
+			"deleting objects that provider1 no longer holds is not an error")
 	})
 
-	t.Run("ListOfClusterRolesFails_NothingIsWritten", func(t *testing.T) {
+	t.Run("list of ClusterRoles fails", func(t *testing.T) {
 		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		rbac := policy.RBAC(policies, workspaces)
 		unreachable := errors.New("the virtual workspace of the provider export cannot be reached")
@@ -576,13 +635,16 @@ func TestApply(t *testing.T) {
 
 		err := policy.Apply(t.Context(), lister, clients.client, rbac)
 
-		require.ErrorIs(t, err, unreachable, "the failed list must reach the caller")
+		require.ErrorIs(t, err, unreachable,
+			"the failed list must be returned to the caller")
 		found := objectsIn(t, provider1)
-		require.Empty(t, found.ClusterRoles, "no ClusterRole may be written when it is unknown what the provider workspaces hold")
-		require.Empty(t, found.ClusterRoleBindings, "no ClusterRoleBinding may be written when it is unknown what the provider workspaces hold")
+		require.Empty(t, found.ClusterRoles,
+			"no ClusterRole may be written when it is unknown what the provider workspaces hold")
+		require.Empty(t, found.ClusterRoleBindings,
+			"no ClusterRoleBinding may be written when it is unknown what the provider workspaces hold")
 	})
 
-	t.Run("ListOfClusterRoleBindingsFails_NothingIsWritten", func(t *testing.T) {
+	t.Run("list of ClusterRoleBindings fails", func(t *testing.T) {
 		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		rbac := policy.RBAC(policies, workspaces)
 		unreachable := errors.New("the virtual workspace of the provider export cannot be reached")
@@ -599,9 +661,12 @@ func TestApply(t *testing.T) {
 
 		err := policy.Apply(t.Context(), lister, clients.client, rbac)
 
-		require.ErrorIs(t, err, unreachable, "the failed list must reach the caller")
+		require.ErrorIs(t, err, unreachable,
+			"the failed list must be returned to the caller")
 		found := objectsIn(t, provider1)
-		require.Empty(t, found.ClusterRoles, "no ClusterRole may be written when it is unknown what the provider workspaces hold")
-		require.Empty(t, found.ClusterRoleBindings, "no ClusterRoleBinding may be written when it is unknown what the provider workspaces hold")
+		require.Empty(t, found.ClusterRoles,
+			"no ClusterRole may be written when it is unknown what the provider workspaces hold")
+		require.Empty(t, found.ClusterRoleBindings,
+			"no ClusterRoleBinding may be written when it is unknown what the provider workspaces hold")
 	})
 }

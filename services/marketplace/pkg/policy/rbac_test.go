@@ -40,7 +40,7 @@ func subjectNames(bindings []rbacv1.ClusterRoleBinding) map[string][]string {
 }
 
 func TestRBAC(t *testing.T) {
-	t.Run("PolicyWithOneExport_SingleOrgAsSubject", func(t *testing.T) {
+	t.Run("one export, one org workspace", func(t *testing.T) {
 		policies := []pmmarketplacev1alpha1.Policy{{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:        "engineering",
@@ -93,7 +93,8 @@ func TestRBAC(t *testing.T) {
 
 		rbac := policy.RBAC(policies, workspaces)
 
-		require.Equal(t, expected, rbac, "provider1 must get one ClusterRole for the bind and one ClusterRoleBinding naming the org workspace")
+		require.Equal(t, expected, rbac,
+			"provider1 must get one ClusterRole for the bind and one ClusterRoleBinding naming the org workspace")
 	})
 
 	workspaces := []policy.Workspace{
@@ -111,50 +112,50 @@ func TestRBAC(t *testing.T) {
 		named         []string
 	}{
 		{
-			name:          "SubjectIsOwnOrg_NamesOrgAndEveryWorkspaceBelow",
+			name:          "subject is the own org with wildcard",
 			policyCluster: "org1",
 			subject:       "root:orgs:acme:*",
 			named:         []string{"system:cluster:org1", "system:cluster:team1", "system:cluster:project1", "system:cluster:team2"},
 		},
 		{
-			name:          "SubjectBelowOwnOrg_NamesOnlyThatWorkspaceAndBelow",
+			name:          "subject below the own org with wildcard",
 			policyCluster: "org1",
 			subject:       "root:orgs:acme:team-a:*",
 			named:         []string{"system:cluster:team1", "system:cluster:project1"},
 		},
 		{
-			name:          "SubjectAboveOwnOrg_NoObjects",
+			name:          "subject above the own org",
 			policyCluster: "org1",
 			subject:       "root:orgs:*",
 		},
 		{
-			name:          "SubjectIsAnotherOrg_NoObjects",
+			name:          "subject is another org",
 			policyCluster: "org1",
 			subject:       "root:orgs:other:*",
 		},
 		{
-			name:          "SubjectSharesOnlyAStringPrefixWithOwnOrg_NoObjects",
+			name:          "subject shares only a string prefix with the own org",
 			policyCluster: "org1",
 			subject:       "root:orgs:acme-two:*",
 		},
 		{
-			name:          "OwnWorkspaceUnknown_NoObjects",
+			name:          "workspace of the policy unknown",
 			policyCluster: "org9",
 			subject:       "root:orgs:acme:*",
 		},
 		{
-			name:          "SubjectMatchesNoWorkspace_NoObjects",
+			name:          "subject matches no workspace",
 			policyCluster: "org1",
 			subject:       "root:orgs:acme:team-x:*",
 		},
 		{
-			name:          "SubjectWithoutWildcard_NamesOnlyThatWorkspace",
+			name:          "subject without wildcard",
 			policyCluster: "org1",
 			subject:       "root:orgs:acme:team-a",
 			named:         []string{"system:cluster:team1"},
 		},
 		{
-			name:          "SubjectWithoutWildcardIsAnotherOrg_NoObjects",
+			name:          "subject without wildcard is another org",
 			policyCluster: "org1",
 			subject:       "root:orgs:other",
 		},
@@ -178,19 +179,22 @@ func TestRBAC(t *testing.T) {
 			rbac := policy.RBAC(policies, workspaces)
 
 			if c.named == nil {
-				require.Empty(t, rbac, "subject %s of a policy in %s must give no ClusterRole and no ClusterRoleBinding", c.subject, c.policyCluster)
+				require.Empty(t, rbac,
+					"subject %s of a policy in %s must give no ClusterRole and no ClusterRoleBinding", c.subject, c.policyCluster)
 				return
 			}
-			require.Len(t, rbac["provider1"].ClusterRoleBindings, 1, "subject %s of a policy in %s must give one ClusterRoleBinding in provider1", c.subject, c.policyCluster)
+			require.Len(t, rbac["provider1"].ClusterRoleBindings, 1,
+				"subject %s of a policy in %s must give one ClusterRoleBinding in provider1", c.subject, c.policyCluster)
 			var named []string
 			for _, subject := range rbac["provider1"].ClusterRoleBindings[0].Subjects {
 				named = append(named, subject.Name)
 			}
-			require.ElementsMatch(t, c.named, named, "groups named for subject %s of a policy in %s", c.subject, c.policyCluster)
+			require.ElementsMatch(t, c.named, named,
+				"subject %s of a policy in %s must name exactly these workspaces, each as its group", c.subject, c.policyCluster)
 		})
 	}
 
-	t.Run("ExportInTwoRulesOfOnePolicy_OneClusterRoleAndOneClusterRoleBinding", func(t *testing.T) {
+	t.Run("export in two rules of one policy", func(t *testing.T) {
 		policies := []pmmarketplacev1alpha1.Policy{{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:        "engineering",
@@ -213,11 +217,13 @@ func TestRBAC(t *testing.T) {
 
 		rbac := policy.RBAC(policies, workspaces)
 
-		require.Len(t, rbac["provider1"].ClusterRoles, 1, "an export named in two rules of one policy must give one ClusterRole")
-		require.Len(t, rbac["provider1"].ClusterRoleBindings, 1, "an export named in two rules of one policy must give one ClusterRoleBinding")
+		require.Len(t, rbac["provider1"].ClusterRoles, 1,
+			"an export named in two rules of one policy must give one ClusterRole")
+		require.Len(t, rbac["provider1"].ClusterRoleBindings, 1,
+			"an export named in two rules of one policy must give one ClusterRoleBinding")
 	})
 
-	t.Run("ExportOfSameNameInTwoProviders_OneClusterRoleAndOneClusterRoleBindingInEach", func(t *testing.T) {
+	t.Run("export of the same name in two providers", func(t *testing.T) {
 		policies := []pmmarketplacev1alpha1.Policy{{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:        "engineering",
@@ -238,12 +244,14 @@ func TestRBAC(t *testing.T) {
 		rbac := policy.RBAC(policies, workspaces)
 
 		for _, provider := range []string{"provider1", "provider2"} {
-			require.Len(t, rbac[provider].ClusterRoles, 1, "%s holds an export the policy names and must get one ClusterRole", provider)
-			require.Len(t, rbac[provider].ClusterRoleBindings, 1, "%s holds an export the policy names and must get one ClusterRoleBinding", provider)
+			require.Len(t, rbac[provider].ClusterRoles, 1,
+				"%s holds an export the policy names and must get one ClusterRole", provider)
+			require.Len(t, rbac[provider].ClusterRoleBindings, 1,
+				"%s holds an export the policy names and must get one ClusterRoleBinding", provider)
 		}
 	})
 
-	t.Run("TwoSubjectsCoverSameWorkspace_NamesItOnce", func(t *testing.T) {
+	t.Run("two subjects cover the same workspace", func(t *testing.T) {
 		policies := []pmmarketplacev1alpha1.Policy{{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:        "engineering",
@@ -267,10 +275,11 @@ func TestRBAC(t *testing.T) {
 		expected := map[string][]string{
 			"marketplace:org1:engineering:offer": {"system:cluster:project1", "system:cluster:team1"},
 		}
-		require.Equal(t, expected, named, "team-a is covered by both subjects and must be named once")
+		require.Equal(t, expected, named,
+			"team-a is covered by both subjects and must be named once in the ClusterRoleBinding")
 	})
 
-	t.Run("TwoPoliciesForSameExport_TwoClusterRoleBindings", func(t *testing.T) {
+	t.Run("two policies for the same export", func(t *testing.T) {
 		policies := []pmmarketplacev1alpha1.Policy{
 			{
 				ObjectMeta: metav1.ObjectMeta{
@@ -307,10 +316,11 @@ func TestRBAC(t *testing.T) {
 			"marketplace:org1:engineering:offer": {"system:cluster:team1"},
 			"marketplace:org1:sales:offer":       {"system:cluster:team2"},
 		}
-		require.Equal(t, expected, named, "each policy must get its own ClusterRoleBinding for the export, naming only its own subjects")
+		require.Equal(t, expected, named,
+			"two policies for one export must give two ClusterRoleBindings, each naming only the subjects of its own policy")
 	})
 
-	t.Run("SubjectNamesSeveralWorkspaces_GroupsAreSorted", func(t *testing.T) {
+	t.Run("subject names several workspaces", func(t *testing.T) {
 		policies := []pmmarketplacev1alpha1.Policy{{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:        "engineering",
@@ -331,6 +341,7 @@ func TestRBAC(t *testing.T) {
 		expected := map[string][]string{
 			"marketplace:org1:engineering:offer": {"system:cluster:org1", "system:cluster:project1", "system:cluster:team1", "system:cluster:team2"},
 		}
-		require.Equal(t, expected, named, "groups must come sorted by name, whatever the order of the workspaces")
+		require.Equal(t, expected, named,
+			"groups must come sorted by name, whatever the order of the workspaces")
 	})
 }
