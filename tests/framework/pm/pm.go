@@ -16,8 +16,9 @@ limitations under the License.
 
 // Package pm gives the e2e tests the Platform Mesh they run against: the
 // runtime cluster from KUBECONFIG (context KIND_CONTEXT when set) and kcp
-// from ADMIN_KUBECONFIG, and Keycloak from KEYCLOAK_BASE_URL. On a Tilt
-// cluster, `task tilt:e2e` sets them all.
+// from ADMIN_KUBECONFIG, and Keycloak from KEYCLOAK_BASE_URL, or Dex from
+// DEX_ISSUER_URL when the organizations share that as issuer. On a Tilt
+// cluster, `task tilt:e2e` and `task tilt:e2e:dex` set them all.
 //
 //	cl, err := client.New(pm.Kube(t), client.Options{Scheme: scheme.New(t)})
 //	orgs, err := client.New(pm.KCP(t, "root:orgs"), client.Options{Scheme: scheme.New(t)})
@@ -32,6 +33,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"go.platform-mesh.io/platform-mesh/tests/framework/dex"
 	"go.platform-mesh.io/platform-mesh/tests/framework/keycloak"
 
 	"k8s.io/client-go/rest"
@@ -90,6 +92,31 @@ func Keycloak(t testing.TB) keycloak.Client {
 		require.NoError(t, err, "MKCERT_CA_PATH")
 	}
 	return keycloak.New(env("KEYCLOAK_BASE_URL"), env("KEYCLOAK_ADMIN_USER"), env("KEYCLOAK_ADMIN_PASSWORD"), roots)
+}
+
+// HasDex tells whether the Platform Mesh has a Dex its organizations share
+// as issuer, which DEX_ISSUER_URL says. Such an installation has no Keycloak.
+func HasDex() bool {
+	return os.Getenv("DEX_ISSUER_URL") != ""
+}
+
+// Dex is the client that logs users in to the Dex at DEX_ISSUER_URL, through
+// its OIDC client DEX_CLIENT_ID with DEX_CLIENT_SECRET. Its certificate is
+// checked like Keycloak's.
+func Dex(t testing.TB) dex.Client {
+	t.Helper()
+	env := func(name string) string {
+		v := os.Getenv(name)
+		require.NotEmpty(t, v, "%s is not set (%s)", name, hint)
+		return v
+	}
+	var roots *x509.CertPool
+	if file := os.Getenv("MKCERT_CA_PATH"); file != "" {
+		var err error
+		roots, err = Roots(file)
+		require.NoError(t, err, "MKCERT_CA_PATH")
+	}
+	return dex.New(env("DEX_ISSUER_URL"), env("DEX_CLIENT_ID"), env("DEX_CLIENT_SECRET"), roots)
 }
 
 // Kubeconfig is Reachable for an e2e test: the config of a kubeconfig a

@@ -78,6 +78,23 @@ func TestDexValues(t *testing.T) {
 	extraClients, _, _ := unstructured.NestedSlice(services, "infra", "values", "dex", "extraStaticClients")
 	assert.Equal(t, []any{map[string]any{"id": "kubectl", "name": "kubectl", "public": true}}, extraClients)
 
+	// All organizations share Dex: a token is accepted in one only with its
+	// group, and the static users have the groups of dexOrgs.
+	prefix, _, _ := unstructured.NestedString(values, "platformMesh", "authentication", "oidc", "organizationGroupPrefix")
+	assert.Equal(t, "org:", prefix)
+	users, _, _ := unstructured.NestedSlice(services, "infra", "values", "dex", "staticPasswords")
+	groups := map[string]any{}
+	for _, user := range users {
+		user := user.(map[string]any)
+		groups[user["email"].(string)] = user["groups"]
+	}
+	assert.Equal(t, map[string]any{
+		"admin@portal.localhost":  []any{"platform-mesh:admins", "org:alpha", "org:beta"},
+		"dev@portal.localhost":    []any{"platform-mesh:developers", "org:alpha"},
+		"viewer@portal.localhost": []any{"platform-mesh:viewers", "org:beta"},
+	}, groups)
+	assert.Equal(t, []string{"alpha", "beta"}, DexOrganizations())
+
 	// The environment of the profile is kept, and the client of Dex added.
 	env, _, _ := unstructured.NestedSlice(services, "portal", "values", "extraEnvVars")
 	names := map[string]any{}

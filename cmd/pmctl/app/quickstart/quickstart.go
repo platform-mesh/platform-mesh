@@ -454,7 +454,8 @@ func (o *Options) printSummary(src *source) {
 	login := ""
 	if o.IDP == IDPDex {
 		idp = "Dex             " + o.DexIssuer()
-		login = fmt.Sprintf("\nLog in as %s, with the password %q.\n", strings.Join(DexUsers(), ", "), DexPassword)
+		login = fmt.Sprintf("\nLog in as %s, with the password %q.\nThey are members of the organizations %s: create those, others are refused.\n",
+			strings.Join(DexUsers(), ", "), DexPassword, strings.Join(DexOrganizations(), " and "))
 	}
 	_, _ = fmt.Fprintf(o.Out, `
 Platform Mesh %[1]s is ready.

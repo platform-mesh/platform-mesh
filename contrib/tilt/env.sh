@@ -72,6 +72,18 @@ else
     unset KEYCLOAK_ADMIN_USER KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_BASE_URL
 fi
 
+# Dex replaces Keycloak when Tilt runs with --with=dex: the PlatformMesh then
+# names it as the issuer all organizations share. Client id and secret are the
+# DEX_* constants of lib/settings.Tiltfile, for local development only.
+if _tilt_dex="$(_pm_kubectl get platformmesh platform-mesh -o jsonpath='{.spec.authentication.oidc.issuerURL}')" && [ -n "$_tilt_dex" ]; then
+    DEX_ISSUER_URL="$_tilt_dex"
+    DEX_CLIENT_ID="$(_pm_kubectl get platformmesh platform-mesh -o jsonpath='{.spec.authentication.oidc.clientID}')" || return 1
+    DEX_CLIENT_SECRET="${DEX_CLIENT_SECRET:-local-dev-platform-mesh-secret}"
+    export DEX_ISSUER_URL DEX_CLIENT_ID DEX_CLIENT_SECRET
+else
+    unset DEX_ISSUER_URL DEX_CLIENT_ID DEX_CLIENT_SECRET
+fi
+
 KCP_URL="https://kcp.api.$BASE_DOMAIN:$_tilt_port"
 export KCP_URL
 
@@ -94,4 +106,4 @@ export KCP_ROOT_CA_PATH
 MKCERT_CA_PATH="${MKCERT_CA_PATH:-$_tilt_secret/ca.crt}"
 export MKCERT_CA_PATH
 
-unset _tilt_repo _tilt_secret _tilt_port _tilt_encoded _tilt_keycloak _tilt_admin_secret
+unset _tilt_repo _tilt_secret _tilt_port _tilt_encoded _tilt_keycloak _tilt_admin_secret _tilt_dex

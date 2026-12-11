@@ -84,6 +84,8 @@ if [ -n "$dex" ]; then
     cat <<EOF
   Dex             https://$base/dex
     users         admin@, dev@, viewer@portal.localhost
+    organizations alpha (admin@, dev@) and beta (admin@, viewer@): a user creates
+                  and enters only those they are a member of (group org:<name>)
     password      password
     id_token      curl --cacert $secret/ca.crt \\
                     -u platform-mesh:local-dev-platform-mesh-secret \\

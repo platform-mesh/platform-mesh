@@ -165,6 +165,7 @@ tasks:
                                                build access-virtual-workspace from another checkout than
                                                operators/account-operator/virtual-workspace
           task tilt:e2e                        run the e2e suites (Go, then portal) against Tilt
+          task tilt:e2e:dex                    run the e2e suite of a shared issuer against Tilt with --with=dex
           task tilt:trust                      trust the environment's CA on this machine, for the browser and
                                                kubeconfigs from the portal; again after recreating the cluster
           task tilt:untrust                    remove that CA again
@@ -220,6 +221,17 @@ tasks:
         # tests/e2e reads the kind cluster from KUBECONFIG (context KIND_CONTEXT).
         export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"
         task tests:e2e TEST_RUN_ID="$(date +%s)"
+  tilt:e2e:dex:
+    desc: 'Run the e2e suite of an issuer shared by all organizations (tests/e2e/sharedissuer) against the Tilt environment started with --with=dex.'
+    cmds:
+      - |
+        . contrib/tilt/env.sh || exit 1
+        if [ -z "${DEX_ISSUER_URL:-}" ]; then
+          echo "tilt:e2e:dex needs Dex as identity provider: task tilt:up -- --with=dex" >&2
+          exit 1
+        fi
+        export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"
+        cd tests && go test -count=1 -timeout 30m ./e2e/sharedissuer/... {{.CLI_ARGS}}
 
   # ---------------------------------------------------------------------------
   # Global fan-out targets: run the standard target across all components.
