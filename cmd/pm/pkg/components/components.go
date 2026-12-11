@@ -119,6 +119,7 @@ func (e Env) ConfigFor(path logicalcluster.Path) *rest.Config {
 func All() []Component {
 	return []Component{
 		AccountOperator(),
+		ProviderOperator(),
 		GraphQLGateway(),
 		OpenFGAOperator(),
 		AuthzWebhook(),
