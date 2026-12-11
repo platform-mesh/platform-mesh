@@ -40,7 +40,7 @@ const (
 	// RoleSystem is the system role, see RunSystem.
 	RoleSystem Role = "system"
 	// RoleModelGenerator is the model-generator role, see RunModelGenerator.
-	RoleModelGenerator Role = "model-generator"
+	RoleModelGenerator Role = "generator"
 	// RoleInitializer is the initializer role, see RunInitializer.
 	RoleInitializer Role = "initializer"
 	// RoleTerminator is the terminator role, see RunTerminator.
@@ -73,11 +73,12 @@ func (r Role) runFunc() runFunc {
 // Run runs roles in this process until ctx is done or one of them fails,
 // each on a manager and a leader election lease of its own.
 //
-// kcpCfg is one kcp rest config for all of them. cfg.KCP.Workspace names the
-// workspace in it that holds the APIExportEndpointSlices (empty: the one
-// kcpCfg points at); the initializer and the terminator run against
-// cfg.WorkspacePath instead, the workspace of their WorkspaceType. So the
-// credentials of kcpCfg must reach both.
+// kcpCfg is the kcp rest config of every role that has none of its own in
+// deps.RoleKCPConfigs. cfg.KCP.Workspace names the workspace that holds the
+// APIExportEndpointSlices (empty: the one the rest config points at); the
+// initializer and the terminator run against cfg.WorkspacePath instead, the
+// workspace of their WorkspaceType. So the credentials of a rest config that
+// several roles share must reach the workspaces of all of them.
 //
 // The first role serves the metrics and the health probes of the process:
 // the metrics registry is shared, and a second manager cannot bind the same
@@ -111,10 +112,14 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, deps Deps
 			commonCfg.HealthProbeBindAddress = "0"
 			roleDeps.CommonConfig = &commonCfg
 		}
+		roleKCPCfg := kcpCfg
+		if own := deps.RoleKCPConfigs[role]; own != nil {
+			roleKCPCfg = own
+		}
 		run := role.runFunc()
 		g.Go(func() error {
 			deps.Log.Info().Str("role", string(role)).Msg("starting role")
-			if err := run(ctx, kcpCfg, &roleCfg, roleDeps); err != nil {
+			if err := run(ctx, roleKCPCfg, &roleCfg, roleDeps); err != nil {
 				return fmt.Errorf("%s role: %w", role, err)
 			}
 			return nil

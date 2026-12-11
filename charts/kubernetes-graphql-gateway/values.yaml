@@ -21,6 +21,13 @@ kcp:
   # -- Controls kcp-specific RBAC. Set to true when provider is "kcp" or "multi".
   enabled: true
 
+# -- Where each role runs: `shared` in the shared Deployment together with every other shared role, `standalone` in a Deployment of its own, `disabled` not at all. The shared Deployment is sized by `gateway.resources` and scaled by `gateway.deployment`: every replica of it then runs a listener of its own
+roles:
+  # -- Watches the clusters and generates their GraphQL schemas
+  listener: shared
+  # -- Serves GraphQL from the schemas of the listener
+  gateway: shared
+
 # -- Schema handler type: "grpc" or "file"
 schemaHandler:
   type: grpc
@@ -189,3 +196,10 @@ clusterScopedName:
   prefix: ""
   # -- Suffix for the names of cluster-scoped resources
   suffix: ""
+
+log:
+  noJson: false
+
+tracing:
+  collector:
+    endpoint: "observability-opentelemetry-collector.platform-mesh-observability.svc.cluster.local:4317"

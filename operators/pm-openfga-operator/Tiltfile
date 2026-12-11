@@ -21,12 +21,8 @@ COMPONENT = component(
     alongside=["platformmesh"],
     runtime=go_service(
         path="operators/pm-openfga-operator",
-        workloads=[
-            "pm-openfga-operator",
-            "pm-openfga-operator-generator",
-            "pm-openfga-operator-initializer",
-            "pm-openfga-operator-system",
-            "pm-openfga-operator-terminator",
-        ],
+        # One Deployment runs every role, unless the chart's splitRoles
+        # moves some to Deployments of their own.
+        workloads=["pm-openfga-operator"],
     ),
 )

@@ -101,3 +101,5 @@ deployment:
     minAvailable: null
     # -- Maximum number or percentage of unavailable pods. Set this or minAvailable, not both.
     maxUnavailable: null
+
+port: 8080

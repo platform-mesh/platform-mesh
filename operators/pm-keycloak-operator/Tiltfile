@@ -25,10 +25,6 @@ COMPONENT = component(
         # (no password change at first login, the account is active right away) and
         # may log in before verifying their e-mail.
         overrides={"idp": {"setDefaultPassword": True, "defaultPasswordPermanent": True, "allowUnverifiedEmails": True}},
-        workloads=[
-            "pm-keycloak-operator",
-            "pm-keycloak-operator-initializer",
-            "pm-keycloak-operator-terminator",
-        ],
+        workloads=["pm-keycloak-operator"],
     ),
 )

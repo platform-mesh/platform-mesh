@@ -64,6 +64,10 @@ type InitializerConfig struct {
 
 type KCPConfig struct {
 	Kubeconfig string
+	// InitializerKubeconfig and TerminatorKubeconfig are the kubeconfigs of
+	// the initializer and the terminator role. Empty: Kubeconfig.
+	InitializerKubeconfig string
+	TerminatorKubeconfig  string
 }
 
 type IDPConfig struct {
@@ -158,6 +162,8 @@ func NewConfig() Config {
 func (c *Config) AddFlags(fs *pflag.FlagSet) {
 	c.FeatureGates.AddFlag(fs)
 	fs.StringVar(&c.KCP.Kubeconfig, "kcp-kubeconfig", c.KCP.Kubeconfig, "Set the kcp kubeconfig path")
+	fs.StringVar(&c.KCP.InitializerKubeconfig, "initializer-kcp-kubeconfig", c.KCP.InitializerKubeconfig, "Set the kcp kubeconfig path of the initializer role; empty uses --kcp-kubeconfig")
+	fs.StringVar(&c.KCP.TerminatorKubeconfig, "terminator-kcp-kubeconfig", c.KCP.TerminatorKubeconfig, "Set the kcp kubeconfig path of the terminator role; empty uses --kcp-kubeconfig")
 	fs.StringVar(&c.APIExportEndpointSlices.KeycloakPlatformMeshIO, "keycloak-api-export-endpoint-slice-name", c.APIExportEndpointSlices.KeycloakPlatformMeshIO, "Set the keycloak.platform-mesh.io APIExportEndpointSlice name")
 	fs.StringVar(&c.APIExportEndpointSlices.CorePlatformMeshIO, "api-export-endpoint-slice-name", c.APIExportEndpointSlices.CorePlatformMeshIO, "Set the core.platform-mesh.io APIExportEndpointSlice name (legacy Invites)")
 	fs.StringVar(&c.APIExportEndpointSlices.SystemPlatformMeshIO, "system-api-export-endpoint-slice-name", c.APIExportEndpointSlices.SystemPlatformMeshIO, "Set the system.platform-mesh.io APIExportEndpointSlice name (legacy IdentityProviderConfigurations)")

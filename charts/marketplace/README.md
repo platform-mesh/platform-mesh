@@ -26,6 +26,7 @@ A Helm chart to deploy the Platform Mesh marketplace virtual workspace, which se
 | clusterAccess.marketplace.enabled | bool | `true` |  |
 | deployment.contentForLabel | string | `"ui.platform-mesh.io/content-for"` | Label on an APIExport naming the ProviderMetadata it belongs to. |
 | deployment.resourceSchemaExportName | string | `"ui.platform-mesh.io"` | APIExportEndpointSlice through which ProviderMetadata and APIExports of all providers are read. |
+| deployment.revisionHistoryLimit | int | `3` |  |
 | hostAliases.enabled | bool | `false` |  |
 | image.digest | string | `""` | The image digest (when set, overrides tag: registry/repository@digest) |
 | image.registry | string | `"ghcr.io"` | The image registry |

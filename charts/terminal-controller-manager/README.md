@@ -15,6 +15,7 @@ A Helm chart to deploy platform-mesh Terminal Controller Manager
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | deployment.replicas | int | `1` |  |
+| deployment.revisionHistoryLimit | int | `3` |  |
 | deployment.specTemplate.annotations | object | `{}` | The annotations for the deployment |
 | deployment.specTemplate.labels | object | `{}` | The labels for the deployment |
 | gateway.hostnames | list | `[]` | The hostnames for HTTPRoutes |

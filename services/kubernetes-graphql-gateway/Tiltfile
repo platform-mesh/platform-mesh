@@ -31,7 +31,7 @@ COMPONENTS = [
         alongside=["platformmesh"],
         runtime=go_service(
             path="services/kubernetes-graphql-gateway",
-            workloads=["kubernetes-graphql-gateway", "kubernetes-graphql-gateway-listener"],
+            workloads=["kubernetes-graphql-gateway"],
             # Deployed by the component above. Not crds.enabled=false: that
             # also drops the ClusterAccess rules from the ClusterRole.
             exclude=kind_in(["CustomResourceDefinition"]),

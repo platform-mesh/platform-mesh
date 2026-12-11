@@ -10,5 +10,6 @@ spec:
     protocol: TCP
     targetPort: webhook
   selector:
-    {{- include "common.labelMatcher" . | indent 4 }}
+    # The pods that run the controller role, in the shared Deployment or in their own.
+    role.platform-mesh.io/controller: {{ include "common.entity.name" . }}
 {{- end -}}

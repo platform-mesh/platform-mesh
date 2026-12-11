@@ -4,15 +4,15 @@ has all hostAliases configured:
     kind: Deployment
     metadata:
       labels:
-        app: platform-mesh-kubernetes-graphql-gateway
-      name: platform-mesh-kubernetes-graphql-gateway
+        app: platform-mesh-kubernetes-graphql-gateway-gateway
+      name: platform-mesh-kubernetes-graphql-gateway-gateway
       namespace: platform-mesh-system
     spec:
       replicas: 1
       revisionHistoryLimit: 3
       selector:
         matchLabels:
-          app: platform-mesh-kubernetes-graphql-gateway
+          app: platform-mesh-kubernetes-graphql-gateway-gateway
       strategy:
         rollingUpdate:
           maxSurge: 5
@@ -20,12 +20,14 @@ has all hostAliases configured:
       template:
         metadata:
           labels:
-            app: platform-mesh-kubernetes-graphql-gateway
+            app: platform-mesh-kubernetes-graphql-gateway-gateway
+            role.platform-mesh.io/gateway: platform-mesh-kubernetes-graphql-gateway
             version: 1.0.0
         spec:
           containers:
             - args:
-                - gateway
+                - server
+                - --roles=gateway
                 - --schema-handler=grpc
                 - --grpc-listener-address=platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system.svc.cluster.local:50051
                 - --grpc-max-recv-msg-size=4194304
@@ -109,11 +111,13 @@ has all hostAliases configured:
         metadata:
           labels:
             app: platform-mesh-kubernetes-graphql-gateway-listener
+            role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
             version: 1.0.0
         spec:
           containers:
             - args:
-                - listener
+                - server
+                - --roles=listener
                 - --schema-handler=grpc
                 - --grpc-listen-addr=:50051
                 - --grpc-max-send-msg-size=4194304
@@ -202,15 +206,15 @@ matches the Snapshot:
     kind: Deployment
     metadata:
       labels:
-        app: platform-mesh-kubernetes-graphql-gateway
-      name: platform-mesh-kubernetes-graphql-gateway
+        app: platform-mesh-kubernetes-graphql-gateway-gateway
+      name: platform-mesh-kubernetes-graphql-gateway-gateway
       namespace: platform-mesh-system
     spec:
       replicas: 1
       revisionHistoryLimit: 3
       selector:
         matchLabels:
-          app: platform-mesh-kubernetes-graphql-gateway
+          app: platform-mesh-kubernetes-graphql-gateway-gateway
       strategy:
         rollingUpdate:
           maxSurge: 5
@@ -218,12 +222,14 @@ matches the Snapshot:
       template:
         metadata:
           labels:
-            app: platform-mesh-kubernetes-graphql-gateway
+            app: platform-mesh-kubernetes-graphql-gateway-gateway
+            role.platform-mesh.io/gateway: platform-mesh-kubernetes-graphql-gateway
             version: 1.0.0
         spec:
           containers:
             - args:
-                - gateway
+                - server
+                - --roles=gateway
                 - --schema-handler=grpc
                 - --grpc-listener-address=platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system.svc.cluster.local:50051
                 - --grpc-max-recv-msg-size=4194304
@@ -302,11 +308,13 @@ matches the Snapshot:
         metadata:
           labels:
             app: platform-mesh-kubernetes-graphql-gateway-listener
+            role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
             version: 1.0.0
         spec:
           containers:
             - args:
-                - listener
+                - server
+                - --roles=listener
                 - --schema-handler=grpc
                 - --grpc-listen-addr=:50051
                 - --grpc-max-send-msg-size=4194304
@@ -407,11 +415,13 @@ renders default multi-mode with all features enabled:
         metadata:
           labels:
             app: platform-mesh-kubernetes-graphql-gateway-listener
+            role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
             version: 1.0.0
         spec:
           containers:
             - args:
-                - listener
+                - server
+                - --roles=listener
                 - --schema-handler=grpc
                 - --grpc-listen-addr=:50051
                 - --grpc-max-send-msg-size=4194304
@@ -508,11 +518,13 @@ renders listener with kcp provider mode:
         metadata:
           labels:
             app: platform-mesh-kubernetes-graphql-gateway-listener
+            role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
             version: 1.0.0
         spec:
           containers:
             - args:
-                - listener
+                - server
+                - --roles=listener
                 - --schema-handler=grpc
                 - --grpc-listen-addr=:50051
                 - --grpc-max-send-msg-size=4194304
@@ -610,11 +622,13 @@ renders listener with multi provider mode and all flags:
         metadata:
           labels:
             app: platform-mesh-kubernetes-graphql-gateway-listener
+            role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
             version: 1.0.0
         spec:
           containers:
             - args:
-                - listener
+                - server
+                - --roles=listener
                 - --schema-handler=grpc
                 - --grpc-listen-addr=:50051
                 - --grpc-max-send-msg-size=4194304
@@ -715,11 +729,13 @@ renders listener with single provider mode:
         metadata:
           labels:
             app: platform-mesh-kubernetes-graphql-gateway-listener
+            role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
             version: 1.0.0
         spec:
           containers:
             - args:
-                - listener
+                - server
+                - --roles=listener
                 - --schema-handler=grpc
                 - --grpc-listen-addr=:50051
                 - --grpc-max-send-msg-size=4194304

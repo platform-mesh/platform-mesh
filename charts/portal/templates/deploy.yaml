@@ -73,7 +73,7 @@ spec:
           value: {{ $.Values.exposure.baseDomain | quote }}
         {{- end }}
         - name: PORT
-          value: "{{ include "common.getKeyValue" (dict "Values" .Values "key" "port") }}"
+          value: "{{ .Values.port }}"
         - name: REGION
           value: {{ .Values.region }}
         - name: IMAGE_TAG

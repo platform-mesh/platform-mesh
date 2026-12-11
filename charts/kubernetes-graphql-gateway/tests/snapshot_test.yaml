@@ -9,14 +9,14 @@ release:
 chart:
   appVersion: 1.0.0
 templates:
-  - deploy-gateway.yaml
-  - deploy-listener.yaml
+  - deployment-server.yaml
+  - deployment-listener.yaml
 tests:
   - it: match the Snapshot
     asserts:
     - matchSnapshot: {}
   - it: has all health checks
-    template: deploy-gateway.yaml
+    template: deployment-server.yaml
     asserts:
       - equal:
           path: spec.template.spec.containers[0].livenessProbe.httpGet.path
