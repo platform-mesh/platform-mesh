@@ -140,16 +140,9 @@ def infra_blob(ctx):
             "keycloak": {"operator": {"enabled": ctx.selected("keycloak"), "resources": NO_REQUESTS}},
         }
         if ctx.selected("dex"):
+            # kcp is not told about Dex here: it learns the issuer per workspace
+            # from the PlatformMesh's spec.authentication.oidc.
             overrides["dex"] = _dex_values()
-            overrides["kcp"]["auth"] = {
-                "oidc": {
-                    "enabled": True,
-                    "issuerUrl": DEX_ISSUER,
-                    "clientID": DEX_CLIENT_ID,
-                    "groupsClaim": "groups",
-                    "usernameClaim": "email",
-                }
-            }
         blob = service_chart("infra", NAMESPACE, TEMPLATE_VARS, overrides=overrides)
         objects = _selected_only(blob, ctx)
         blob = encode_yaml_stream(objects)

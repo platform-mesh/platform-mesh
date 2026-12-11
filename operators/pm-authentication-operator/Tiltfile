@@ -13,6 +13,7 @@
 # limitations under the License.
 
 load("../../contrib/tilt/lib/component.Tiltfile", "component", "go_service")
+load("../../contrib/tilt/lib/settings.Tiltfile", "DEX_ORG_GROUP_PREFIX")
 
 
 def _deploy(c, ctx):
@@ -21,6 +22,12 @@ def _deploy(c, ctx):
         # No SMTP on kind: nothing verifies the e-mail of a user, see
         # operators/pm-keycloak-operator/Tiltfile.
         overrides["idp"] = {"allowUnverifiedEmails": True}
+    if ctx.selected("dex"):
+        # What platform-mesh-operator derives from spec.authentication.oidc:
+        # all organizations share Dex, so a token must carry the group of
+        # the organization it is used in.
+        overrides["requireOrgGroup"] = True
+        overrides["orgGroupPrefix"] = DEX_ORG_GROUP_PREFIX
     go_service(
         path="operators/pm-authentication-operator",
         overrides=overrides,

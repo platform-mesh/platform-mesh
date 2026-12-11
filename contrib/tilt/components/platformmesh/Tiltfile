@@ -20,6 +20,7 @@ load(
     "DEX_CLIENT_ID",
     "DEX_ISSUER",
     "DEX_KUBECTL_SCOPES",
+    "DEX_ORG_GROUP_PREFIX",
     "HTTPBIN_NAMESPACE",
     "PORT",
 )
@@ -50,6 +51,7 @@ def _deploy(c, ctx):
                 "      issuerURL: " + DEX_ISSUER,
                 "      clientID: " + DEX_CLIENT_ID,
                 "      kubectlScopes: [{}]".format(", ".join(DEX_KUBECTL_SCOPES)),
+                '      organizationGroupPrefix: "{}"'.format(DEX_ORG_GROUP_PREFIX),
             ]
         )
     manifest = render(
