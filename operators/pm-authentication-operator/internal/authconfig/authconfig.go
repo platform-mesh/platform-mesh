@@ -120,9 +120,17 @@ func OrgGroup(cfg config.Config, org string) string {
 // OrgGroupExpression returns the CEL expression over the claims of a token
 // that holds if claim contains group. The claim may be a list of groups or a
 // single group; a token without the claim does not pass.
+//
+// The form follows from how kcp hands the claims to CEL
+// (k8s.io/apiserver/pkg/authentication/cel):
+//   - they are no ordinary map, and the operator "in" fails on them at
+//     evaluation: the optional index tells whether the claim is there, for
+//     any claim name;
+//   - they are declared as a map of string to any, and the type checker does
+//     not iterate over a value of type any: hence dyn().
 func OrgGroupExpression(claim, group string) string {
 	c, g := strconv.Quote(claim), strconv.Quote(group)
-	return fmt.Sprintf(`%[1]s in claims && (type(claims[%[1]s]) == list ? claims[%[1]s].exists(g, g == %[2]s) : claims[%[1]s] == %[2]s)`, c, g)
+	return fmt.Sprintf(`claims[?%[1]s].hasValue() && (type(claims[%[1]s]) == list ? dyn(claims[%[1]s]).exists(g, g == %[2]s) : claims[%[1]s] == %[2]s)`, c, g)
 }
 
 // Ensure creates or updates the WorkspaceAuthenticationConfiguration named

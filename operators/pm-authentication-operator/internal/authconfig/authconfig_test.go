@@ -18,9 +18,11 @@ package authconfig
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
-	"github.com/google/cel-go/cel"
+	"github.com/google/cel-go/common/types"
+	"github.com/google/cel-go/common/types/ref"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -30,6 +32,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	authenticationcel "k8s.io/apiserver/pkg/authentication/cel"
+	"k8s.io/apiserver/pkg/cel/lazy"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -105,22 +109,47 @@ func TestAuthenticator_Errors(t *testing.T) {
 	require.ErrorContains(t, err, "broken")
 }
 
-// The expression is evaluated the way kcp does: over the claims of a token,
-// as a map of string to any value.
+// claimsValue hands claims to CEL the way the OIDC authenticator of kcp does
+// (k8s.io/apiserver/plugin/pkg/authenticator/token/oidc): not as a map, but
+// as a value that decodes a claim when an expression reads it.
+func claimsValue(t *testing.T, claims map[string]any) *lazy.MapValue {
+	t.Helper()
+	value := lazy.NewMapValue(types.NewObjectType("kubernetes.claims"))
+	for name, claim := range claims {
+		raw, err := json.Marshal(claim)
+		require.NoError(t, err)
+		value.Append(name, func(*lazy.MapValue) ref.Val {
+			var decoded any
+			if err := json.Unmarshal(raw, &decoded); err != nil {
+				return types.NewErr("claim %q failed to unmarshal: %v", name, err)
+			}
+			return types.DefaultTypeAdapter.NativeToValue(decoded)
+		})
+	}
+	return value
+}
+
+// The expression is compiled and evaluated by the compiler kcp uses for the
+// rules of a WorkspaceAuthenticationConfiguration. A CEL environment of our
+// own is no substitute: kcp declares the claims as a map of string to any,
+// which the type checker treats unlike dyn, and passes them as a value that
+// does not support every operator of a map.
 func TestOrgGroupExpression(t *testing.T) {
-	env, err := cel.NewEnv(cel.Variable("claims", cel.MapType(cel.StringType, cel.DynType)))
-	require.NoError(t, err)
+	compiler := authenticationcel.NewDefaultCompiler()
 
 	eval := func(t *testing.T, claim, group string, claims map[string]any) bool {
 		t.Helper()
-		ast, issues := env.Compile(OrgGroupExpression(claim, group))
-		require.NoError(t, issues.Err())
-		require.Equal(t, cel.BoolType, ast.OutputType())
-		prg, err := env.Program(ast)
+		compiled, err := compiler.CompileClaimsExpression(&authenticationcel.ClaimValidationCondition{
+			Expression: OrgGroupExpression(claim, group),
+		})
 		require.NoError(t, err)
-		out, _, err := prg.Eval(map[string]any{"claims": claims})
+		results, err := authenticationcel.NewClaimsMapper([]authenticationcel.CompilationResult{compiled}).
+			EvalClaimMappings(t.Context(), claimsValue(t, claims))
 		require.NoError(t, err)
-		return out.Value().(bool)
+		require.Len(t, results, 1)
+		out, ok := results[0].EvalResult.Value().(bool)
+		require.True(t, ok, "the expression must evaluate to a bool")
+		return out
 	}
 
 	cases := []struct {
@@ -136,6 +165,10 @@ func TestOrgGroupExpression(t *testing.T) {
 		{"single group as string", "groups", "acme", map[string]any{"groups": "acme"}, true},
 		{"other single group", "groups", "acme", map[string]any{"groups": "acmee"}, false},
 		{"claim missing", "groups", "acme", map[string]any{"email": "a@b.c"}, false},
+		{"claim null", "groups", "acme", map[string]any{"groups": nil}, false},
+		{"group among values of other types", "groups", "acme", map[string]any{"groups": []any{1, "acme"}}, true},
+		{"only values of other types", "groups", "acme", map[string]any{"groups": []any{1, true}}, false},
+		{"claim of another type", "groups", "acme", map[string]any{"groups": 7}, false},
 		{"prefixed group", "groups", "pm:acme", map[string]any{"groups": []any{"pm:acme"}}, true},
 		{"prefix must match", "groups", "pm:acme", map[string]any{"groups": []any{"acme"}}, false},
 		{"claim name that is no identifier", "https://idp.example/groups", "acme", map[string]any{"https://idp.example/groups": []any{"acme"}}, true},
