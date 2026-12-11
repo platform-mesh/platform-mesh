@@ -395,6 +395,11 @@ func TestAuthorizationModelGeneration_Process(t *testing.T) {
 			mockSetup: nil,
 		},
 		{
+			name:      "skip gateway.platform-mesh.io exports in Process (early return, no mocks)",
+			binding:   newApiBinding("gateway.platform-mesh.io", "root"),
+			mockSetup: nil,
+		},
+		{
 			name:      "skip fga.platform-mesh.io exports in Process (early return, no mocks)",
 			binding:   newApiBinding("fga.platform-mesh.io", "root"),
 			mockSetup: nil,
