@@ -31,6 +31,18 @@ import (
 	mcpcache "github.com/kcp-dev/multicluster-provider/pkg/cache"
 )
 
+// failure is something Apply could not write for a Policy.
+type failure struct {
+	// cluster is the logical cluster ID of the workspace that holds the Policy.
+	cluster string
+	name    string
+	err     error
+}
+
+func (f *failure) Error() string { return f.err.Error() }
+
+func (f *failure) Unwrap() error { return f.err }
+
 // Apply makes the provider workspaces hold the ClusterRoles and ClusterRoleBindings of rbac,
 // and deletes those the marketplace wrote earlier that rbac no longer has.
 func Apply(
@@ -64,13 +76,22 @@ func Apply(
 		existing[cluster] = objects
 	}
 
+	// forPolicy ties err to the Policy named in annotations.
+	forPolicy := func(annotations map[string]string, err error) error {
+		return &failure{cluster: annotations[policyClusterAnnotation], name: annotations[policyAnnotation], err: err}
+	}
 	var errs []error
 	clusters := sets.KeySet(rbac).Union(sets.KeySet(existing))
 	for _, cluster := range sets.List(clusters) {
 		objects := rbac[cluster]
 		cl, err := clusterClient(ctx, cluster)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("getting a client for provider workspace %s: %w", cluster, err))
+			if len(objects.ClusterRoles) == 0 {
+				errs = append(errs, fmt.Errorf("getting a client for provider workspace %s: %w", cluster, err))
+			}
+			for _, role := range objects.ClusterRoles {
+				errs = append(errs, forPolicy(role.Annotations, fmt.Errorf("getting a client for provider workspace %s to write ClusterRole %s: %w", cluster, role.Name, err)))
+			}
 			continue
 		}
 		failed := sets.New[string]()
@@ -80,7 +101,7 @@ func Apply(
 			})
 			if i < 0 {
 				if err := cl.Create(ctx, role.DeepCopy()); err != nil {
-					errs = append(errs, fmt.Errorf("creating ClusterRole %s in provider workspace %s: %w", role.Name, cluster, err))
+					errs = append(errs, forPolicy(role.Annotations, fmt.Errorf("creating ClusterRole %s in provider workspace %s: %w", role.Name, cluster, err)))
 					failed.Insert(role.Name)
 				}
 				continue
@@ -93,7 +114,7 @@ func Apply(
 			updated := current.DeepCopy()
 			updated.Rules = role.DeepCopy().Rules
 			if err := cl.Update(ctx, updated); err != nil {
-				errs = append(errs, fmt.Errorf("updating ClusterRole %s in provider workspace %s: %w", role.Name, cluster, err))
+				errs = append(errs, forPolicy(role.Annotations, fmt.Errorf("updating ClusterRole %s in provider workspace %s: %w", role.Name, cluster, err)))
 				failed.Insert(role.Name)
 			}
 		}
@@ -108,7 +129,7 @@ func Apply(
 			})
 			if i < 0 {
 				if err := cl.Create(ctx, binding.DeepCopy()); err != nil {
-					errs = append(errs, fmt.Errorf("creating ClusterRoleBinding %s in provider workspace %s: %w", binding.Name, cluster, err))
+					errs = append(errs, forPolicy(binding.Annotations, fmt.Errorf("creating ClusterRoleBinding %s in provider workspace %s: %w", binding.Name, cluster, err)))
 				}
 				continue
 			}
@@ -119,7 +140,7 @@ func Apply(
 			updated := current.DeepCopy()
 			updated.Subjects = binding.DeepCopy().Subjects
 			if err := cl.Update(ctx, updated); err != nil {
-				errs = append(errs, fmt.Errorf("updating ClusterRoleBinding %s in provider workspace %s: %w", binding.Name, cluster, err))
+				errs = append(errs, forPolicy(binding.Annotations, fmt.Errorf("updating ClusterRoleBinding %s in provider workspace %s: %w", binding.Name, cluster, err)))
 			}
 		}
 		for _, binding := range existing[cluster].ClusterRoleBindings {

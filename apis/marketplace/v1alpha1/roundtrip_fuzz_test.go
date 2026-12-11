@@ -101,6 +101,27 @@ var policySeeds = []struct {
 			]
 		}
 	}`},
+	{"withStatus", `{
+		"apiVersion": "marketplace.platform-mesh.io/v1alpha1",
+		"kind": "Policy",
+		"metadata": {"name": "engineering", "generation": 2},
+		"spec": {
+			"subjects": [{"path": "root:orgs:acme:*"}],
+			"rules": [
+				{"verbs": ["bind"], "exports": [{"cluster": "380fyhs8yg3ni9bm", "name": "offer"}]}
+			]
+		},
+		"status": {
+			"conditions": [{
+				"type": "Ready",
+				"status": "False",
+				"observedGeneration": 2,
+				"lastTransitionTime": "2026-12-11T10:00:00Z",
+				"reason": "ApplyFailed",
+				"message": "creating ClusterRole marketplace:acme:engineering:offer in provider workspace 380fyhs8yg3ni9bm: forbidden"
+			}]
+		}
+	}`},
 	{"emptyObj", `{}`},
 }
 

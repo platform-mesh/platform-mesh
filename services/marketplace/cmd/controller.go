@@ -155,6 +155,13 @@ func runController(ctx context.Context, cfg *rest.Config) error {
 			}
 			return cl.GetClient(), nil
 		},
+		func(ctx context.Context, name string) (ctrlruntimeclient.Client, error) {
+			cl, err := policies.Get(ctx, multicluster.ClusterName(name))
+			if err != nil {
+				return nil, err
+			}
+			return cl.GetClient(), nil
+		},
 	)
 
 	err = mcbuilder.ControllerManagedBy(mgr).

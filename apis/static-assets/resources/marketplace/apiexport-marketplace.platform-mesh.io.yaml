@@ -25,7 +25,7 @@ spec:
       crd: {}
   - group: marketplace.platform-mesh.io
     name: policies
-    schema: v261209-a04c8077.policies.marketplace.platform-mesh.io
+    schema: v261211-cc7a5a0b.policies.marketplace.platform-mesh.io
     storage:
       crd: {}
 status: {}
