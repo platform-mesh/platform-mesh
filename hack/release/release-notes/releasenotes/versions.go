@@ -37,6 +37,14 @@ const (
 	removed = "removed"
 	// constructorFile declares a third-party component and its pinned resources.
 	constructorFile = "component-constructor.yaml"
+	// tagPrefixAnnotation is the Chart.yaml annotation with the prefix of the
+	// component's release tags in its source repository, such as "portal/"
+	// for tags portal/v0.28.1. The appVersion stays without the prefix.
+	tagPrefixAnnotation = "platform-mesh.io/source-tag-prefix"
+	// sourcePathAnnotation is the Chart.yaml annotation with the folder of the
+	// component in its source repository, such as "apps/portal". Only commits
+	// that change it are listed for the component.
+	sourcePathAnnotation = "platform-mesh.io/source-path"
 )
 
 // VersionRow is one line of a version table.
@@ -48,12 +56,21 @@ type VersionRow struct {
 	// Source is the GitHub repository a component built elsewhere comes
 	// from (Chart.yaml sources); empty when unknown or not applicable.
 	Source string
+	// TagPrefix is put in front of From and To to name the release tags in
+	// Source (Chart.yaml annotation platform-mesh.io/source-tag-prefix);
+	// empty when the tags are the plain versions.
+	TagPrefix string
+	// SourcePath limits the commits of the component to those that change
+	// this folder of Source (Chart.yaml annotation platform-mesh.io/source-path);
+	// empty for the whole repository.
+	SourcePath string
 }
 
 // ChartMeta is the part of Chart.yaml the notes read.
 type ChartMeta struct {
-	AppVersion string   `yaml:"appVersion"`
-	Sources    []string `yaml:"sources"`
+	AppVersion  string            `yaml:"appVersion"`
+	Sources     []string          `yaml:"sources"`
+	Annotations map[string]string `yaml:"annotations"`
 }
 
 // ShowFile returns a file at a commit, and false when it does not exist there.
@@ -185,11 +202,13 @@ func OtherComponentRows(ctx context.Context, start, end string) ([]VersionRow, e
 			from = Absent
 		}
 		rows = append(rows, VersionRow{
-			Name:    chart,
-			From:    from,
-			To:      meta.AppVersion,
-			Changed: from != meta.AppVersion,
-			Source:  gitHubSource(meta.Sources),
+			Name:       chart,
+			From:       from,
+			To:         meta.AppVersion,
+			Changed:    from != meta.AppVersion,
+			Source:     gitHubSource(meta.Sources),
+			TagPrefix:  meta.Annotations[tagPrefixAnnotation],
+			SourcePath: meta.Annotations[sourcePathAnnotation],
 		})
 	}
 	return rows, nil
