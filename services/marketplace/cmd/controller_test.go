@@ -35,7 +35,7 @@ import (
 )
 
 func TestSameRequest(t *testing.T) {
-	t.Run("EventsOfSeveralKindsFromSeveralWorkspaces_OneRequestInTheQueue", func(t *testing.T) {
+	t.Run("events of several kinds from several workspaces", func(t *testing.T) {
 		queue := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[mcreconcile.Request]())
 		t.Cleanup(queue.ShutDown)
 		policy := &pmmarketplacev1alpha1.Policy{ObjectMeta: metav1.ObjectMeta{Name: "engineering"}}
@@ -46,9 +46,11 @@ func TestSameRequest(t *testing.T) {
 		sameRequest("tenants#team1", nil).Update(t.Context(), event.TypedUpdateEvent[ctrlruntimeclient.Object]{ObjectOld: logicalCluster, ObjectNew: logicalCluster}, queue)
 		sameRequest("providers#provider1", nil).Delete(t.Context(), event.TypedDeleteEvent[ctrlruntimeclient.Object]{Object: binding}, queue)
 
-		require.Equal(t, 1, queue.Len(), "three events must lead to one run, not to one run each")
+		require.Equal(t, 1, queue.Len(),
+			"three events must leave one request in the queue: one run, not one run each")
 		request, _ := queue.Get()
-		require.Equal(t, mcreconcile.Request{}, request, "the request must not carry the workspace or the object of an event")
+		require.Equal(t, mcreconcile.Request{}, request,
+			"the request must not carry the workspace or the object of an event")
 	})
 }
 
@@ -58,16 +60,17 @@ func TestFromProvider(t *testing.T) {
 		cluster multicluster.ClusterName
 		engaged bool
 	}{
-		{name: "WorkspaceOfThatProvider_Watched", cluster: "policies#org1", engaged: true},
-		{name: "WorkspaceOfAnotherProvider_NotWatched", cluster: "tenants#org1"},
-		{name: "ProviderNameIsOnlyAPrefixOfTheOther_NotWatched", cluster: "policies-old#org1"},
-		{name: "WorkspaceWithoutAProviderName_NotWatched", cluster: "org1"},
+		{name: "workspace of that provider", cluster: "policies#org1", engaged: true},
+		{name: "workspace of another provider", cluster: "tenants#org1"},
+		{name: "provider name is only a prefix of the other", cluster: "policies-old#org1"},
+		{name: "workspace without a provider name", cluster: "org1"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			engaged := fromProvider("policies")(c.cluster, nil)
 
-			require.Equal(t, c.engaged, engaged, "a watch for the provider policies and the workspace %s", c.cluster)
+			require.Equal(t, c.engaged, engaged,
+				"whether the provider policies watches workspace %s, expected %t", c.cluster, c.engaged)
 		})
 	}
 }
