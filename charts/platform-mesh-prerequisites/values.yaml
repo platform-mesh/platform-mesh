@@ -30,6 +30,10 @@ cert-manager:
   enabled: true
   crds:
     enabled: true
+  # The post-install startupapicheck Job pulls an image that is not part of
+  # the OCM inventory; the operator checks the API itself before using it.
+  startupapicheck:
+    enabled: false
   webhook:
     # Gardener requires admission webhooks to complete within 15 seconds so
     # they cannot delay shoot maintenance or hibernation operations.

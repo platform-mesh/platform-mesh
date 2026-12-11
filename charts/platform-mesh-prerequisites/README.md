@@ -8,6 +8,7 @@ Optional infrastructure prerequisites for Platform Mesh
 |-----|------|---------|-------------|
 | cert-manager.crds.enabled | bool | `true` |  |
 | cert-manager.enabled | bool | `true` |  |
+| cert-manager.startupapicheck.enabled | bool | `false` |  |
 | cert-manager.webhook.timeoutSeconds | int | `15` |  |
 | cnpg.enabled | bool | `true` |  |
 | etcd-druid.enabled | bool | `true` |  |
