@@ -47,6 +47,8 @@ var (
 // addKnownTypes adds the list of known types to the scheme.
 func addKnownTypes(scheme *runtime.Scheme) error {
 	scheme.AddKnownTypes(SchemeGroupVersion,
+		&Connection{},
+		&ConnectionList{},
 		&ManagedProvider{},
 		&ManagedProviderList{},
 		&Provider{},
