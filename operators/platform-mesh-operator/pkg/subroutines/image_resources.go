@@ -25,12 +25,19 @@ import (
 
 // ServiceDefaults groups the deployment metadata and OCM images of a service.
 type ServiceDefaults struct {
-	ServiceName    pmcorev1alpha1.ServiceName `json:"serviceName"`
-	External       bool                       `json:"external,omitempty"`
-	HelmRepo       bool                       `json:"helmRepo,omitempty"`
-	Suspend        bool                       `json:"suspend,omitempty"`
-	SyncWave       int                        `json:"syncWave,omitempty"`
-	ImageResources []ImageResource            `json:"imageResources"`
+	ServiceName     pmcorev1alpha1.ServiceName `json:"serviceName"`
+	External        bool                       `json:"external,omitempty"`
+	HelmRepo        bool                       `json:"helmRepo,omitempty"`
+	Suspend         bool                       `json:"suspend,omitempty"`
+	SyncWave        int                        `json:"syncWave,omitempty"`
+	DependsOn       []ServiceDependency        `json:"dependsOn,omitempty"`
+	TargetNamespace string                     `json:"targetNamespace,omitempty"`
+	ImageResources  []ImageResource            `json:"imageResources"`
+}
+
+// ServiceDependency names a service that must be ready before another service.
+type ServiceDependency struct {
+	Name pmcorev1alpha1.ServiceName `json:"name"`
 }
 
 // ImageResource describes an OCM image
@@ -77,6 +84,20 @@ func injectServiceDefaults(services map[string]any) error {
 		}
 		if _, exists := service["syncWave"]; !exists && defaults.SyncWave != 0 {
 			service["syncWave"] = defaults.SyncWave
+		}
+		if _, exists := service["targetNamespace"]; !exists && defaults.TargetNamespace != "" {
+			service["targetNamespace"] = defaults.TargetNamespace
+		}
+		if _, exists := service["dependsOn"]; !exists && len(defaults.DependsOn) > 0 {
+			dependencies := make([]any, 0, len(defaults.DependsOn))
+			for _, dependency := range defaults.DependsOn {
+				entry, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&dependency)
+				if err != nil {
+					return errors.Wrap(err, "Failed to serialize default service dependency for %s", defaults.ServiceName)
+				}
+				dependencies = append(dependencies, entry)
+			}
+			service["dependsOn"] = dependencies
 		}
 		if len(defaults.ImageResources) == 0 {
 			continue

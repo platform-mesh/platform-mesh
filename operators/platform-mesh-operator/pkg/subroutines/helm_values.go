@@ -73,7 +73,7 @@ type helmService struct {
 	Values   map[string]any `json:"values"`
 }
 
-// buildHelmValues resolves operator-owned chart inputs without consulting a profile.
+// buildHelmValues resolves operator-owned chart inputs from operator configuration.
 func buildHelmValues(inst *pmcorev1alpha1.PlatformMesh, cfg *config.OperatorConfig) helmValues {
 	exposure := getExposureParams(inst, cfg.Exposure)
 	normalizedPort := fmt.Sprintf(":%d", exposure.port)

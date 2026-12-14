@@ -87,7 +87,7 @@ func (s *DeploymentProcessTestSuite) setupGotemplates() {
 	}
 
 	// Infra template: renders a ConfigMap (FluxCD path — file starts with "helmrelease")
-	infraHelmRelease := `{{- if .certManager.enabled }}
+	infraHelmRelease := `{{- if .baseDomain }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -100,7 +100,7 @@ data:
 	s.writeFile("gotemplates/infra/infra/cert-manager/helmrelease.yaml", infraHelmRelease)
 
 	// ArgoCD template for infra (file starts with "application")
-	infraArgoApp := `{{- if .certManager.enabled }}
+	infraArgoApp := `{{- if .baseDomain }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -113,7 +113,7 @@ data:
 	s.writeFile("gotemplates/infra/infra/cert-manager/application.yaml", infraArgoApp)
 
 	// Runtime template: renders an OCM Resource-like ConfigMap
-	runtimeTemplate := `{{- if .certManager.enabled }}
+	runtimeTemplate := `{{- if .baseDomain }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -228,27 +228,6 @@ func (s *DeploymentProcessTestSuite) newOperatorConfig() config.OperatorConfig {
 	}
 }
 
-const testProfile = `
-infra:
-  certManager:
-    enabled: true
-    name: cert-manager
-    targetNamespace: cert-manager
-components:
-  services: {}
-`
-
-const testProfileArgoCDWithDeploymentNamespace = `
-infra:
-  deploymentNamespace: custom-deploy-ns
-  certManager:
-    enabled: true
-    name: cert-manager
-    targetNamespace: cert-manager
-components:
-  services: {}
-`
-
 func (s *DeploymentProcessTestSuite) newFluxCDReadyCertManager(namespace string) *unstructured.Unstructured {
 	obj := &unstructured.Unstructured{}
 	obj.SetGroupVersionKind(schema.GroupVersionKind{Group: "helm.toolkit.fluxcd.io", Version: "v2", Kind: "HelmRelease"})
@@ -323,15 +302,9 @@ func (s *DeploymentProcessTestSuite) Test_Process_FluxCD_HappyPath() {
 		},
 	}
 
-	profileCM := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: "platform-mesh-profile", Namespace: ns},
-		Data:       map[string]string{profileConfigMapKey: testProfile},
-	}
-
 	cl := fake.NewClientBuilder().
 		WithScheme(s.scheme).
-		WithObjects(inst, profileCM).
-		WithObjects(serviceValuesSecretsFromProfile(s.T(), profileCM.Data[profileConfigMapKey], ns)...).
+		WithObjects(inst).
 		WithStatusSubresource(inst).
 		Build()
 
@@ -373,15 +346,9 @@ func (s *DeploymentProcessTestSuite) Test_Process_ArgoCD_HappyPath() {
 		},
 	}
 
-	profileCM := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: "platform-mesh-profile", Namespace: ns},
-		Data:       map[string]string{profileConfigMapKey: testProfile},
-	}
-
 	cl := fake.NewClientBuilder().
 		WithScheme(s.scheme).
-		WithObjects(inst, profileCM).
-		WithObjects(serviceValuesSecretsFromProfile(s.T(), profileCM.Data[profileConfigMapKey], ns)...).
+		WithObjects(inst).
 		WithStatusSubresource(inst).
 		Build()
 
@@ -417,15 +384,9 @@ func (s *DeploymentProcessTestSuite) Test_Process_CertManagerCRDsNotEstablished_
 		},
 	}
 
-	profileCM := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: "platform-mesh-profile", Namespace: ns},
-		Data:       map[string]string{profileConfigMapKey: testProfile},
-	}
-
 	cl := fake.NewClientBuilder().
 		WithScheme(s.scheme).
-		WithObjects(inst, profileCM).
-		WithObjects(serviceValuesSecretsFromProfile(s.T(), profileCM.Data[profileConfigMapKey], ns)...).
+		WithObjects(inst).
 		WithStatusSubresource(inst).
 		Build()
 	s.Require().NoError(cl.Create(ctx, s.newFluxCDReadyCertManager(ns)))
@@ -448,40 +409,6 @@ func (s *DeploymentProcessTestSuite) Test_Process_CertManagerCRDsNotEstablished_
 	s.False(result.IsContinue(), "expected StopWithRequeue when cert-manager CRDs are not established")
 }
 
-func (s *DeploymentProcessTestSuite) Test_Process_MissingProfile() {
-	ns := "platform-mesh-system"
-	operatorCfg := s.newOperatorConfig()
-	ctx := s.newContext(operatorCfg)
-
-	inst := &pmcorev1alpha1.PlatformMesh{
-		ObjectMeta: metav1.ObjectMeta{Name: "platform-mesh", Namespace: ns},
-		Spec: pmcorev1alpha1.PlatformMeshSpec{
-			Exposure: &pmcorev1alpha1.ExposureConfig{BaseDomain: "localhost", Port: 8443, Protocol: "https"},
-		},
-	}
-
-	// No profile ConfigMap — should fail on template rendering
-	cl := fake.NewClientBuilder().
-		WithScheme(s.scheme).
-		WithObjects(inst).
-		WithStatusSubresource(inst).
-		Build()
-
-	sub := &DeploymentSubroutine{
-		clientRuntime: cl,
-		clientInfra:   cl,
-		cfg:           &pmconfig.CommonServiceConfig{IsLocal: true},
-		cfgOperator:   &operatorCfg,
-		gotemplates:   os.DirFS(filepath.Join(s.tmpDir, "gotemplates")),
-		k8sManifests:  os.DirFS(filepath.Join(s.tmpDir, "manifests/k8s")),
-	}
-
-	result, err := sub.Process(ctx, inst)
-
-	s.Error(err)
-	s.NotNil(result)
-}
-
 func (s *DeploymentProcessTestSuite) Test_Process_RootShardNotReady() {
 	ns := "platform-mesh-system"
 	operatorCfg := s.newOperatorConfig()
@@ -494,15 +421,9 @@ func (s *DeploymentProcessTestSuite) Test_Process_RootShardNotReady() {
 		},
 	}
 
-	profileCM := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: "platform-mesh-profile", Namespace: ns},
-		Data:       map[string]string{profileConfigMapKey: testProfile},
-	}
-
 	cl := fake.NewClientBuilder().
 		WithScheme(s.scheme).
-		WithObjects(inst, profileCM).
-		WithObjects(serviceValuesSecretsFromProfile(s.T(), profileCM.Data[profileConfigMapKey], ns)...).
+		WithObjects(inst).
 		WithStatusSubresource(inst).
 		Build()
 
@@ -522,61 +443,6 @@ func (s *DeploymentProcessTestSuite) Test_Process_RootShardNotReady() {
 
 	s.NoError(err)
 	s.False(result.IsContinue(), "expected StopWithRequeue when RootShard not found")
-}
-
-func (s *DeploymentProcessTestSuite) Test_Process_DeploymentNamespace() {
-	ns := "platform-mesh-system"
-	operatorCfg := s.newOperatorConfig()
-	operatorCfg.Infra.DeploymentTechnology = "argocd"
-	ctx := s.newContext(operatorCfg)
-
-	inst := &pmcorev1alpha1.PlatformMesh{
-		ObjectMeta: metav1.ObjectMeta{Name: "platform-mesh", Namespace: ns},
-		Spec: pmcorev1alpha1.PlatformMeshSpec{
-			Exposure: &pmcorev1alpha1.ExposureConfig{
-				BaseDomain: "localhost",
-				Port:       8443,
-				Protocol:   "https",
-			},
-		},
-	}
-
-	profileCM := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: "platform-mesh-profile", Namespace: ns},
-		Data:       map[string]string{profileConfigMapKey: testProfileArgoCDWithDeploymentNamespace},
-	}
-
-	cl := fake.NewClientBuilder().
-		WithScheme(s.scheme).
-		WithObjects(inst, profileCM).
-		WithObjects(serviceValuesSecretsFromProfile(s.T(), profileCM.Data[profileConfigMapKey], ns)...).
-		WithStatusSubresource(inst).
-		Build()
-
-	s.Require().NoError(cl.Create(ctx, s.newArgoCDReadyCertManager("custom-deploy-ns")))
-	s.Require().NoError(cl.Create(ctx, s.newReadyRootShard(ns)))
-	s.Require().NoError(cl.Create(ctx, s.newReadyFrontProxy(ns)))
-	s.seedCertManagerCRDs(ctx, cl)
-
-	sub := &DeploymentSubroutine{
-		clientRuntime: cl,
-		clientInfra:   cl,
-		cfg:           &pmconfig.CommonServiceConfig{IsLocal: true},
-		cfgOperator:   &operatorCfg,
-		gotemplates:   os.DirFS(filepath.Join(s.tmpDir, "gotemplates")),
-		k8sManifests:  os.DirFS(filepath.Join(s.tmpDir, "manifests/k8s")),
-	}
-
-	result, err := sub.Process(ctx, inst)
-
-	s.NoError(err)
-	s.True(result.IsContinue(), "expected OK/continue result, got stop")
-
-	// Verify the infra template rendered with helmReleaseNamespace = custom-deploy-ns
-	var cm corev1.ConfigMap
-	err = cl.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "cert-manager-argo-rendered", Namespace: "custom-deploy-ns"}, &cm)
-	s.NoError(err, "ConfigMap should exist in custom-deploy-ns (the deploymentNamespace)")
-	s.Equal("custom-deploy-ns", cm.Namespace)
 }
 
 // webhookServer is the server the kcp webhook secret manifest declares.

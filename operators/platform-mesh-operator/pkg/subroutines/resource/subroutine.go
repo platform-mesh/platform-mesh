@@ -33,20 +33,12 @@ import (
 	"go.platform-mesh.io/platform-mesh-operator/pkg/subroutines"
 	subroutineslib "go.platform-mesh.io/subroutines"
 
-	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/types"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-const (
-	requeueShort        = 5 * time.Second
-	profileConfigMapKey = "profile.yaml"
-)
-
-var profileConfigMapNames = []string{"platform-mesh-profile", "platform-mesh-system-profile"}
+const requeueShort = 5 * time.Second
 
 var ociRepoGvk = schema.GroupVersionKind{
 	Group:   "source.toolkit.fluxcd.io",
@@ -82,19 +74,12 @@ var resourceFieldManager = "platform-mesh-resource"
 
 type ResourceSubroutine struct {
 	client            ctrlruntimeclient.Client // infra client for creating FluxCD resources
-	clientRuntime     ctrlruntimeclient.Client // runtime client for reading profile ConfigMaps
 	cfg               *config.OperatorConfig
 	imageVersionStore *subroutines.ImageVersionStore
 }
 
 func NewResourceSubroutine(client ctrlruntimeclient.Client, cfg *config.OperatorConfig, imageVersionStore *subroutines.ImageVersionStore) *ResourceSubroutine {
-	return &ResourceSubroutine{client: client, clientRuntime: client, cfg: cfg, imageVersionStore: imageVersionStore}
-}
-
-// SetRuntimeClient sets the runtime client for reading profile ConfigMaps
-// This should be called after creation if a different client is needed for the runtime cluster
-func (r *ResourceSubroutine) SetRuntimeClient(clientRuntime ctrlruntimeclient.Client) {
-	r.clientRuntime = clientRuntime
+	return &ResourceSubroutine{client: client, cfg: cfg, imageVersionStore: imageVersionStore}
 }
 
 func (r *ResourceSubroutine) GetName() string {
@@ -229,10 +214,7 @@ func (r *ResourceSubroutine) Process(ctx context.Context, runtimeObj ctrlruntime
 // configured path's tag leaf. Without localized coordinates in status.additional the tag
 // falls back to the resource version and is written alone.
 func (r *ResourceSubroutine) updateHelmReleaseImage(ctx context.Context, inst *unstructured.Unstructured, log *logger.Logger) (subroutineslib.Result, error) {
-	defaultNamespace, err := r.getAppNamespaceFromProfile(ctx, inst.GetNamespace(), log)
-	if err != nil {
-		return subroutineslib.OK(), err
-	}
+	defaultNamespace := inst.GetNamespace()
 	name, namespace := parseNamespacedName(getMetadataValue(inst, "for"), inst.GetName(), defaultNamespace)
 	updatePath := append([]string{"spec", "values"}, parsePath(getMetadataValue(inst, "path"), "image.tag")...)
 	versionPath := parsePath(getMetadataValue(inst, "version-path"), "status.resource.version")
@@ -344,10 +326,7 @@ func (r *ResourceSubroutine) updateArgoCDApplication(ctx context.Context, inst *
 	}
 	log.Debug().Str("repoURL", repoURL).Str("targetRevision", targetRevision).Str("type", chartType).Msg("Resolved ArgoCD source")
 
-	appNamespace, err := r.getAppNamespaceFromProfile(ctx, inst.GetNamespace(), log)
-	if err != nil {
-		return subroutineslib.OK(), err
-	}
+	appNamespace := inst.GetNamespace()
 	appName := trimPMSuffixes(inst.GetName())
 	existingApp := &unstructured.Unstructured{}
 	existingApp.SetGroupVersionKind(argocdApplicationGvk)
@@ -463,10 +442,7 @@ func firstNonEmpty(values ...string) string {
 }
 
 func (r *ResourceSubroutine) updateArgoCDApplicationHelmValues(ctx context.Context, inst *unstructured.Unstructured, log *logger.Logger) (subroutineslib.Result, error) {
-	defaultNamespace, err := r.getAppNamespaceFromProfile(ctx, inst.GetNamespace(), log)
-	if err != nil {
-		return subroutineslib.OK(), err
-	}
+	defaultNamespace := inst.GetNamespace()
 	appName, appNamespace := parseNamespacedName(getMetadataValue(inst, "for"), inst.GetName(), defaultNamespace)
 	updatePath := parsePath(getMetadataValue(inst, "path"), "image.tag")
 	pathStr := strings.Join(updatePath, ".")
@@ -610,10 +586,7 @@ func (r *ResourceSubroutine) updateHelmRelease(ctx context.Context, inst *unstru
 	}
 
 	name := trimPMSuffixes(inst.GetName())
-	namespace, err := r.getAppNamespaceFromProfile(ctx, inst.GetNamespace(), log)
-	if err != nil {
-		return subroutineslib.OK(), err
-	}
+	namespace := inst.GetNamespace()
 
 	// GET the existing HelmRelease so we can do a merge update instead of SSA,
 	// which would require a full valid spec (chart.spec.chart, chart.spec.sourceRef, etc.).
@@ -648,10 +621,7 @@ func (r *ResourceSubroutine) updateHelmRepository(ctx context.Context, inst *uns
 	obj := &unstructured.Unstructured{}
 	obj.SetGroupVersionKind(helmRepoGvk)
 	obj.SetName(trimPMSuffixes(inst.GetName()))
-	ns, err := r.getAppNamespaceFromProfile(ctx, inst.GetNamespace(), log)
-	if err != nil {
-		return subroutineslib.OK(), err
-	}
+	ns := inst.GetNamespace()
 	obj.SetNamespace(ns)
 	_ = unstructured.SetNestedField(obj.Object, url, "spec", "url")
 	_ = unstructured.SetNestedField(obj.Object, "generic", "spec", "provider")
@@ -697,10 +667,7 @@ func (r *ResourceSubroutine) updateOciRepo(ctx context.Context, inst *unstructur
 	obj := &unstructured.Unstructured{}
 	obj.SetGroupVersionKind(ociRepoGvk)
 	obj.SetName(trimPMSuffixes(inst.GetName()))
-	ns, err := r.getAppNamespaceFromProfile(ctx, inst.GetNamespace(), log)
-	if err != nil {
-		return subroutineslib.OK(), err
-	}
+	ns := inst.GetNamespace()
 	obj.SetNamespace(ns)
 
 	// Set desired fields
@@ -758,10 +725,7 @@ func (r *ResourceSubroutine) updateGitRepo(ctx context.Context, inst *unstructur
 
 	obj.SetGroupVersionKind(gitRepoGvk)
 	obj.SetName(trimPMSuffixes(inst.GetName()))
-	ns, err := r.getAppNamespaceFromProfile(ctx, inst.GetNamespace(), log)
-	if err != nil {
-		return subroutineslib.OK(), err
-	}
+	ns := inst.GetNamespace()
 	obj.SetNamespace(ns)
 
 	// Set desired fields
@@ -784,47 +748,4 @@ func (r *ResourceSubroutine) updateGitRepo(ctx context.Context, inst *unstructur
 		return subroutineslib.OK(), err
 	}
 	return subroutineslib.OK(), nil
-}
-
-// getAppNamespaceFromProfile returns the namespace where Application CRs are deployed.
-// If the profile sets a deploymentNamespace (infra or components section), use that.
-// Otherwise fall back to the Resource CR's own namespace.
-func (r *ResourceSubroutine) getAppNamespaceFromProfile(ctx context.Context, resourceNamespace string, log *logger.Logger) (string, error) {
-	configMapNames := profileConfigMapNames
-
-	for _, cmName := range configMapNames {
-		configMap := &corev1.ConfigMap{}
-		if err := r.clientRuntime.Get(ctx, types.NamespacedName{Name: cmName, Namespace: resourceNamespace}, configMap); err != nil {
-			if apierrors.IsNotFound(err) {
-				continue
-			}
-			return "", fmt.Errorf("failed to read profile ConfigMap %s/%s: %w", resourceNamespace, cmName, err)
-		}
-
-		profileYAML, ok := configMap.Data[profileConfigMapKey]
-		if !ok {
-			continue
-		}
-
-		var profile map[string]any
-		if err := yaml.Unmarshal([]byte(profileYAML), &profile); err != nil {
-			continue
-		}
-
-		if infra, ok := profile["infra"].(map[string]any); ok {
-			if ns, ok := infra["deploymentNamespace"].(string); ok && ns != "" {
-				log.Debug().Str("appNamespace", ns).Str("source", "infra.deploymentNamespace").Msg("Resolved app namespace from profile")
-				return ns, nil
-			}
-		}
-
-		if components, ok := profile["components"].(map[string]any); ok {
-			if ns, ok := components["deploymentNamespace"].(string); ok && ns != "" {
-				log.Debug().Str("appNamespace", ns).Str("source", "components.deploymentNamespace").Msg("Resolved app namespace from profile")
-				return ns, nil
-			}
-		}
-	}
-
-	return resourceNamespace, nil
 }

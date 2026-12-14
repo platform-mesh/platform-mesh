@@ -64,7 +64,7 @@ const (
 	dexPasswordHash = "$2a$10$iwYOwbUyunwL.Ahtr9zBq.ruc.rjYSDPwBnX.CDAsMlUA1alMoeqW" //nolint:gosec // local installations only
 )
 
-// keycloakServices are the services of the profile that only exist for
+// keycloakServices are the configured services that only exist for
 // Keycloak. The operator refuses the disableKeycloakToggle while they are on.
 // dexKubectlScopes are the scopes kubeconfigs request besides openid. kcp
 // accepts tokens for dexClientID only; Dex adds that audience to a token of
@@ -154,8 +154,8 @@ func (o *Options) resolveIDP(helm *helmClient, src *source) error {
 // said through the operator.
 //
 // manifest is a rendering of the operator chart. The additions extend the
-// portal environment from its configuration Secret, or from the profile of
-// older charts: the operator replaces lists, it does not merge them.
+// portal environment from its configuration Secret: the operator replaces
+// lists, it does not merge them.
 func (o *Options) dexValues(manifest string) (*platformMeshValues, error) {
 	portalEnv, err := portalEnvOf(manifest)
 	if err != nil {
@@ -215,8 +215,7 @@ func (o *Options) dexValues(manifest string) (*platformMeshValues, error) {
 	}, nil
 }
 
-// portalEnvOf reads the portal environment from the rendered configuration
-// Secret, falling back to profiles for older releases without these Secrets.
+// portalEnvOf reads the portal environment from the rendered configuration secret.
 func portalEnvOf(manifest string) ([]envVarValues, error) {
 	for doc := range strings.SplitSeq(manifest, "\n---") {
 		var object metav1.PartialObjectMetadata
@@ -243,25 +242,7 @@ func portalEnvOf(manifest string) ([]envVarValues, error) {
 		}
 		return values.ExtraEnvVars, nil
 	}
-	cm, err := profileOf(manifest)
-	if err != nil {
-		return nil, err
-	}
-	// The profile is a template of the operator, and YAML before it is
-	// rendered as well: the templates sit inside strings.
-	var profile struct {
-		Components struct {
-			Services map[string]struct {
-				Values struct {
-					ExtraEnvVars []envVarValues `json:"extraEnvVars"`
-				} `json:"values"`
-			} `json:"services"`
-		} `json:"components"`
-	}
-	if err := yaml.Unmarshal([]byte(cm.Data[profileKey]), &profile); err != nil {
-		return nil, fmt.Errorf("reading the profile of the %s chart: %w", operatorChart, err)
-	}
-	return profile.Components.Services["portal"].Values.ExtraEnvVars, nil
+	return nil, fmt.Errorf("the %s chart renders no values-portal Secret", operatorChart)
 }
 
 // withIDP adds what o.IDP needs to the operator chart's values.

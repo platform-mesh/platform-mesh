@@ -70,13 +70,13 @@ def _deploy(c, ctx):
     k8s_yaml(manifest)
     k8s_resource(
         new_name=c.name,
-        objects=["platform-mesh:platformmesh", "platform-mesh-profile:configmap"],
+        objects=["platform-mesh:platformmesh"],
         resource_deps=ctx.deps,
         labels=[c.label],
     )
 
 
-# The PlatformMesh and its deployment metadata profile. A component of its own so
+# The PlatformMesh. A component of its own so
 # re-triggering the operator never delete-recreates the CR.
 #
 # Ready means kcp workspaces, APIExports and every *-kubeconfig secret exist.

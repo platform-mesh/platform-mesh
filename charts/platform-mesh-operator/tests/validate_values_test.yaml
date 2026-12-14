@@ -24,7 +24,6 @@ tests:
     set:
       ocm:
         enabled: true
-        profile: kind
       gateway:
         baseDomain: platform.example.com
         clusterIP: 10.96.188.4

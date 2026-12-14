@@ -91,7 +91,6 @@ spec:
     {{- end }}
     {{- end }}
   destination:
-    # Use destinationServer from profile (infra.destinationServer or components.destinationServer)
     server: {{ $.destinationServer | default "https://kubernetes.default.svc" }}
     namespace: {{ $.releaseNamespace }}
   syncPolicy:

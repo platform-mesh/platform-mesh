@@ -15,9 +15,6 @@
 # Kind overrides for the platform-mesh-operator chart.
 # Quickstart and Tilt apply this overlay before explicit service overrides.
 # Shared production settings come from the operator chart defaults.
-ocm:
-  profile: kind
-
 services:
   account-operator:
     values:
@@ -41,6 +38,14 @@ services:
           - root.kcp.{{ .baseDomain }}
   infra:
     values:
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}
       keycloak:
         operator:
           resources:

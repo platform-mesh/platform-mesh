@@ -17,8 +17,6 @@ limitations under the License.
 package quickstart
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -31,14 +29,18 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// TestDexValues checks that Dex can use the metadata-only kind profile.
+// TestDexValues checks the Dex configuration for a kind installation.
 func TestDexValues(t *testing.T) {
-	// The profile file is the ConfigMap the chart renders, placeholders aside.
-	manifest, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "charts", "platform-mesh-operator", "files", "kind-profile.yaml"))
-	require.NoError(t, err)
+	manifest := `apiVersion: v1
+kind: Secret
+metadata:
+  name: values-portal
+stringData:
+  values.yaml: "{}"
+`
 
 	o := NewOptions(genericiooptions.NewTestIOStreamsDiscard())
-	additions, err := o.dexValues(string(manifest))
+	additions, err := o.dexValues(manifest)
 	require.NoError(t, err)
 	values, err := helmValues(operatorValues{PlatformMesh: additions})
 	require.NoError(t, err)
@@ -78,22 +80,22 @@ func TestDexValues(t *testing.T) {
 	extraClients, _, _ := unstructured.NestedSlice(services, "infra", "values", "dex", "extraStaticClients")
 	assert.Equal(t, []any{map[string]any{"id": "kubectl", "name": "kubectl", "public": true}}, extraClients)
 
-	// The environment of the profile is kept, and the client of Dex added.
+	// The configured environment is kept, and the client of Dex added.
 	env, _, _ := unstructured.NestedSlice(services, "portal", "values", "extraEnvVars")
 	names := map[string]any{}
 	for _, e := range env {
 		e := e.(map[string]any)
 		names[e["name"].(string)] = e["value"]
 	}
-	profileEnv, err := portalEnvOf(string(manifest))
+	configuredEnv, err := portalEnvOf(manifest)
 	require.NoError(t, err)
-	for _, entry := range profileEnv {
+	for _, entry := range configuredEnv {
 		assert.Equal(t, entry["value"], names[entry["name"].(string)])
 	}
 	assert.Equal(t, "platform-mesh", names["OIDC_STATIC_CLIENT_ID"])
 	assert.Equal(t, dexScope, names["OIDC_SCOPE"])
 	assert.Equal(t, "true", names["OIDC_CALLBACK_ON_BASE_DOMAIN"])
-	assert.Len(t, env, len(profileEnv)+4)
+	assert.Len(t, env, len(configuredEnv)+4)
 }
 
 func TestValidateIDP(t *testing.T) {
@@ -107,53 +109,6 @@ func TestValidateIDP(t *testing.T) {
 			assert.Error(t, o.Validate(), idp)
 		}
 	}
-}
-
-// The shipped profile no longer provides Node CA trust, but custom profiles
-// and older release profiles can still supply environment entries.
-func TestDexValuesPreservesPortalEnvironment(t *testing.T) {
-	manifest := `apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: platform-mesh-profile
-data:
-  profile.yaml: |
-    components:
-      services:
-        portal:
-          values:
-            extraEnvVars:
-            - name: NODE_EXTRA_CA_CERTS
-              value: /custom/ca.crt
-            - name: ENVIRONMENT
-              value: custom
-`
-	o := NewOptions(genericiooptions.NewTestIOStreamsDiscard())
-	additions, err := o.dexValues(manifest)
-	require.NoError(t, err)
-	values, err := helmValues(operatorValues{PlatformMesh: additions})
-	require.NoError(t, err)
-	env, found, err := unstructured.NestedSlice(values, "platformMesh", "values", "services", "portal", "values", "extraEnvVars")
-	require.NoError(t, err)
-	require.True(t, found)
-	require.Len(t, env, 6)
-	assert.Equal(t, map[string]any{"name": "NODE_EXTRA_CA_CERTS", "value": "/custom/ca.crt"}, env[0])
-	assert.Equal(t, map[string]any{"name": "ENVIRONMENT", "value": "custom"}, env[1])
-
-	// A profile with no extra environment still gets the four Dex entries.
-	cm, err := profileOf(manifest)
-	require.NoError(t, err)
-	cm.Data[profileKey] = "components: {services: {portal: {values: {}}}}"
-	emptyManifest, err := yaml.Marshal(cm)
-	require.NoError(t, err)
-	additions, err = o.dexValues(string(emptyManifest))
-	require.NoError(t, err)
-	values, err = helmValues(operatorValues{PlatformMesh: additions})
-	require.NoError(t, err)
-	env, found, err = unstructured.NestedSlice(values, "platformMesh", "values", "services", "portal", "values", "extraEnvVars")
-	require.NoError(t, err)
-	require.True(t, found)
-	assert.Len(t, env, 4)
 }
 
 func TestDexValuesPreservesPortalSecretEnvironment(t *testing.T) {

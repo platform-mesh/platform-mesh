@@ -125,13 +125,13 @@ type platformMeshSpecValues struct {
 
 // serviceValues are the settings of one service.
 type serviceValues struct {
-	// Enabled unset keeps the profile's.
+	// Enabled unset keeps the chart's.
 	Enabled *bool `json:"enabled,omitempty"`
 	// Values are values of the chart of the service: infraValues,
 	// portalValues.
 	Values any `json:"values,omitempty"`
 	// DependsOn are the services this one is installed after; unset keeps
-	// the profile's.
+	// the chart's.
 	DependsOn []dependencyValues `json:"dependsOn,omitempty"`
 }
 
@@ -221,7 +221,7 @@ type portalValues struct {
 	ExtraEnvVars []envVarValues `json:"extraEnvVars"`
 }
 
-// envVarValues is an environment variable as the profile has it, whichever
+// envVarValues is an environment variable as the chart has it, whichever
 // fields it uses.
 type envVarValues map[string]any
 
@@ -233,7 +233,6 @@ type imageValues struct {
 
 type ocmValues struct {
 	Enabled    bool   `json:"enabled"`
-	Profile    string `json:"profile"`
 	Version    string `json:"version"`
 	Repository string `json:"repository"`
 	// SignatureName is the OCM signature the component is verified with;
@@ -293,7 +292,7 @@ func helmValues(values any) (map[string]any, error) {
 }
 
 // withServiceValues merges o.ServiceValues over what values sets on the
-// services of the profile, and sets o.ServiceDependsOn on them.
+// configured services, and sets o.ServiceDependsOn on them.
 func (o *Options) withServiceValues(values operatorValues) (operatorValues, error) {
 	infra, err := helmValues(InfraOverrides{
 		CNPG: cnpgValues{Cluster: cnpgClusterValues{Instances: 1}},

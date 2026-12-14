@@ -41,7 +41,7 @@ const (
 	namespace = "platform-mesh-system"
 
 	// gatewayPort is the HTTPS port Platform Mesh is reached on, on the
-	// host and inside the cluster. The kind profile of the operator chart
+	// host and inside the cluster. The kind values overlay of the operator chart
 	// has it built in, so it is not configurable.
 	gatewayPort = 8443
 	// gatewayNodePort is the NodePort of the gateway Service; kind maps
@@ -60,11 +60,11 @@ var long = `Create a local Platform Mesh installation for demos and tests.
 quickstart creates a kind cluster on the local container runtime (docker,
 podman or nerdctl) and installs the given Platform Mesh release into it, the
 way a user installs it: the platform-mesh-prerequisites and
-platform-mesh-operator charts with the kind profile. The operator then rolls
+platform-mesh-operator charts with the kind values overlay. The operator then rolls
 out the release's OCM component.
 
 Running it again against an existing cluster upgrades the installation to the
-given version, and applies that version's kind profile.
+given version, and applies that version's kind values overlay.
 
 Users log in through Dex, with a fixed set of users: it is small and starts
 fast. --idp=keycloak installs Keycloak instead, as production runs it: with
@@ -201,10 +201,10 @@ type Options struct {
 	// to send them an invitation with.
 	SetDefaultPassword bool
 	// ServiceValues are chart values merged over the services of the
-	// profile, by service name: spec.values.services.<name>.values of the
+	// service configuration, by service name: spec.values.services.<name>.values of the
 	// PlatformMesh resource. Charts older than that field ignore them.
 	ServiceValues map[string]map[string]any
-	// ServiceDependsOn are the services a service of the profile is
+	// ServiceDependsOn are the services a configured service is
 	// installed after, by service name: spec.values.services.<name>.dependsOn
 	// of the PlatformMesh resource.
 	ServiceDependsOn map[string][]string

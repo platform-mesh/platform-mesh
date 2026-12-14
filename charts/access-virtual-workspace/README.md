@@ -14,7 +14,7 @@ kcp Access Virtual Workspace — serves SelfClusterAccessReview (which workspace
 The access virtual workspace
 ([operators/account-operator/virtual-workspace](https://github.com/platform-mesh/platform-mesh/tree/main/operators/account-operator/virtual-workspace))
 answers a `SelfClusterAccessReview`: which workspaces can the caller access.
-It is part of the Platform Mesh profiles.
+It is included in Platform Mesh installations.
 
 With `provider: openfga` (the default) the answer comes from OpenFGA. A review
 is addressed to a workspace of an organization and lists the workspaces of the

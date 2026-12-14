@@ -26,7 +26,7 @@ This is an in-place upgrade for existing installations. Fresh installs need no m
 
    For the shared database, align Keycloak's DB reference with its CNPG role reference and OpenFGA's `datastore.existingSecret` with its role reference. Preserve the admin Secret and username in `pm-keycloak-operator.keycloakSecret` and `initContainer.keycloakUser` (service values). Native-generated admins use `keycloak-initial-admin` and `temp-admin`; explicitly reference them instead of the new `keycloak-admin` default.
 
-   Put custom settings under `PlatformMesh.spec.values.services`; `pmctl quickstart` replaces the shipped profile. External database credentials remain user-supplied.
+   Put custom settings under `PlatformMesh.spec.values.services`. External database credentials remain user-supplied.
 
 4. **Apply the additional references, upgrade PMO, then infra.** Remove the old settings only after the infra upgrade completes. PMO preserves existing Secret data and maintains the retention annotations. The default shared database now uses `cnpg-keycloak-user` directly; the separate `keycloak-db-credentials` is no longer needed by Keycloak.
 

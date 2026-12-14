@@ -1,7 +1,6 @@
 suite: declarative installation
 templates:
   - installation.yaml
-  - installation-profile.yaml
   - installation-signing-certificate.yaml
   - certificates-selfsigned.yaml
 tests:
@@ -287,35 +286,6 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: ocm.signingIssuer must be set to verify a keyless signature
-  - it: bundles deployment metadata without service values
-    template: installation-profile.yaml
-    set:
-      ocm.enabled: true
-      gateway.baseDomain: platform.example.com
-    asserts:
-      - equal:
-          path: metadata.name
-          value: platform-mesh-profile
-      - equal:
-          path: metadata.annotations["helm.sh/resource-policy"]
-          value: keep
-      - equal:
-          path: data["profile.yaml"]
-          value: |
-            components:
-              services: {}
-  - it: fails when ocm.profile has no bundled profile file
-    template: installation-profile.yaml
-    set:
-      ocm:
-        enabled: true
-        profile: bogus
-      gateway:
-        baseDomain: platform.example.com
-        clusterIP: 10.96.188.4
-    asserts:
-      - failedTemplate:
-          errorMessage: 'unknown ocm.profile "bogus": no files/bogus-profile.yaml exists'
   - it: does not install platform resources by default
     template: installation.yaml
     asserts:
@@ -374,7 +344,7 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
-  - it: requires the gateway ClusterIP for the kind profile
+  - it: requires the gateway ClusterIP for enabled gateway host aliases
     values:
       - ../files/kind-values.yaml
     template: installation.yaml
@@ -385,7 +355,7 @@ tests:
         baseDomain: platform.example.com
     asserts:
       - failedTemplate:
-          errorMessage: gateway.clusterIP must be set to the ClusterIP of the gateway controller Service when using the kind profile
+          errorMessage: gateway.clusterIP must be set to the ClusterIP of the gateway controller Service when gateway host aliases are enabled
   - it: requires verified emails by default
     set:
       ocm:
@@ -403,7 +373,6 @@ tests:
     set:
       ocm:
         enabled: true
-        profile: kind
       gateway:
         baseDomain: platform.example.com
         clusterIP: 10.96.188.4
@@ -423,7 +392,6 @@ tests:
     set:
       ocm:
         enabled: true
-        profile: production
       gateway:
         baseDomain: platform.example.com
       services:

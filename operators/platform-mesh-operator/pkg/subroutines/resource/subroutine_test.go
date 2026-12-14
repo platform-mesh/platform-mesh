@@ -24,15 +24,11 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
 
-	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/platform-mesh-operator/internal/config"
 	"go.platform-mesh.io/platform-mesh-operator/pkg/subroutines"
 	"go.platform-mesh.io/platform-mesh-operator/pkg/subroutines/mocks"
 
-	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -299,9 +295,6 @@ func (s *ResourceTestSuite) Test_updateHelmReleaseWithImageTag() {
 
 			clientMock.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 				func(ctx context.Context, key ctrlruntimeclient.ObjectKey, obj ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-					if _, ok := obj.(*corev1.ConfigMap); ok {
-						return apierrors.NewNotFound(schema.GroupResource{Resource: "configmaps"}, "")
-					}
 					unstr := obj.(*unstructured.Unstructured)
 					unstr.SetName(key.Name)
 					unstr.SetNamespace(key.Namespace)
@@ -365,7 +358,6 @@ func (s *ResourceTestSuite) Test_updateGitRepo() {
 	clientMock := new(mocks.Client)
 	s.subroutine = NewResourceSubroutine(clientMock, &s.cfg, nil)
 
-	clientMock.On("Get", mock.Anything, mock.Anything, mock.AnythingOfType("*v1.ConfigMap"), mock.Anything).Return(apierrors.NewNotFound(schema.GroupResource{Resource: "configmaps"}, "")).Maybe()
 	clientMock.EXPECT().Patch(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 		func(ctx context.Context, obj ctrlruntimeclient.Object, patch ctrlruntimeclient.Patch, opts ...ctrlruntimeclient.PatchOption) error {
 			gitRepo := obj.(*unstructured.Unstructured)
@@ -425,7 +417,6 @@ func (s *ResourceTestSuite) Test_updateGitRepo_CreateOrUpdateError() {
 	clientMock := new(mocks.Client)
 	s.subroutine = NewResourceSubroutine(clientMock, &s.cfg, nil)
 
-	clientMock.On("Get", mock.Anything, mock.Anything, mock.AnythingOfType("*v1.ConfigMap"), mock.Anything).Return(apierrors.NewNotFound(schema.GroupResource{Resource: "configmaps"}, "")).Maybe()
 	clientMock.EXPECT().Patch(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(errors.New("client error"))
 
 	result, err := s.subroutine.Process(ctx, inst)
@@ -485,9 +476,6 @@ func (s *ResourceTestSuite) Test_updateHelmRepository() {
 	}), mock.Anything, mock.Anything, mock.Anything).Return(nil).Times(1)
 	clientMock.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 		func(ctx context.Context, key ctrlruntimeclient.ObjectKey, obj ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-			if _, ok := obj.(*corev1.ConfigMap); ok {
-				return apierrors.NewNotFound(schema.GroupResource{Resource: "configmaps"}, "")
-			}
 			unstr := obj.(*unstructured.Unstructured)
 			unstr.SetName(key.Name)
 			unstr.SetNamespace(key.Namespace)
@@ -576,9 +564,6 @@ func (s *ResourceTestSuite) Test_updateHelmRelease() {
 	}), mock.Anything, mock.Anything, mock.Anything).Return(nil).Times(1)
 	clientMock.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 		func(ctx context.Context, key ctrlruntimeclient.ObjectKey, obj ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-			if _, ok := obj.(*corev1.ConfigMap); ok {
-				return apierrors.NewNotFound(schema.GroupResource{Resource: "configmaps"}, "")
-			}
 			unstr := obj.(*unstructured.Unstructured)
 			unstr.SetName(key.Name)
 			unstr.SetNamespace(key.Namespace)
@@ -670,9 +655,6 @@ func (s *ResourceTestSuite) Test_updateHelmRelease_UpdateError() {
 	clientMock.EXPECT().Patch(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Times(1)
 	clientMock.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 		func(ctx context.Context, key ctrlruntimeclient.ObjectKey, obj ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-			if _, ok := obj.(*corev1.ConfigMap); ok {
-				return apierrors.NewNotFound(schema.GroupResource{Resource: "configmaps"}, "")
-			}
 			unstr := obj.(*unstructured.Unstructured)
 			unstr.SetName(key.Name)
 			unstr.SetNamespace(key.Namespace)
@@ -750,9 +732,6 @@ func (s *ResourceTestSuite) Test_updateHelmReleaseWithImageTag_UpdateError() {
 
 	clientMock.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 		func(ctx context.Context, key ctrlruntimeclient.ObjectKey, obj ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-			if _, ok := obj.(*corev1.ConfigMap); ok {
-				return apierrors.NewNotFound(schema.GroupResource{Resource: "configmaps"}, "")
-			}
 			unstr := obj.(*unstructured.Unstructured)
 			unstr.SetName(key.Name)
 			unstr.SetNamespace(key.Namespace)
@@ -858,7 +837,6 @@ func (s *ResourceTestSuite) Test_updateOciRepo_PlainHTTPRegistryIsInsecure() {
 			clientMock := new(mocks.Client)
 			s.subroutine = NewResourceSubroutine(clientMock, &s.cfg, nil)
 
-			clientMock.On("Get", mock.Anything, mock.Anything, mock.AnythingOfType("*v1.ConfigMap"), mock.Anything).Return(apierrors.NewNotFound(schema.GroupResource{Resource: "configmaps"}, "")).Maybe()
 			clientMock.EXPECT().Patch(mock.Anything, mock.MatchedBy(func(obj ctrlruntimeclient.Object) bool {
 				unstr := obj.(*unstructured.Unstructured)
 				if unstr.GetKind() != "OCIRepository" {
@@ -913,7 +891,6 @@ func (s *ResourceTestSuite) Test_updateOciRepo_CreateOrUpdateError() {
 	clientMock := new(mocks.Client)
 	s.subroutine = NewResourceSubroutine(clientMock, &s.cfg, nil)
 
-	clientMock.On("Get", mock.Anything, mock.Anything, mock.AnythingOfType("*v1.ConfigMap"), mock.Anything).Return(apierrors.NewNotFound(schema.GroupResource{Resource: "configmaps"}, "")).Maybe()
 	clientMock.EXPECT().Patch(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(errors.New("client error"))
 
 	result, err := s.subroutine.Process(ctx, inst)
@@ -975,11 +952,6 @@ func (s *ResourceTestSuite) Test_updateArgoCDApplication_HelmRepo() {
 
 	clientMock.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 		func(ctx context.Context, key ctrlruntimeclient.ObjectKey, obj ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-			if key.Name == "platform-mesh-profile" || key.Name == "platform-mesh-system-profile" {
-				cm := obj.(*corev1.ConfigMap)
-				cm.Data = map[string]string{"profile.yaml": "infra:\n"}
-				return nil
-			}
 			unstr := obj.(*unstructured.Unstructured)
 			unstr.SetName(key.Name)
 			unstr.SetNamespace(key.Namespace)
@@ -1028,11 +1000,6 @@ func (s *ResourceTestSuite) Test_updateArgoCDApplication_AlreadyUpToDate() {
 
 	clientMock.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 		func(ctx context.Context, key ctrlruntimeclient.ObjectKey, obj ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-			if key.Name == "platform-mesh-profile" || key.Name == "platform-mesh-system-profile" {
-				cm := obj.(*corev1.ConfigMap)
-				cm.Data = map[string]string{"profile.yaml": "infra:\n"}
-				return nil
-			}
 			unstr := obj.(*unstructured.Unstructured)
 			unstr.SetName(key.Name)
 			unstr.SetNamespace(key.Namespace)
@@ -1073,11 +1040,6 @@ func (s *ResourceTestSuite) Test_updateArgoCDApplicationHelmValues() {
 
 	clientMock.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 		func(ctx context.Context, key ctrlruntimeclient.ObjectKey, obj ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-			if key.Name == "platform-mesh-profile" || key.Name == "platform-mesh-system-profile" {
-				cm := obj.(*corev1.ConfigMap)
-				cm.Data = map[string]string{"profile.yaml": "infra:\n"}
-				return nil
-			}
 			unstr := obj.(*unstructured.Unstructured)
 			unstr.SetName(key.Name)
 			unstr.SetNamespace(key.Namespace)
@@ -1188,93 +1150,7 @@ func Test_getNestedString(t *testing.T) {
 	}
 }
 
-func (s *ResourceTestSuite) Test_SetRuntimeClient() {
-	clientMock := new(mocks.Client)
-	sub := NewResourceSubroutine(s.clientMock, &s.cfg, nil)
-	sub.SetRuntimeClient(clientMock)
-	s.Equal(clientMock, sub.clientRuntime)
-}
-
-func (s *ResourceTestSuite) Test_getAppNamespaceFromProfile_InfraDeploymentNamespace() {
-	ctx := s.T().Context()
-	clientMock := new(mocks.Client)
-	sub := NewResourceSubroutine(clientMock, &s.cfg, nil)
-
-	clientMock.EXPECT().Get(mock.Anything, mock.MatchedBy(func(key ctrlruntimeclient.ObjectKey) bool {
-		return key.Name == "platform-mesh-profile" && key.Namespace == "platform-mesh-system"
-	}), mock.Anything, mock.Anything).RunAndReturn(
-		func(ctx context.Context, key ctrlruntimeclient.ObjectKey, obj ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-			cm := obj.(*corev1.ConfigMap)
-			cm.Data = map[string]string{"profile.yaml": "infra:\n  deploymentNamespace: my-apps\n"}
-			return nil
-		},
-	)
-
-	log := logger.LoadLoggerFromContext(ctx)
-	ns, err := sub.getAppNamespaceFromProfile(ctx, "platform-mesh-system", log)
-	s.Require().NoError(err)
-	s.Equal("my-apps", ns)
-}
-
-func (s *ResourceTestSuite) Test_getAppNamespaceFromProfile_ComponentsDeploymentNamespace() {
-	ctx := s.T().Context()
-	clientMock := new(mocks.Client)
-	sub := NewResourceSubroutine(clientMock, &s.cfg, nil)
-
-	clientMock.EXPECT().Get(mock.Anything, mock.MatchedBy(func(key ctrlruntimeclient.ObjectKey) bool {
-		return key.Name == "platform-mesh-profile" && key.Namespace == "platform-mesh-system"
-	}), mock.Anything, mock.Anything).RunAndReturn(
-		func(ctx context.Context, key ctrlruntimeclient.ObjectKey, obj ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-			cm := obj.(*corev1.ConfigMap)
-			cm.Data = map[string]string{"profile.yaml": "components:\n  deploymentNamespace: my-apps-int\n"}
-			return nil
-		},
-	)
-
-	log := logger.LoadLoggerFromContext(ctx)
-	ns, err := sub.getAppNamespaceFromProfile(ctx, "platform-mesh-system", log)
-	s.Require().NoError(err)
-	s.Equal("my-apps-int", ns)
-}
-
-func (s *ResourceTestSuite) Test_getAppNamespaceFromProfile_Fallback() {
-	ctx := s.T().Context()
-	clientMock := new(mocks.Client)
-	sub := NewResourceSubroutine(clientMock, &s.cfg, nil)
-
-	clientMock.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(apierrors.NewNotFound(schema.GroupResource{Resource: "configmaps"}, "platform-mesh-profile"))
-
-	log := logger.LoadLoggerFromContext(ctx)
-	ns, err := sub.getAppNamespaceFromProfile(ctx, "platform-mesh-system", log)
-	s.Require().NoError(err)
-	s.Equal("platform-mesh-system", ns)
-}
-
-func (s *ResourceTestSuite) Test_getAppNamespaceFromProfile_NoDeploymentNamespace() {
-	ctx := s.T().Context()
-	clientMock := new(mocks.Client)
-	sub := NewResourceSubroutine(clientMock, &s.cfg, nil)
-
-	clientMock.EXPECT().Get(mock.Anything, mock.MatchedBy(func(key ctrlruntimeclient.ObjectKey) bool {
-		return key.Name == "platform-mesh-profile" && key.Namespace == "platform-mesh-system"
-	}), mock.Anything, mock.Anything).RunAndReturn(
-		func(ctx context.Context, key ctrlruntimeclient.ObjectKey, obj ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-			cm := obj.(*corev1.ConfigMap)
-			cm.Data = map[string]string{"profile.yaml": "infra:\n"}
-			return nil
-		},
-	)
-	clientMock.EXPECT().Get(mock.Anything, mock.MatchedBy(func(key ctrlruntimeclient.ObjectKey) bool {
-		return key.Name == "platform-mesh-system-profile" && key.Namespace == "platform-mesh-system"
-	}), mock.Anything, mock.Anything).Return(apierrors.NewNotFound(schema.GroupResource{Resource: "configmaps"}, "platform-mesh-system-profile"))
-
-	log := logger.LoadLoggerFromContext(ctx)
-	ns, err := sub.getAppNamespaceFromProfile(ctx, "platform-mesh-system", log)
-	s.Require().NoError(err)
-	s.Equal("platform-mesh-system", ns)
-}
-
-func (s *ResourceTestSuite) Test_updateArgoCDApplication_UsesDeploymentNamespace() {
+func (s *ResourceTestSuite) Test_updateArgoCDApplication_UsesResourceNamespace() {
 	s.cfg.Infra.DeploymentTechnology = "argocd"
 	ctx := s.T().Context()
 
@@ -1308,11 +1184,6 @@ func (s *ResourceTestSuite) Test_updateArgoCDApplication_UsesDeploymentNamespace
 
 	clientMock.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 		func(ctx context.Context, key ctrlruntimeclient.ObjectKey, obj ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-			if key.Name == "platform-mesh-profile" || key.Name == "platform-mesh-system-profile" {
-				cm := obj.(*corev1.ConfigMap)
-				cm.Data = map[string]string{"profile.yaml": "infra:\n  deploymentNamespace: my-apps\n"}
-				return nil
-			}
 			unstr := obj.(*unstructured.Unstructured)
 			unstr.SetName(key.Name)
 			unstr.SetNamespace(key.Namespace)
@@ -1323,7 +1194,7 @@ func (s *ResourceTestSuite) Test_updateArgoCDApplication_UsesDeploymentNamespace
 	)
 	clientMock.EXPECT().Patch(mock.Anything, mock.MatchedBy(func(obj ctrlruntimeclient.Object) bool {
 		unstr := obj.(*unstructured.Unstructured)
-		return unstr.GetNamespace() == "my-apps" && unstr.GetName() == "keycloak"
+		return unstr.GetNamespace() == "platform-mesh-system" && unstr.GetName() == "keycloak"
 	}), mock.Anything, mock.Anything, mock.Anything).Return(nil)
 
 	result, err := sub.Process(ctx, inst)
@@ -1634,9 +1505,6 @@ func (s *ResourceTestSuite) Test_updateHelmReleaseImage() {
 
 			clientMock.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 				func(ctx context.Context, key ctrlruntimeclient.ObjectKey, obj ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-					if _, ok := obj.(*corev1.ConfigMap); ok {
-						return apierrors.NewNotFound(schema.GroupResource{Resource: "configmaps"}, "")
-					}
 					unstr := obj.(*unstructured.Unstructured)
 					unstr.SetName(key.Name)
 					unstr.SetNamespace(key.Namespace)
@@ -1891,13 +1759,8 @@ func (s *ResourceTestSuite) Test_updateHelmReleaseImage_GetError() {
 	clientMock := new(mocks.Client)
 	subroutine := NewResourceSubroutine(clientMock, &s.cfg, nil)
 
-	// The profile ConfigMap must resolve, otherwise getAppNamespaceFromProfile fails
-	// first and Process never reaches updateHelmReleaseImage — the case this asserts.
 	clientMock.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 		func(ctx context.Context, key ctrlruntimeclient.ObjectKey, obj ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-			if _, ok := obj.(*corev1.ConfigMap); ok {
-				return apierrors.NewNotFound(schema.GroupResource{Resource: "configmaps"}, "")
-			}
 			return errors.New("get error")
 		},
 	)
@@ -1949,9 +1812,6 @@ func (s *ResourceTestSuite) Test_updateHelmReleaseImage_UpdateError() {
 func expectEmptyHelmReleaseGet(clientMock *mocks.Client) {
 	clientMock.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 		func(ctx context.Context, key ctrlruntimeclient.ObjectKey, obj ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-			if _, ok := obj.(*corev1.ConfigMap); ok {
-				return apierrors.NewNotFound(schema.GroupResource{Resource: "configmaps"}, "")
-			}
 			unstr := obj.(*unstructured.Unstructured)
 			unstr.SetName(key.Name)
 			unstr.SetNamespace(key.Namespace)

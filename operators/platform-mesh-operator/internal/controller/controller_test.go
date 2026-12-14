@@ -29,11 +29,8 @@ import (
 	"go.platform-mesh.io/platform-mesh-operator/internal/config"
 	"go.platform-mesh.io/platform-mesh-operator/pkg/subroutines"
 
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/events"
@@ -45,7 +42,6 @@ import (
 	ctrlconfig "sigs.k8s.io/controller-runtime/pkg/config"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	ctrlmanager "sigs.k8s.io/controller-runtime/pkg/manager"
-	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/conversion"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
@@ -112,208 +108,6 @@ func (f *fakeManager) Engage(_ context.Context, _ multicluster.ClusterName, _ cl
 
 // Satisfy mcmanager.Manager's Add method (takes mcmanager.Runnable, not ctrlmanager.Runnable)
 func (f *fakeManager) Add(_ mcmanager.Runnable) error { return nil }
-
-type MapConfigMapTestSuite struct {
-	suite.Suite
-	scheme *runtime.Scheme
-}
-
-func TestMapConfigMapTestSuite(t *testing.T) {
-	suite.Run(t, new(MapConfigMapTestSuite))
-}
-
-func (s *MapConfigMapTestSuite) SetupSuite() {
-	s.scheme = runtime.NewScheme()
-	s.Require().NoError(clientgoscheme.AddToScheme(s.scheme))
-	s.Require().NoError(pmcorev1alpha1.AddToScheme(s.scheme))
-}
-
-// newReconcilerWithClient builds a PlatformMeshReconciler whose client field
-// is backed by the provided fake client (used by mapConfigMapToPlatformMesh).
-func (s *MapConfigMapTestSuite) newReconcilerWithClient(c ctrlruntimeclient.Client) *PlatformMeshReconciler {
-	return &PlatformMeshReconciler{client: c}
-}
-
-func (s *MapConfigMapTestSuite) Test_nonConfigMapObject_returnsEmpty() {
-	fakeClient := fake.NewClientBuilder().WithScheme(s.scheme).Build()
-	r := s.newReconcilerWithClient(fakeClient)
-
-	// Pass a Secret (not a ConfigMap) — the type guard must return immediately.
-	secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "some-secret", Namespace: "default"},
-	}
-	reqs := r.mapConfigMapToPlatformMesh(context.Background(), secret)
-	s.Empty(reqs)
-}
-
-func (s *MapConfigMapTestSuite) Test_listError_returnsEmpty() {
-	// Build a fake client WITHOUT the corev1alpha1 scheme so List() fails.
-	schemeWithoutPM := runtime.NewScheme()
-	s.Require().NoError(clientgoscheme.AddToScheme(schemeWithoutPM))
-
-	fakeClient := fake.NewClientBuilder().WithScheme(schemeWithoutPM).Build()
-	r := s.newReconcilerWithClient(fakeClient)
-
-	cm := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: "some-cm", Namespace: "default"},
-	}
-	reqs := r.mapConfigMapToPlatformMesh(context.Background(), cm)
-	s.Empty(reqs)
-}
-
-func (s *MapConfigMapTestSuite) Test_noPlatformMeshes_returnsEmpty() {
-	fakeClient := fake.NewClientBuilder().WithScheme(s.scheme).Build()
-	r := s.newReconcilerWithClient(fakeClient)
-
-	cm := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: "my-pm-profile", Namespace: "default"},
-	}
-	reqs := r.mapConfigMapToPlatformMesh(context.Background(), cm)
-	s.Empty(reqs)
-}
-
-func (s *MapConfigMapTestSuite) Test_configMapMatchesDefaultName_returnsRequest() {
-	pm := &pmcorev1alpha1.PlatformMesh{
-		ObjectMeta: metav1.ObjectMeta{Name: "my-pm", Namespace: "default"},
-	}
-	fakeClient := fake.NewClientBuilder().
-		WithScheme(s.scheme).
-		WithObjects(pm).
-		Build()
-	r := s.newReconcilerWithClient(fakeClient)
-
-	// Default ConfigMap name is <pm-name>-profile in the same namespace.
-	cm := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: "my-pm-profile", Namespace: "default"},
-	}
-	reqs := r.mapConfigMapToPlatformMesh(context.Background(), cm)
-
-	s.Require().Len(reqs, 1)
-	s.Equal(reconcile.Request{
-		NamespacedName: types.NamespacedName{Name: "my-pm", Namespace: "default"},
-	}, reqs[0])
-}
-
-func (s *MapConfigMapTestSuite) Test_configMapMatchesExplicitRef_sameNamespace() {
-	pm := &pmcorev1alpha1.PlatformMesh{
-		ObjectMeta: metav1.ObjectMeta{Name: "my-pm", Namespace: "ns-a"},
-		Spec: pmcorev1alpha1.PlatformMeshSpec{
-			ProfileConfigMap: &pmcorev1alpha1.ConfigMapReference{
-				Name: "custom-profile",
-				// No namespace set — should default to the PlatformMesh namespace.
-			},
-		},
-	}
-	fakeClient := fake.NewClientBuilder().
-		WithScheme(s.scheme).
-		WithObjects(pm).
-		Build()
-	r := s.newReconcilerWithClient(fakeClient)
-
-	cm := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: "custom-profile", Namespace: "ns-a"},
-	}
-	reqs := r.mapConfigMapToPlatformMesh(context.Background(), cm)
-
-	s.Require().Len(reqs, 1)
-	s.Equal(types.NamespacedName{Name: "my-pm", Namespace: "ns-a"}, reqs[0].NamespacedName)
-}
-
-func (s *MapConfigMapTestSuite) Test_configMapMatchesExplicitRef_crossNamespace() {
-	pm := &pmcorev1alpha1.PlatformMesh{
-		ObjectMeta: metav1.ObjectMeta{Name: "my-pm", Namespace: "ns-a"},
-		Spec: pmcorev1alpha1.PlatformMeshSpec{
-			ProfileConfigMap: &pmcorev1alpha1.ConfigMapReference{
-				Name:      "shared-profile",
-				Namespace: "shared-ns",
-			},
-		},
-	}
-	fakeClient := fake.NewClientBuilder().
-		WithScheme(s.scheme).
-		WithObjects(pm).
-		Build()
-	r := s.newReconcilerWithClient(fakeClient)
-
-	cm := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: "shared-profile", Namespace: "shared-ns"},
-	}
-	reqs := r.mapConfigMapToPlatformMesh(context.Background(), cm)
-
-	s.Require().Len(reqs, 1)
-	s.Equal(types.NamespacedName{Name: "my-pm", Namespace: "ns-a"}, reqs[0].NamespacedName)
-}
-
-func (s *MapConfigMapTestSuite) Test_configMapDoesNotMatchAny_returnsEmpty() {
-	pm := &pmcorev1alpha1.PlatformMesh{
-		ObjectMeta: metav1.ObjectMeta{Name: "my-pm", Namespace: "default"},
-		Spec: pmcorev1alpha1.PlatformMeshSpec{
-			ProfileConfigMap: &pmcorev1alpha1.ConfigMapReference{
-				Name: "expected-profile",
-			},
-		},
-	}
-	fakeClient := fake.NewClientBuilder().
-		WithScheme(s.scheme).
-		WithObjects(pm).
-		Build()
-	r := s.newReconcilerWithClient(fakeClient)
-
-	// A ConfigMap with a different name — should not match.
-	cm := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: "unrelated-cm", Namespace: "default"},
-	}
-	reqs := r.mapConfigMapToPlatformMesh(context.Background(), cm)
-	s.Empty(reqs)
-}
-
-func (s *MapConfigMapTestSuite) Test_multipleMatches_returnsAllMatchingRequests() {
-	// pm1 uses default name "pm-one-profile" in "ns-one".
-	pm1 := &pmcorev1alpha1.PlatformMesh{
-		ObjectMeta: metav1.ObjectMeta{Name: "pm-one", Namespace: "ns-one"},
-	}
-	// pm2 explicitly references the same ConfigMap across namespaces.
-	pm2 := &pmcorev1alpha1.PlatformMesh{
-		ObjectMeta: metav1.ObjectMeta{Name: "pm-two", Namespace: "ns-two"},
-		Spec: pmcorev1alpha1.PlatformMeshSpec{
-			ProfileConfigMap: &pmcorev1alpha1.ConfigMapReference{
-				Name:      "pm-one-profile",
-				Namespace: "ns-one",
-			},
-		},
-	}
-	fakeClient := fake.NewClientBuilder().
-		WithScheme(s.scheme).
-		WithObjects(pm1, pm2).
-		Build()
-	r := s.newReconcilerWithClient(fakeClient)
-
-	cm := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: "pm-one-profile", Namespace: "ns-one"},
-	}
-	reqs := r.mapConfigMapToPlatformMesh(context.Background(), cm)
-
-	s.Len(reqs, 2)
-}
-
-func (s *MapConfigMapTestSuite) Test_defaultNameWrongNamespace_doesNotMatch() {
-	pm := &pmcorev1alpha1.PlatformMesh{
-		ObjectMeta: metav1.ObjectMeta{Name: "my-pm", Namespace: "ns-a"},
-		// No explicit profileConfigMap — default is "my-pm-profile" in "ns-a".
-	}
-	fakeClient := fake.NewClientBuilder().
-		WithScheme(s.scheme).
-		WithObjects(pm).
-		Build()
-	r := s.newReconcilerWithClient(fakeClient)
-
-	// Correct name but wrong namespace.
-	cm := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: "my-pm-profile", Namespace: "ns-b"},
-	}
-	reqs := r.mapConfigMapToPlatformMesh(context.Background(), cm)
-	s.Empty(reqs)
-}
 
 // ---- NewResourceReconciler nil clientInfra guard ----
 

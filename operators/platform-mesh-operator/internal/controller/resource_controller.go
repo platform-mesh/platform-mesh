@@ -101,8 +101,6 @@ func NewResourceReconciler(mgr mcmanager.Manager, cfg *config.OperatorConfig, cl
 	}
 
 	resourceSubroutine := resource.NewResourceSubroutine(clientInfra, cfg, imageVersionStore)
-	// Set the runtime client for reading profile ConfigMaps (they're in the runtime cluster)
-	resourceSubroutine.SetRuntimeClient(localCl)
 
 	subs := []subroutines.Subroutine{resourceSubroutine}
 
