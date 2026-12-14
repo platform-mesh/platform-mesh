@@ -155,6 +155,12 @@ var DefaultProviderConnections = []pmcorev1alpha1.ProviderConnection{
 		AdminAuth:      ptr.To(false),
 	},
 	{
+		Path:           "root:platform-mesh-system",
+		Secret:         "marketplace-controller-kubeconfig",
+		APIExportNames: []string{"marketplace.platform-mesh.io", "tenants.marketplace.platform-mesh.io", "providers.marketplace.platform-mesh.io"},
+		AdminAuth:      ptr.To(false),
+	},
+	{
 		Path:      "root:orgs",
 		RawPath:   ptr.To("/services/contentconfigurations"),
 		Secret:    "portal-kubeconfig",
