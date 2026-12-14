@@ -39,7 +39,9 @@ tasks:
     cmds:
       - task: tools:generate-crds
         vars:
-          PATH: /providers/...
+          # v1alpha1 only: apis/providers/remote holds the remote-side CRDs,
+          # which ship in the remote-providers-agent-crds chart instead.
+          PATH: /providers/v1alpha1/...
           OUTPUT: '{{.CRD_DIRECTORY}}'
       # ManagedProviders live on the runtime cluster only (see the
       # platform-mesh-operator-crds chart), not in kcp.
