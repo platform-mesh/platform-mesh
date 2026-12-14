@@ -117,6 +117,9 @@ type oidcValues struct {
 	// KubectlClientID and KubectlScopes are what kubeconfigs log in with.
 	KubectlClientID string   `json:"kubectlClientID,omitempty"`
 	KubectlScopes   []string `json:"kubectlScopes,omitempty"`
+	// OrganizationGroupPrefix comes before the name of an organization in
+	// the group a token needs to be accepted there.
+	OrganizationGroupPrefix string `json:"organizationGroupPrefix,omitempty"`
 }
 
 type platformMeshSpecValues struct {

@@ -44,6 +44,17 @@ tests:
       - matchRegex:
           path: stringData["values.yaml"]
           pattern: '(?s)deployment:\s+resources:\s+requests:\s+cpu: 50m\s+memory: 64Mi'
+  - it: keeps small kind requests for the authentication operator
+    values:
+      - ../files/kind-values.yaml
+    template: service-values.yaml
+    documentSelector:
+      path: metadata.name
+      value: values-pm-authentication-operator
+    asserts:
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)deployment:\s+resources:\s+requests:\s+cpu: 50m\s+memory: 64Mi'
   - it: retains production defaults and the multi-shard topology
     template: service-values.yaml
     documentSelector:

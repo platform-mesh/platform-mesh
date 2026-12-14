@@ -158,6 +158,10 @@ DEX_CLIENT_SECRET = "local-dev-platform-mesh-secret"
 DEX_SCOPES = ["openid", "email", "profile", "groups", "offline_access"]
 # What kubeconfigs from the portal request besides openid: the username claim of kcp, and the groups.
 DEX_KUBECTL_SCOPES = ["email", "groups"]
+# A token is accepted in an organization only with the group <prefix><organization>.
+DEX_ORG_GROUP_PREFIX = "org:"
+# The organizations the static users below can create and enter.
+DEX_ORGS = ["alpha", "beta"]
 # bcrypt of "password".
 DEX_PASSWORD_HASH = "$2a$10$iwYOwbUyunwL.Ahtr9zBq.ruc.rjYSDPwBnX.CDAsMlUA1alMoeqW"
 DEX_USERS = [
@@ -166,20 +170,20 @@ DEX_USERS = [
         "username": "admin",
         "userID": "69b09731-2f2e-454e-b08c-2186ec99c75e",
         "hash": DEX_PASSWORD_HASH,
-        "groups": ["platform-mesh:admins"],
+        "groups": ["platform-mesh:admins"] + [DEX_ORG_GROUP_PREFIX + org for org in DEX_ORGS],
     },
     {
         "email": "dev@portal.localhost",
         "username": "dev",
         "userID": "186d270a-8446-4c96-bbb8-6aa95ffdb6e7",
         "hash": DEX_PASSWORD_HASH,
-        "groups": ["platform-mesh:developers"],
+        "groups": ["platform-mesh:developers", DEX_ORG_GROUP_PREFIX + DEX_ORGS[0]],
     },
     {
         "email": "viewer@portal.localhost",
         "username": "viewer",
         "userID": "9858cb7f-f74f-4932-818f-56d69459dac1",
         "hash": DEX_PASSWORD_HASH,
-        "groups": ["platform-mesh:viewers"],
+        "groups": ["platform-mesh:viewers", DEX_ORG_GROUP_PREFIX + DEX_ORGS[1]],
     },
 ]

@@ -58,6 +58,11 @@ const (
 	// "kubectl oidc-login" listens.
 	dexKubectlClientID = "kubectl"
 
+	// dexOrgGroupPrefix comes before the name of an organization in the
+	// group that makes a user a member of it: all organizations share Dex,
+	// so kcp accepts a token in an organization only with that group.
+	dexOrgGroupPrefix = "org:"
+
 	// DexPassword is the password of every user in DexUsers.
 	DexPassword = "password"
 	// dexPasswordHash is the bcrypt hash of DexPassword.
@@ -73,12 +78,33 @@ var dexKubectlScopes = []string{"email", "groups", "audience:server:client_id:" 
 
 var keycloakServices = []string{"pm-keycloak-operator", "iam-service", "iam-ui"}
 
+// dexOrgs are the organizations the static users of Dex can create and
+// enter: Dex has no groups to manage, a user's are fixed.
+var dexOrgs = []string{"alpha", "beta"}
+
 // dexUsers are the static users of Dex, the same as in the Tilt environment
-// (contrib/tilt/tiltfiles/settings.Tiltfile).
+// (contrib/tilt/lib/settings.Tiltfile): the admin is a member of every
+// organization in dexOrgs, the other two of one each.
 var dexUsers = []dexUserValues{
-	{Email: "admin@portal.localhost", Username: "admin", UserID: "69b09731-2f2e-454e-b08c-2186ec99c75e", Hash: dexPasswordHash, Groups: []string{"platform-mesh:admins"}},
-	{Email: "dev@portal.localhost", Username: "dev", UserID: "186d270a-8446-4c96-bbb8-6aa95ffdb6e7", Hash: dexPasswordHash, Groups: []string{"platform-mesh:developers"}},
-	{Email: "viewer@portal.localhost", Username: "viewer", UserID: "9858cb7f-f74f-4932-818f-56d69459dac1", Hash: dexPasswordHash, Groups: []string{"platform-mesh:viewers"}},
+	{Email: "admin@portal.localhost", Username: "admin", UserID: "69b09731-2f2e-454e-b08c-2186ec99c75e", Hash: dexPasswordHash, Groups: dexGroups("platform-mesh:admins", dexOrgs...)},
+	{Email: "dev@portal.localhost", Username: "dev", UserID: "186d270a-8446-4c96-bbb8-6aa95ffdb6e7", Hash: dexPasswordHash, Groups: dexGroups("platform-mesh:developers", dexOrgs[0])},
+	{Email: "viewer@portal.localhost", Username: "viewer", UserID: "9858cb7f-f74f-4932-818f-56d69459dac1", Hash: dexPasswordHash, Groups: dexGroups("platform-mesh:viewers", dexOrgs[1])},
+}
+
+// dexGroups returns role and the groups of the organizations orgs.
+func dexGroups(role string, orgs ...string) []string {
+	groups := make([]string, 0, 1+len(orgs))
+	groups = append(groups, role)
+	for _, org := range orgs {
+		groups = append(groups, dexOrgGroupPrefix+org)
+	}
+	return groups
+}
+
+// DexOrganizations returns the names of the organizations the users of an
+// installation with Dex are members of. Others cannot be created or entered.
+func DexOrganizations() []string {
+	return slices.Clone(dexOrgs)
 }
 
 // DexUsers returns the e-mail addresses of the users of an installation with
@@ -206,10 +232,11 @@ func (o *Options) dexValues(manifest string) (*platformMeshValues, error) {
 		ExtraFeatureToggles: []string{disableKeycloakToggle},
 		// kcp and the portal: the operator derives their values from this.
 		Authentication: &authenticationValues{OIDC: oidcValues{
-			IssuerURL:       o.DexIssuer(),
-			ClientID:        dexClientID,
-			KubectlClientID: dexKubectlClientID,
-			KubectlScopes:   dexKubectlScopes,
+			IssuerURL:               o.DexIssuer(),
+			ClientID:                dexClientID,
+			KubectlClientID:         dexKubectlClientID,
+			KubectlScopes:           dexKubectlScopes,
+			OrganizationGroupPrefix: dexOrgGroupPrefix,
 		}},
 		Values: &platformMeshSpecValues{Services: services},
 	}, nil

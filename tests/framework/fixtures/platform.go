@@ -24,6 +24,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	pmauthenticationoperator "go.platform-mesh.io/apis/static-assets/components/pm-authentication-operator"
 	pmkeycloakoperator "go.platform-mesh.io/apis/static-assets/components/pm-keycloak-operator"
 	pmopenfgaoperator "go.platform-mesh.io/apis/static-assets/components/pm-openfga-operator"
 	terminalcontrollermanager "go.platform-mesh.io/apis/static-assets/components/terminal-controller-manager"
@@ -68,12 +69,12 @@ var workspaceTypeFiles = []string{
 }
 
 // kcpTree is the kcp manifest tree of an installation with none of the
-// optional components (Keycloak, OpenFGA, the terminal): its WorkspaceTypes
-// and :root:orgs wait for no operator.
+// optional components (authentication, Keycloak, OpenFGA, the terminal): its
+// WorkspaceTypes and :root:orgs wait for no operator.
 var kcpTree = func() fs.FS {
 	tree, err := kcpmanifests.Tree(func(component string) bool {
 		switch component {
-		case pmkeycloakoperator.Name, pmopenfgaoperator.Name, terminalcontrollermanager.Name:
+		case pmauthenticationoperator.Name, pmkeycloakoperator.Name, pmopenfgaoperator.Name, terminalcontrollermanager.Name:
 			return false
 		}
 		return true

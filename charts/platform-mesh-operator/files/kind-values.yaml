@@ -113,6 +113,24 @@ services:
           - '{{ .baseDomain }}'
           - kcp.api.{{ .baseDomain }}
           - root.kcp.{{ .baseDomain }}
+  pm-authentication-operator:
+    values:
+      idp:
+        allowUnverifiedEmails: false
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}
+      # Each of the chart's three Deployments requests this.
+      deployment:
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
   pm-keycloak-operator:
     values:
       idp:

@@ -19,6 +19,11 @@ The code here is part of the root Go module, so a test imports helpers as
 ./e2e/...` skips it. It runs alone with `task tests:e2e:backup`, on a kind
 cluster with etcd-druid S3 stores, see [e2e/backup](e2e/backup/README.md).
 
+`e2e/sharedissuer` is the other one: it needs a Platform Mesh whose
+organizations share one OIDC issuer instead of a Keycloak realm each, and
+skips without one. It runs with `task tilt:e2e:dex` against Tilt started with
+`--with=dex`, where the other suites do not run: they need Keycloak.
+
 ## The upgrade test
 
 `upgrade/` is one test on an environment of its own: it creates a kind

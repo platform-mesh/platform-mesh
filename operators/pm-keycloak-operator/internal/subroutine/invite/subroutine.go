@@ -26,15 +26,13 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/coreos/go-oidc"
-	"golang.org/x/oauth2/clientcredentials"
-
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmkeycloakv1alpha1 "go.platform-mesh.io/apis/keycloak/v1alpha1"
 	"go.platform-mesh.io/golang-commons/controller/lifecycle/ratelimiter"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/pm-keycloak-operator/internal/client"
 	"go.platform-mesh.io/pm-keycloak-operator/pkg/config"
+	"go.platform-mesh.io/pm-keycloak-operator/pkg/keycloak"
 	"go.platform-mesh.io/subroutines"
 
 	"k8s.io/client-go/util/workqueue"
@@ -87,19 +85,10 @@ type keycloakClient struct {
 }
 
 func New(ctx context.Context, cfg *config.Config, kcpClientGetter client.KCPClientGetter) (*subroutine, error) {
-	issuer := fmt.Sprintf("%s/realms/master", cfg.Keycloak.BaseURL)
-	provider, err := oidc.NewProvider(ctx, issuer)
+	httpClient, err := keycloak.NewAdminHTTPClient(ctx, cfg.Keycloak.BaseURL, cfg.Keycloak.ClientID, cfg.Keycloak.ClientSecret)
 	if err != nil {
 		return nil, fmt.Errorf("creating OIDC provider: %w", err)
 	}
-
-	cCfg := clientcredentials.Config{
-		ClientID:     cfg.Keycloak.ClientID,
-		ClientSecret: cfg.Keycloak.ClientSecret,
-		TokenURL:     provider.Endpoint().TokenURL,
-	}
-
-	httpClient := cCfg.Client(ctx)
 
 	lim, err := ratelimiter.NewObjectRateLimiter[*pmkeycloakv1alpha1.Invite](
 		ratelimiter.NewConfig())

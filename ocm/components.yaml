@@ -115,6 +115,11 @@ components:
     path: operators/resource-broker
     image: resource-broker
     optional: true # no chart: nothing installs it
+  pm-authentication-operator:
+    path: operators/pm-authentication-operator
+    image: pm-authentication-operator
+    chart: charts/pm-authentication-operator
+    e2e: false # no e2e suite; test-e2e is a no-op
   pm-keycloak-operator:
     path: operators/pm-keycloak-operator
     image: pm-keycloak-operator

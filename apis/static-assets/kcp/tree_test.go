@@ -44,21 +44,25 @@ func (c combo) String() string {
 
 func templateData(c combo) map[string]any {
 	return map[string]any{
-		"baseDomainPort":                                            "portal.example.com:8443",
-		"apiExportRootTenancyKcpIoIdentityHash":                     "tenancyhash",
-		"apiExportRootShardsKcpIoIdentityHash":                      "shardshash",
-		"apiExportRootTopologyKcpIoIdentityHash":                    "topologyhash",
-		"registrationAllowed":                                       true,
-		"welcomeAdditionalRedirectUris":                             []string{"https://extra.example.com/callback"},
-		"welcomeAdditionalPostLogoutRedirectUris":                   []string{"https://extra.example.com/logout"},
-		"welcomeAudiences":                                          []string{"welcome", "kubectl"},
-		"userClaim":                                                 "email",
-		"domainCA":                                                  "ZG9tYWluLWNh",
-		"domainCADec":                                               "domain-ca",
-		"featureDisableEmailVerification":                           false,
-		"featureDisableContentConfigurations":                       false,
-		"featureDisableIDPWebhook":                                  !c.keycloak,
-		"account-operator.webhooks.core.platform-mesh.io.ca-bundle": "YWNjb3VudA==",
+		"baseDomainPort":                          "portal.example.com:8443",
+		"apiExportRootTenancyKcpIoIdentityHash":   "tenancyhash",
+		"apiExportRootShardsKcpIoIdentityHash":    "shardshash",
+		"apiExportRootTopologyKcpIoIdentityHash":  "topologyhash",
+		"registrationAllowed":                     true,
+		"welcomeAdditionalRedirectUris":           []string{"https://extra.example.com/callback"},
+		"welcomeAdditionalPostLogoutRedirectUris": []string{"https://extra.example.com/logout"},
+		"orgsIssuerURL":                           "https://idp.example.com/issuer",
+		"orgsAudiences":                           []string{"welcome", "kubectl"},
+		"orgsUserClaim":                           "email",
+		"orgsUserPrefix":                          "",
+		"orgsGroupsClaim":                         "groups",
+		"orgsGroupsPrefix":                        "",
+		"domainCA":                                "ZG9tYWluLWNh",
+		"domainCADec":                             "domain-ca",
+		"featureDisableEmailVerification":         false,
+		"featureDisableContentConfigurations":     false,
+		"featureDisableIDPWebhook":                !c.keycloak,
+		"account-operator.webhooks.core.platform-mesh.io.ca-bundle":                        "YWNjb3VudA==",
 		"organization-validator.webhooks.core.platform-mesh.io.ca-bundle":                  "b3Jn",
 		"identityproviderconfiguration-validator.webhooks.core.platform-mesh.io.ca-bundle": "aWRw",
 	}
@@ -108,6 +112,44 @@ func TestTreeRenders(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// :root:orgs trusts the issuer of the installation whatever identity
+// provider it runs with: it is where users list and create organizations.
+func TestOrgsAuthenticationInEverySetup(t *testing.T) {
+	for _, keycloak := range []bool{true, false} {
+		c := combo{keycloak: keycloak, openfga: true}
+		t.Run(c.String(), func(t *testing.T) {
+			var issuer string
+			var referenced bool
+			err := pmbootstrap.Walk(tree(t, c), ".", pmbootstrap.RootWorkspace, templateData(c), func(_, _ string, obj *unstructured.Unstructured) error {
+				switch {
+				case obj.GetKind() == "WorkspaceAuthenticationConfiguration" && obj.GetName() == "orgs-authentication":
+					jwt, _, _ := unstructured.NestedSlice(obj.Object, "spec", "jwt")
+					if len(jwt) == 1 {
+						issuer, _, _ = unstructured.NestedString(jwt[0].(map[string]any), "issuer", "url")
+					}
+				case obj.GetKind() == "WorkspaceType" && obj.GetName() == "orgs":
+					refs, _, _ := unstructured.NestedSlice(obj.Object, "spec", "authenticationConfigurations")
+					for _, ref := range refs {
+						if ref.(map[string]any)["name"] == "orgs-authentication" {
+							referenced = true
+						}
+					}
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if issuer != "https://idp.example.com/issuer" {
+				t.Errorf("orgs-authentication trusts %q", issuer)
+			}
+			if !referenced {
+				t.Error("WorkspaceType orgs does not reference orgs-authentication")
+			}
+		})
 	}
 }
 

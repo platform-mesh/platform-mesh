@@ -24,6 +24,7 @@ import (
 	extensionmanageroperator "go.platform-mesh.io/apis/static-assets/components/extension-manager-operator"
 	iamui "go.platform-mesh.io/apis/static-assets/components/iam-ui"
 	marketplaceui "go.platform-mesh.io/apis/static-assets/components/marketplace-ui"
+	pmauthenticationoperator "go.platform-mesh.io/apis/static-assets/components/pm-authentication-operator"
 	pmkeycloakoperator "go.platform-mesh.io/apis/static-assets/components/pm-keycloak-operator"
 	pmopenfgaoperator "go.platform-mesh.io/apis/static-assets/components/pm-openfga-operator"
 	"go.platform-mesh.io/apis/static-assets/components/portal"
@@ -44,6 +45,7 @@ func All() []pmbootstrap.Component {
 		marketplaceui.Component,
 		pmopenfgaoperator.Component,
 		pmkeycloakoperator.Component,
+		pmauthenticationoperator.Component,
 		terminalcontrollermanager.Component,
 	}
 }

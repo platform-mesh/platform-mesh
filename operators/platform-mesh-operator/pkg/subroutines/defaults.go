@@ -101,6 +101,15 @@ var DefaultProviderConnections = []pmcorev1alpha1.ProviderConnection{
 		AdminAuth: ptr.To(true),
 	},
 	{
+		// One kubeconfig for the controller, the initializer and the
+		// terminator of the pm-authentication-operator: it points at the
+		// core APIExportEndpointSlice, and its credentials also reach root
+		// (WorkspaceType authentication) and root:orgs.
+		Path:      "root:platform-mesh-system",
+		Secret:    "pm-authentication-operator-kubeconfig",
+		AdminAuth: ptr.To(true),
+	},
+	{
 		Path:      "root:platform-mesh-system",
 		Secret:    "pm-keycloak-operator-kubeconfig",
 		AdminAuth: ptr.To(true),
@@ -286,6 +295,21 @@ var DefaultImageResources = []ServiceDefaults{
 					Repo:      "oci",
 					Artifact:  "image",
 					For:       "extension-manager-operator",
+					Unsuspend: "true",
+				},
+			},
+		},
+	},
+	{
+		ServiceName: pmcorev1alpha1.PMAuthenticationOperator,
+		Suspend:     true,
+		SyncWave:    4,
+		ImageResources: []ImageResource{
+			{
+				Annotations: ImageResourceAnnotations{
+					Repo:      "oci",
+					Artifact:  "image",
+					For:       "pm-authentication-operator",
 					Unsuspend: "true",
 				},
 			},

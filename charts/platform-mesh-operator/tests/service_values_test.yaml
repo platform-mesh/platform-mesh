@@ -10,7 +10,7 @@ tests:
       ocm.enabled: false
     asserts:
       - hasDocuments:
-          count: 20
+          count: 21
       - isKind:
           of: Secret
         documentIndex: 0

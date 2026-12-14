@@ -25,6 +25,7 @@ import (
 
 	accountoperator "go.platform-mesh.io/apis/static-assets/components/account-operator"
 	extensionmanageroperator "go.platform-mesh.io/apis/static-assets/components/extension-manager-operator"
+	pmauthenticationoperator "go.platform-mesh.io/apis/static-assets/components/pm-authentication-operator"
 	pmkeycloakoperator "go.platform-mesh.io/apis/static-assets/components/pm-keycloak-operator"
 	pmopenfgaoperator "go.platform-mesh.io/apis/static-assets/components/pm-openfga-operator"
 	"go.platform-mesh.io/apis/static-assets/components/portal"
@@ -54,9 +55,14 @@ func TestInit(t *testing.T) {
 	admin := instance.BaseConfig()
 	ctx := t.Context()
 
-	// Keycloak and the terminal are switched off: they do not run.
+	// Keycloak, with it the pm-authentication-operator, and the terminal are
+	// switched off: they do not run.
 	enabled := func(component string) bool {
-		return component != pmkeycloakoperator.Name && component != terminalcontrollermanager.Name
+		switch component {
+		case pmauthenticationoperator.Name, pmkeycloakoperator.Name, terminalcontrollermanager.Name:
+			return false
+		}
+		return true
 	}
 	initializing := kcpmanifests.Initializing(enabled)
 	wiring, err := kcpmanifests.WiringTree(enabled)

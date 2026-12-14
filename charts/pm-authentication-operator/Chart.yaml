@@ -1,0 +1,10 @@
+apiVersion: v2
+name: pm-authentication-operator
+description: Configures kcp to authenticate the users of the organizations of a Platform Mesh installation, whatever identity provider issues their tokens
+type: application
+version: 0.0.0
+appVersion: "0.0.0"
+dependencies:
+  - name: common
+    version: 0.0.0
+    repository: file://../common

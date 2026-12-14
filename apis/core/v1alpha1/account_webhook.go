@@ -27,10 +27,10 @@ import (
 	mcruntime "sigs.k8s.io/multicluster-runtime"
 )
 
-func SetupAccountWebhookWithManager(mgr ctrl.Manager, organizationNameDenyList []string, accountTypeAllowList []AccountType) error {
+func SetupAccountWebhookWithManager(mgr ctrl.Manager, validator *AccountValidator) error {
 	return mcruntime.NewWebhookManagedBy(mgr, &Account{}).
 		WithDefaulter(&AccountDefaulter{}).
-		WithValidator(&AccountValidator{OrganizationNameDenyList: organizationNameDenyList, AccountTypeAllowList: accountTypeAllowList}).
+		WithValidator(validator).
 		Complete()
 }
 
@@ -54,9 +54,42 @@ var _ admission.Validator[*Account] = &AccountValidator{}
 type AccountValidator struct {
 	OrganizationNameDenyList []string
 	AccountTypeAllowList     []AccountType
+
+	// RequireOrganizationGroup lets a user create an organization only if
+	// their groups contain OrganizationGroupPrefix followed by the
+	// organization's name. For an issuer shared by all organizations, where
+	// kcp accepts a token in the workspaces of an organization only with that
+	// group: without it the creator could never enter what they created.
+	RequireOrganizationGroup bool
+	// OrganizationGroupPrefix is the prefix of the group as kcp sees it,
+	// including the prefix kcp puts in front of every group of the issuer.
+	OrganizationGroupPrefix string
 }
 
-func (v *AccountValidator) ValidateCreate(_ context.Context, account *Account) (admission.Warnings, error) {
+// organizationGroupExemptGroups are the groups of identities that create
+// organizations for others: kcp administrators, which no issuer can assert.
+var organizationGroupExemptGroups = []string{"system:masters", "system:kcp:admin"}
+
+// validateOrganizationGroup reports an error if the user of the admission
+// request in ctx may not create the organization name.
+func (v *AccountValidator) validateOrganizationGroup(ctx context.Context, name string) error {
+	if !v.RequireOrganizationGroup {
+		return nil
+	}
+	req, err := admission.RequestFromContext(ctx)
+	if err != nil {
+		return fmt.Errorf("reading the admission request: %w", err)
+	}
+	group := v.OrganizationGroupPrefix + name
+	for _, g := range req.UserInfo.Groups {
+		if g == group || slices.Contains(organizationGroupExemptGroups, g) {
+			return nil
+		}
+	}
+	return fmt.Errorf("creating organization %q needs membership in the group %q", name, group)
+}
+
+func (v *AccountValidator) ValidateCreate(ctx context.Context, account *Account) (admission.Warnings, error) {
 	accountType := string(account.Spec.Type)
 
 	if !slices.Contains(v.AccountTypeAllowList, account.Spec.Type) {
@@ -77,6 +110,11 @@ func (v *AccountValidator) ValidateCreate(_ context.Context, account *Account) (
 	if slices.Contains(v.OrganizationNameDenyList, account.Name) {
 		WebhookValidations.WithLabelValues("create", "denied", accountType).Inc()
 		return nil, fmt.Errorf("organization name %q is not allowed", account.Name)
+	}
+
+	if err := v.validateOrganizationGroup(ctx, account.Name); err != nil {
+		WebhookValidations.WithLabelValues("create", "denied", accountType).Inc()
+		return nil, err
 	}
 
 	WebhookValidations.WithLabelValues("create", "allowed", accountType).Inc()

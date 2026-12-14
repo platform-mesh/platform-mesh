@@ -38,14 +38,14 @@ const Name = "pm-keycloak-operator"
 // initializer and terminator the operator serves.
 //
 // When switched on: organizations that wait for the operator and bind its
-// export, the welcome IdentityProviderConfiguration, the
-// WorkspaceAuthenticationConfiguration that makes :root:orgs trust the
-// welcome realm, and the admission webhook of IdentityProviderConfigurations.
+// export, the welcome IdentityProviderConfiguration and the admission
+// webhook of IdentityProviderConfigurations. That :root:orgs trusts the
+// welcome realm is the pm-authentication-operator component's.
 //
 // The manifests need "apiExportRootTenancyKcpIoIdentityHash",
-// "baseDomainPort", "registrationAllowed", "userClaim", "welcomeAudiences",
+// "baseDomainPort", "registrationAllowed",
 // "welcomeAdditionalRedirectUris", "welcomeAdditionalPostLogoutRedirectUris",
-// "domainCADec", "featureDisableEmailVerification", and for the webhook
+// and for the webhook
 // "featureDisableIDPWebhook" and the base64 CA bundle
 // "identityproviderconfiguration-validator.webhooks.core.platform-mesh.io.ca-bundle".
 var Component = pmbootstrap.Component{
@@ -61,7 +61,6 @@ var Component = pmbootstrap.Component{
 		"account": {
 			DefaultAPIBindings: []pmbootstrap.ExportReference{{Export: "keycloak.platform-mesh.io", Path: pmbootstrap.SystemWorkspace}},
 		},
-		"orgs": {AuthenticationConfigurations: []string{"orgs-authentication"}},
 	},
 }
 

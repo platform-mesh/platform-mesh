@@ -106,9 +106,9 @@ func orgSubroutines(cfg config.Config, mgr mcmanager.Manager, kcpClientGetter ic
 		}
 		subs = append(subs, inviteSub)
 	}
-	if cfg.Initializer.WorkspaceAuthEnabled {
-		subs = append(subs, subroutine.NewWorkspaceAuthConfigurationSubroutine(inClusterClient, mgr, kcpClientGetter, cfg))
-	}
+	// Terminates only: organizations from before the pm-authentication-operator
+	// rely on this operator to remove their authentication configuration.
+	subs = append(subs, subroutine.NewWorkspaceAuthCleanupSubroutine(kcpClientGetter))
 	return subs, nil
 }
 

@@ -61,6 +61,11 @@ Additionally:
 - enable OIDC on the front-proxy (`kcp.auth.oidc` in the `infra` chart) so
   the workspace endpoints returned by the access virtual workspace accept
   the caller's bearer token
+  > **Warning:** an issuer trusted there is accepted in every workspace. It
+  > bypasses the per-organization authentication of Platform Mesh, and with
+  > an issuer shared by all organizations it lets every user of the issuer
+  > authenticate in every organization. The platform-mesh-operator does not
+  > set it and Platform Mesh does not support it.
 - apply the impersonator RBAC in every workspace the server should reach
 
 The [mcp-integration](https://github.com/platform-mesh/mcp-integration)

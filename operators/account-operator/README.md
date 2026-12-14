@@ -14,6 +14,26 @@ The platform-mesh account-operator manages the core Account resource which is a 
 - Validating webhook to ensure that immutable information is not changed
 - Cleanup on Account deletion including namespace cleanup
 
+## Organizations on an external OIDC issuer
+
+With Keycloak the account-operator has no part in authentication. With an
+external issuer shared by all organizations it has two:
+
+- It publishes the issuer in `spec.oidc` of every AccountInfo:
+  `--oidc-issuer-url`, `--oidc-clients` (`name=clientID`),
+  `--oidc-client-secrets-dir`, `--oidc-scopes` and `--oidc-ca-file`. The
+  [pm-authentication-operator](../pm-authentication-operator) makes kcp
+  trust it in the organization, and clients read it to log in.
+- With `--webhooks-require-organization-group` the Account webhook refuses
+  the creation of an organization unless the requester's groups contain
+  `--webhooks-organization-group-prefix` followed by the organization's
+  name. Without this, a user could create an organization they cannot log in
+  to afterwards. Members of `system:masters` and `system:kcp:admin` are
+  exempt.
+
+The platform-mesh-operator sets all of these from
+`spec.authentication.oidc` of the PlatformMesh resource.
+
 The [access virtual workspace](virtual-workspace), which answers which accounts a user can access, lives in this directory as a separate module with its own image and chart.
 
 ## Getting started

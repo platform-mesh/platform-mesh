@@ -26,8 +26,8 @@ import (
 	"github.com/spf13/viper"
 	"golang.org/x/oauth2"
 
-	"go.platform-mesh.io/pm-keycloak-operator/pkg/clientreg/keycloak"
 	"go.platform-mesh.io/pm-keycloak-operator/pkg/config"
+	"go.platform-mesh.io/pm-keycloak-operator/pkg/keycloak"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -61,7 +61,7 @@ var initContainerCmd = &cobra.Command{
 			return fmt.Errorf("failed to read password: %w", err)
 		}
 
-		issuer := fmt.Sprintf("%s/realms/master", initContainerConfig.KeycloakBaseURL)
+		issuer := keycloak.RealmIssuerURL(initContainerConfig.KeycloakBaseURL, keycloak.MasterRealm)
 		provider, err := oidc.NewProvider(ctx, issuer)
 		if err != nil {
 			return fmt.Errorf("failed to initialize OIDC provider: %w", err)

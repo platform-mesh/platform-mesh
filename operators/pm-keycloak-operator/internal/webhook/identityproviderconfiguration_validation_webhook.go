@@ -22,14 +22,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/coreos/go-oidc"
-	"golang.org/x/oauth2/clientcredentials"
-
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmkeycloakv1alpha1 "go.platform-mesh.io/apis/keycloak/v1alpha1"
 	"go.platform-mesh.io/pm-keycloak-operator/pkg/clientreg"
-	"go.platform-mesh.io/pm-keycloak-operator/pkg/clientreg/keycloak"
 	"go.platform-mesh.io/pm-keycloak-operator/pkg/config"
+	"go.platform-mesh.io/pm-keycloak-operator/pkg/keycloak"
 
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
@@ -173,22 +170,13 @@ func (v *legacyIdentityProviderConfigurationValidator) ValidateDelete(_ context.
 }
 
 func newKeycloakAdminClient(ctx context.Context, cfg *config.Config) (*keycloak.AdminClient, error) {
-	issuer := fmt.Sprintf("%s/realms/master", cfg.Keycloak.BaseURL)
-	provider, err := oidc.NewProvider(ctx, issuer)
+	adminHTTPClient, err := keycloak.NewAdminHTTPClient(ctx, cfg.Keycloak.BaseURL, cfg.Keycloak.ClientID, cfg.Keycloak.ClientSecret)
 	if err != nil {
 		return nil, err
 	}
 
-	cCfg := clientcredentials.Config{
-		ClientID:     cfg.Keycloak.ClientID,
-		ClientSecret: cfg.Keycloak.ClientSecret,
-		TokenURL:     provider.Endpoint().TokenURL,
-	}
-
-	adminHTTPClient := cCfg.Client(ctx)
-
 	// Use the master realm for admin endpoint access.
-	adminClient := keycloak.NewAdminClient(adminHTTPClient, cfg.Keycloak.BaseURL, "master")
+	adminClient := keycloak.NewAdminClient(adminHTTPClient, cfg.Keycloak.BaseURL, keycloak.MasterRealm)
 	adminHTTPClient.Transport = clientreg.NewRetryTransport(adminHTTPClient.Transport, adminClient)
 
 	return adminClient, nil

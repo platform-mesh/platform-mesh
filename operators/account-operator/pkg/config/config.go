@@ -37,6 +37,10 @@ type WebhooksConfig struct {
 	Port                   int
 	DenyList               string
 	AdditionalAccountTypes []string
+	// RequireOrganizationGroup and OrganizationGroupPrefix: see
+	// AccountValidator in apis/core/v1alpha1.
+	RequireOrganizationGroup bool
+	OrganizationGroupPrefix  string
 }
 
 type WorkspaceTypeSubroutineConfig struct {
@@ -228,6 +232,8 @@ func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.IntVar(&c.Webhooks.Port, "webhooks-port", c.Webhooks.Port, "Set webhook server port")
 	fs.StringVar(&c.Webhooks.DenyList, "webhooks-deny-list", c.Webhooks.DenyList, "Comma-separated list of denied account names")
 	fs.StringSliceVar(&c.Webhooks.AdditionalAccountTypes, "webhooks-additional-account-types", c.Webhooks.AdditionalAccountTypes, "Additional allowed account types")
+	fs.BoolVar(&c.Webhooks.RequireOrganizationGroup, "webhooks-require-organization-group", c.Webhooks.RequireOrganizationGroup, "Let a user create an organization only if their groups contain --webhooks-organization-group-prefix followed by the organization's name; for an issuer shared by all organizations")
+	fs.StringVar(&c.Webhooks.OrganizationGroupPrefix, "webhooks-organization-group-prefix", c.Webhooks.OrganizationGroupPrefix, "Prefix of the group whose members may create an organization, as kcp sees the group")
 
 	fs.BoolVar(&c.Subroutines.WorkspaceType.Enabled, "subroutines-workspace-type-enabled", c.Subroutines.WorkspaceType.Enabled, "Enable workspace type subroutine")
 	fs.BoolVar(&c.Subroutines.Workspace.Enabled, "subroutines-workspace-enabled", c.Subroutines.Workspace.Enabled, "Enable workspace subroutine")

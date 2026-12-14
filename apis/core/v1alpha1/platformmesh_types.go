@@ -37,7 +37,8 @@ type PlatformMeshSpec struct {
 	// An absent or empty object selects no component services. Service enablement
 	// flags in the profile and spec.values are ignored.
 	// Available services: account-operator, extension-manager-operator,
-	// pm-keycloak-operator, pm-openfga-operator, provider-operator, infra, kubernetes-graphql-gateway,
+	// pm-authentication-operator, pm-keycloak-operator, pm-openfga-operator,
+	// provider-operator, infra, kubernetes-graphql-gateway,
 	// iam-service, pm-openfga-authz-webhook, extension-manager-virtual-workspace,
 	// marketplace, portal, marketplace-ui, iam-ui, openfga, kcp-operator,
 	// keycloak-operator, cnpg-operator, terminal-controller-manager, observability.
@@ -55,6 +56,7 @@ type ServiceName string
 const (
 	AccountOperator                  ServiceName = "account-operator"
 	ExtensionManagerOperator         ServiceName = "extension-manager-operator"
+	PMAuthenticationOperator         ServiceName = "pm-authentication-operator"
 	PMKeycloakOperator               ServiceName = "pm-keycloak-operator"
 	PMOpenFGAOperator                ServiceName = "pm-openfga-operator"
 	ProviderOperator                 ServiceName = "provider-operator"
@@ -81,6 +83,8 @@ type ServicesConfiguration struct {
 	AccountOperator *ServiceConfiguration `json:"account-operator,omitempty"`
 	// +optional
 	ExtensionManagerOperator *ServiceConfiguration `json:"extension-manager-operator,omitempty"`
+	// +optional
+	PMAuthenticationOperator *ServiceConfiguration `json:"pm-authentication-operator,omitempty"`
 	// +optional
 	PMKeycloakOperator *ServiceConfiguration `json:"pm-keycloak-operator,omitempty"`
 	// +optional
@@ -158,9 +162,17 @@ type OIDCAuthentication struct {
 	// GroupsPrefix is prepended to every group.
 	// +optional
 	GroupsPrefix string `json:"groupsPrefix,omitempty"`
+	// OrganizationGroupPrefix is the prefix of the group that makes a user a
+	// member of an organization: kcp accepts a token in the workspaces of the
+	// organization "acme" only if the groups claim contains this prefix
+	// followed by "acme", and only members of that group can create it.
+	// The issuer is shared by all organizations, so this is what keeps them
+	// apart. Empty means the group is named like the organization.
+	// +optional
+	OrganizationGroupPrefix string `json:"organizationGroupPrefix,omitempty"`
 	// KubectlClientID is the client kubeconfigs log in with: a client of the issuer
 	// that needs no secret and accepts a localhost redirect. Defaults to ClientID.
-	// kcp accepts tokens issued for ClientID only.
+	// kcp accepts tokens issued for either.
 	// +optional
 	KubectlClientID string `json:"kubectlClientID,omitempty"`
 	// KubectlClientSecretRef names the Secret, in the namespace of the

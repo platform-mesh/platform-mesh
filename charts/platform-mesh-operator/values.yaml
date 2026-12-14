@@ -159,6 +159,10 @@ services:
     enabled: true
     # -- Chart values stored in the values-extension-manager-operator Secret.
     values: {}
+  pm-authentication-operator:
+    enabled: true
+    # -- Chart values stored in the values-pm-authentication-operator Secret.
+    values: {}
   pm-keycloak-operator:
     enabled: true
     # -- Chart values stored in the values-pm-keycloak-operator Secret.

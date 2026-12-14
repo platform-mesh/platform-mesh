@@ -13,7 +13,13 @@
 # limitations under the License.
 
 load("../../contrib/tilt/lib/component.Tiltfile", "component", "go_service")
-load("../../contrib/tilt/lib/settings.Tiltfile", "DEX_CLIENT_ID", "DEX_ISSUER", "DEX_KUBECTL_SCOPES")
+load(
+    "../../contrib/tilt/lib/settings.Tiltfile",
+    "DEX_CLIENT_ID",
+    "DEX_ISSUER",
+    "DEX_KUBECTL_SCOPES",
+    "DEX_ORG_GROUP_PREFIX",
+)
 
 
 def _deploy(c, ctx):
@@ -25,6 +31,12 @@ def _deploy(c, ctx):
             "issuerUrl": DEX_ISSUER,
             "clients": {"kubectl": DEX_CLIENT_ID},
             "scopes": DEX_KUBECTL_SCOPES,
+        }
+        # Whoever creates an organization must have its group, or kcp would
+        # not let them in afterwards.
+        overrides["webhooks"] = {
+            "requireOrganizationGroup": True,
+            "organizationGroupPrefix": DEX_ORG_GROUP_PREFIX,
         }
     return go_service(path="operators/account-operator", overrides=overrides)(c, ctx)
 

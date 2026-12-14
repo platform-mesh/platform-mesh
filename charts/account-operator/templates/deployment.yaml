@@ -86,6 +86,12 @@ spec:
           {{- with .Values.webhooks.additionalAccountTypes }}
           - --webhooks-additional-account-types={{ join "," . }}
           {{- end }}
+          {{- if .Values.webhooks.requireOrganizationGroup }}
+          - --webhooks-require-organization-group
+          {{- with .Values.webhooks.organizationGroupPrefix }}
+          - {{ printf "--webhooks-organization-group-prefix=%s" . | quote }}
+          {{- end }}
+          {{- end }}
           {{- end }}
         env:
           {{- include "common.basicEnvironment" . | nindent 10 }}

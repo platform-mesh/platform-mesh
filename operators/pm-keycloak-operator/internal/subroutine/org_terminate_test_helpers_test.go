@@ -18,6 +18,7 @@ package subroutine
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -35,6 +36,7 @@ import (
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
@@ -74,7 +76,7 @@ func TestWorkspaceAuthSubroutine_TerminateReturnsOKWhenWACIsGone(t *testing.T) {
 func TestWorkspaceAuthSubroutine_TerminateRequiresWorkspaceName(t *testing.T) {
 	t.Parallel()
 
-	sub := &workspaceAuthSubroutine{kcpClientGetter: mocks.NewMockKCPClientGetter(t)}
+	sub := &workspaceAuthCleanupSubroutine{kcpClientGetter: mocks.NewMockKCPClientGetter(t)}
 
 	result, err := sub.Terminate(context.Background(), &kcpcorev1alpha1.LogicalCluster{})
 
@@ -82,14 +84,44 @@ func TestWorkspaceAuthSubroutine_TerminateRequiresWorkspaceName(t *testing.T) {
 	assert.Equal(t, subroutines.OK(), result)
 }
 
-func newWorkspaceAuthTerminateSubroutine(t *testing.T, objs ...ctrlruntimeclient.Object) (*workspaceAuthSubroutine, ctrlruntimeclient.Client) {
+func TestWorkspaceAuthSubroutine_TerminateErrors(t *testing.T) {
+	t.Parallel()
+
+	t.Run("root:orgs not reachable", func(t *testing.T) {
+		t.Parallel()
+		clientGetter := mocks.NewMockKCPClientGetter(t)
+		clientGetter.EXPECT().NewClientForLogicalCluster(context.Background(), config.OrgsClusterPath).Return(nil, fmt.Errorf("boom")).Once()
+		sub := NewWorkspaceAuthCleanupSubroutine(clientGetter)
+
+		_, err := sub.Terminate(context.Background(), logicalClusterForOrg(orgTerminateTestOrg))
+		require.ErrorContains(t, err, "boom")
+	})
+
+	t.Run("delete fails", func(t *testing.T) {
+		t.Parallel()
+		cl := interceptor.NewClient(newOrgResourceFakeClient(t, orgWorkspaceAuthConfiguration(orgTerminateTestOrg)).(ctrlruntimeclient.WithWatch), interceptor.Funcs{
+			Delete: func(context.Context, ctrlruntimeclient.WithWatch, ctrlruntimeclient.Object, ...ctrlruntimeclient.DeleteOption) error {
+				return fmt.Errorf("boom")
+			},
+		})
+		clientGetter := mocks.NewMockKCPClientGetter(t)
+		clientGetter.EXPECT().NewClientForLogicalCluster(context.Background(), config.OrgsClusterPath).Return(cl, nil).Once()
+		sub := NewWorkspaceAuthCleanupSubroutine(clientGetter)
+
+		_, err := sub.Terminate(context.Background(), logicalClusterForOrg(orgTerminateTestOrg))
+		require.ErrorContains(t, err, "boom")
+		assert.Equal(t, "workspaceAuthConfigurationCleanup", sub.GetName())
+	})
+}
+
+func newWorkspaceAuthTerminateSubroutine(t *testing.T, objs ...ctrlruntimeclient.Object) (*workspaceAuthCleanupSubroutine, ctrlruntimeclient.Client) {
 	t.Helper()
 
 	cl := newOrgResourceFakeClient(t, objs...)
 	clientGetter := mocks.NewMockKCPClientGetter(t)
 	clientGetter.EXPECT().NewClientForLogicalCluster(context.Background(), config.OrgsClusterPath).Return(cl, nil).Once()
 
-	return &workspaceAuthSubroutine{kcpClientGetter: clientGetter}, cl
+	return &workspaceAuthCleanupSubroutine{kcpClientGetter: clientGetter}, cl
 }
 
 func newOrgResourceFakeClient(t *testing.T, objs ...ctrlruntimeclient.Object) ctrlruntimeclient.Client {

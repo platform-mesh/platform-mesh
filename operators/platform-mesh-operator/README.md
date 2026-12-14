@@ -175,6 +175,34 @@ spec:
 
 ### Authentication
 
+Users authenticate with OIDC tokens. kcp trusts no issuer globally: every
+issuer is trusted per workspace, through a
+WorkspaceAuthenticationConfiguration in `root:orgs`. There is one for
+`root:orgs` itself and one per organization, in every setup:
+
+| | Keycloak (default) | External issuer |
+|---|---|---|
+| Issuer of an organization | the organization's realm | the one issuer, shared by all organizations |
+| What separates organizations | the issuer | a group in the token, `organizationGroupPrefix` followed by the organization's name |
+| Issuer of `root:orgs` | the `welcome` realm | the same issuer, without a group |
+| Who publishes the organization's issuer in its AccountInfo | pm-keycloak-operator | account-operator |
+| Invites, user management (iam-service) | yes | no |
+
+The parts and who owns them:
+
+- `orgs-authentication`, the configuration of `root:orgs`, where users list
+  and create organizations before they are in one: rendered by this operator.
+- The configuration of an organization, named after it: created by the
+  [pm-authentication-operator](../pm-authentication-operator) from
+  `spec.oidc` of the organization's AccountInfo. That field is the contract
+  between whatever provides identity and the rest of Platform Mesh; see the
+  pm-authentication-operator for its fields.
+
+Outside of the organizations and `root:orgs`, for example in `root`, only
+kcp's own credentials (client certificates, service accounts) authenticate.
+
+#### External issuer
+
 An external OIDC issuer replaces Keycloak as the identity provider of kcp and the portal:
 
 ```yaml
@@ -189,17 +217,56 @@ spec:
       groupsClaim: groups     # default
       usernamePrefix: ""      # optional
       groupsPrefix: ""        # optional
+      organizationGroupPrefix: ""   # optional
 ```
 
-The operator turns it into values of two configured services:
+All organizations share that issuer, so the issuer alone does not tell them
+apart. Membership in an organization is a group of the issuer:
+`organizationGroupPrefix` followed by the organization's name. kcp accepts a
+token in the workspaces of the organization `acme` only if its groups claim
+contains that group, and only members of the group can create `acme`. kcp
+administrators are exempt from the latter.
+
+Trusting the issuer globally would let every user of the issuer into every
+workspace. Instead:
+
+- `orgs-authentication` trusts it for `clientID` and `kubectlClientID`,
+  without a group: every user of the issuer can list the organizations;
+- the configuration of each organization trusts it with the group rule. The
+  account-operator publishes the same issuer in every organization's
+  AccountInfo.
+
+What the identity provider has to deliver:
+
+- the groups of a user in the claim named by `groupsClaim`, as a list or a
+  single string, in the tokens of the portal and of kubeconfigs. Clients have
+  to request the scope that adds it (`groups` for Dex): `kubectlScopes` for
+  kubeconfigs, the environment variable `OIDC_SCOPE` of the portal
+  (`extraEnvVars` of its chart) for the portal. The operator does not set
+  the latter;
+- a group per organization, with its members. Platform Mesh does not create
+  or change groups in the identity provider.
+
+A token without the organization's group gets `401 Unauthorized` in the
+organization, not `403`: kcp does not authenticate it there at all.
+
+The operator turns the block into values of these services, when they are configured:
 
 | Service | Values |
 |---------|--------|
-| `infra` | `kcp.auth.oidc`: `enabled`, `issuerUrl`, `clientID`, `usernameClaim`, `groupsClaim`, `usernamePrefix`, `groupsPrefix` |
+| `account-operator` | `oidc`: `issuerUrl`, `clients` (`kubectl`, and `portal` when the two client IDs differ), `clientSecretRefs`, `scopes`; `webhooks.requireOrganizationGroup`, `webhooks.organizationGroupPrefix` |
+| `pm-authentication-operator` | `requireOrgGroup`, `orgGroupPrefix`, `jwt.userIdClaim`, `jwt.groupClaim`, `jwt.userPrefix`, `jwt.groupPrefix` |
 | `portal` | `auth.default.discoveryUrl`: `<issuerURL>/.well-known/openid-configuration` |
 
 They are merged over service values Secrets and below `spec.values`, which keeps the last word.
-The issuer's certificate authority is `kcp.auth.oidc.caFileRef` of the infra chart.
+The issuer's certificate authority is the CA of the domain certificate
+(`oidc.caFileRef` of the account-operator chart for the organizations).
+
+`kcp.auth.oidc` of the infra chart is no longer set and not supported with
+Platform Mesh: an issuer trusted there is accepted in every workspace and
+bypasses the group rule. Upgrading an installation that used
+`spec.authentication.oidc` before: see
+[docs/deployment/migration-v26.12/shared-issuer-organization-groups.md](../../docs/deployment/migration-v26.12/shared-issuer-organization-groups.md).
 
 `spec.authentication.oidc` without `feature-disable-keycloak` is refused:
 Keycloak and an external issuer are alternatives.

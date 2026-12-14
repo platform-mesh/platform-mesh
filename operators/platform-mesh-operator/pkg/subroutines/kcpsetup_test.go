@@ -108,6 +108,9 @@ func (s *KcpsetupTestSuite) Test_applyDirStructure() {
 		"apiExportRootTopologyKcpIoIdentityHash": "hash3",
 		"registrationAllowed":                    true,
 	}
+	for k, v := range orgsAuthenticationData(&pmcorev1alpha1.PlatformMesh{}, "example.com", "email", []string{"welcome"}) {
+		inventory[k] = v
+	}
 
 	// Expect multiple Apply calls for applying manifests (flexible count)
 	kcpClientMock.EXPECT().Apply(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
@@ -1156,7 +1159,12 @@ func (s *KcpsetupTestSuite) Test_WorkspaceAuthConfigTemplate_FeatureDisableEmail
 				"baseDomainPort":                  "example.com:443",
 				"domainCADec":                     "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----",
 				"featureDisableEmailVerification": tc.featureToggleValue,
-				"welcomeAudiences":                []string{"test-audience"},
+				"orgsIssuerURL":                   "https://example.com:443/keycloak/realms/welcome",
+				"orgsAudiences":                   []string{"test-audience"},
+				"orgsUserClaim":                   "email",
+				"orgsUserPrefix":                  "",
+				"orgsGroupsClaim":                 "groups",
+				"orgsGroupsPrefix":                "",
 			}
 
 			result, err := ReplaceTemplate(templateData, templateBytes)

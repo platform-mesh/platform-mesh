@@ -19,10 +19,10 @@ metadata:
 spec:
   jwt:
     - issuer:
-        url: https://{{ .baseDomainPort }}/keycloak/realms/welcome
+        url: {{ .orgsIssuerURL }}
         audiences:
-        {{- if .welcomeAudiences }}
-        {{- range .welcomeAudiences }}
+        {{- if .orgsAudiences }}
+        {{- range .orgsAudiences }}
         - {{ . }}
         {{- end }}
         {{- else }} []
@@ -34,14 +34,14 @@ spec:
         {{- end }}
       claimMappings:
         groups:
-          claim: groups
-          prefix: ""
+          claim: {{ .orgsGroupsClaim }}
+          prefix: {{ printf "%q" .orgsGroupsPrefix }}
         username:
       {{- if .featureDisableEmailVerification }}
-          expression: claims.{{ .userClaim }}
+          expression: claims.{{ .orgsUserClaim }}
       {{- else }}
-          claim: {{ .userClaim }}
-          prefix: ""
+          claim: {{ .orgsUserClaim }}
+          prefix: {{ printf "%q" .orgsUserPrefix }}
       {{- end }}
       {{- if .featureDisableEmailVerification }}
       claimValidationRules:

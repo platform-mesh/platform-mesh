@@ -19,6 +19,10 @@ webhooks:
   # -- List of denied organization names
   denyList: ["admin", "root", "system", "www"]
   additionalAccountTypes: ["account"]
+  # -- Let a user create an organization only if their groups contain `organizationGroupPrefix` followed by the organization's name. For an issuer shared by all organizations, where kcp only accepts a token in an organization with that group
+  requireOrganizationGroup: false
+  # -- Prefix of the group whose members may create an organization, as kcp sees the group
+  organizationGroupPrefix: ""
 
   # -- CA certificate duration (default: 3 months)
   caDuration: 2160h
