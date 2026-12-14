@@ -1,0 +1,14 @@
+apiVersion: v2
+name: remote-providers-agent-server
+description: Receives the kubeconfigs that Platform Mesh instances deliver to this cluster
+type: application
+version: 0.0.0
+appVersion: "0.0.0"
+dependencies:
+  - name: common
+    version: 0.0.0
+    repository: file://../common
+  - name: remote-providers-agent-crds
+    version: 0.0.0
+    repository: file://../remote-providers-agent-crds
+    condition: crds.enabled

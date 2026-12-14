@@ -1,0 +1,16 @@
+suite: operator
+chart:
+  appVersion: 0.0.0
+release:
+  name: remote-providers-agent-operator
+  namespace: platform-mesh-system
+tests:
+  - it: operator matches the snapshot
+    asserts:
+      - matchSnapshot: {}
+  - it: operator matches the snapshot without leader election
+    set:
+      operator:
+        leaderElect: false
+    asserts:
+      - matchSnapshot: {}

@@ -1,0 +1,111 @@
+crds:
+  # Install CRDs as a subchart of this release. Default off: the
+  # remote-providers-agent-crds chart is expected to be installed
+  # once, independently, so controller + server releases can coexist
+  # without racing to own the CRDs. Flip to true for single-chart dev
+  # installs.
+  enabled: false
+
+image:
+  # -- Image registry.
+  registry: ghcr.io
+  # -- Image repository (without registry).
+  repository: platform-mesh/platform-mesh/remote-providers-agent-server
+  # -- Image digest (when set, overrides tag: registry/repository@digest).
+  digest: ""
+
+# -- Optional URL path prefix under which /versions and /vN/connections are
+# mounted. Leave empty for root. Use when fronting the server with an
+# ingress that preserves a prefix on the request path (e.g.
+# "/platform-mesh" to serve at https://host/platform-mesh/{versions,v1/connections/...}).
+pathPrefix: ""
+
+# -- Port the server listens on inside the Pod. Exposed through the Service
+# below.
+port: 8443
+
+tls:
+  # -- Serve TLS at the Pod. Set to false when TLS
+  # termination happens upstream (ingress / gateway) and the Pod
+  # should listen on plain HTTP. When false, no Certificate is issued
+  # and no cert volume is mounted.
+  enabled: true
+  # -- Name of the cert-manager Certificate / resulting Secret holding
+  # the server's TLS cert and key. Created by the chart below.
+  secretName: remote-providers-agent-server-tls
+  # -- DNS names the TLS cert covers besides the Service's own names
+  # (<name>, <name>.<namespace>, <name>.<namespace>.svc and
+  # <name>.<namespace>.svc.cluster.local), e.g. an external hostname.
+  extraDnsNames: []
+  # -- IP addresses covered by the TLS cert.
+  ipAddresses: []
+  # -- cert-manager issuer of the Certificate. Leave name empty to skip
+  # Certificate creation (user mounts an externally managed Secret under
+  # the configured secretName). kind is ClusterIssuer, or Issuer for one
+  # in the release namespace.
+  issuerRef:
+    name: ""
+    kind: ClusterIssuer
+
+service:
+  # -- Service type exposing the server to Platform Mesh. ClusterIP works
+  # for in-cluster deployments; LoadBalancer / NodePort for cross-cluster
+  # reachability.
+  type: ClusterIP
+  # -- Static NodePort to pin when service.type is NodePort. Leave unset
+  # to let Kubernetes assign one from the service-node-port-range.
+  nodePort: ""
+
+# -- Optional Gateway API HTTPRoute exposing the server through a Gateway you
+# supply. It matches pathPrefix. TLS ends at the Gateway: set tls.enabled=false
+# so the Pod serves plain HTTP, or add a BackendTLSPolicy yourself to keep TLS
+# to the Pod.
+httpRoute:
+  enabled: false
+  # -- Hostnames the route matches. Leave empty to match any host on
+  # the selected Gateway listener.
+  hostnames: []
+  # -- Gateways the route attaches to.
+  parentRefs: []
+  # - group: gateway.networking.k8s.io
+  #   kind: Gateway
+  #   name: shared
+  #   namespace: platform-mesh-system
+  # -- Optional filters (e.g. URLRewrite, RequestHeaderModifier).
+  filters: []
+  # -- Namespace to create the HTTPRoute in. Empty means the release
+  # namespace. Set it when the Gateway only accepts routes from its own
+  # namespace, and enable referenceGrant.
+  namespace: ""
+  # -- ReferenceGrant letting an HTTPRoute in another namespace use this
+  # chart's Service as its backend.
+  referenceGrant:
+    enabled: false
+    fromNamespace: ""
+
+# -- Optional Ingress exposing the server, for clusters without Gateway API.
+# TLS ends at the Ingress: set tls.enabled=false so the Pod serves plain HTTP,
+# or use your ingress controller's backend TLS annotations to keep TLS to the
+# Pod.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts: []
+  # - host: provider.example.com
+  #   paths:
+  #     - path: /
+  #       pathType: Prefix
+  tls: []
+  # - hosts:
+  #     - provider.example.com
+  #   secretName: provider-tls
+
+security:
+  mountServiceAccountToken: true
+
+deployment:
+  specTemplate:
+    annotations: {}
+    labels: {}
+  replicas: 1
