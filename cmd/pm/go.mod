@@ -15,6 +15,7 @@ replace (
 	go.platform-mesh.io/pm-openfga-authz-webhook => ../../services/pm-openfga-authz-webhook
 	go.platform-mesh.io/pm-openfga-operator => ../../operators/pm-openfga-operator
 	go.platform-mesh.io/provider-operator => ../../operators/provider-operator
+	go.platform-mesh.io/remote-providers-agent-server => ../../services/remote-providers-agent-server
 	go.platform-mesh.io/subroutines => ../../subroutines
 )
 
@@ -245,6 +246,7 @@ require (
 	go.opentelemetry.io/otel/sdk v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.1 // indirect
+	go.platform-mesh.io/remote-providers-agent-server v0.0.0-00010101000000-000000000000 // indirect
 	go.platform-mesh.io/subroutines v0.7.0 // indirect
 	go.uber.org/mock v0.6.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect

@@ -28,6 +28,7 @@ WORKDIR /workspace
 COPY apis/ apis/
 COPY golang-commons/ golang-commons/
 COPY operators/provider-operator/ operators/provider-operator/
+COPY services/remote-providers-agent-server/ services/remote-providers-agent-server/
 
 WORKDIR /workspace/operators/provider-operator
 
