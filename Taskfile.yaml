@@ -72,6 +72,7 @@ vars:
     - pm-keycloak-operator
     - pm-openfga-operator
     - provider-operator
+    - remote-providers-agent-operator
     - resource-broker
     - terminal-controller-manager
 
@@ -80,6 +81,7 @@ vars:
     - kubernetes-graphql-gateway
     - marketplace
     - pm-openfga-authz-webhook
+    - remote-providers-agent-server
 
 
   LIBRARIES:
