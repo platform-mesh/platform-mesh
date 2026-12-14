@@ -1,0 +1,61 @@
+suite: server
+chart:
+  appVersion: 0.0.0
+release:
+  name: remote-providers-agent-server
+  namespace: platform-mesh-system
+tests:
+  - it: server matches the snapshot
+    asserts:
+      - matchSnapshot: {}
+  - it: server matches the snapshot with a Certificate
+    set:
+      tls:
+        issuerRef:
+          name: platform-mesh-ca
+    asserts:
+      - matchSnapshot: {}
+  - it: server matches the snapshot without TLS
+    set:
+      tls:
+        enabled: false
+    asserts:
+      - matchSnapshot: {}
+  - it: server matches the snapshot with an HTTPRoute
+    set:
+      pathPrefix: /pm
+      tls:
+        enabled: false
+      httpRoute:
+        enabled: true
+        hostnames:
+          - provider.example.com
+        parentRefs:
+          - group: gateway.networking.k8s.io
+            kind: Gateway
+            name: shared
+            namespace: gateway-system
+        namespace: gateway-system
+        referenceGrant:
+          enabled: true
+          fromNamespace: gateway-system
+    asserts:
+      - matchSnapshot: {}
+  - it: server matches the snapshot with an Ingress
+    set:
+      tls:
+        enabled: false
+      ingress:
+        enabled: true
+        className: traefik
+        hosts:
+          - host: provider.example.com
+            paths:
+              - path: /
+                pathType: Prefix
+        tls:
+          - hosts:
+              - provider.example.com
+            secretName: provider-tls
+    asserts:
+      - matchSnapshot: {}
