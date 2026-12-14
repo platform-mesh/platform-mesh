@@ -200,9 +200,8 @@ type Options struct {
 	// temporary password "password". The installation has no SMTP server
 	// to send them an invitation with.
 	SetDefaultPassword bool
-	// ServiceValues are chart values merged over the services of the
-	// service configuration, by service name: spec.values.services.<name>.values of the
-	// PlatformMesh resource. Charts older than that field ignore them.
+	// ServiceValues are chart values merged into services.<name>.values of
+	// the operator chart. Older charts use PlatformMesh.spec.values instead.
 	ServiceValues map[string]map[string]any
 	// ServiceDependsOn are the services a configured service is
 	// installed after, by service name: spec.values.services.<name>.dependsOn

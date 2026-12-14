@@ -241,7 +241,12 @@ func (o *Options) install(ctx context.Context, helm *helmClient, src *source) er
 	if err != nil {
 		return err
 	}
-	values, err = o.withServiceValues(values)
+	defaults, err := helm.defaultValues(src.operator, src.chartVersion)
+	if err != nil {
+		return err
+	}
+	_, supportsServices := defaults["services"].(map[string]any)
+	values, err = o.withServiceValues(values, supportsServices)
 	if err != nil {
 		return err
 	}

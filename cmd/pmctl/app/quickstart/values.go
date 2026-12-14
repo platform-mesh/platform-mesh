@@ -103,7 +103,7 @@ type platformMeshValues struct {
 	ExtraFeatureToggles []string `json:"extraFeatureToggles,omitempty"`
 	// Authentication is spec.authentication.
 	Authentication *authenticationValues `json:"authentication,omitempty"`
-	// Values is spec.values, merged over service defaults.
+	// Values holds explicit deployment metadata and service values for legacy charts.
 	Values *platformMeshSpecValues `json:"values,omitempty"`
 }
 
@@ -292,8 +292,9 @@ func helmValues(values any) (map[string]any, error) {
 }
 
 // withServiceValues merges o.ServiceValues over what values sets on the
-// configured services, and sets o.ServiceDependsOn on them.
-func (o *Options) withServiceValues(values operatorValues) (operatorValues, error) {
+// configured services, and sets o.ServiceDependsOn on them. Charts without
+// a services map receive the service values through the legacy CR overrides.
+func (o *Options) withServiceValues(values operatorValues, supportsServices bool) (operatorValues, error) {
 	infra, err := helmValues(InfraOverrides{
 		CNPG: cnpgValues{Cluster: cnpgClusterValues{Instances: 1}},
 	})
@@ -306,25 +307,38 @@ func (o *Options) withServiceValues(values operatorValues) (operatorValues, erro
 	for name, extra := range o.ServiceValues {
 		overrides[name] = mergeValues(overrides[name], extra)
 	}
+	if values.Services == nil {
+		values.Services = map[string]serviceValues{}
+	}
+	for name, extra := range overrides {
+		service := values.Services[name]
+		set, err := helmValues(service.Values)
+		if err != nil {
+			return values, err
+		}
+		service.Values = mergeValues(set, extra)
+		values.Services[name] = service
+	}
+	if supportsServices && len(o.ServiceDependsOn) == 0 {
+		return values, nil
+	}
 	if values.PlatformMesh == nil {
 		values.PlatformMesh = &platformMeshValues{}
 	}
 	if values.PlatformMesh.Values == nil {
-		values.PlatformMesh.Values = &platformMeshSpecValues{}
+		values.PlatformMesh.Values = &platformMeshSpecValues{Services: map[string]serviceValues{}}
 	}
 	services := values.PlatformMesh.Values.Services
 	if services == nil {
 		services = map[string]serviceValues{}
 		values.PlatformMesh.Values.Services = services
 	}
-	for name, extra := range overrides {
-		service := services[name]
-		set, err := helmValues(service.Values)
-		if err != nil {
-			return values, err
+	// Older charts have no service values Secrets or typed service enablement.
+	if !supportsServices {
+		for name, service := range values.Services {
+			services[name] = service
 		}
-		service.Values = mergeValues(set, extra)
-		services[name] = service
+		values.Services = nil
 	}
 	for name, dependencies := range o.ServiceDependsOn {
 		service := services[name]
