@@ -30,6 +30,8 @@ import (
 func TestDefaults(t *testing.T) {
 	cfg := NewOperatorConfig()
 	assert.Equal(t, "providers.platform-mesh.io", cfg.Providers.APIExportEndpointSliceName)
+	assert.True(t, cfg.Connection.Enabled)
+	assert.Equal(t, "connections.providers.platform-mesh.io", cfg.Connection.APIExportEndpointSliceName)
 	assert.Equal(t, time.Hour, cfg.Providers.KubeconfigTokenExpiration)
 	assert.Empty(t, cfg.Providers.KubeconfigServerURL)
 	assert.Empty(t, cfg.KCP.Kubeconfig)
@@ -45,12 +47,22 @@ func TestAddFlags(t *testing.T) {
 		"--providers-apiexport-endpointslice-name=custom.providers.io",
 		"--provider-kubeconfig-server-url=https://kcp.example.com",
 		"--provider-kubeconfig-token-expiration=2h",
+		"--controllers-connection-enabled=false",
+		"--connection-kcp-external-url=https://kcp.public.example.com",
+		"--connection-kcp-ca-bundle-path=/kcp-ca/ca.crt",
+		"--connection-server-ca-dir=/server-ca",
+		"--connection-allow-private-addresses",
 	}))
 
 	assert.Equal(t, "/kcp-kubeconfig/kubeconfig", cfg.KCP.Kubeconfig)
 	assert.Equal(t, "custom.providers.io", cfg.Providers.APIExportEndpointSliceName)
 	assert.Equal(t, "https://kcp.example.com", cfg.Providers.KubeconfigServerURL)
 	assert.Equal(t, 2*time.Hour, cfg.Providers.KubeconfigTokenExpiration)
+	assert.False(t, cfg.Connection.Enabled)
+	assert.Equal(t, "https://kcp.public.example.com", cfg.Connection.KCPExternalURL)
+	assert.Equal(t, "/kcp-ca/ca.crt", cfg.Connection.KCPCABundlePath)
+	assert.Equal(t, "/server-ca", cfg.Connection.ServerCADir)
+	assert.True(t, cfg.Connection.AllowPrivateAddresses)
 }
 
 func TestValidate(t *testing.T) {
@@ -79,6 +91,12 @@ func TestValidate(t *testing.T) {
 	cfg = valid()
 	cfg.Providers.KubeconfigTokenExpiration = time.Minute
 	assert.ErrorContains(t, cfg.Validate(), "--provider-kubeconfig-token-expiration")
+
+	cfg = valid()
+	cfg.Connection.APIExportEndpointSliceName = ""
+	assert.ErrorContains(t, cfg.Validate(), "--connection-apiexport-endpointslice-name")
+	cfg.Connection.Enabled = false
+	assert.NoError(t, cfg.Validate(), "the Connection slice is only required with the Connection controller")
 }
 
 func TestValidateProviders(t *testing.T) {

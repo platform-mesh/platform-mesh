@@ -17,19 +17,20 @@
 ## Project Structure
 - `main.go`: entry point, calls `cmd.Execute()`.
 - `cmd`: cobra root command and the `operator` subcommand: flags, logging, signals, tracing, loading `--kcp-kubeconfig`; then it calls `pkg/app.Run`.
-- `pkg/app`: the wiring (scheme, manager, controller) behind a `Run(ctx, kcpCfg, cfg, Deps)` that takes a rest config. `cmd` and `pm start` (`cmd/pm` at the repository root, which runs the operator in its own process) both go through it; keep process-wide state (signal handlers, logger setup, exits) out of it.
-- `pkg/config`: operator flags (`--kcp-kubeconfig`, `--providers-*`, `--provider-kubeconfig-*`). `ProvidersConfig.Validate` checks what `app.Run` needs, without the kubeconfig path.
+- `pkg/app`: the wiring (scheme, manager, controllers) behind a `Run(ctx, kcpCfg, cfg, Deps)` that takes a rest config. `cmd` and `pm start` (`cmd/pm` at the repository root, which runs the operator in its own process) both go through it; keep process-wide state (signal handlers, logger setup, exits) out of it.
+- `pkg/config`: operator flags (`--kcp-kubeconfig`, `--providers-*`, `--provider-kubeconfig-*`, `--controllers-connection-enabled`, `--connection-*`) and the multi-provider naming (`ProvidersProviderName`, `ConnectionsProviderName`, `IsProviderCluster`, `LogicalClusterName`). `ProvidersConfig.Validate` and `ConnectionConfig.Validate` check what `app.Run` needs, without the kubeconfig path.
 - `internal/controller/provider`: the Provider controller, laid out like kcp's controllers:
   - `provider_controller.go`: options, `SetupWithManager`, `Reconcile` (read, run the reconcilers on a copy, patch finalizers and status);
   - `provider_reconcile.go`: the ordered list of reconcilers and the loop that runs them;
   - `provider_reconcile_<step>.go`: one step each (`finalizer`, `workspace`, `serviceaccount`, `kubeconfig`, `ready`).
-- `config`: kustomize manifests for local use (manager, leader election and metrics RBAC). `config/crd` holds the generated providers.platform-mesh.io CRDs served from kcp (not ManagedProvider), the input of apigen. Production deploys through the Helm chart in `charts/provider-operator`.
+- `internal/controller/connection`: the Connection controller, in the same layout: `finalizer`, `validate`, `satoken` and `delivery` steps deliver the ServiceAccount kubeconfig to the remote providers agent server through its client package (`services/remote-providers-agent-server/client/v1`); on deletion the delivery step sends one DELETE. `connection_httpclient.go` holds the HTTP client for agent servers. The controller only reacts to generation changes, so a step that patches only metadata (the finalizer) requeues itself.
+- `config`: kustomize manifests for local use (manager, leader election and metrics RBAC). `config/crd` holds the generated providers.platform-mesh.io CRDs served from kcp (not ManagedProvider), the input of apigen. apigen puts Connection into the generated providers export; `task generate` takes it out again, since Connections have an APIExport of their own, curated by hand in `apis/static-assets/components/provider-operator`. Production deploys through the Helm chart in `charts/provider-operator`.
 
 ## Architecture
 
 ### Runtime model
 - The operator talks to kcp only, through `--kcp-kubeconfig` (an admin kubeconfig for `root:platform-mesh-system`, created by platform-mesh-operator as `provider-operator-kubeconfig`). The cluster it runs in holds only the leader-election lease.
-- `pkg/app` creates an `mcmanager.Manager` with the `apiexport` provider pointed at the `providers.platform-mesh.io` APIExportEndpointSlice. Controllers set `WithEngageWithLocalCluster(false)` and `WithEngageWithProviderClusters(true)`.
+- `pkg/app` creates an `mcmanager.Manager` over a `multi` provider holding one `apiexport` provider per APIExportEndpointSlice: `providers.platform-mesh.io`, and `connections.providers.platform-mesh.io` while the Connection controller is on. Controllers set `WithEngageWithLocalCluster(false)`, `WithEngageWithProviderClusters(true)` and a `WithClusterFilter` on their provider name, and strip the multi-provider prefix (`config.LogicalClusterName`) before using a cluster name as a kcp logical cluster.
 - Workspaces outside the APIExport (`root:providers` and the provider workspaces) are reached by path through a `github.com/kcp-dev/multicluster-provider/client` `ClusterClient`, built in `pkg/app` from the kcp base URL (`golang-commons/kcpconfig.Root`).
 
 ### Reconciliation model

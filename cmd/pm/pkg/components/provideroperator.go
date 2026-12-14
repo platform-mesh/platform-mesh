@@ -26,13 +26,20 @@ import (
 
 const ProviderOperatorName = "provider-operator"
 
-const providersExport = "providers.platform-mesh.io"
+const (
+	providersExport   = "providers.platform-mesh.io"
+	connectionsExport = "connections.providers.platform-mesh.io"
+)
 
 func ProviderOperator() Component {
 	return Component{
 		Name:      ProviderOperatorName,
 		Resources: providerresources.Resources,
-		Bindings:  []string{providersExport},
+		Bindings:  []string{providersExport, connectionsExport},
+		// The Connection schema is in Resources; its export is curated by hand.
+		Manifests: []string{
+			"01-platform-mesh-system/apiexport-connections.providers.platform-mesh.io.yaml",
+		},
 		Run: func(ctx context.Context, env Env) error {
 			log, err := newLogger(ProviderOperatorName, env.LogLevel)
 			if err != nil {
@@ -40,6 +47,7 @@ func ProviderOperator() Component {
 			}
 			cfg := config.NewOperatorConfig()
 			cfg.Providers.APIExportEndpointSliceName = providersExport
+			cfg.Connection.APIExportEndpointSliceName = connectionsExport
 			cfg.Providers.KubeconfigServerURL = env.Config.Host
 			return app.Run(ctx, env.ConfigFor(env.Platform.System), cfg, app.Deps{Log: log, Common: quietCommon()})
 		},
