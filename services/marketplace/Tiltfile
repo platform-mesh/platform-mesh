@@ -22,5 +22,7 @@ COMPONENT = component(
     alongside=["platformmesh"],
     runtime=go_service(
         path="services/marketplace",
+        workloads=["marketplace", "marketplace-controller"],
+        overrides={"controller": {"enabled": True}},
     ),
 )
