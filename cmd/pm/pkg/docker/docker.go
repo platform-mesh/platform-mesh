@@ -27,6 +27,7 @@ import (
 	"io"
 	"os/exec"
 	"sort"
+	"strings"
 	"time"
 
 	"k8s.io/klog/v2"
@@ -62,6 +63,16 @@ func Available(ctx context.Context) error {
 	return nil
 }
 
+// rootlessPodman reports whether the docker CLI is podman's, running
+// rootless. Docker's own CLI has no such field and fails the template.
+func rootlessPodman(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	// TODO: do better and actually support calling podman without having to rely on podman->docker symlink.
+	out, err := exec.CommandContext(ctx, "docker", "info", "--format", "{{.Host.Security.Rootless}}").Output()
+	return err == nil && strings.TrimSpace(string(out)) == "true"
+}
+
 // Run starts the container, copies its output to the log and blocks until
 // it exits or ctx is done, when it stops and removes the container.
 func (c Container) Run(ctx context.Context) error {
@@ -77,12 +88,25 @@ func (c Container) Run(ctx context.Context) error {
 		args = append(args, "--network", "host")
 	}
 	if c.User != "" {
+		// Rootless podman maps the user running it to root in the
+		// container, and any other uid to one of its subordinate ids: the
+		// container user would not own the mounted files. keep-id maps it
+		// to its own uid instead.
+		if rootlessPodman(ctx) {
+			args = append(args, "--userns", "keep-id")
+		}
 		args = append(args, "--user", c.User)
 	}
 	for _, p := range c.Ports {
 		args = append(args, "-p", p)
 	}
 	for _, m := range c.Mounts {
+		// Add SELinux sharing labels. On non-SELinux hosts this is a noop.
+		if strings.Count(m, ":") >= 2 {
+			m += ",z"
+		} else {
+			m += ":z"
+		}
 		args = append(args, "-v", m)
 	}
 	keys := make([]string, 0, len(c.Env))
