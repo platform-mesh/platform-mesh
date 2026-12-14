@@ -12,6 +12,8 @@ replace (
 	go.platform-mesh.io/kro-composition-operator => ./operators/kro-composition-operator
 	go.platform-mesh.io/kubernetes-graphql-gateway => ./services/kubernetes-graphql-gateway
 	go.platform-mesh.io/pm-openfga-operator => ./operators/pm-openfga-operator
+	go.platform-mesh.io/remote-providers-agent-operator => ./operators/remote-providers-agent-operator
+	go.platform-mesh.io/remote-providers-agent-server => ./services/remote-providers-agent-server
 	go.platform-mesh.io/resource-broker => ./operators/resource-broker
 	go.platform-mesh.io/subroutines => ./subroutines
 )
@@ -48,6 +50,8 @@ require (
 	go.platform-mesh.io/kro-composition-operator v0.0.0-00010101000000-000000000000
 	go.platform-mesh.io/kubernetes-graphql-gateway v0.0.0-00010101000000-000000000000
 	go.platform-mesh.io/pm-openfga-operator v0.0.0-00010101000000-000000000000
+	go.platform-mesh.io/remote-providers-agent-operator v0.0.0-00010101000000-000000000000
+	go.platform-mesh.io/remote-providers-agent-server v0.0.0-00010101000000-000000000000
 	go.platform-mesh.io/resource-broker v0.0.0-00010101000000-000000000000
 	go.platform-mesh.io/subroutines v0.7.0
 	go.yaml.in/yaml/v3 v3.0.5
@@ -114,6 +118,7 @@ require (
 	github.com/felixge/httpsnoop v1.1.0 // indirect
 	github.com/fsnotify/fsnotify v1.10.1 // indirect
 	github.com/fxamacker/cbor/v2 v2.9.3 // indirect
+	github.com/getsentry/sentry-go v0.50.0 // indirect
 	github.com/go-errors/errors v1.5.1 // indirect
 	github.com/go-gorp/gorp/v3 v3.1.0 // indirect
 	github.com/go-jose/go-jose/v4 v4.1.7 // indirect
