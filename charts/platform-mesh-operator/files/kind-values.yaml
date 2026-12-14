@@ -38,6 +38,14 @@ services:
           - root.kcp.{{ .baseDomain }}
   infra:
     values:
+      hostAliases:
+        enabled: true
+        entries:
+        - ip: '{{ .gatewayServiceClusterIP }}'
+          hostnames:
+          - '{{ .baseDomain }}'
+          - kcp.api.{{ .baseDomain }}
+          - root.kcp.{{ .baseDomain }}
       keycloak:
         operator:
           resources:

@@ -746,7 +746,7 @@ services:
 `
 	sub, inst := s.newSubroutineWithServices(servicesYAML, config.RemoteClusterConfig{})
 
-	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
+	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst)
 
 	s.Require().NoError(err)
 	values, ok := result["values"].(map[string]any)
@@ -762,7 +762,7 @@ services:
 func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_ReleaseNamespace() {
 	sub, inst := s.newSubroutineWithServices(minimalServicesYAML, config.RemoteClusterConfig{})
 
-	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
+	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst)
 
 	s.Require().NoError(err)
 	s.Equal("test-ns", result["releaseNamespace"])
@@ -786,7 +786,7 @@ services:
 	s.Require().NoError(err)
 	inst.Spec.Values = apiextensionsv1.JSON{Raw: raw}
 
-	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
+	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst)
 
 	s.Require().NoError(err)
 	values, ok := result["values"].(map[string]any)
@@ -803,7 +803,7 @@ services:
 func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_DeploymentTechnologyDefault() {
 	sub, inst := s.newSubroutineWithServices(minimalServicesYAML, config.RemoteClusterConfig{})
 
-	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
+	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst)
 
 	s.Require().NoError(err)
 	s.Equal("fluxcd", result["deploymentTechnology"])
@@ -814,7 +814,7 @@ func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_DeploymentTechn
 
 	sub.cfgOperator.Infra.DeploymentTechnology = "ArgoCD"
 	templateVars := apiextensionsv1.JSON{Raw: []byte(`{"deploymentTechnology":"fluxcd"}`)}
-	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, templateVars)
+	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst)
 
 	s.Require().NoError(err)
 	s.Equal("argocd", result["deploymentTechnology"])
@@ -830,8 +830,7 @@ func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_DeploymentTechn
 	sub, inst := s.newSubroutineWithServices(minimalServicesYAML, config.RemoteClusterConfig{})
 
 	sub.cfgOperator.Infra.DeploymentTechnology = "helm"
-	templateVars := apiextensionsv1.JSON{Raw: []byte(`{"deploymentTechnology":"helm"}`)}
-	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, templateVars)
+	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst)
 
 	s.Require().NoError(err)
 	s.Equal("fluxcd", result["deploymentTechnology"])
@@ -845,7 +844,7 @@ func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_KubeConfigEnabl
 	}
 	sub, inst := s.newSubroutineWithServices(minimalServicesYAML, remoteRuntime)
 
-	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
+	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst)
 
 	s.Require().NoError(err)
 	s.Equal(true, result["kubeConfigEnabled"])
@@ -860,7 +859,7 @@ func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_BaseDomainField
 		Port:       8443,
 	}
 
-	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
+	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst)
 
 	s.Require().NoError(err)
 	s.Equal("my.domain.com", result["baseDomain"])
@@ -874,7 +873,7 @@ func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_BaseDomainWithD
 		BaseDomain: "my.domain.com",
 	}
 
-	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
+	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst)
 
 	s.Require().NoError(err)
 	s.Equal("8443", result["port"])

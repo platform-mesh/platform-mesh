@@ -151,7 +151,7 @@ func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlrunti
 	// OCIRepositories are required by the infra HelmReleases (cert-manager, etcd-druid,
 	// etc.) which are applied by renderAndApplyInfraTemplates above. Without the
 	// OCIRepositories the cert-manager HelmRelease will never become Ready.
-	oErr = r.renderAndApplyComponentsRuntimeTemplates(ctx, inst, templateVars)
+	oErr = r.renderAndApplyComponentsRuntimeTemplates(ctx, inst)
 	if oErr != nil {
 		log.Error().Err(oErr).Msg("Failed to render and apply components runtime templates")
 		return subroutines.OK(), oErr
@@ -161,7 +161,7 @@ func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlrunti
 	deploymentTech := r.cfgOperator.Infra.GetDeploymentTechnology()
 
 	// Render and apply components infra templates (HelmReleases for services)
-	componentsNamespace, componentsRendered, oErr := r.renderAndApplyComponentsInfraTemplates(ctx, inst, templateVars)
+	componentsNamespace, componentsRendered, oErr := r.renderAndApplyComponentsInfraTemplates(ctx, inst)
 	if oErr != nil {
 		log.Error().Err(oErr).Msg("Failed to render and apply components infra templates")
 		return subroutines.OK(), oErr
@@ -355,7 +355,7 @@ func ocmTemplateVars(spec *pmcorev1alpha1.OCMConfig) (map[string]any, error) {
 // buildComponentsTemplateVars combines service defaults, values Secrets and CR overrides into the data
 // structure expected by gotemplates/components (root keys: values, releaseNamespace).
 // The second return value is the set of HelmRelease keys ("namespace/name") that are disabled and meant to be removed.
-func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, _ apiextensionsv1.JSON) (map[string]any, map[string]struct{}, error) {
+func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh) (map[string]any, map[string]struct{}, error) {
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 
 	exposure := getExposureParams(inst, r.cfgOperator.Exposure)
@@ -858,10 +858,10 @@ func (r *DeploymentSubroutine) renderAndApplyRuntimeTemplates(ctx context.Contex
 // renderAndApplyComponentsInfraTemplates renders gotemplates/components/infra with service configuration
 // and applies the resulting manifests to the infra cluster.
 // Returns the namespace the HelmReleases are rendered into and their keys.
-func (r *DeploymentSubroutine) renderAndApplyComponentsInfraTemplates(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, templateVars apiextensionsv1.JSON) (string, map[string]struct{}, error) {
+func (r *DeploymentSubroutine) renderAndApplyComponentsInfraTemplates(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh) (string, map[string]struct{}, error) {
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 
-	tmplVars, _, err := r.buildComponentsTemplateVars(ctx, inst, templateVars)
+	tmplVars, _, err := r.buildComponentsTemplateVars(ctx, inst)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to build components template data for infra")
 		return "", nil, err
@@ -884,10 +884,10 @@ func (r *DeploymentSubroutine) renderAndApplyComponentsInfraTemplates(ctx contex
 
 // renderAndApplyComponentsRuntimeTemplates renders gotemplates/components/runtime with service configuration
 // and applies the resulting manifests to the runtime cluster (OCM Resources).
-func (r *DeploymentSubroutine) renderAndApplyComponentsRuntimeTemplates(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, templateVars apiextensionsv1.JSON) error {
+func (r *DeploymentSubroutine) renderAndApplyComponentsRuntimeTemplates(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh) error {
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 
-	tmplVars, _, err := r.buildComponentsTemplateVars(ctx, inst, templateVars)
+	tmplVars, _, err := r.buildComponentsTemplateVars(ctx, inst)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to build components template data for runtime")
 		return err

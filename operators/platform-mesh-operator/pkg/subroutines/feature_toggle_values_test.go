@@ -25,7 +25,6 @@ import (
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
-	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 )
@@ -184,7 +183,7 @@ services:
 			}
 			inst.Spec.FeatureToggles = []pmcorev1alpha1.FeatureToggle{{Name: FeatureDisableOpenFGA}, {Name: FeatureDisableKeycloak}}
 			inst.Spec.Values.Raw = []byte(tc.override)
-			vars, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
+			vars, _, err := sub.buildComponentsTemplateVars(context.Background(), inst)
 			if tc.wantErr {
 				require.ErrorContains(t, err, "services.infra.values.kcp.webhook.enabled")
 				return

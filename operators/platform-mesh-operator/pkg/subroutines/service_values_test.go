@@ -29,7 +29,6 @@ import (
 	"go.platform-mesh.io/platform-mesh-operator/internal/config"
 
 	corev1 "k8s.io/api/core/v1"
-	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
@@ -179,7 +178,7 @@ func TestServiceValuesRuntimeNamespaceAndDeploymentOutputs(t *testing.T) {
 			putServiceValues(t, sub, inst.Namespace, "openfga", "source: runtime\nreplicaCount: 2\nenabled: true\n")
 			inst.Spec.Services = &pmcorev1alpha1.ServicesConfiguration{OpenFGA: &pmcorev1alpha1.ServiceConfiguration{Enabled: true}}
 			for _, replicas := range []int{2, 3} {
-				vars, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
+				vars, _, err := sub.buildComponentsTemplateVars(context.Background(), inst)
 				require.NoError(t, err)
 				file := "components/infra/helmreleases.yaml"
 				if tech == deploymentTechArgoCD {
@@ -211,7 +210,7 @@ func TestDisabledInfraUsesSecretValuesForCredentials(t *testing.T) {
 	sub, inst := newSubroutineWithServices(t, minimalServicesYAML, "platform-mesh", "runtime", config.RemoteClusterConfig{})
 	inst.Spec.Services = &pmcorev1alpha1.ServicesConfiguration{Infra: &pmcorev1alpha1.ServiceConfiguration{Enabled: false}}
 	putServiceValues(t, sub, inst.Namespace, "infra", "cnpg:\n  enabled: true\nkeycloak:\n  operator:\n    enabled: true\n")
-	vars, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
+	vars, _, err := sub.buildComponentsTemplateVars(context.Background(), inst)
 	require.NoError(t, err)
 	require.NoError(t, sub.ensureInfraCredentials(context.Background(), inst, vars))
 	originals := map[string]map[string][]byte{}
@@ -221,7 +220,7 @@ func TestDisabledInfraUsesSecretValuesForCredentials(t *testing.T) {
 		originals[name] = secret.DeepCopy().Data
 	}
 	putServiceValues(t, sub, inst.Namespace, "infra", "cnpg:\n  enabled: false\nkeycloak:\n  operator:\n    enabled: false\n")
-	vars, _, err = sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
+	vars, _, err = sub.buildComponentsTemplateVars(context.Background(), inst)
 	require.NoError(t, err)
 	require.NoError(t, sub.ensureInfraCredentials(context.Background(), inst, vars))
 	for name, data := range originals {
@@ -237,7 +236,7 @@ func TestDisabledInfraUsesSecretValuesForCredentials(t *testing.T) {
 func TestDisabledInfraBackendsDoNotGenerateCredentials(t *testing.T) {
 	sub, inst := newSubroutineWithServices(t, minimalServicesYAML, "platform-mesh", "runtime", config.RemoteClusterConfig{})
 	putServiceValues(t, sub, inst.Namespace, "infra", "cnpg:\n  enabled: false\nkeycloak:\n  operator:\n    enabled: false\n")
-	vars, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
+	vars, _, err := sub.buildComponentsTemplateVars(context.Background(), inst)
 	require.NoError(t, err)
 	require.NoError(t, sub.ensureInfraCredentials(context.Background(), inst, vars))
 	secrets := &corev1.SecretList{}

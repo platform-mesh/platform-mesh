@@ -216,7 +216,7 @@ func oidcTestInstance(t *testing.T, servicesYAML string) (*DeploymentSubroutine,
 func servicesOf(t *testing.T, sub *DeploymentSubroutine, inst *pmcorev1alpha1.PlatformMesh) map[string]any {
 	t.Helper()
 
-	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
+	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst)
 	require.NoError(t, err)
 	values, ok := result["values"].(map[string]any)
 	require.True(t, ok, "values is a map")
@@ -359,7 +359,7 @@ services:
 		sub, inst := oidcTestInstance(t, oidcTestServices)
 		inst.Spec.FeatureToggles = nil
 
-		_, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
+		_, _, err := sub.buildComponentsTemplateVars(context.Background(), inst)
 
 		require.Error(t, err)
 		assert.ErrorContains(t, err, "spec.authentication.oidc needs the feature toggle "+FeatureDisableKeycloak)

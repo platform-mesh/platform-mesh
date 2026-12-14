@@ -28,7 +28,6 @@ helm upgrade platform-mesh-operator ./charts/platform-mesh-operator \
 ```
 
 This preserves existing overrides while applying the new chart defaults.
-
 ## Values
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|

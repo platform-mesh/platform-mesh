@@ -25,7 +25,6 @@ import (
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
-	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
@@ -39,7 +38,7 @@ func renderServiceHelmReleases(t *testing.T, servicesYAML string) map[string]*un
 		KCPOperator: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
 	}
 
-	vars, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
+	vars, _, err := sub.buildComponentsTemplateVars(context.Background(), inst)
 	require.NoError(t, err)
 
 	objs, err := sub.renderTemplateFile("components/infra/helmreleases.yaml", vars, testLogger(t))

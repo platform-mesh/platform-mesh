@@ -27,8 +27,6 @@ import (
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/golang-commons/logger/testlogger"
 	"go.platform-mesh.io/platform-mesh-operator/internal/config"
-
-	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 )
 
 // disabledDependencyServicesYAML exercises dependencies on enabled and disabled services.
@@ -59,7 +57,7 @@ func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_DropsDependenci
 		Portal:        &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
 	}
 
-	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
+	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst)
 	s.Require().NoError(err)
 
 	values := result["values"].(map[string]any)
@@ -97,7 +95,7 @@ services:
 		KeycloakOperator: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
 	}
 
-	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
+	result, _, err := sub.buildComponentsTemplateVars(context.Background(), inst)
 	s.Require().NoError(err)
 
 	services := result["values"].(map[string]any)["services"].(map[string]any)
@@ -315,7 +313,7 @@ services:
 	}
 	inst.Spec.FeatureToggles = []pmcorev1alpha1.FeatureToggle{{Name: FeatureDisableKeycloak}}
 
-	_, _, err := sub.buildComponentsTemplateVars(context.Background(), inst, apiextensionsv1.JSON{})
+	_, _, err := sub.buildComponentsTemplateVars(context.Background(), inst)
 	s.Require().Error(err)
 	s.Contains(err.Error(), FeatureDisableKeycloak+": services.infra.values.keycloak.operator.enabled")
 	s.Contains(err.Error(), FeatureDisableKeycloak+": services.pm-keycloak-operator.enabled")
