@@ -1,3 +1,54 @@
+controller turned on:
+  1: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: marketplace-controller
+    spec:
+      revisionHistoryLimit: 3
+      selector:
+        matchLabels:
+          app: marketplace-controller
+      strategy:
+        type: Recreate
+      template:
+        metadata:
+          labels:
+            app: marketplace-controller
+        spec:
+          automountServiceAccountToken: true
+          containers:
+            - args:
+                - controller
+                - --kubeconfig=/kubeconfig/kubeconfig
+              image: ghcr.io/platform-mesh/platform-mesh/marketplace:0.0.0
+              imagePullPolicy: IfNotPresent
+              name: controller
+              resources:
+                limits:
+                  memory: 512Mi
+                requests:
+                  cpu: 40m
+                  memory: 50Mi
+              securityContext:
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                seccompProfile:
+                  type: RuntimeDefault
+              volumeMounts:
+                - mountPath: /kubeconfig
+                  name: kubeconfig
+                  readOnly: true
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          serviceAccountName: marketplace
+          terminationGracePeriodSeconds: 10
+          volumes:
+            - name: kubeconfig
+              secret:
+                secretName: marketplace-controller-kubeconfig
 marketplace match the snapshot:
   1: |
     apiVersion: cert-manager.io/v1

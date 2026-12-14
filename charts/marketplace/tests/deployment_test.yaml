@@ -14,3 +14,31 @@ tests:
           - my.example2.com
     asserts:
       - matchSnapshot: {}
+  - it: controller off by default
+    template: deployment-controller.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: controller turned on
+    template: deployment-controller.yaml
+    set:
+      controller:
+        enabled: true
+    asserts:
+      - matchSnapshot: {}
+      - notEqual:
+          path: spec.template.metadata.labels.app
+          value: marketplace
+  - it: controller turned on with another kubeconfig secret
+    template: deployment-controller.yaml
+    set:
+      controller:
+        enabled: true
+        kubeconfigSecretName: my-kubeconfig
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: kubeconfig
+              secret:
+                secretName: my-kubeconfig

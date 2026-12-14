@@ -1,0 +1,42 @@
+{{- if .Values.controller.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "common.entity.name" . }}-controller
+spec:
+  revisionHistoryLimit: {{ include "common.getKeyValue" (dict "Values" .Values "key" "deployment.revisionHistoryLimit") }}
+  # The controller runs without leader election, so the old pod stops before the new one starts.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: {{ include "common.entity.name" . }}-controller
+  template:
+    metadata:
+      labels:
+        app: {{ include "common.entity.name" . }}-controller
+    spec:
+      {{- include "common.imagePullSecret" . | indent 6 }}
+      {{- include "common.pod.securityContext" . | indent 6 }}
+      terminationGracePeriodSeconds: {{ include "common.terminationGracePeriodSeconds" .}}
+      containers:
+      - name: controller
+        image: {{ include "common.image" . }}
+        {{- include "common.imagePullPolicy" . | indent 8 }}
+        {{- include "common.resources" . | indent 8 }}
+        {{- include "common.container.securityContext" . | indent 8 }}
+        args:
+          - controller
+          - --kubeconfig=/kubeconfig/kubeconfig
+        volumeMounts:
+          {{- include "common.extraVolumeMounts" . | nindent 8 }}
+        - name: kubeconfig
+          mountPath: /kubeconfig
+          readOnly: true
+      {{ include "common.hostAliases" . | nindent 6 }}
+      volumes:
+        {{- include "common.extraVolumes" . | nindent 8 }}
+        - name: kubeconfig
+          secret:
+            secretName: {{ .Values.controller.kubeconfigSecretName }}
+{{- end }}

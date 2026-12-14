@@ -24,6 +24,8 @@ A Helm chart to deploy the Platform Mesh marketplace virtual workspace, which se
 | clientCASecretName | string | `"frontproxy-merged-client-ca"` |  |
 | clusterAccess.marketplace.auth | object | `{"kubeconfigSecretRef":{"key":"kubeconfig","name":"virtual-workspace-clusteraccess-kubeconfig"}}` | Path for gateway url path: "" |
 | clusterAccess.marketplace.enabled | bool | `true` |  |
+| controller.enabled | bool | `false` | Run the controller that writes the RBAC for the marketplace Policies into the provider workspaces. |
+| controller.kubeconfigSecretName | string | `"marketplace-controller-kubeconfig"` | Secret with the kubeconfig for the workspace that holds the marketplace APIExports. |
 | deployment.contentForLabel | string | `"ui.platform-mesh.io/content-for"` | Label on an APIExport naming the ProviderMetadata it belongs to. |
 | deployment.resourceSchemaExportName | string | `"ui.platform-mesh.io"` | APIExportEndpointSlice through which ProviderMetadata and APIExports of all providers are read. |
 | hostAliases.enabled | bool | `false` |  |
