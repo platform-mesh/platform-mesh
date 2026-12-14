@@ -15,12 +15,16 @@ tests:
     asserts:
       - matchSnapshot: {}
   - it: controller off by default
-    template: deployment-controller.yaml
+    templates:
+      - deployment-controller.yaml
+      - rbac-controller.yaml
     asserts:
       - hasDocuments:
           count: 0
   - it: controller turned on
-    template: deployment-controller.yaml
+    templates:
+      - deployment-controller.yaml
+      - rbac-controller.yaml
     set:
       controller:
         enabled: true
@@ -29,6 +33,22 @@ tests:
       - notEqual:
           path: spec.template.metadata.labels.app
           value: marketplace
+        template: deployment-controller.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --leader-elect
+        template: deployment-controller.yaml
+  - it: controller turned on, leader election turned off
+    template: deployment-controller.yaml
+    set:
+      controller:
+        enabled: true
+      operator:
+        leaderElect: false
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --leader-elect
   - it: controller turned on with another kubeconfig secret
     template: deployment-controller.yaml
     set:

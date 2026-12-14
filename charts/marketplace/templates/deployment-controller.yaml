@@ -5,9 +5,6 @@ metadata:
   name: {{ include "common.entity.name" . }}-controller
 spec:
   revisionHistoryLimit: {{ include "common.getKeyValue" (dict "Values" .Values "key" "deployment.revisionHistoryLimit") }}
-  # The controller runs without leader election, so the old pod stops before the new one starts.
-  strategy:
-    type: Recreate
   selector:
     matchLabels:
       app: {{ include "common.entity.name" . }}-controller
@@ -28,6 +25,7 @@ spec:
         args:
           - controller
           - --kubeconfig=/kubeconfig/kubeconfig
+        {{- include "common.leaderElectArg" . | indent 10 }}
         volumeMounts:
           {{- include "common.extraVolumeMounts" . | nindent 8 }}
         - name: kubeconfig

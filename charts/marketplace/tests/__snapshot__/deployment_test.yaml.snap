@@ -9,8 +9,6 @@ controller turned on:
       selector:
         matchLabels:
           app: marketplace-controller
-      strategy:
-        type: Recreate
       template:
         metadata:
           labels:
@@ -21,6 +19,7 @@ controller turned on:
             - args:
                 - controller
                 - --kubeconfig=/kubeconfig/kubeconfig
+                - --leader-elect
               image: ghcr.io/platform-mesh/platform-mesh/marketplace:0.0.0
               imagePullPolicy: IfNotPresent
               name: controller
@@ -49,6 +48,44 @@ controller turned on:
             - name: kubeconfig
               secret:
                 secretName: marketplace-controller-kubeconfig
+  2: |
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: marketplace-controller-leaderelection
+    rules:
+      - apiGroups:
+          - coordination.k8s.io
+        resources:
+          - leases
+        verbs:
+          - get
+          - list
+          - watch
+          - create
+          - update
+          - patch
+          - delete
+      - apiGroups:
+          - ""
+        resources:
+          - events
+        verbs:
+          - create
+          - patch
+  3: |
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: marketplace-controller-leaderelection
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: marketplace-controller-leaderelection
+    subjects:
+      - kind: ServiceAccount
+        name: marketplace
+        namespace: NAMESPACE
 marketplace match the snapshot:
   1: |
     apiVersion: cert-manager.io/v1
