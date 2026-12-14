@@ -221,14 +221,9 @@ data:
                       - kind: Secret
                         name: domain-certificate
                         namespace: platform-mesh-system
-                - name: passthrough
-                  port: __EXTERNAL_PORT__
-                  protocol: TLS
-                  tls:
-                    mode: Passthrough
-                  allowedRoutes:
-                    namespaces:
-                      from: All
+              passthrough:
+                enabled: true
+                port: __EXTERNAL_PORT__
               listenersExtra:
                 - name: terminate-services
                   hostname: "*.services.{{ .baseDomain }}"
