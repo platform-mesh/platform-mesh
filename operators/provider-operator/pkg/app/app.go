@@ -46,6 +46,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
+	mcmulti "sigs.k8s.io/multicluster-runtime/providers/multi"
 
 	mcapiexportprovider "github.com/kcp-dev/multicluster-provider/apiexport"
 	mcclient "github.com/kcp-dev/multicluster-provider/client"
@@ -155,23 +156,33 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg config.OperatorConfig, de
 		}
 	}
 
-	sliceName := cfg.Providers.APIExportEndpointSliceName
-	var apiExportProvider *mcapiexportprovider.Provider
-	err = wait.PollUntilContextCancel(ctx, apiExportProviderRetryPeriod, true, func(context.Context) (bool, error) {
-		var err error
-		apiExportProvider, err = mcapiexportprovider.New(rest.CopyConfig(kcpCfg), sliceName, mcapiexportprovider.Options{
-			Scheme: scheme,
+	// One apiexport provider per APIExport the operator serves, behind a
+	// multi-provider. The controllers filter the clusters by provider name.
+	multiProvider := mcmulti.New(mcmulti.Options{Separator: config.ProviderSeparator})
+	apiExportSlices := map[string]string{
+		config.ProvidersProviderName: cfg.Providers.APIExportEndpointSliceName,
+	}
+	for providerName, sliceName := range apiExportSlices {
+		var apiExportProvider *mcapiexportprovider.Provider
+		err = wait.PollUntilContextCancel(ctx, apiExportProviderRetryPeriod, true, func(context.Context) (bool, error) {
+			var err error
+			apiExportProvider, err = mcapiexportprovider.New(rest.CopyConfig(kcpCfg), sliceName, mcapiexportprovider.Options{
+				Scheme: scheme,
+			})
+			if err != nil {
+				log.Error().Err(err).Str("endpointslice", sliceName).Msg("failed to create apiexport provider, retrying")
+			}
+			return err == nil, nil
 		})
 		if err != nil {
-			log.Error().Err(err).Str("endpointslice", sliceName).Msg("failed to create apiexport provider, retrying")
+			return fmt.Errorf("creating apiexport provider for %s: %w", sliceName, err)
 		}
-		return err == nil, nil
-	})
-	if err != nil {
-		return fmt.Errorf("creating apiexport provider: %w", err)
+		if err := multiProvider.AddProvider(providerName, apiExportProvider); err != nil {
+			return fmt.Errorf("adding apiexport provider %s: %w", providerName, err)
+		}
 	}
 
-	mgr, err := mcmanager.New(kcpCfg, apiExportProvider, mcmanager.Options{
+	mgr, err := mcmanager.New(kcpCfg, multiProvider, mcmanager.Options{
 		Scheme: scheme,
 		Metrics: metricsserver.Options{
 			BindAddress:   common.Metrics.BindAddress,

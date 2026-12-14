@@ -18,10 +18,38 @@ package config
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/spf13/pflag"
+
+	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 )
+
+// The operator serves several APIExports through one multi-provider. Each
+// export's apiexport provider is registered under one of these names, and the
+// multi-provider prefixes the names of the clusters it engages with the
+// provider name and ProviderSeparator.
+const (
+	ProviderSeparator       = "#"
+	ProvidersProviderName   = "providers"
+	ConnectionsProviderName = "connections"
+)
+
+// IsProviderCluster reports whether the multi-provider cluster name belongs to
+// the apiexport provider registered as providerName.
+func IsProviderCluster(name multicluster.ClusterName, providerName string) bool {
+	return strings.HasPrefix(string(name), providerName+ProviderSeparator)
+}
+
+// LogicalClusterName strips the multi-provider prefix from name, leaving the
+// kcp logical cluster name. Names without a prefix are returned as they are.
+func LogicalClusterName(name multicluster.ClusterName) string {
+	if _, logicalCluster, found := strings.Cut(string(name), ProviderSeparator); found {
+		return logicalCluster
+	}
+	return string(name)
+}
 
 // OperatorConfig holds the provider-operator flags.
 type OperatorConfig struct {
