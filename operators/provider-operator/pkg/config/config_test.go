@@ -78,3 +78,13 @@ func TestValidate(t *testing.T) {
 	cfg.Providers.KubeconfigTokenExpiration = time.Minute
 	assert.ErrorContains(t, cfg.Validate(), "--provider-kubeconfig-token-expiration")
 }
+
+func TestValidateProviders(t *testing.T) {
+	cfg := NewOperatorConfig()
+	cfg.Providers.KubeconfigServerURL = "https://kcp.example.com"
+	// No kubeconfig path: callers that pass a rest config validate this part only.
+	assert.NoError(t, cfg.Providers.Validate())
+
+	cfg.Providers.KubeconfigServerURL = ""
+	assert.ErrorContains(t, cfg.Providers.Validate(), "--provider-kubeconfig-server-url")
+}

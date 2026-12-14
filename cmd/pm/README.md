@@ -25,6 +25,7 @@ Open http://localhost:3000, onboard an organization and switch to it.
 | OpenFGA | `github.com/openfga/openfga` v1.22.1 | SQLite file in the state directory, gRPC on `--openfga-port` (8081) |
 | bootstrap | `pkg/bootstrap` | workspaces, APIExports, WorkspaceTypes, webhook configurations, content |
 | account-operator | `operators/account-operator` | controllers and admission webhooks (`--account-webhook-port`, 9443) |
+| provider-operator | `operators/provider-operator` | Provider kubeconfigs, pointing at kcp directly; providers live in `:root:providers` |
 | pm-openfga-operator | `operators/pm-openfga-operator` | all five roles |
 | pm-openfga-authz-webhook | `services/pm-openfga-authz-webhook` | kcp's authorization webhook (`--authz-webhook-port`, 9444) |
 | iam-service | `services/iam-service` | without a user directory, see below |
