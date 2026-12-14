@@ -93,6 +93,15 @@ func New(
 		return nil, fmt.Errorf("failed to create base roundtripper: %w", err)
 	}
 
+	// The discovery classifier must be anchored at the path prefix the client
+	// really sends, i.e. that of the final rest config. It can differ from
+	// metadata.Host, e.g. when metadata.Host is empty and the host comes from
+	// a kubeconfig.
+	discoveryBasePath, err := requestBasePath(cluster.restCfg)
+	if err != nil {
+		return nil, fmt.Errorf("failed to determine request base path: %w", err)
+	}
+
 	dataPlanePrefix := basePath + tpl
 	if metadata.RequestIdentityMode == pmgatewayv1alpha1.RequestIdentityModeServiceAccount {
 		cluster.restCfg.Wrap(func(adminRT http.RoundTripper) http.RoundTripper {
@@ -101,7 +110,7 @@ func New(
 	} else {
 		cluster.restCfg.Wrap(func(adminRT http.RoundTripper) http.RoundTripper {
 			return union.New(
-				roundtripper.NewDiscoveryHandler(roundtripper.NewPathTemplateHandler(adminRT, dataPlanePrefix, basePath)),
+				roundtripper.NewDiscoveryHandler(roundtripper.NewPathTemplateHandler(adminRT, dataPlanePrefix, basePath), discoveryBasePath),
 				roundtripper.NewBearerHandler(roundtripper.NewPathTemplateHandler(baseRT, dataPlanePrefix, basePath), roundtripper.NewUnauthorizedRoundTripper()),
 			)
 		})
@@ -154,6 +163,17 @@ func hostPath(host string) string {
 		return ""
 	}
 	return strings.TrimRight(u.Path, "/")
+}
+
+// requestBasePath returns the path prefix client-go puts in front of every
+// API path (e.g. "/clusters/root:org") for cfg, resolved the same way
+// client-go resolves the host (including hosts without a scheme).
+func requestBasePath(cfg *rest.Config) (string, error) {
+	u, _, err := rest.DefaultServerUrlFor(cfg)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(u.Path, "/"), nil
 }
 
 func restMapperFromConfig(cfg *rest.Config, introspectionPath string) (meta.RESTMapper, error) {

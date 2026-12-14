@@ -1,0 +1,84 @@
+set:
+  exposure.baseDomain: example.com
+suite: Test the listener NetworkPolicy
+values:
+- ../values.yaml
+release:
+  name: platform-mesh
+  namespace: platform-mesh-system
+chart:
+  appVersion: 1.0.0
+templates:
+  - networkpolicy-listener.yaml
+tests:
+  - it: matches the Snapshot
+    asserts:
+    - matchSnapshot: {}
+  - it: restricts the gRPC port to the gateway pods
+    asserts:
+      - isKind:
+          of: NetworkPolicy
+      - equal:
+          path: spec.podSelector.matchLabels.app
+          value: platform-mesh-kubernetes-graphql-gateway-listener
+      - equal:
+          path: spec.ingress[0].from
+          value:
+            - podSelector:
+                matchLabels:
+                  app: platform-mesh-kubernetes-graphql-gateway
+      - equal:
+          path: spec.ingress[0].ports
+          value:
+            - protocol: TCP
+              port: 50051
+  - it: keeps the other listener ports reachable
+    asserts:
+      - equal:
+          path: spec.ingress[1].ports
+          value:
+            - protocol: TCP
+              port: 8091
+            - protocol: TCP
+              port: 3390
+            - protocol: TCP
+              port: 8090
+      - notExists:
+          path: spec.ingress[1].from
+  - it: appends additional gRPC peers
+    set:
+      listener.networkPolicy.additionalGrpcFrom:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: other
+    asserts:
+      - equal:
+          path: spec.ingress[0].from[1]
+          value:
+            namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: other
+  - it: is not rendered when disabled
+    set:
+      listener.networkPolicy.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: is not rendered for the file schema handler
+    set:
+      schemaHandler.type: file
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: fails when another listener port equals the gRPC port
+    set:
+      listener.port: 50051
+    asserts:
+      - failedTemplate:
+          errorPattern: "listener.port \\(50051\\) must differ from listener.grpcPort"
+  - it: fails when the metrics port equals the gRPC port
+    set:
+      listener.metricsPort: 50051
+    asserts:
+      - failedTemplate:
+          errorPattern: "listener.metricsPort \\(50051\\) must differ"

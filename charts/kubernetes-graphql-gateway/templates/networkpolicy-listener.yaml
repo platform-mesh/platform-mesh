@@ -1,0 +1,41 @@
+{{- if and (eq .Values.schemaHandler.type "grpc") .Values.listener.networkPolicy.enabled }}
+{{- $grpcPort := int .Values.listener.grpcPort }}
+{{- range $name, $port := dict "listener.port" .Values.listener.port "listener.metricsPort" .Values.listener.metricsPort "listener.healthCheck.port" .Values.listener.healthCheck.port }}
+{{- if eq (int $port) $grpcPort }}
+{{- fail (printf "%s (%d) must differ from listener.grpcPort: the NetworkPolicy opens it to all peers, which would expose the gRPC schema stream" $name (int $port)) }}
+{{- end }}
+{{- end }}
+# The listener's gRPC schema stream is unauthenticated and carries cluster
+# connection metadata (including credentials). Restrict it to the gateway
+# pods of this release. All other listener ports keep their previous,
+# unrestricted reachability (metrics scraping, health checks).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "common.entity.name" . }}-listener
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ include "common.entity.name" . }}-listener
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: {{ include "common.entity.name" . }}
+        {{- with .Values.listener.networkPolicy.additionalGrpcFrom }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.listener.grpcPort }}
+    - ports:
+        - protocol: TCP
+          port: {{ .Values.listener.metricsPort }}
+        - protocol: TCP
+          port: {{ .Values.listener.healthCheck.port }}
+        - protocol: TCP
+          port: {{ .Values.listener.port }}
+{{- end }}

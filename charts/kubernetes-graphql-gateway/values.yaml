@@ -97,6 +97,15 @@ listener:
   # -- Maximum gRPC send message size in bytes (used with --schema-handler=grpc).
   # Must be >= gateway.grpcMaxRecvMsgSize.
   grpcMaxSendMsgSize: 4194304  # 4MB default, matches Go default
+  networkPolicy:
+    # -- Create a NetworkPolicy that only allows the gateway pods of this release to
+    # reach the listener's gRPC schema port (schemaHandler.type=grpc). The schema stream
+    # is unauthenticated and carries cluster credentials. Other listener ports stay open.
+    # Requires a CNI that enforces NetworkPolicy.
+    enabled: true
+    # -- Additional NetworkPolicy peers (podSelector/namespaceSelector/ipBlock entries)
+    # allowed to reach the listener's gRPC port, e.g. an externally deployed gateway.
+    additionalGrpcFrom: []
   healthCheck:
     enabled: false
     port: 3390

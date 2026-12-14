@@ -71,6 +71,8 @@ kubeConfig:
 | listener.healthCheck.enabled | bool | `false` |  |
 | listener.healthCheck.port | int | `3390` |  |
 | listener.metricsPort | int | `8091` |  |
+| listener.networkPolicy.additionalGrpcFrom | list | `[]` | Additional NetworkPolicy peers (podSelector/namespaceSelector/ipBlock entries) allowed to reach the listener's gRPC port, e.g. an externally deployed gateway. |
+| listener.networkPolicy.enabled | bool | `true` | Create a NetworkPolicy that only allows the gateway pods of this release to reach the listener's gRPC schema port (schemaHandler.type=grpc). The schema stream is unauthenticated and carries cluster credentials. Other listener ports stay open. Requires a CNI that enforces NetworkPolicy. |
 | listener.port | int | `8090` |  |
 | listener.provider | string | `"multi"` | Multicluster runtime provider: "single", "kcp", or "multi" (default). "single" watches only the local cluster. "kcp" watches only kcp workspaces. "multi" composes both kcp + single providers. |
 | listener.reconcilerGvr | string | `"apibindings.v1alpha2.apis.kcp.io"` | GroupVersionResource for the reconciler to watch |

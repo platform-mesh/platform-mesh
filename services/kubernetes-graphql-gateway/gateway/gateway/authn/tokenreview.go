@@ -94,6 +94,10 @@ func newCache(ttl time.Duration) *ttlcache.Cache[string, bool] {
 	return ttlcache.New(
 		ttlcache.WithTTL[string, bool](ttl),
 		ttlcache.WithCapacity[string, bool](maxCacheSize),
+		// Expiry must be absolute: by default ttlcache extends an item's TTL
+		// on every Get, which would let a frequently used verdict outlive the
+		// configured TTL and the token's own expiration.
+		ttlcache.WithDisableTouchOnHit[string, bool](),
 	)
 }
 

@@ -21,6 +21,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -231,4 +232,141 @@ func parseBodies(body string) []utilscontext.GraphQLRequest {
 		return nil
 	}
 	return []utilscontext.GraphQLRequest{req}
+}
+
+// TestMiddlewareValidatesExecutedQuery covers request encodings the executor
+// accepts besides a JSON POST body. Each must be validated as executed,
+// not as the (possibly absent or different) JSON body.
+func TestMiddlewareValidatesExecutedQuery(t *testing.T) {
+	cfg := Config{MaxDepth: 2, MaxComplexity: 3, MaxBatchSize: 2}
+	deep := "{ a { b { c } } }"
+	cheap := "{ a }"
+
+	tests := []struct {
+		name        string
+		method      string
+		target      string
+		contentType string
+		accept      string
+		body        string
+		wantStatus  int
+	}{
+		{
+			name:        "raw application/graphql body",
+			method:      http.MethodPost,
+			target:      "/graphql",
+			contentType: "application/graphql",
+			body:        deep,
+			wantStatus:  http.StatusBadRequest,
+		},
+		{
+			name:        "form encoded body",
+			method:      http.MethodPost,
+			target:      "/graphql",
+			contentType: "application/x-www-form-urlencoded",
+			body:        url.Values{"query": {deep}}.Encode(),
+			wantStatus:  http.StatusBadRequest,
+		},
+		{
+			name:       "GET with URL query",
+			method:     http.MethodGet,
+			target:     "/graphql?" + url.Values{"query": {deep}}.Encode(),
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:        "expensive URL query with cheap JSON body",
+			method:      http.MethodPost,
+			target:      "/graphql?" + url.Values{"query": {deep}}.Encode(),
+			contentType: "application/json",
+			body:        `{"query":"` + cheap + `"}`,
+			wantStatus:  http.StatusBadRequest,
+		},
+		{
+			name:       "SSE GET with JSON body (request parser skips GET)",
+			method:     http.MethodGet,
+			target:     "/graphql",
+			accept:     "text/event-stream",
+			body:       `{"query":"` + deep + `"}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:        "cheap raw application/graphql body passes",
+			method:      http.MethodPost,
+			target:      "/graphql",
+			contentType: "application/graphql",
+			body:        cheap,
+			wantStatus:  http.StatusOK,
+		},
+		{
+			name:       "cheap GET with URL query passes",
+			method:     http.MethodGet,
+			target:     "/graphql?" + url.Values{"query": {cheap}}.Encode(),
+			wantStatus: http.StatusOK,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var innerBody string
+			inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				b, _ := io.ReadAll(r.Body)
+				innerBody = string(b)
+				w.WriteHeader(http.StatusOK)
+			})
+
+			var body io.Reader
+			if tt.body != "" {
+				body = strings.NewReader(tt.body)
+			}
+			req := httptest.NewRequest(tt.method, tt.target, body)
+			if tt.contentType != "" {
+				req.Header.Set("Content-Type", tt.contentType)
+			}
+			if tt.accept != "" {
+				req.Header.Set("Accept", tt.accept)
+			}
+			// Simulate the request parser middleware, which only parses
+			// non-GET JSON bodies.
+			if tt.method != http.MethodGet {
+				if reqs := parseBodies(tt.body); len(reqs) > 0 {
+					req = req.WithContext(utilscontext.SetParsedRequests(req.Context(), reqs))
+				}
+			}
+
+			rec := httptest.NewRecorder()
+			Middleware(inner, cfg).ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.wantStatus, rec.Code, rec.Body.String())
+			if tt.wantStatus == http.StatusOK {
+				assert.Equal(t, tt.body, innerBody, "body should be preserved for downstream handler")
+			}
+		})
+	}
+}
+
+func TestMiddlewareRejectsInvalidSubscriptionBody(t *testing.T) {
+	var innerCalled bool
+	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { innerCalled = true })
+
+	req := httptest.NewRequest(http.MethodPost, "/graphql", strings.NewReader(`not json`))
+	req.Header.Set("Accept", "text/event-stream")
+	rec := httptest.NewRecorder()
+	Middleware(inner, Config{MaxDepth: 2}).ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.False(t, innerCalled)
+}
+
+func TestMiddlewareRejectsOversizedBody(t *testing.T) {
+	var innerCalled bool
+	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { innerCalled = true })
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/graphql", strings.NewReader(`{"query":"{ a }"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Body = http.MaxBytesReader(rec, req.Body, 4)
+	Middleware(inner, Config{MaxDepth: 2}).ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+	assert.False(t, innerCalled)
 }
