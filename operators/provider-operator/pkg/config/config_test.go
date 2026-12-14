@@ -23,6 +23,8 @@ import (
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 )
 
 func TestDefaults(t *testing.T) {
@@ -87,4 +89,26 @@ func TestValidateProviders(t *testing.T) {
 
 	cfg.Providers.KubeconfigServerURL = ""
 	assert.ErrorContains(t, cfg.Providers.Validate(), "--provider-kubeconfig-server-url")
+}
+
+func TestIsProviderCluster(t *testing.T) {
+	assert.True(t, IsProviderCluster(multicluster.ClusterName(ProvidersProviderName+ProviderSeparator+"2abc3def"), ProvidersProviderName))
+	assert.False(t, IsProviderCluster(multicluster.ClusterName(ConnectionsProviderName+ProviderSeparator+"2abc3def"), ProvidersProviderName))
+	assert.False(t, IsProviderCluster("2abc3def", ProvidersProviderName))
+}
+
+func TestLogicalClusterName(t *testing.T) {
+	cases := []struct {
+		name string
+		in   multicluster.ClusterName
+		want string
+	}{
+		{"prefixed", multicluster.ClusterName(ConnectionsProviderName + ProviderSeparator + "2abc3def"), "2abc3def"},
+		{"unprefixed", "2abc3def", "2abc3def"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, LogicalClusterName(tc.in))
+		})
+	}
 }
