@@ -27,7 +27,8 @@ spec:
         schema-handler-group: {{ include "common.entity.name" . }}
         {{- end }}
     spec:
-      serviceAccountName: {{ include "common.entity.name" . }}
+      serviceAccountName: {{ include "common.entity.name" . }}-gateway
+      automountServiceAccountToken: false
       {{- include "common.imagePullSecret" . | nindent 6 }}
       {{- include "common.hostAliases" . | nindent 6 }}
       {{- if eq .Values.schemaHandler.type "file" }}
@@ -97,20 +98,11 @@ spec:
         - name: service-port
           containerPort: {{ .Values.gateway.port }}
           protocol: TCP
-        env:
-        {{- if .Values.kubeConfig.enabled }}
-        - name: KUBECONFIG
-          value: {{ .Values.kubeConfig.path }}
-        {{- end }}
         volumeMounts:
           {{- if eq .Values.schemaHandler.type "file" }}
           - name: schemas-volume
             mountPath: {{ .Values.schemaHandler.schemasDir }}
             readOnly: true
-          {{- end }}
-          {{- if .Values.kubeConfig.enabled }}
-          - name: kubeconfig-volume
-            mountPath: /app/kubeconfig
           {{- end }}
           {{- with .Values.extraVolumeMounts }}
             {{- toYaml . | nindent 10 }}
@@ -120,11 +112,6 @@ spec:
         - name: schemas-volume
           persistentVolumeClaim:
             claimName: {{ include "common.entity.name" . }}-schemas
-        {{- end }}
-        {{- if .Values.kubeConfig.enabled }}
-        - name: kubeconfig-volume
-          secret:
-            secretName: {{ .Values.kubeConfig.secretName }}
         {{- end }}
         {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}

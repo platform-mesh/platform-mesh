@@ -23,15 +23,13 @@ match the Snapshot:
             app: platform-mesh-kubernetes-graphql-gateway
             version: 1.0.0
         spec:
+          automountServiceAccountToken: false
           containers:
             - args:
                 - gateway
                 - --schema-handler=grpc
                 - --grpc-listener-address=platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system.svc.cluster.local:50051
                 - --grpc-max-recv-msg-size=4194304
-              env:
-                - name: KUBECONFIG
-                  value: /app/kubeconfig/kubeconfig
               image: ghcr.io/platform-mesh/platform-mesh/kubernetes-graphql-gateway:1.0.0
               imagePullPolicy: IfNotPresent
               livenessProbe:
@@ -71,14 +69,9 @@ match the Snapshot:
                   path: /readyz
                   port: 8080
                 periodSeconds: 10
-              volumeMounts:
-                - mountPath: /app/kubeconfig
-                  name: kubeconfig-volume
-          serviceAccountName: platform-mesh-kubernetes-graphql-gateway
-          volumes:
-            - name: kubeconfig-volume
-              secret:
-                secretName: kcp-root-kubeconfig
+              volumeMounts: null
+          serviceAccountName: platform-mesh-kubernetes-graphql-gateway-gateway
+          volumes: null
   2: |
     apiVersion: apps/v1
     kind: Deployment
