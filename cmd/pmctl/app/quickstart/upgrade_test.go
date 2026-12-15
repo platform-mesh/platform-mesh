@@ -119,12 +119,13 @@ func managedHelmRelease(suspend any, owners ...string) *unstructured.Unstructure
 	if suspend != nil {
 		spec["suspend"] = suspend
 	}
-	managedFields := []any{map[string]any{
+	managedFields := make([]any, 0, 1+len(owners))
+	managedFields = append(managedFields, map[string]any{
 		"manager":    "helm-controller",
 		"operation":  "Update",
 		"fieldsType": "FieldsV1",
 		"fieldsV1":   map[string]any{"f:status": map[string]any{"f:observedGeneration": map[string]any{}}},
-	}}
+	})
 	for _, owner := range owners {
 		managedFields = append(managedFields, map[string]any{
 			"manager":    owner,

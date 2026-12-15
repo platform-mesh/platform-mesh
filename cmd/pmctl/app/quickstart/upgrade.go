@@ -165,7 +165,7 @@ func suspendedOnlyBy(release *unstructured.Unstructured, manager string) (bool, 
 			continue
 		}
 		var fields map[string]map[string]json.RawMessage
-		if err := json.Unmarshal(entry.FieldsV1.Raw, &fields); err != nil {
+		if err := json.Unmarshal(entry.FieldsV1.GetRawBytes(), &fields); err != nil {
 			return false, err
 		}
 		if _, owns := fields["f:spec"]["f:suspend"]; !owns {
