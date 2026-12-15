@@ -278,7 +278,7 @@ func (o *Options) install(ctx context.Context, helm *helmClient, src *source) er
 	if err := o.waitUpgradeSources(ctx, previousVersion); err != nil {
 		return err
 	}
-	return resumeHelmUpgrades(ctx, kube, helmControllerReplicas)
+	return o.resumeHelmUpgrades(ctx, kube, helmControllerReplicas)
 }
 
 func (o *Options) kubeClient() (kubernetes.Interface, error) {

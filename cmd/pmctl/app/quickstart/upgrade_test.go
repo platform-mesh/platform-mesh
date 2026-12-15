@@ -113,3 +113,71 @@ func TestSuspendGeneration(t *testing.T) {
 	// A release with nothing to wait for is not busy, also with a stale Reconciling condition.
 	assert.False(t, helmReleaseBusy(helmRelease("pm-keycloak-operator", 2, "True"), map[string]int64{"pm-keycloak-operator": 0}))
 }
+
+func managedHelmRelease(suspend any, owners ...string) *unstructured.Unstructured {
+	spec := map[string]any{}
+	if suspend != nil {
+		spec["suspend"] = suspend
+	}
+	managedFields := []any{map[string]any{
+		"manager":    "helm-controller",
+		"operation":  "Update",
+		"fieldsType": "FieldsV1",
+		"fieldsV1":   map[string]any{"f:status": map[string]any{"f:observedGeneration": map[string]any{}}},
+	}}
+	for _, owner := range owners {
+		managedFields = append(managedFields, map[string]any{
+			"manager":    owner,
+			"operation":  "Update",
+			"fieldsType": "FieldsV1",
+			"fieldsV1":   map[string]any{"f:spec": map[string]any{"f:suspend": map[string]any{}}},
+		})
+	}
+	return &unstructured.Unstructured{Object: map[string]any{
+		"metadata": map[string]any{"name": "release", "managedFields": managedFields},
+		"spec":     spec,
+	}}
+}
+
+func TestSuspendedOnlyBy(t *testing.T) {
+	tests := []struct {
+		name      string
+		release   *unstructured.Unstructured
+		suspended bool
+	}{
+		{
+			// The upgrade failure: the operator renders no suspension for infra and
+			// kcp-operator, so the one pauseHelmUpgrades set stayed on them.
+			name:      "suspension only pmctl owns",
+			release:   managedHelmRelease(true, "pmctl"),
+			suspended: true,
+		},
+		{
+			name:      "suspension the operator applies too",
+			release:   managedHelmRelease(true, "pmctl", "platform-mesh-deployment"),
+			suspended: false,
+		},
+		{
+			name:      "suspension someone else set",
+			release:   managedHelmRelease(true, "kubectl-patch"),
+			suspended: false,
+		},
+		{
+			name:      "release the operator resumed",
+			release:   managedHelmRelease(false, "platform-mesh-operator"),
+			suspended: false,
+		},
+		{
+			name:      "release without a suspension",
+			release:   managedHelmRelease(nil),
+			suspended: false,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			suspended, err := suspendedOnlyBy(test.release, "pmctl")
+			assert.NoError(t, err)
+			assert.Equal(t, test.suspended, suspended)
+		})
+	}
+}

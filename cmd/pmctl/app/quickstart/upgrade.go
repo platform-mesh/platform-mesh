@@ -18,6 +18,7 @@ package quickstart
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -30,6 +31,11 @@ import (
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
+)
+
+const (
+	fieldManager            = "pmctl"
+	operatorCreatedSelector = "core.platform-mesh.io/operator-created=true"
 )
 
 // pauseHelmUpgrades stops the old operator so it cannot undo suspension, drains
@@ -45,7 +51,7 @@ func (o *Options) pauseHelmUpgrades(ctx context.Context, kube kubernetes.Interfa
 		return 0, err
 	}
 	releases := client.Resource(helmReleaseGVR).Namespace(namespace)
-	list, err := releases.List(ctx, metav1.ListOptions{LabelSelector: "core.platform-mesh.io/operator-created=true"})
+	list, err := releases.List(ctx, metav1.ListOptions{LabelSelector: operatorCreatedSelector})
 	if err != nil {
 		return 0, err
 	}
@@ -54,7 +60,7 @@ func (o *Options) pauseHelmUpgrades(ctx context.Context, kube kubernetes.Interfa
 	}
 	suspended := map[string]int64{}
 	for _, release := range list.Items {
-		patched, err := releases.Patch(ctx, release.GetName(), types.MergePatchType, []byte(`{"spec":{"suspend":true}}`), metav1.PatchOptions{})
+		patched, err := releases.Patch(ctx, release.GetName(), types.MergePatchType, []byte(`{"spec":{"suspend":true}}`), metav1.PatchOptions{FieldManager: fieldManager})
 		if err != nil {
 			return 0, err
 		}
@@ -112,8 +118,32 @@ func suspendGeneration(before, patched *unstructured.Unstructured) int64 {
 	return patched.GetGeneration()
 }
 
-func resumeHelmUpgrades(ctx context.Context, kube kubernetes.Interface, replicas int32) error {
-	// Target reconciliation restores each release's configured suspension.
+func (o *Options) resumeHelmUpgrades(ctx context.Context, kube kubernetes.Interface, replicas int32) error {
+	cfg, err := clientcmd.BuildConfigFromFlags("", o.Kubeconfig)
+	if err != nil {
+		return err
+	}
+	client, err := dynamic.NewForConfig(cfg)
+	if err != nil {
+		return err
+	}
+	releases := client.Resource(helmReleaseGVR).Namespace(namespace)
+	list, err := releases.List(ctx, metav1.ListOptions{LabelSelector: operatorCreatedSelector})
+	if err != nil {
+		return err
+	}
+	for i := range list.Items {
+		suspended, err := suspendedOnlyBy(&list.Items[i], fieldManager)
+		if err != nil {
+			return fmt.Errorf("reading the suspension of %s: %w", list.Items[i].GetName(), err)
+		}
+		if !suspended {
+			continue
+		}
+		if _, err := releases.Patch(ctx, list.Items[i].GetName(), types.MergePatchType, []byte(`{"spec":{"suspend":null}}`), metav1.PatchOptions{FieldManager: fieldManager}); err != nil {
+			return err
+		}
+	}
 	deployments := kube.AppsV1().Deployments(namespace)
 	scale, err := deployments.GetScale(ctx, "helm-controller", metav1.GetOptions{})
 	if err != nil {
@@ -122,6 +152,31 @@ func resumeHelmUpgrades(ctx context.Context, kube kubernetes.Interface, replicas
 	scale.Spec.Replicas = replicas
 	_, err = deployments.UpdateScale(ctx, scale.Name, scale, metav1.UpdateOptions{})
 	return err
+}
+
+func suspendedOnlyBy(release *unstructured.Unstructured, manager string) (bool, error) {
+	suspended, _, err := unstructured.NestedBool(release.Object, "spec", "suspend")
+	if err != nil || !suspended {
+		return false, err
+	}
+	owned := false
+	for _, entry := range release.GetManagedFields() {
+		if entry.FieldsV1 == nil {
+			continue
+		}
+		var fields map[string]map[string]json.RawMessage
+		if err := json.Unmarshal(entry.FieldsV1.Raw, &fields); err != nil {
+			return false, err
+		}
+		if _, owns := fields["f:spec"]["f:suspend"]; !owns {
+			continue
+		}
+		if entry.Manager != manager {
+			return false, nil
+		}
+		owned = true
+	}
+	return owned, nil
 }
 
 func (o *Options) stopController(ctx context.Context, kube kubernetes.Interface, name string) (int32, error) {
