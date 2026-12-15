@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	druidv1alpha1 "github.com/gardener/etcd-druid/api/core/v1alpha1"
 	"github.com/stretchr/testify/assert"
@@ -55,7 +56,7 @@ func newBackup(name string) *pmbackupv1alpha1.Backup {
 }
 
 func newSubs(cl ctrlruntimeclient.Client, stores *storage.MemoryFactory) []subroutines.Subroutine {
-	return subbackup.New(cl, stores, subbackup.FromBackupStorage(cl, stores.NewStore))
+	return subbackup.New(cl, stores, subbackup.FromBackupStorage(cl, stores.NewStore), 0)
 }
 
 // extract reads the archive of a completed backup.
@@ -294,6 +295,63 @@ func TestBackupFailsWhenSnapshotTaskFails(t *testing.T) {
 	assert.Empty(t, stores.Bucket(testfixtures.BackupBkt).Keys(), "a failed backup has no archive")
 }
 
+func TestBackupTimesOut(t *testing.T) {
+	ctx := context.Background()
+	cl := testfixtures.Cluster(t)
+	stores := &storage.MemoryFactory{}
+	subs := subbackup.New(cl, stores, subbackup.FromBackupStorage(cl, stores.NewStore), time.Hour)
+	b := newBackup("daily")
+	// druid never picks up the snapshot tasks
+	res, stoppedAt := testfixtures.Run(ctx, t, subs, b)
+	require.True(t, res.IsStopWithRequeue(), "stopped at %s: %s", stoppedAt, b.Status.Message)
+
+	b.Status.StartTime = &metav1.Time{Time: time.Now().Add(-61 * time.Minute)}
+	res, stoppedAt = testfixtures.Run(ctx, t, subs, b)
+	assert.True(t, res.IsStop())
+	assert.Equal(t, "Start", stoppedAt)
+	assert.Equal(t, pmbackupv1alpha1.PhaseFailed, b.Status.Phase)
+	assert.Contains(t, b.Status.Message, "backup timed out after 1h0m0s")
+	assert.NotNil(t, b.Status.CompletionTime)
+	assert.Empty(t, stores.Bucket(testfixtures.BackupBkt).Keys(), "a failed backup has no archive")
+}
+
+func TestBackupSpecTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		operator time.Duration
+		spec     time.Duration
+		running  time.Duration
+		failed   bool
+	}{
+		{name: "spec is shorter than the operator timeout", operator: time.Hour, spec: time.Minute, running: 2 * time.Minute, failed: true},
+		{name: "spec is longer than the operator timeout", operator: time.Minute, spec: time.Hour, running: 2 * time.Minute},
+		{name: "0s in spec means no timeout", operator: time.Minute, running: 24 * time.Hour},
+		{name: "operator timeout 0 means no timeout", running: 24 * time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			cl := testfixtures.Cluster(t)
+			stores := &storage.MemoryFactory{}
+			b := newBackup("daily")
+			if tc.spec > 0 || tc.operator > 0 {
+				b.Spec.Timeout = &metav1.Duration{Duration: tc.spec}
+			}
+			b.Status.Phase = pmbackupv1alpha1.PhaseRunning
+			b.Status.StartTime = &metav1.Time{Time: time.Now().Add(-tc.running)}
+			subs := subbackup.New(cl, stores, subbackup.FromBackupStorage(cl, stores.NewStore), tc.operator)
+
+			_, err := subs[0].(subroutines.Processor).Process(ctx, b)
+			require.NoError(t, err)
+			if tc.failed {
+				assert.Equal(t, pmbackupv1alpha1.PhaseFailed, b.Status.Phase)
+				assert.Contains(t, b.Status.Message, "backup timed out after "+tc.spec.String())
+			} else {
+				assert.Equal(t, pmbackupv1alpha1.PhaseRunning, b.Status.Phase, b.Status.Message)
+			}
+		})
+	}
+}
+
 func TestBackupSkipsSnapshotFromBeforeTask(t *testing.T) {
 	ctx := context.Background()
 	cl := testfixtures.Cluster(t)
@@ -326,7 +384,7 @@ func TestBackupWithoutObject(t *testing.T) {
 	cl := testfixtures.Cluster(t)
 	stores := &storage.MemoryFactory{}
 	target := &subbackup.Target{Store: stores.Bucket("cli"), Prefix: "manual", Key: testfixtures.Key}
-	subs := subbackup.New(cl, stores, &subbackup.Destination{Fixed: target})
+	subs := subbackup.New(cl, stores, &subbackup.Destination{Fixed: target}, 0)
 	b := &pmbackupv1alpha1.Backup{ObjectMeta: metav1.ObjectMeta{Name: "cli", Namespace: testfixtures.Namespace}}
 
 	testfixtures.Run(ctx, t, subs, b)

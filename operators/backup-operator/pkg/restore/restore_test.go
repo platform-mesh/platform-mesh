@@ -88,7 +88,7 @@ func newEnv(t *testing.T) *env {
 		ObjectMeta: metav1.ObjectMeta{Name: "daily", Namespace: ns},
 		Spec:       pmbackupv1alpha1.BackupSpec{StorageRef: corev1.LocalObjectReference{Name: testfixtures.Storage}},
 	}
-	subs := subbackup.New(cl, stores, subbackup.FromBackupStorage(cl, stores.NewStore))
+	subs := subbackup.New(cl, stores, subbackup.FromBackupStorage(cl, stores.NewStore), 0)
 	testfixtures.Run(ctx, t, subs, b)
 	testfixtures.SimulateDruid(ctx, t, cl, stores, 100)
 	testfixtures.Run(ctx, t, subs, b)

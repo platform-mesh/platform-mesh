@@ -27,6 +27,7 @@ spec:
             - --leader-elect={{ .Values.leaderElect }}
             - --health-probe-bind-address=:8081
             - --log-level={{ .Values.log.level }}
+            - --backup-timeout={{ .Values.backupTimeout }}
           livenessProbe:
             httpGet:
               path: /healthz

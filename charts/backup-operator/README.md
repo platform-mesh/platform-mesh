@@ -13,6 +13,7 @@ A Helm chart to deploy the platform-mesh backup-operator. It backs up the kcp et
 ## Values
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
+| backupTimeout | string | `"1h"` | A Backup without spec.timeout fails when it is not finished after this time, 0s means no timeout |
 | image.digest | string | `""` | The image digest (when set, overrides tag: registry/repository@digest) |
 | image.pullPolicy | string | `"IfNotPresent"` | Image pull policy |
 | image.registry | string | `"ghcr.io"` | The image registry |

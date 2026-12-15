@@ -32,7 +32,10 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 )
 
-var backupCfg cliConfig
+var (
+	backupCfg     cliConfig
+	backupTimeout time.Duration
+)
 
 var backupCmd = &cobra.Command{
 	Use:   "backup",
@@ -50,7 +53,7 @@ var backupCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		subs := subbackup.New(cl, storage.S3Factory{EtcdEndpoint: backupCfg.EtcdEndpoint}, &subbackup.Destination{Fixed: target})
+		subs := subbackup.New(cl, storage.S3Factory{EtcdEndpoint: backupCfg.EtcdEndpoint}, &subbackup.Destination{Fixed: target}, backupTimeout)
 		b := &pmbackupv1alpha1.Backup{ObjectMeta: metav1.ObjectMeta{Name: backupCfg.Name, Namespace: backupCfg.Namespace}}
 		cmd.SilenceUsage = true
 		return runBackup(ctrl.SetupSignalHandler(), subs, b)
@@ -59,6 +62,7 @@ var backupCmd = &cobra.Command{
 
 func init() {
 	backupCfg.addFlags(backupCmd.Flags())
+	backupCmd.Flags().DurationVar(&backupTimeout, "timeout", time.Hour, "the backup fails when it is not finished after this time, 0 means no timeout")
 }
 
 // runBackup calls the subroutines like the controller does, until the backup is finished.

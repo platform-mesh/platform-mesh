@@ -13,6 +13,9 @@ image:
 # -- Enable leader election
 leaderElect: true
 
+# -- A Backup without spec.timeout fails when it is not finished after this time, 0s means no timeout
+backupTimeout: 1h
+
 log:
   # -- log level. Permissible values: debug, info, warn, error
   level: info

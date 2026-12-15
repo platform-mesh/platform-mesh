@@ -108,10 +108,11 @@ func (d *Destination) get(ctx context.Context, namespace, name string, obj ctrlr
 	return nil
 }
 
-// New returns the subroutines of the Backup controller.
-func New(cl ctrlruntimeclient.Client, stores storage.Factory, dest *Destination) []subroutines.Subroutine {
+// New returns the subroutines of the Backup controller. timeout is used when the Backup has no
+// spec.timeout, 0 means no timeout.
+func New(cl ctrlruntimeclient.Client, stores storage.Factory, dest *Destination, timeout time.Duration) []subroutines.Subroutine {
 	return []subroutines.Subroutine{
-		&Start{},
+		&Start{timeout: timeout},
 		&Preflight{cl: cl, dest: dest},
 		&EtcdSnapshot{cl: cl, stores: stores},
 		&Archive{cl: cl, stores: stores, dest: dest},
@@ -127,8 +128,11 @@ func fail(b *pmbackupv1alpha1.Backup, msg string) (subroutines.Result, error) {
 	return subroutines.Stop(msg), nil
 }
 
-// Start marks the backup as running, and skips everything when it is finished.
-type Start struct{}
+// Start marks the backup as running, skips everything when it is finished, and fails it
+// after the timeout.
+type Start struct {
+	timeout time.Duration
+}
 
 func (s *Start) GetName() string { return "Start" }
 
@@ -142,6 +146,13 @@ func (s *Start) Process(_ context.Context, obj ctrlruntimeclient.Object) (subrou
 		b.Status.Phase = pmbackupv1alpha1.PhaseRunning
 		b.Status.StartTime = &now
 		b.Status.Message = "backup started"
+	}
+	timeout := s.timeout
+	if b.Spec.Timeout != nil {
+		timeout = b.Spec.Timeout.Duration
+	}
+	if timeout > 0 && b.Status.StartTime != nil && time.Since(b.Status.StartTime.Time) > timeout {
+		return fail(b, fmt.Sprintf("backup timed out after %s: %s", timeout, b.Status.Message))
 	}
 	return subroutines.OK(), nil
 }

@@ -86,7 +86,7 @@ func RunController(_ *cobra.Command, _ []string) { // coverage-ignore
 		log.Fatal().Err(err).Msg("unable to start manager")
 	}
 
-	if err := controller.NewBackupReconciler(mgr, storage.S3Factory{}).SetupWithManager(mgr, defaultCfg.MaxConcurrentReconciles); err != nil {
+	if err := controller.NewBackupReconciler(mgr, storage.S3Factory{}, operatorCfg.BackupTimeout).SetupWithManager(mgr, defaultCfg.MaxConcurrentReconciles); err != nil {
 		log.Fatal().Err(err).Str("controller", "Backup").Msg("unable to create controller")
 	}
 
