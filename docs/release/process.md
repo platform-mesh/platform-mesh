@@ -235,7 +235,7 @@ github.com/platform-mesh/platform-mesh:X.Y.Z
 │                        └─ image → github.com/platform-mesh/images/account-operator:X.Y.Z
 ├─ portal            → github.com/platform-mesh/portal:X.Y.Z
 │                        ├─ chart → .../helm-charts/portal:X.Y.Z
-│                        └─ image → .../images/portal:<appVersion>          (built by the portal repository)
+│                        └─ image → .../images/portal:<appVersion>          (built in platform-mesh/ui)
 ├─ infra             → github.com/platform-mesh/infra:X.Y.Z
 │                        ├─ chart → .../helm-charts/infra:X.Y.Z
 │                        └─ image → .../images/infra:X.Y.Z                  (third-party images the chart deploys)
