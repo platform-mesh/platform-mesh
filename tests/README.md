@@ -145,7 +145,8 @@ The `framework/` directory holds what the suites share:
   deploys Platform Mesh itself implements `pm.Installation`. It also holds
   the clients (`pm.NewClient`, with the one scheme of the framework, kept
   between calls), and what there is to do with the `PlatformMesh` object
-  and the kubeconfigs the operator writes.
+  and the kubeconfigs the operator writes. `pm.Env` is the `Installation`
+  of an e2e test, from the same environment plus `PORTAL_BASE_URL`.
 - `framework/tenant` creates what a tenant owns on a deployed Platform
   Mesh, without the portal: an organization, accounts in it, invites to it.
   Organizations and accounts are created as their creator, whom the kcp
@@ -157,8 +158,9 @@ The `framework/` directory holds what the suites share:
   a test that needs the token of a user.
 - `framework/iam` and `framework/gateway` act as a logged-in user
   (`tenant.Login`) on the IAM service (roles of an account) and through
-  the GraphQL gateway (what the portal reads); `framework/graphql` is the
-  client under both.
+  the GraphQL gateway (what the portal reads, including the accounts a user
+  can access, from the access virtual workspace: `gateway.AccessibleAccounts`);
+  `framework/graphql` is the client under both.
 - `framework/steps` runs a test as a list of steps that work like
   reconcilers: each is called again until it returns no error. The upgrade
   scenarios are written with it.
