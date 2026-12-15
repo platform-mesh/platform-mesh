@@ -130,6 +130,19 @@ tests:
       - notMatchRegex:
           path: stringData["values.yaml"]
           pattern: '__GATEWAY_SERVICE_CLUSTER_IP__'
+  - it: gives the kind portal host aliases for the gateway
+    values:
+      - ../files/kind-values.yaml
+    documentSelector:
+      path: metadata.name
+      value: values-portal
+    asserts:
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)hostAliases:\s+enabled: true'
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: "ip: '\\{\\{ \\.gatewayServiceClusterIP \\}\\}'"
   - it: keeps kind IDP defaults false
     values:
       - ../files/kind-values.yaml
