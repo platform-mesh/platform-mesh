@@ -5,7 +5,7 @@ go 1.26.3
 require (
 	github.com/go-logr/logr v1.4.4
 	github.com/kcp-dev/logicalcluster/v3 v3.0.5
-	github.com/kcp-dev/multicluster-provider v0.8.0
+	github.com/kcp-dev/multicluster-provider v0.9.0
 	github.com/kcp-dev/sdk v0.34.1
 	github.com/kcp-dev/virtual-workspace-framework v0.34.1
 	github.com/openfga/api/proto v0.0.0-20260928071936-c0650ce2169b

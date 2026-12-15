@@ -34,6 +34,19 @@ import (
 // token, and decodes the data of the answer into out. An answer with
 // errors is an error.
 func Query(ctx context.Context, inst pm.Installation, org, path, token, query string, out any) error {
+	return Send(ctx, inst, org, path, token, Request{Query: query}, out)
+}
+
+// Request is a GraphQL request. Extensions go along with the query; the
+// gateway reads clusterTarget from them, the workspace a request to a
+// virtual workspace is addressed to.
+type Request struct {
+	Query      string         `json:"query"`
+	Extensions map[string]any `json:"extensions,omitempty"`
+}
+
+// Send is Query for a request with extensions.
+func Send(ctx context.Context, inst pm.Installation, org, path, token string, request Request, out any) error {
 	portal, client, err := inst.Portal(ctx)
 	if err != nil {
 		return err
@@ -42,7 +55,7 @@ func Query(ctx context.Context, inst pm.Installation, org, path, token, query st
 	if err != nil {
 		return err
 	}
-	body, err := json.Marshal(map[string]string{"query": query})
+	body, err := json.Marshal(request)
 	if err != nil {
 		return err
 	}
