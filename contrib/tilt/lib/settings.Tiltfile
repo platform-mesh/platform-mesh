@@ -156,8 +156,13 @@ DEX_CLIENT_ID = "platform-mesh"
 DEX_CLIENT_SECRET = "local-dev-platform-mesh-secret"
 # Dex adds e-mail and groups to a token only for their scopes, offline_access gives a refresh token.
 DEX_SCOPES = ["openid", "email", "profile", "groups", "offline_access"]
-# What kubeconfigs from the portal request besides openid: the username claim of kcp, and the groups.
-DEX_KUBECTL_SCOPES = ["email", "groups"]
+# The public client kubeconfigs from the portal log in with, as pmctl quickstart
+# sets it up (cmd/pmctl/app/quickstart/idp.go).
+DEX_KUBECTL_CLIENT_ID = "kubectl"
+# What kubeconfigs request besides openid: the username claim of kcp, the groups,
+# and DEX_CLIENT_ID as audience, the only one kcp accepts; Dex adds it as
+# DEX_CLIENT_ID trusts DEX_KUBECTL_CLIENT_ID.
+DEX_KUBECTL_SCOPES = ["email", "groups", "audience:server:client_id:" + DEX_CLIENT_ID]
 # bcrypt of "password".
 DEX_PASSWORD_HASH = "$2a$10$iwYOwbUyunwL.Ahtr9zBq.ruc.rjYSDPwBnX.CDAsMlUA1alMoeqW"
 DEX_USERS = [

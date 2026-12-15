@@ -41,7 +41,8 @@ const (
 
 // Isolation is the isolation scenario.
 func Isolation() Scenario {
-	s := Scenario{Name: "isolation"}
+	// Keeping the tenants apart by their roles is OpenFGA's.
+	s := Scenario{Name: "isolation", Requires: needsOpenFGA}
 	tenants := []struct{ org, owner, other, stranger string }{
 		{isolationOrgA, isolationOwnerA, isolationOrgB, isolationOwnerB},
 		{isolationOrgB, isolationOwnerB, isolationOrgA, isolationOwnerA},
@@ -53,7 +54,7 @@ func Isolation() Scenario {
 	for _, t := range tenants {
 		s.Seed = append(s.Seed,
 			Step{Name: "organization " + t.org, Run: seedOrganization(t.org, t.owner)},
-			Step{Name: "password of the owner of " + t.org, Run: seedPassword(t.org, t.owner)},
+			Step{Name: "password of the owner of " + t.org, Run: seedPassword(t.org, t.owner), Requires: needsKeycloak},
 			Step{Name: "account in " + t.org, Run: seedAccount(tenant.OrganizationPath(t.org), isolationAccount, t.owner)},
 		)
 	}
@@ -72,7 +73,7 @@ func Isolation() Scenario {
 		s.Validate = append(s.Validate,
 			Step{Name: "owner of " + t.other + " has no role in " + t.org, Run: validateDenied(t.org, t.stranger)},
 			Step{Name: "token of " + t.other + " is not taken by " + t.org, Run: validateForeignToken(t.other, t.stranger, t.org)},
-			Step{Name: "owner of " + t.other + " is no user of " + t.org, Run: validateNoUser(t.org, t.stranger)},
+			Step{Name: "owner of " + t.other + " is no user of " + t.org, Run: validateNoUser(t.org, t.stranger), Requires: needsKeycloak},
 		)
 	}
 	return s

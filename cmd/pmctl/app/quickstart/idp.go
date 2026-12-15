@@ -24,6 +24,8 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/crypto/bcrypt"
+
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -79,6 +81,27 @@ var dexUsers = []dexUserValues{
 	{Email: "admin@portal.localhost", Username: "admin", UserID: "69b09731-2f2e-454e-b08c-2186ec99c75e", Hash: dexPasswordHash, Groups: []string{"platform-mesh:admins"}},
 	{Email: "dev@portal.localhost", Username: "dev", UserID: "186d270a-8446-4c96-bbb8-6aa95ffdb6e7", Hash: dexPasswordHash, Groups: []string{"platform-mesh:developers"}},
 	{Email: "viewer@portal.localhost", Username: "viewer", UserID: "9858cb7f-f74f-4932-818f-56d69459dac1", Hash: dexPasswordHash, Groups: []string{"platform-mesh:viewers"}},
+}
+
+// A DexUser is a static user of Dex, added with Options.DexUsers.
+type DexUser struct {
+	Email, Password string
+}
+
+// staticDexUsers are the static users of Dex: dexUsers and o.DexUsers.
+func (o *Options) staticDexUsers() ([]dexUserValues, error) {
+	users := slices.Clone(dexUsers)
+	for _, user := range o.DexUsers {
+		hash, err := bcrypt.GenerateFromPassword([]byte(user.Password), bcrypt.DefaultCost)
+		if err != nil {
+			return nil, fmt.Errorf("hashing the password of Dex user %s: %w", user.Email, err)
+		}
+		// kcp takes the e-mail as the username; username and user ID (the
+		// subject of the tokens) only have to be unique, which the e-mail
+		// is and its local part is not.
+		users = append(users, dexUserValues{Email: user.Email, Username: user.Email, UserID: user.Email, Hash: string(hash)})
+	}
+	return users, nil
 }
 
 // DexUsers returns the e-mail addresses of the users of an installation with
@@ -161,6 +184,10 @@ func (o *Options) dexValues(manifest string) (*platformMeshValues, error) {
 	if err != nil {
 		return nil, err
 	}
+	users, err := o.staticDexUsers()
+	if err != nil {
+		return nil, err
+	}
 	portalEnv = append(portalEnv,
 		envVarValues{"name": "OIDC_STATIC_CLIENT_ID", "value": dexClientID},
 		envVarValues{"name": "OIDC_STATIC_CLIENT_SECRET", "value": dexClientSecret},
@@ -183,7 +210,7 @@ func (o *Options) dexValues(manifest string) (*platformMeshValues, error) {
 				// a refresh token; without rotation and inside the reuse
 				// interval it returns before that.
 				Expiry:          dexExpiryValues{RefreshTokens: dexRefreshTokenValues{DisableRotation: true, ReuseInterval: "8760h"}},
-				StaticPasswords: dexUsers,
+				StaticPasswords: users,
 				StaticClient: dexClientValues{
 					ID:     dexClientID,
 					Secret: dexClientSecret,
@@ -215,7 +242,11 @@ func (o *Options) dexValues(manifest string) (*platformMeshValues, error) {
 	}, nil
 }
 
-// portalEnvOf reads the portal environment from the rendered configuration secret.
+// portalEnvOf reads the portal environment from the rendered configuration
+// Secret, or, for the charts of releases up to v26.11 that have no such
+// Secrets, from their installation profile. quickstart installs those
+// releases too (pmctl quickstart --version, and the upgrade test from the
+// latest release).
 func portalEnvOf(manifest string) ([]envVarValues, error) {
 	for doc := range strings.SplitSeq(manifest, "\n---") {
 		var object metav1.PartialObjectMetadata
@@ -242,7 +273,47 @@ func portalEnvOf(manifest string) ([]envVarValues, error) {
 		}
 		return values.ExtraEnvVars, nil
 	}
-	return nil, fmt.Errorf("the %s chart renders no values-portal Secret", operatorChart)
+	cm, err := profileOf(manifest)
+	if err != nil {
+		return nil, fmt.Errorf("the %s chart renders no values-portal Secret, and no profile: %w", operatorChart, err)
+	}
+	// The profile is a template of the operator, and YAML before it is
+	// rendered as well: the templates sit inside strings.
+	var profile struct {
+		Components struct {
+			Services map[string]struct {
+				Values struct {
+					ExtraEnvVars []envVarValues `json:"extraEnvVars"`
+				} `json:"values"`
+			} `json:"services"`
+		} `json:"components"`
+	}
+	if err := yaml.Unmarshal([]byte(cm.Data[legacyProfileKey]), &profile); err != nil {
+		return nil, fmt.Errorf("reading the profile of the %s chart: %w", operatorChart, err)
+	}
+	return profile.Components.Services["portal"].Values.ExtraEnvVars, nil
+}
+
+// The installation profile of the operator charts up to v26.11: a ConfigMap
+// with the profile under legacyProfileKey.
+const (
+	legacyProfileConfigMap = "platform-mesh-profile"
+	legacyProfileKey       = "profile.yaml"
+)
+
+// profileOf returns the profile ConfigMap in manifest, a rendering of an
+// operator chart up to v26.11.
+func profileOf(manifest string) (*corev1.ConfigMap, error) {
+	for doc := range strings.SplitSeq(manifest, "\n---") {
+		var cm corev1.ConfigMap
+		if err := yaml.Unmarshal([]byte(doc), &cm); err != nil {
+			continue
+		}
+		if cm.Kind == "ConfigMap" && cm.Name == legacyProfileConfigMap {
+			return &cm, nil
+		}
+	}
+	return nil, fmt.Errorf("the %s chart renders no %s ConfigMap", operatorChart, legacyProfileConfigMap)
 }
 
 // withIDP adds what o.IDP needs to the operator chart's values.

@@ -50,6 +50,8 @@ func TestOrganizationAccountAndUsers(t *testing.T) {
 		account  = "team-a"
 		password = "MyPass1234"
 	)
+	// Realms, invites and users of an organization are Keycloak's.
+	pm.Require(t, nil, pm.WithKeycloak)
 	ctx := t.Context()
 	kcp := pm.KCP(t, "")
 	kc := pm.Keycloak(t)

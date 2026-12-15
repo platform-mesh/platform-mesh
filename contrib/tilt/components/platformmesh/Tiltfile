@@ -19,6 +19,7 @@ load(
     "BASE_DOMAIN",
     "DEX_CLIENT_ID",
     "DEX_ISSUER",
+    "DEX_KUBECTL_CLIENT_ID",
     "DEX_KUBECTL_SCOPES",
     "HTTPBIN_NAMESPACE",
     "PORT",
@@ -49,6 +50,7 @@ def _deploy(c, ctx):
                 "    oidc:",
                 "      issuerURL: " + DEX_ISSUER,
                 "      clientID: " + DEX_CLIENT_ID,
+                "      kubectlClientID: " + DEX_KUBECTL_CLIENT_ID,
                 "      kubectlScopes: [{}]".format(", ".join(DEX_KUBECTL_SCOPES)),
             ]
         )

@@ -14,9 +14,10 @@
 
 name: upgrade
 
-# The upgrade test (tests/upgrade, `task test-upgrade`): installs the latest
-# release into a kind cluster, then upgrades it to this checkout, built into
-# a local registry. Both go through the code of `pmctl quickstart`.
+# The upgrade test (tests/upgrade, `task test-upgrade` and
+# `task test-upgrade-dex`): installs the latest release into a kind cluster,
+# then upgrades it to this checkout, built into a local registry. Both go
+# through the code of `pmctl quickstart`. It runs once per identity provider.
 
 on:
   pull_request:
@@ -55,6 +56,17 @@ concurrency:
 
 jobs:
   upgrade:
+    name: upgrade (${{ matrix.idp }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - idp: keycloak
+            task: test-upgrade
+            cluster: pm-upgrade
+          - idp: dex
+            task: test-upgrade-dex
+            cluster: pm-upgrade-dex
     # The 4-CPU runner: the kind profile keeps the CPU requests of a full
     # Platform Mesh install at about 3 CPUs, and the test sets the same on
     # the release it upgrades from (smallRequests in tests/upgrade).
@@ -87,8 +99,9 @@ jobs:
         shell: bash # use bash with implicit pipefail so `|& tee` doesn't mask a failing test
         run: |
           set -o pipefail
-          task test-upgrade |& tee upgrade.log
+          task "$UPGRADE_TASK" |& tee upgrade.log
         env:
+          UPGRADE_TASK: ${{ matrix.task }}
           UPGRADE_FROM: ${{ inputs.from }}
           # Print what each step is waiting for: without a terminal there is no
           # spinner, and a step is otherwise silent until it ends.
@@ -104,16 +117,17 @@ jobs:
         run: |
           hack/dump-cluster-diagnostics.bash runtime-artifacts
           # The output of every build and publish command.
-          cp ~/.cache/pmctl/quickstart/pm-upgrade/build.log runtime-artifacts/ || true
+          cp ~/.cache/pmctl/quickstart/"$CLUSTER"/build.log runtime-artifacts/ || true
         env:
-          KUBECONFIG: tests/upgrade/.test/pm-upgrade/kubeconfig
-          KUBE_CONTEXT: kind-pm-upgrade
+          CLUSTER: ${{ matrix.cluster }}
+          KUBECONFIG: tests/upgrade/.test/${{ matrix.cluster }}/kubeconfig
+          KUBE_CONTEXT: kind-${{ matrix.cluster }}
 
       - name: Upload runtime artifacts
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: upgrade-artifacts
+          name: upgrade-artifacts-${{ matrix.idp }}
           path: |
             runtime-artifacts/
             upgrade.log

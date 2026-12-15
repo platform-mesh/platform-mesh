@@ -77,6 +77,8 @@ func Provider() Scenario {
 	)
 	return Scenario{
 		Name: "provider",
+		// Keeping the guest from the widgets is OpenFGA's.
+		Requires: needsOpenFGA,
 
 		// ORDER MATTERS. Every step builds on the ones before it.
 		Seed: []Step{
@@ -87,9 +89,9 @@ func Provider() Scenario {
 			// 2. The consumer: an organization with an owner who can
 			//    log in, a guest, and an account.
 			{Name: "organization", Run: seedOrganization(consumerOrg, consumerOwner)},
-			{Name: "password of the owner", Run: seedPassword(consumerOrg, consumerOwner)},
-			{Name: "invite of the guest", Run: seedInvite(consumerOrg, "guest", consumerGuest)},
-			{Name: "password of the guest", Run: seedPassword(consumerOrg, consumerGuest)},
+			{Name: "password of the owner", Run: seedPassword(consumerOrg, consumerOwner), Requires: needsKeycloak},
+			{Name: "invite of the guest", Run: seedInvite(consumerOrg, "guest", consumerGuest), Requires: needsKeycloak},
+			{Name: "password of the guest", Run: seedPassword(consumerOrg, consumerGuest), Requires: needsKeycloak},
 			{Name: "account", Run: seedAccount(org, consumerAccount, consumerOwner)},
 			// 3. After the export and the organization, which it names:
 			//    the policy that lets the accounts of the organization

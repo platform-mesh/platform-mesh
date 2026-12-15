@@ -24,6 +24,7 @@ import (
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	"go.platform-mesh.io/platform-mesh/tests/framework/keycloak"
+	"go.platform-mesh.io/platform-mesh/tests/framework/pm"
 	"go.platform-mesh.io/platform-mesh/tests/framework/steps"
 	"go.platform-mesh.io/platform-mesh/tests/framework/tenant"
 
@@ -59,7 +60,7 @@ func seedPassword(org, email string) stepFunc {
 		if err != nil {
 			return err
 		}
-		_, err = kc.EnsureUser(ctx, org, keycloak.User{Email: email, FirstName: "Seed", LastName: "User", Password: password})
+		_, err = kc.EnsureUser(ctx, org, keycloak.User{Email: email, FirstName: "Seed", LastName: "User", Password: Password})
 		return err
 	}
 }
@@ -194,11 +195,20 @@ func validateDenied(org, email string) stepFunc {
 	}
 }
 
-// validateForeignToken: a user of the realm of the organization from logs
-// in there, and the organization org does not take the token: kcp answers
-// that it does not know who that is.
+// validateForeignToken: a user of the organization from logs in there, and
+// the organization org does not let them in with the token.
+//
+// With Keycloak every organization has a realm, an issuer of its own, and
+// org does not take the token of another: kcp answers that it does not know
+// who that is. With an identity provider of one issuer for all
+// organizations, like Dex, the token is good everywhere and only the roles
+// keep the user out: kcp knows the user and forbids the request.
 func validateForeignToken(from, email, org string) stepFunc {
 	return func(ctx context.Context, env Environment) error {
+		features, err := pm.FeaturesOf(ctx, env)
+		if err != nil {
+			return err
+		}
 		cl, err := userClient(ctx, env, from, email, tenant.OrganizationPath(org))
 		if err != nil {
 			return err
@@ -210,6 +220,8 @@ func validateForeignToken(from, email, org string) stepFunc {
 			return steps.Terminal("%s: allowed, but must not be", what)
 		case apierrors.IsUnauthorized(err):
 			return nil
+		case apierrors.IsForbidden(err) && features.Has(pm.WithKeycloak):
+			return steps.Terminal("%s: the realm of %s took the token of the realm of %s", what, org, from)
 		default:
 			return denied(err, what)
 		}

@@ -25,6 +25,7 @@ load(
     "DEX_CLIENT_ID",
     "DEX_CLIENT_SECRET",
     "DEX_ISSUER",
+    "DEX_KUBECTL_CLIENT_ID",
     "DEX_USERS",
     "GATEWAY_PORT",
     "NAMESPACE",
@@ -112,7 +113,11 @@ def _dex_values():
             "name": "Platform Mesh",
             # Dex compares redirect URIs exactly; this is the portal's callback.
             "redirectURIs": ["https://{}/callback?storageType=none".format(BASE_DOMAIN_PORT)],
+            "trustedPeers": [DEX_KUBECTL_CLIENT_ID],
         },
+        # Public: any http://localhost:<port> redirect, no secret, so kubectl
+        # oidc-login and the password grant of the e2e tests work with it.
+        "extraStaticClients": [{"id": DEX_KUBECTL_CLIENT_ID, "name": "kubectl", "public": True}],
     }
 
 

@@ -21,6 +21,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/bcrypt"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -96,6 +97,67 @@ stringData:
 	assert.Equal(t, dexScope, names["OIDC_SCOPE"])
 	assert.Equal(t, "true", names["OIDC_CALLBACK_ON_BASE_DOMAIN"])
 	assert.Len(t, env, len(configuredEnv)+4)
+}
+
+// TestDexValuesFromProfile: the charts of releases up to v26.11 have no
+// values-portal Secret but a profile ConfigMap; the portal environment of the
+// profile is kept, and the client of Dex added.
+func TestDexValuesFromProfile(t *testing.T) {
+	manifest := `apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: platform-mesh-profile
+data:
+  profile.yaml: |
+    components:
+      services:
+        portal:
+          values:
+            extraEnvVars:
+            - name: NODE_EXTRA_CA_CERTS
+              value: /custom/ca.crt
+            - name: ENVIRONMENT
+              value: custom
+`
+	o := NewOptions(genericiooptions.NewTestIOStreamsDiscard())
+	additions, err := o.dexValues(manifest)
+	require.NoError(t, err)
+	values, err := helmValues(operatorValues{PlatformMesh: additions})
+	require.NoError(t, err)
+	env, found, err := unstructured.NestedSlice(values, "platformMesh", "values", "services", "portal", "values", "extraEnvVars")
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Len(t, env, 6)
+	assert.Equal(t, map[string]any{"name": "NODE_EXTRA_CA_CERTS", "value": "/custom/ca.crt"}, env[0])
+	assert.Equal(t, map[string]any{"name": "ENVIRONMENT", "value": "custom"}, env[1])
+
+	// Neither a values-portal Secret nor a profile: an error.
+	_, err = o.dexValues("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: other\n")
+	require.ErrorContains(t, err, "renders no values-portal Secret, and no profile")
+}
+
+// TestDexUsers: the users of Options.DexUsers come after the default
+// ones, can log in with their password, and are told apart by their e-mail.
+func TestDexUsers(t *testing.T) {
+	o := NewOptions(genericiooptions.NewTestIOStreamsDiscard())
+	o.DexUsers = []DexUser{
+		{Email: "owner@a.example.com", Password: "secret-a"},
+		{Email: "owner@b.example.com", Password: "secret-b"},
+	}
+	users, err := o.staticDexUsers()
+	require.NoError(t, err)
+	require.Len(t, users, len(dexUsers)+2)
+	assert.Equal(t, dexUsers, users[:len(dexUsers)])
+
+	seen := map[string]bool{}
+	for i, want := range o.DexUsers {
+		got := users[len(dexUsers)+i]
+		assert.Equal(t, want.Email, got.Email)
+		require.NoError(t, bcrypt.CompareHashAndPassword([]byte(got.Hash), []byte(want.Password)), want.Email)
+		assert.False(t, seen[got.Username], "username %s twice", got.Username)
+		assert.False(t, seen[got.UserID], "user ID %s twice", got.UserID)
+		seen[got.Username], seen[got.UserID] = true, true
+	}
 }
 
 func TestValidateIDP(t *testing.T) {

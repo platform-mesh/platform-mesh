@@ -65,6 +65,9 @@ func Tenant() Scenario {
 
 	return Scenario{
 		Name: "tenant",
+		// Keeping the stranger out, and the authorization store among the
+		// identities, are OpenFGA's.
+		Requires: needsOpenFGA,
 
 		// ORDER MATTERS. Every step builds on the ones before it, and
 		// a step starts only when the one before returned nil.
@@ -76,10 +79,10 @@ func Tenant() Scenario {
 			{Name: "organization", Run: seedOrganization(tenantOrg, tenantOwner)},
 			// 2. After the organization: the owner is only a user of
 			//    the realm once the organization is Ready.
-			{Name: "password of the owner", Run: seedPassword(tenantOrg, tenantOwner)},
+			{Name: "password of the owner", Run: seedPassword(tenantOrg, tenantOwner), Requires: needsKeycloak},
 			// 3. After the organization: the invite is an object in
 			//    its workspace. It does not depend on the other steps.
-			{Name: "invite", Run: seedInvite(tenantOrg, tenantInvite, tenantColleague)},
+			{Name: "invite", Run: seedInvite(tenantOrg, tenantInvite, tenantColleague), Requires: needsKeycloak},
 			// 4. After the organization: the account is an object in
 			//    its workspace, created by the owner, who is only
 			//    allowed to once the organization is Ready.
@@ -101,10 +104,10 @@ func Tenant() Scenario {
 		// organization fails "organization", not all of them.
 		Validate: []Step{
 			{Name: "organization", Run: validateOrganization(tenantOrg, tenantOwner)},
-			{Name: "owner in the realm", Run: validateUser(tenantOrg, tenantOwner)},
-			{Name: "invite of the owner", Run: validateInvite(tenantOrg, tenantOrg, tenantOwner)},
-			{Name: "invite", Run: validateInvite(tenantOrg, tenantInvite, tenantColleague)},
-			{Name: "invited user in the realm", Run: validateUserExists(tenantOrg, tenantColleague)},
+			{Name: "owner in the realm", Run: validateUser(tenantOrg, tenantOwner), Requires: needsKeycloak},
+			{Name: "invite of the owner", Run: validateInvite(tenantOrg, tenantOrg, tenantOwner), Requires: needsKeycloak},
+			{Name: "invite", Run: validateInvite(tenantOrg, tenantInvite, tenantColleague), Requires: needsKeycloak},
+			{Name: "invited user in the realm", Run: validateUserExists(tenantOrg, tenantColleague), Requires: needsKeycloak},
 			{Name: "account", Run: validateAccount(org, tenantAccount)},
 			{Name: "nested account", Run: validateAccount(account, tenantNested)},
 			// After the workspaces: each binds the APIs of its type as
@@ -128,7 +131,7 @@ func Tenant() Scenario {
 			{Name: "owner is allowed in", Run: validateAllowed(tenantOrg, tenantOwner, tenantAccount)},
 			{Name: "stranger is kept out", Run: validateDenied(tenantOrg, tenantStranger)},
 			{Name: "owner logs in", Run: validateLogin(tenantOrg, tenantOwner, tenantAccount)},
-			{Name: "owner is known to the IAM service", Run: validateWhoAmI(tenantOrg, tenantOwner)},
+			{Name: "owner is known to the IAM service", Run: validateWhoAmI(tenantOrg, tenantOwner), Requires: needsIAMService},
 			{Name: "owner reads through the gateway", Run: validateGateway(tenantOrg, tenantOwner, org, accounts, tenantAccount)},
 		},
 
@@ -140,8 +143,8 @@ func Tenant() Scenario {
 			// The data the release stored can be written.
 			{Name: "change the data", Run: changeData(account)},
 			// The organization the release created takes new users.
-			{Name: "invite a newcomer", Run: seedInvite(tenantOrg, tenantNewInvite, tenantNewColleague)},
-			{Name: "newcomer in the realm", Run: validateUserExists(tenantOrg, tenantNewColleague)},
+			{Name: "invite a newcomer", Run: seedInvite(tenantOrg, tenantNewInvite, tenantNewColleague), Requires: needsKeycloak},
+			{Name: "newcomer in the realm", Run: validateUserExists(tenantOrg, tenantNewColleague), Requires: needsKeycloak},
 			// An account the release created can be deleted: its
 			// finalizers run on what the release wrote for it.
 			{Name: "delete the nested account", Run: deleteAccount(account, tenantNested)},
