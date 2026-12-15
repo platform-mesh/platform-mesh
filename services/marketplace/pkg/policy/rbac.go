@@ -50,8 +50,6 @@ const (
 )
 
 const (
-	// clusterGroupPrefix is the group prefix kcp puts on a requester with scoped identity.
-	clusterGroupPrefix = "system:cluster:"
 	// bindingClusterGroupPrefix is the group prefix used by kcp to signify the
 	// workspace the APIBinding is created in.
 	bindingClusterGroupPrefix = "system:kcp:apibinding:cluster:"
@@ -136,13 +134,11 @@ func groups(policy pmmarketplacev1alpha1.Policy, workspaces []Workspace) []rbacv
 	}
 	var result []rbacv1.Subject
 	for _, cluster := range sets.List(clusters) {
-		for _, prefix := range []string{clusterGroupPrefix, bindingClusterGroupPrefix} {
-			result = append(result, rbacv1.Subject{
-				APIGroup: rbacv1.GroupName,
-				Kind:     rbacv1.GroupKind,
-				Name:     prefix + cluster,
-			})
-		}
+		result = append(result, rbacv1.Subject{
+			APIGroup: rbacv1.GroupName,
+			Kind:     rbacv1.GroupKind,
+			Name:     bindingClusterGroupPrefix + cluster,
+		})
 	}
 	return result
 }

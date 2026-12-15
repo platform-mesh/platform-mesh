@@ -96,7 +96,7 @@ func TestReconcile(t *testing.T) {
 			"the RBAC of the policy must be written into the provider workspace: provider1 must hold the ClusterRole for the bind on offer")
 		named := subjectNames(found.ClusterRoleBindings)
 		expected := map[string][]string{
-			"marketplace:org1:engineering:offer": {"system:cluster:org1", "system:kcp:apibinding:cluster:org1"},
+			"marketplace:org1:engineering:offer": {"system:kcp:apibinding:cluster:org1"},
 		}
 		require.Equal(t, expected, named,
 			"provider1 must hold one ClusterRoleBinding, and it must name the org workspace")
@@ -119,7 +119,7 @@ func TestReconcile(t *testing.T) {
 		found := objectsIn(t, provider1)
 		named := subjectNames(found.ClusterRoleBindings)
 		expected := map[string][]string{
-			"marketplace:org1:engineering:offer": {"system:cluster:org1", "system:kcp:apibinding:cluster:org1"},
+			"marketplace:org1:engineering:offer": {"system:kcp:apibinding:cluster:org1"},
 		}
 		require.Equal(t, expected, named,
 			"the workspace without a path must be left out: the ClusterRoleBinding names the org workspace only")
