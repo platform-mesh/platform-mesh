@@ -183,11 +183,12 @@ task test-integration                                   # everything under tests
 task test-integration PKG=./integration/framework/...   # one area
 task test-integration P=4                               # more packages at once (default 2)
 task test-integration ADDITIONAL_COMMAND_ARGS=-v        # extra go test flags
-task test-integration KCP_VERSION=v0.34.0               # another kcp release
+task test-integration KCP_VERSION=v0.34.0               # another kcp release or image tag
 ```
 
-The task runs the kcp version the repository deploys (the one in
-`third_party/kcp`) unless `KCP_VERSION` says otherwise. From an IDE, run
+The task runs the kcp image the repository deploys (the tag in
+`third_party/kcp`, a release or a main-commit build) unless `KCP_VERSION`
+says otherwise. From an IDE, run
 the package as usual; without `KCP_VERSION` set, the framework falls back
 to kcp-testcontainers' default release.
 
