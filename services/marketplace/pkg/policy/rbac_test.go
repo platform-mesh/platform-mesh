@@ -77,11 +77,18 @@ func TestRBAC(t *testing.T) {
 				}},
 				ClusterRoleBindings: []rbacv1.ClusterRoleBinding{{
 					ObjectMeta: meta,
-					Subjects: []rbacv1.Subject{{
-						APIGroup: "rbac.authorization.k8s.io",
-						Kind:     "Group",
-						Name:     "system:cluster:org1",
-					}},
+					Subjects: []rbacv1.Subject{
+						{
+							APIGroup: "rbac.authorization.k8s.io",
+							Kind:     "Group",
+							Name:     "system:cluster:org1",
+						},
+						{
+							APIGroup: "rbac.authorization.k8s.io",
+							Kind:     "Group",
+							Name:     "system:kcp:apibinding:cluster:org1",
+						},
+					},
 					RoleRef: rbacv1.RoleRef{
 						APIGroup: "rbac.authorization.k8s.io",
 						Kind:     "ClusterRole",
@@ -94,7 +101,7 @@ func TestRBAC(t *testing.T) {
 		rbac := policy.RBAC(policies, workspaces)
 
 		require.Equal(t, expected, rbac,
-			"provider1 must get one ClusterRole for the bind and one ClusterRoleBinding naming the org workspace")
+			"provider1 must get one ClusterRole for the bind and one ClusterRoleBinding naming the org workspace by both of its groups")
 	})
 
 	workspaces := []policy.Workspace{
@@ -115,13 +122,21 @@ func TestRBAC(t *testing.T) {
 			name:          "subject is the own org with wildcard",
 			policyCluster: "org1",
 			subject:       "root:orgs:acme:*",
-			named:         []string{"system:cluster:org1", "system:cluster:team1", "system:cluster:project1", "system:cluster:team2"},
+			named: []string{
+				"system:cluster:org1", "system:kcp:apibinding:cluster:org1",
+				"system:cluster:team1", "system:kcp:apibinding:cluster:team1",
+				"system:cluster:project1", "system:kcp:apibinding:cluster:project1",
+				"system:cluster:team2", "system:kcp:apibinding:cluster:team2",
+			},
 		},
 		{
 			name:          "subject below the own org with wildcard",
 			policyCluster: "org1",
 			subject:       "root:orgs:acme:team-a:*",
-			named:         []string{"system:cluster:team1", "system:cluster:project1"},
+			named: []string{
+				"system:cluster:team1", "system:kcp:apibinding:cluster:team1",
+				"system:cluster:project1", "system:kcp:apibinding:cluster:project1",
+			},
 		},
 		{
 			name:          "subject above the own org",
@@ -152,7 +167,7 @@ func TestRBAC(t *testing.T) {
 			name:          "subject without wildcard",
 			policyCluster: "org1",
 			subject:       "root:orgs:acme:team-a",
-			named:         []string{"system:cluster:team1"},
+			named:         []string{"system:cluster:team1", "system:kcp:apibinding:cluster:team1"},
 		},
 		{
 			name:          "subject without wildcard is another org",
@@ -190,7 +205,7 @@ func TestRBAC(t *testing.T) {
 				named = append(named, subject.Name)
 			}
 			require.ElementsMatch(t, c.named, named,
-				"subject %s of a policy in %s must name exactly these workspaces, each as its group", c.subject, c.policyCluster)
+				"subject %s of a policy in %s must name exactly these workspaces, each by both of its groups", c.subject, c.policyCluster)
 		})
 	}
 
@@ -273,10 +288,13 @@ func TestRBAC(t *testing.T) {
 
 		named := subjectNames(rbac["provider1"].ClusterRoleBindings)
 		expected := map[string][]string{
-			"marketplace:org1:engineering:offer": {"system:cluster:project1", "system:cluster:team1"},
+			"marketplace:org1:engineering:offer": {
+				"system:cluster:project1", "system:kcp:apibinding:cluster:project1",
+				"system:cluster:team1", "system:kcp:apibinding:cluster:team1",
+			},
 		}
 		require.Equal(t, expected, named,
-			"team-a is covered by both subjects and must be named once in the ClusterRoleBinding")
+			"team-a is covered by both subjects and each of its two groups must be named once in the ClusterRoleBinding")
 	})
 
 	t.Run("two policies for the same export", func(t *testing.T) {
@@ -313,8 +331,8 @@ func TestRBAC(t *testing.T) {
 
 		named := subjectNames(rbac["provider1"].ClusterRoleBindings)
 		expected := map[string][]string{
-			"marketplace:org1:engineering:offer": {"system:cluster:team1"},
-			"marketplace:org1:sales:offer":       {"system:cluster:team2"},
+			"marketplace:org1:engineering:offer": {"system:cluster:team1", "system:kcp:apibinding:cluster:team1"},
+			"marketplace:org1:sales:offer":       {"system:cluster:team2", "system:kcp:apibinding:cluster:team2"},
 		}
 		require.Equal(t, expected, named,
 			"two policies for one export must give two ClusterRoleBindings, each naming only the subjects of its own policy")
@@ -339,9 +357,14 @@ func TestRBAC(t *testing.T) {
 
 		named := subjectNames(rbac["provider1"].ClusterRoleBindings)
 		expected := map[string][]string{
-			"marketplace:org1:engineering:offer": {"system:cluster:org1", "system:cluster:project1", "system:cluster:team1", "system:cluster:team2"},
+			"marketplace:org1:engineering:offer": {
+				"system:cluster:org1", "system:kcp:apibinding:cluster:org1",
+				"system:cluster:project1", "system:kcp:apibinding:cluster:project1",
+				"system:cluster:team1", "system:kcp:apibinding:cluster:team1",
+				"system:cluster:team2", "system:kcp:apibinding:cluster:team2",
+			},
 		}
 		require.Equal(t, expected, named,
-			"groups must come sorted by name, whatever the order of the workspaces")
+			"the two groups of each workspace must come sorted by workspace, whatever the order of the workspaces")
 	})
 }
