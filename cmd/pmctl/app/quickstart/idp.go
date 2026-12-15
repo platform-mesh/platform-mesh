@@ -242,7 +242,11 @@ func (o *Options) dexValues(manifest string) (*platformMeshValues, error) {
 	}, nil
 }
 
-// portalEnvOf reads the portal environment from the rendered configuration secret.
+// portalEnvOf reads the portal environment from the rendered configuration
+// Secret, or, for the charts of releases up to v26.11 that have no such
+// Secrets, from their installation profile. quickstart installs those
+// releases too (pmctl quickstart --version, and the upgrade test from the
+// latest release).
 func portalEnvOf(manifest string) ([]envVarValues, error) {
 	for doc := range strings.SplitSeq(manifest, "\n---") {
 		var object metav1.PartialObjectMetadata
@@ -269,7 +273,47 @@ func portalEnvOf(manifest string) ([]envVarValues, error) {
 		}
 		return values.ExtraEnvVars, nil
 	}
-	return nil, fmt.Errorf("the %s chart renders no values-portal Secret", operatorChart)
+	cm, err := profileOf(manifest)
+	if err != nil {
+		return nil, fmt.Errorf("the %s chart renders no values-portal Secret, and no profile: %w", operatorChart, err)
+	}
+	// The profile is a template of the operator, and YAML before it is
+	// rendered as well: the templates sit inside strings.
+	var profile struct {
+		Components struct {
+			Services map[string]struct {
+				Values struct {
+					ExtraEnvVars []envVarValues `json:"extraEnvVars"`
+				} `json:"values"`
+			} `json:"services"`
+		} `json:"components"`
+	}
+	if err := yaml.Unmarshal([]byte(cm.Data[legacyProfileKey]), &profile); err != nil {
+		return nil, fmt.Errorf("reading the profile of the %s chart: %w", operatorChart, err)
+	}
+	return profile.Components.Services["portal"].Values.ExtraEnvVars, nil
+}
+
+// The installation profile of the operator charts up to v26.11: a ConfigMap
+// with the profile under legacyProfileKey.
+const (
+	legacyProfileConfigMap = "platform-mesh-profile"
+	legacyProfileKey       = "profile.yaml"
+)
+
+// profileOf returns the profile ConfigMap in manifest, a rendering of an
+// operator chart up to v26.11.
+func profileOf(manifest string) (*corev1.ConfigMap, error) {
+	for doc := range strings.SplitSeq(manifest, "\n---") {
+		var cm corev1.ConfigMap
+		if err := yaml.Unmarshal([]byte(doc), &cm); err != nil {
+			continue
+		}
+		if cm.Kind == "ConfigMap" && cm.Name == legacyProfileConfigMap {
+			return &cm, nil
+		}
+	}
+	return nil, fmt.Errorf("the %s chart renders no %s ConfigMap", operatorChart, legacyProfileConfigMap)
 }
 
 // withIDP adds what o.IDP needs to the operator chart's values.
