@@ -33,7 +33,6 @@ kubeConfig:
 | gateway.resources.limits.memory | string | `"1200Mi"` |  |
 | gateway.resources.requests.cpu | string | `"250m"` |  |
 | gateway.resources.requests.memory | string | `"1000Mi"` |  |
-| gateway.shouldImpersonate | bool | `false` |  |
 | gatewayApi.httpRoute | object | `{"enabled":true,"filters":[{"type":"URLRewrite","urlRewrite":{"path":{"replacePrefixMatch":"/api/clusters/","type":"ReplacePrefixMatch"}}}],"hostnames":[],"parentRefs":[{"name":"k8sapi-gateway"}],"pathPrefix":"/gateway/api/clusters/"}` | configuration for the HTTPRoute resource |
 | gatewayApi.httpRoute.filters | list | `[{"type":"URLRewrite","urlRewrite":{"path":{"replacePrefixMatch":"/api/clusters/","type":"ReplacePrefixMatch"}}}]` | list of HTTPRoute filters (default: URLRewrite only, no CORS) |
 | gatewayApi.httpRoute.hostnames | list | `[]` | hostnames for the HTTPRoute. Empty derives the base domain and wildcard, or matches all hostnames without a contract. |
@@ -71,6 +70,8 @@ kubeConfig:
 | listener.healthCheck.enabled | bool | `false` |  |
 | listener.healthCheck.port | int | `3390` |  |
 | listener.metricsPort | int | `8091` |  |
+| listener.networkPolicy.additionalGrpcFrom | list | `[]` | Additional NetworkPolicy peers (podSelector/namespaceSelector/ipBlock entries) allowed to reach the listener's gRPC port, e.g. an externally deployed gateway. |
+| listener.networkPolicy.enabled | bool | `true` | Create a NetworkPolicy that only allows the gateway pods of this release to reach the listener's gRPC schema port (schemaHandler.type=grpc). The schema stream is unauthenticated and carries cluster credentials. Other listener ports stay open. Requires a CNI that enforces NetworkPolicy. |
 | listener.port | int | `8090` |  |
 | listener.provider | string | `"multi"` | Multicluster runtime provider: "single", "kcp", or "multi" (default). "single" watches only the local cluster. "kcp" watches only kcp workspaces. "multi" composes both kcp + single providers. |
 | listener.reconcilerGvr | string | `"apibindings.v1alpha2.apis.kcp.io"` | GroupVersionResource for the reconciler to watch |

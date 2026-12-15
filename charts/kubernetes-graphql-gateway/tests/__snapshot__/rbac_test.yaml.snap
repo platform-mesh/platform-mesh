@@ -7,19 +7,6 @@ creates RBAC in multi mode even when kcp.enabled is true:
       namespace: platform-mesh-system
     rules:
       - apiGroups:
-          - ""
-        resources:
-          - users
-          - serviceaccounts
-        verbs:
-          - impersonate
-      - apiGroups:
-          - '*'
-        resources:
-          - '*'
-        verbs:
-          - '*'
-      - apiGroups:
           - apiextensions.k8s.io
         resources:
           - customresourcedefinitions
@@ -86,19 +73,6 @@ matches the Snapshot:
       name: platform-mesh-kubernetes-graphql-gateway
       namespace: platform-mesh-system
     rules:
-      - apiGroups:
-          - ""
-        resources:
-          - users
-          - serviceaccounts
-        verbs:
-          - impersonate
-      - apiGroups:
-          - '*'
-        resources:
-          - '*'
-        verbs:
-          - '*'
       - apiGroups:
           - apiextensions.k8s.io
         resources:

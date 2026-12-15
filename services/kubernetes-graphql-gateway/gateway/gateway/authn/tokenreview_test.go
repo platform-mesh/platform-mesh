@@ -121,6 +121,24 @@ func TestCacheExpiry(t *testing.T) {
 	assert.Equal(t, int32(2), calls.Load(), "should call API after expiry")
 }
 
+func TestCacheExpiryNotExtendedByAccess(t *testing.T) {
+	var calls atomic.Int32
+	v := NewTokenReviewValidatorFromClientset(fakeClientset(true, &calls, nil), 100*time.Millisecond)
+
+	_, _ = v.Validate(t.Context(), "busy-token")
+	assert.Equal(t, int32(1), calls.Load())
+
+	// Keep hitting the cache well past the TTL. With touch-on-hit the entry
+	// would never expire and the API would never be called again.
+	deadline := time.Now().Add(300 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		_, _ = v.Validate(t.Context(), "busy-token")
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	assert.GreaterOrEqual(t, calls.Load(), int32(2), "cache hits must not extend the verdict's expiry")
+}
+
 func TestCacheStoresInvalidResult(t *testing.T) {
 	var calls atomic.Int32
 	v := NewTokenReviewValidatorFromClientset(fakeClientset(false, &calls, nil), 5*time.Minute)

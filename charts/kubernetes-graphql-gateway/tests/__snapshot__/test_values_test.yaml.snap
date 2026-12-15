@@ -258,19 +258,6 @@ match the Snapshot:
       namespace: platform-mesh-system
     rules:
       - apiGroups:
-          - ""
-        resources:
-          - users
-          - serviceaccounts
-        verbs:
-          - impersonate
-      - apiGroups:
-          - '*'
-        resources:
-          - '*'
-        verbs:
-          - '*'
-      - apiGroups:
           - apiextensions.k8s.io
         resources:
           - customresourcedefinitions
@@ -353,15 +340,13 @@ match the Snapshot:
             app: platform-mesh-kubernetes-graphql-gateway
             version: 1.0.0
         spec:
+          automountServiceAccountToken: false
           containers:
             - args:
                 - gateway
                 - --schema-handler=grpc
                 - --grpc-listener-address=platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system.svc.cluster.local:50051
                 - --grpc-max-recv-msg-size=4194304
-              env:
-                - name: KUBECONFIG
-                  value: /app/kubeconfig/kubeconfig
               image: ghcr.io/openmfp/kubernetes-graphql-gateway:1.0.0
               imagePullPolicy: IfNotPresent
               livenessProbe:
@@ -404,14 +389,9 @@ match the Snapshot:
                   path: /readyz
                   port: 3389
                 periodSeconds: 10
-              volumeMounts:
-                - mountPath: /app/kubeconfig
-                  name: kubeconfig-volume
-          serviceAccountName: platform-mesh-kubernetes-graphql-gateway
-          volumes:
-            - name: kubeconfig-volume
-              secret:
-                secretName: kcp-root-kubeconfig
+              volumeMounts: null
+          serviceAccountName: platform-mesh-kubernetes-graphql-gateway-gateway
+          volumes: null
   5: |
     apiVersion: apps/v1
     kind: Deployment
@@ -544,12 +524,46 @@ match the Snapshot:
                 type: PathPrefix
                 value: /gateway/api/clusters/
   7: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-listener
+      namespace: platform-mesh-system
+    spec:
+      ingress:
+        - from:
+            - podSelector:
+                matchLabels:
+                  app: platform-mesh-kubernetes-graphql-gateway
+          ports:
+            - port: 50051
+              protocol: TCP
+        - ports:
+            - port: 8091
+              protocol: TCP
+            - port: 3390
+              protocol: TCP
+            - port: 8090
+              protocol: TCP
+      podSelector:
+        matchLabels:
+          app: platform-mesh-kubernetes-graphql-gateway-listener
+      policyTypes:
+        - Ingress
+  8: |
     apiVersion: v1
     kind: ServiceAccount
     metadata:
       name: platform-mesh-kubernetes-graphql-gateway
       namespace: platform-mesh-system
-  8: |
+  9: |
+    apiVersion: v1
+    automountServiceAccountToken: false
+    kind: ServiceAccount
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-gateway
+      namespace: platform-mesh-system
+  10: |
     apiVersion: v1
     kind: Service
     metadata:
@@ -572,7 +586,7 @@ match the Snapshot:
       selector:
         app: platform-mesh-kubernetes-graphql-gateway
       type: ClusterIP
-  9: |
+  11: |
     apiVersion: v1
     kind: Service
     metadata:
@@ -595,7 +609,7 @@ match the Snapshot:
       selector:
         app: platform-mesh-kubernetes-graphql-gateway-listener
       type: ClusterIP
-  10: |
+  12: |
     apiVersion: v1
     kind: Secret
     metadata:
@@ -881,19 +895,6 @@ match the Snapshot with crds:
       namespace: platform-mesh-system
     rules:
       - apiGroups:
-          - ""
-        resources:
-          - users
-          - serviceaccounts
-        verbs:
-          - impersonate
-      - apiGroups:
-          - '*'
-        resources:
-          - '*'
-        verbs:
-          - '*'
-      - apiGroups:
           - apiextensions.k8s.io
         resources:
           - customresourcedefinitions
@@ -976,15 +977,13 @@ match the Snapshot with crds:
             app: platform-mesh-kubernetes-graphql-gateway
             version: 1.0.0
         spec:
+          automountServiceAccountToken: false
           containers:
             - args:
                 - gateway
                 - --schema-handler=grpc
                 - --grpc-listener-address=platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system.svc.cluster.local:50051
                 - --grpc-max-recv-msg-size=4194304
-              env:
-                - name: KUBECONFIG
-                  value: /app/kubeconfig/kubeconfig
               image: ghcr.io/openmfp/kubernetes-graphql-gateway:1.0.0
               imagePullPolicy: IfNotPresent
               livenessProbe:
@@ -1027,14 +1026,9 @@ match the Snapshot with crds:
                   path: /readyz
                   port: 3389
                 periodSeconds: 10
-              volumeMounts:
-                - mountPath: /app/kubeconfig
-                  name: kubeconfig-volume
-          serviceAccountName: platform-mesh-kubernetes-graphql-gateway
-          volumes:
-            - name: kubeconfig-volume
-              secret:
-                secretName: kcp-root-kubeconfig
+              volumeMounts: null
+          serviceAccountName: platform-mesh-kubernetes-graphql-gateway-gateway
+          volumes: null
   5: |
     apiVersion: apps/v1
     kind: Deployment
@@ -1167,12 +1161,46 @@ match the Snapshot with crds:
                 type: PathPrefix
                 value: /gateway/api/clusters/
   7: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-listener
+      namespace: platform-mesh-system
+    spec:
+      ingress:
+        - from:
+            - podSelector:
+                matchLabels:
+                  app: platform-mesh-kubernetes-graphql-gateway
+          ports:
+            - port: 50051
+              protocol: TCP
+        - ports:
+            - port: 8091
+              protocol: TCP
+            - port: 3390
+              protocol: TCP
+            - port: 8090
+              protocol: TCP
+      podSelector:
+        matchLabels:
+          app: platform-mesh-kubernetes-graphql-gateway-listener
+      policyTypes:
+        - Ingress
+  8: |
     apiVersion: v1
     kind: ServiceAccount
     metadata:
       name: platform-mesh-kubernetes-graphql-gateway
       namespace: platform-mesh-system
-  8: |
+  9: |
+    apiVersion: v1
+    automountServiceAccountToken: false
+    kind: ServiceAccount
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-gateway
+      namespace: platform-mesh-system
+  10: |
     apiVersion: v1
     kind: Service
     metadata:
@@ -1195,7 +1223,7 @@ match the Snapshot with crds:
       selector:
         app: platform-mesh-kubernetes-graphql-gateway
       type: ClusterIP
-  9: |
+  11: |
     apiVersion: v1
     kind: Service
     metadata:
@@ -1218,7 +1246,7 @@ match the Snapshot with crds:
       selector:
         app: platform-mesh-kubernetes-graphql-gateway-listener
       type: ClusterIP
-  10: |
+  12: |
     apiVersion: v1
     kind: Secret
     metadata:

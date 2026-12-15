@@ -18,9 +18,11 @@ package queryvalidation
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 
+	gqlhandler "go.platform-mesh.io/kubernetes-graphql-gateway/gateway/gateway/graphql"
 	utilscontext "go.platform-mesh.io/kubernetes-graphql-gateway/gateway/utils/context"
 )
 
@@ -29,38 +31,58 @@ import (
 // Supports both single requests and batched query arrays.
 // If all limits are zero, the middleware is a no-op passthrough.
 //
-// Expects the request parser middleware to have stored parsed requests in context.
+// Two representations are checked:
+//   - the JSON requests stored in context by the request parser middleware
+//     (enforces the batch size limit and validates every batched query), and
+//   - the query the executor will actually run, derived with the executor's
+//     own parsing (gqlhandler.ExecutedQuery). This covers URL query
+//     parameters, application/graphql and form bodies, GET requests and SSE,
+//     which the JSON representation does not see.
 func Middleware(next http.Handler, cfg Config) http.Handler {
 	if cfg.MaxDepth <= 0 && cfg.MaxComplexity <= 0 && cfg.MaxBatchSize <= 0 {
 		return next
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		reqs, ok := utilscontext.GetParsedRequestsFromCtx(r.Context())
-		if !ok {
-			next.ServeHTTP(w, r)
-			return
-		}
+		validated := make(map[string]bool)
 
-		var queries []string
-		for _, req := range reqs {
-			if req.Query != "" {
-				queries = append(queries, req.Query)
+		if reqs, ok := utilscontext.GetParsedRequestsFromCtx(r.Context()); ok {
+			var queries []string
+			for _, req := range reqs {
+				if req.Query != "" {
+					queries = append(queries, req.Query)
+				}
+			}
+
+			if cfg.MaxBatchSize > 0 && len(queries) > cfg.MaxBatchSize {
+				writeGraphQLError(w, fmt.Sprintf("batch size %d exceeds maximum allowed batch size of %d", len(queries), cfg.MaxBatchSize), http.StatusBadRequest)
+				return
+			}
+
+			for _, q := range queries {
+				if validated[q] {
+					continue
+				}
+				if err := Validate(q, cfg); err != nil {
+					writeGraphQLError(w, err.Error(), http.StatusBadRequest)
+					return
+				}
+				validated[q] = true
 			}
 		}
 
-		if len(queries) == 0 {
-			next.ServeHTTP(w, r)
+		executed, err := gqlhandler.ExecutedQuery(r)
+		if err != nil {
+			status := http.StatusBadRequest
+			var maxBytesErr *http.MaxBytesError
+			if errors.As(err, &maxBytesErr) {
+				status = http.StatusRequestEntityTooLarge
+			}
+			writeGraphQLError(w, "invalid request body", status)
 			return
 		}
-
-		if cfg.MaxBatchSize > 0 && len(queries) > cfg.MaxBatchSize {
-			writeGraphQLError(w, fmt.Sprintf("batch size %d exceeds maximum allowed batch size of %d", len(queries), cfg.MaxBatchSize), http.StatusBadRequest)
-			return
-		}
-
-		for _, q := range queries {
-			if err := Validate(q, cfg); err != nil {
+		if executed != "" && !validated[executed] {
+			if err := Validate(executed, cfg); err != nil {
 				writeGraphQLError(w, err.Error(), http.StatusBadRequest)
 				return
 			}

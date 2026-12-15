@@ -159,3 +159,61 @@ func TestDelete(t *testing.T) {
 		})
 	}
 }
+
+func TestWriteRestrictsPermissions(t *testing.T) {
+	tempDir := t.TempDir()
+	handler, err := schemahandler.NewFileHandler(tempDir)
+	assert.NoError(t, err)
+
+	// A directory and a file left behind by an earlier version with
+	// world-accessible modes.
+	assert.NoError(t, os.MkdirAll(filepath.Join(tempDir, "root:org"), 0o777))
+	assert.NoError(t, os.Chmod(filepath.Join(tempDir, "root:org"), 0o777))
+	legacy := filepath.Join(tempDir, "legacy")
+	assert.NoError(t, os.WriteFile(legacy, testJSON, 0o777))
+	assert.NoError(t, os.Chmod(legacy, 0o777))
+
+	assert.NoError(t, handler.Write(t.Context(), testJSON, "root:org/nested"))
+	assert.NoError(t, handler.Write(t.Context(), testJSON, "legacy"))
+
+	for _, p := range []string{filepath.Join(tempDir, "root:org/nested"), legacy} {
+		info, err := os.Stat(p)
+		assert.NoError(t, err)
+		assert.Zero(t, info.Mode().Perm()&0o007, "%s must not be accessible by others, got %v", p, info.Mode().Perm())
+		assert.Zero(t, info.Mode().Perm()&0o022, "%s must not be writable by group/others, got %v", p, info.Mode().Perm())
+	}
+
+	for _, d := range []string{tempDir, filepath.Join(tempDir, "root:org")} {
+		info, err := os.Stat(d)
+		assert.NoError(t, err)
+		assert.Zero(t, info.Mode().Perm()&0o007, "%s must not be accessible by others, got %v", d, info.Mode().Perm())
+	}
+}
+
+func TestNewFileHandlerTightensExistingDir(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "schemas")
+	assert.NoError(t, os.MkdirAll(dir, 0o777))
+	assert.NoError(t, os.Chmod(dir, 0o777))
+
+	_, err := schemahandler.NewFileHandler(dir)
+	assert.NoError(t, err)
+
+	info, err := os.Stat(dir)
+	assert.NoError(t, err)
+	assert.Zero(t, info.Mode().Perm()&0o007, "schemas dir must not be accessible by others, got %v", info.Mode().Perm())
+}
+
+func TestWriteDoesNotTouchDirsOutsideSchemasDir(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(root, "outside")
+	assert.NoError(t, os.MkdirAll(outside, 0o755))
+	assert.NoError(t, os.Chmod(outside, 0o755))
+
+	handler, err := schemahandler.NewFileHandler(filepath.Join(root, "schemas"))
+	assert.NoError(t, err)
+	_ = handler.Write(t.Context(), testJSON, "../outside/x")
+
+	info, err := os.Stat(outside)
+	assert.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o755), info.Mode().Perm(), "directories outside the schemas dir must keep their mode")
+}
