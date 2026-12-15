@@ -53,14 +53,14 @@ func Offboarding() Scenario {
 		// then what is in it, then what is in its account.
 		Seed: []Step{
 			{Name: "organization", Run: seedOrganization(offboardingOrg, offboardingOwner)},
-			{Name: "invite", Run: seedInvite(offboardingOrg, "colleague", offboardingColleague)},
+			{Name: "invite", Run: seedInvite(offboardingOrg, "colleague", offboardingColleague), Requires: needsKeycloak},
 			{Name: "account", Run: seedAccount(org, offboardingAccount, offboardingOwner)},
 			{Name: "data in the account", Run: seedData(account)},
 		},
 
 		Validate: []Step{
 			{Name: "organization", Run: validateOrganization(offboardingOrg, offboardingOwner)},
-			{Name: "invite", Run: validateInvite(offboardingOrg, "colleague", offboardingColleague)},
+			{Name: "invite", Run: validateInvite(offboardingOrg, "colleague", offboardingColleague), Requires: needsKeycloak},
 			{Name: "account", Run: validateAccount(org, offboardingAccount)},
 			{Name: "data in the account", Run: validateData(account)},
 			{Name: "owner is allowed in", Run: validateAllowed(offboardingOrg, offboardingOwner, offboardingAccount)},
@@ -73,7 +73,7 @@ func Offboarding() Scenario {
 		After: []Step{
 			{Name: "delete the account", Run: deleteAccount(org, offboardingAccount)},
 			{Name: "delete the organization", Run: deleteOrganization(offboardingOrg)},
-			{Name: "realm of the organization is gone", Run: validateNoRealm(offboardingOrg)},
+			{Name: "realm of the organization is gone", Run: validateNoRealm(offboardingOrg), Requires: needsKeycloak},
 		},
 	}
 }

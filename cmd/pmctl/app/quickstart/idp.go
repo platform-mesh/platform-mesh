@@ -24,6 +24,8 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/crypto/bcrypt"
+
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -79,6 +81,27 @@ var dexUsers = []dexUserValues{
 	{Email: "admin@portal.localhost", Username: "admin", UserID: "69b09731-2f2e-454e-b08c-2186ec99c75e", Hash: dexPasswordHash, Groups: []string{"platform-mesh:admins"}},
 	{Email: "dev@portal.localhost", Username: "dev", UserID: "186d270a-8446-4c96-bbb8-6aa95ffdb6e7", Hash: dexPasswordHash, Groups: []string{"platform-mesh:developers"}},
 	{Email: "viewer@portal.localhost", Username: "viewer", UserID: "9858cb7f-f74f-4932-818f-56d69459dac1", Hash: dexPasswordHash, Groups: []string{"platform-mesh:viewers"}},
+}
+
+// A DexUser is a static user of Dex, added with Options.DexUsers.
+type DexUser struct {
+	Email, Password string
+}
+
+// staticDexUsers are the static users of Dex: dexUsers and o.DexUsers.
+func (o *Options) staticDexUsers() ([]dexUserValues, error) {
+	users := slices.Clone(dexUsers)
+	for _, user := range o.DexUsers {
+		hash, err := bcrypt.GenerateFromPassword([]byte(user.Password), bcrypt.DefaultCost)
+		if err != nil {
+			return nil, fmt.Errorf("hashing the password of Dex user %s: %w", user.Email, err)
+		}
+		// kcp takes the e-mail as the username; username and user ID (the
+		// subject of the tokens) only have to be unique, which the e-mail
+		// is and its local part is not.
+		users = append(users, dexUserValues{Email: user.Email, Username: user.Email, UserID: user.Email, Hash: string(hash)})
+	}
+	return users, nil
 }
 
 // DexUsers returns the e-mail addresses of the users of an installation with
@@ -161,6 +184,10 @@ func (o *Options) dexValues(manifest string) (*platformMeshValues, error) {
 	if err != nil {
 		return nil, err
 	}
+	users, err := o.staticDexUsers()
+	if err != nil {
+		return nil, err
+	}
 	portalEnv = append(portalEnv,
 		envVarValues{"name": "OIDC_STATIC_CLIENT_ID", "value": dexClientID},
 		envVarValues{"name": "OIDC_STATIC_CLIENT_SECRET", "value": dexClientSecret},
@@ -183,7 +210,7 @@ func (o *Options) dexValues(manifest string) (*platformMeshValues, error) {
 				// a refresh token; without rotation and inside the reuse
 				// interval it returns before that.
 				Expiry:          dexExpiryValues{RefreshTokens: dexRefreshTokenValues{DisableRotation: true, ReuseInterval: "8760h"}},
-				StaticPasswords: dexUsers,
+				StaticPasswords: users,
 				StaticClient: dexClientValues{
 					ID:     dexClientID,
 					Secret: dexClientSecret,

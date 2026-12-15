@@ -27,6 +27,8 @@ package scenarios
 import (
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"go.platform-mesh.io/platform-mesh/tests/framework/pm"
 	"go.platform-mesh.io/platform-mesh/tests/framework/steps"
 )
@@ -40,7 +42,16 @@ type Environment = pm.Installation
 // scenario does to the installation, or expects of it. It does one pass and
 // is called again until it returns nil, so it does not wait and has to be
 // idempotent.
-type Step = steps.Step[Environment]
+//
+// Requires are the features (pm.Feature) the step needs: on an installation
+// without one of them the step is left out, and the scenario goes on
+// without it. A step that only makes sense with an identity provider of
+// its own, like giving a user of a Keycloak realm a password, says so here.
+type Step struct {
+	Name     string
+	Run      stepFunc
+	Requires []pm.Feature
+}
 
 // A Scenario is something a user of the release has, and expects to find and
 // to work after the upgrade.
@@ -51,6 +62,9 @@ type Step = steps.Step[Environment]
 // listed.
 type Scenario struct {
 	Name string
+	// Requires are the features (pm.Feature) the scenario needs: on an
+	// installation without one of them it is skipped as a whole.
+	Requires []pm.Feature
 	// Seed creates the data, on the release. A kept cluster is seeded
 	// again by the next run.
 	Seed []Step
@@ -67,6 +81,13 @@ type Scenario struct {
 	// run on a kept cluster.
 	After []Step
 }
+
+// The features steps and scenarios commonly require.
+var (
+	needsKeycloak   = []pm.Feature{pm.WithKeycloak}
+	needsIAMService = []pm.Feature{pm.WithIAMService}
+	needsOpenFGA    = []pm.Feature{pm.WithOpenFGA}
+)
 
 // All returns the scenarios the upgrade test runs.
 //
@@ -104,12 +125,34 @@ func After(t *testing.T, env Environment) {
 }
 
 // run runs every scenario as a subtest of its name. A scenario that fails
-// does not stop the others.
+// does not stop the others. Scenarios and steps that need a feature the
+// installation does not have are skipped.
 func run(t *testing.T, env Environment, of func(Scenario) []Step) {
 	t.Helper()
+	features, err := pm.FeaturesOf(t.Context(), env)
+	require.NoError(t, err, "detecting the features of the installation")
+	t.Logf("features of the installation: %s", features)
 	for _, s := range All() {
 		t.Run(s.Name, func(t *testing.T) {
-			steps.Run(t, env, of(s)...)
+			if missing := features.Missing(s.Requires...); len(missing) != 0 {
+				t.Skipf("needs %v", missing)
+			}
+			steps.Run(t, env, applicable(t, features, of(s))...)
 		})
 	}
+}
+
+// applicable returns the steps of list whose features the installation
+// has, as steps of the framework, and logs the others.
+func applicable(t *testing.T, features pm.Features, list []Step) []steps.Step[Environment] {
+	t.Helper()
+	out := make([]steps.Step[Environment], 0, len(list))
+	for _, step := range list {
+		if missing := features.Missing(step.Requires...); len(missing) != 0 {
+			t.Logf("step %q: left out, needs %v", step.Name, missing)
+			continue
+		}
+		out = append(out, steps.Step[Environment]{Name: step.Name, Run: step.Run})
+	}
+	return out
 }

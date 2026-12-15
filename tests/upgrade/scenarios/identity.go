@@ -26,6 +26,7 @@ import (
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmkeycloakv1alpha1 "go.platform-mesh.io/apis/keycloak/v1alpha1"
 	pmopenfgav1alpha1 "go.platform-mesh.io/apis/openfga/v1alpha1"
+	"go.platform-mesh.io/platform-mesh/tests/framework/pm"
 	"go.platform-mesh.io/platform-mesh/tests/framework/steps"
 	"go.platform-mesh.io/platform-mesh/tests/framework/tenant"
 
@@ -140,30 +141,40 @@ func accountIdentity(parent, name string) identity {
 }
 
 // organizationIdentity is what the users and roles of the organization hang
-// on, beyond accountIdentity: its authorization store, and the OIDC client
-// that kubeconfigs handed out to its users name. Both are read in the API
-// groups every supported release creates them in (openfga.platform-mesh.io,
-// keycloak.platform-mesh.io): the deprecated core.platform-mesh.io twins are
-// not there on every installation.
+// on, beyond accountIdentity: its authorization store with OpenFGA, and with
+// Keycloak the OIDC client that kubeconfigs handed out to its users name.
+// Both are read in the API groups every supported release creates them in
+// (openfga.platform-mesh.io, keycloak.platform-mesh.io): the deprecated
+// core.platform-mesh.io twins are not there on every installation. An
+// identity provider of one issuer for all organizations, like Dex, has no
+// client of the organization to pin.
 func organizationIdentity(org string) identity {
 	return func(ctx context.Context, env Environment) (map[string]string, error) {
+		features, err := pm.FeaturesOf(ctx, env)
+		if err != nil {
+			return nil, err
+		}
 		cl, err := adminClient(ctx, env, tenant.OrgsPath)
 		if err != nil {
 			return nil, err
 		}
 		key := ctrlruntimeclient.ObjectKey{Name: org}
-		store := &pmopenfgav1alpha1.Store{}
-		if err := cl.Get(ctx, key, store); err != nil {
-			return nil, fmt.Errorf("store %s: %w", org, err)
+		found := map[string]string{}
+		if features.Has(pm.WithOpenFGA) {
+			store := &pmopenfgav1alpha1.Store{}
+			if err := cl.Get(ctx, key, store); err != nil {
+				return nil, fmt.Errorf("store %s: %w", org, err)
+			}
+			found["store "+org+" id"] = store.Status.StoreID
 		}
-		idp := &pmkeycloakv1alpha1.IdentityProviderConfiguration{}
-		if err := cl.Get(ctx, key, idp); err != nil {
-			return nil, fmt.Errorf("identity provider configuration %s: %w", org, err)
+		if features.Has(pm.WithKeycloak) {
+			idp := &pmkeycloakv1alpha1.IdentityProviderConfiguration{}
+			if err := cl.Get(ctx, key, idp); err != nil {
+				return nil, fmt.Errorf("identity provider configuration %s: %w", org, err)
+			}
+			found["client kubectl of "+org+" id"] = idp.Status.ManagedClients[tenant.KubectlClient].ClientID
 		}
-		return map[string]string{
-			"store " + org + " id":             store.Status.StoreID,
-			"client kubectl of " + org + " id": idp.Status.ManagedClients[tenant.KubectlClient].ClientID,
-		}, nil
+		return found, nil
 	}
 }
 

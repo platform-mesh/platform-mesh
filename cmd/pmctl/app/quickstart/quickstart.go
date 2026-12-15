@@ -200,6 +200,11 @@ type Options struct {
 	// temporary password "password". The installation has no SMTP server
 	// to send them an invitation with.
 	SetDefaultPassword bool
+	// DexUsers are static users of Dex besides DexUsers(), for a caller
+	// that logs in as users of its own, like the upgrade test. Dex has no
+	// sign-up and no invites, so a user it does not list cannot log in.
+	// Only used with Dex; there is no flag for it.
+	DexUsers []DexUser
 	// ServiceValues are chart values merged over the services of the
 	// service configuration, by service name: spec.values.services.<name>.values of the
 	// PlatformMesh resource. Charts older than that field ignore them.

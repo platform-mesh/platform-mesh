@@ -73,7 +73,7 @@ func Extensions() Scenario {
 		// goes into the workspace of the account, so it comes last.
 		Seed: []Step{
 			{Name: "organization", Run: seedOrganization(extensionsOrg, extensionsOwner)},
-			{Name: "password of the owner", Run: seedPassword(extensionsOrg, extensionsOwner)},
+			{Name: "password of the owner", Run: seedPassword(extensionsOrg, extensionsOwner), Requires: needsKeycloak},
 			{Name: "account", Run: seedAccount(org, extensionsAccount, extensionsOwner)},
 			{Name: "content configuration", Run: seedContentConfiguration(extensionsOrg, extensionsOwner, account)},
 		},

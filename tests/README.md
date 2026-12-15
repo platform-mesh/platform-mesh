@@ -19,9 +19,52 @@ The code here is part of the root Go module, so a test imports helpers as
 ./e2e/...` skips it. It runs alone with `task tests:e2e:backup`, on a kind
 cluster with etcd-druid S3 stores, see [e2e/backup](e2e/backup/README.md).
 
+## Features
+
+An installation can leave parts out: Keycloak gives way to Dex, OpenFGA and
+the IAM service can be off. The tests read what an installation has from the
+installation itself (`pm.DetectFeatures`: the feature toggles of the
+`PlatformMesh` object, and the Deployments of Dex and the IAM service), and
+a test that needs a part says so:
+
+| Feature | The installation has |
+|---|---|
+| `pm.WithKeycloak` | Keycloak: a realm per organization, invites, users the tests can create |
+| `pm.WithDex` | Dex with static users: one issuer for all organizations, no invites |
+| `pm.WithOpenFGA` | OpenFGA, authorizing the workspaces of organizations and accounts |
+| `pm.WithIAMService` | the IAM service, which grants and lists the roles of an account |
+
+```go
+func TestInvites(t *testing.T) {
+	pm.Require(t, nil, pm.WithKeycloak) // nil: the installation of the e2e environment
+	...
+}
+```
+
+`pm.Require` skips the test on an installation without the feature. The
+upgrade scenarios say the same with `Requires`, on a scenario (skipped as a
+whole) or on a step (left out, the scenario goes on). A user logs in with
+`tenant.Authenticate`, which works with either identity provider: with
+Keycloak in the realm of the organization, otherwise with the password grant
+at the issuer the organization's `AccountInfo` names.
+
+So the same suites run on every shape of the installation, each test where
+it applies. CI runs the e2e suites and the upgrade test once with Keycloak
+and once with Dex.
+
+To run the e2e suites on Dex locally:
+
+```sh
+task tilt:up -- --with=dex    # Dex instead of Keycloak (and the IAM service)
+task tilt:e2e                 # the Go suites; the portal suite needs Keycloak
+```
+
+`contrib/tilt/env.sh` exports `DEX_USERS` and `DEX_PASSWORD`, two static users
+of Dex the tests log in as.
+
 ## The upgrade test
 
-`upgrade/` is one test on an environment of its own: it creates a kind
+`upgrade/` is one test, run once per identity provider, on an environment of its own: it creates a kind
 cluster, installs the latest release into it, then upgrades it to this
 checkout, built into a local registry. Both steps are the code behind
 `pmctl quickstart`, the second (target for upgrade) one `--dev`, and each returns once
@@ -35,10 +78,21 @@ becomes necessary in as its cut-off, and the test then runs it for every
 release older than that.
 
 ```sh
-task test-upgrade                                  # from the latest release
+task test-upgrade                                  # from the latest release, with Keycloak
+task test-upgrade-dex                              # the same with Dex (TestUpgradeDex, cluster pm-upgrade-dex)
 task test-upgrade UPGRADE_FROM=v26.10.2            # from another one
 task test-upgrade UPGRADE_KEEP_CLUSTER=true        # keep the cluster afterwards
 ```
+
+With Dex, the installation gets the users of the scenarios
+(`scenarios.Users()`) as static users of Dex, with `scenarios.Password`: Dex
+has no invites, so a scenario cannot add a user that logs in. A scenario user
+who logs in has to be listed there. What only Keycloak has (realms, invites,
+passwords set by the test) and what only the IAM service does (the `roles`
+scenario) is left out, and two steps check what the identity provider makes
+of them: with one issuer for all organizations, the token of another
+organization is good and only the roles keep its user out (forbidden, not
+unauthorized), and there is no OIDC client of the organization to pin.
 
 It needs docker, go and task, container addresses that are routable from the
 host (Linux, OrbStack), and port 8443 free. It builds every image of the

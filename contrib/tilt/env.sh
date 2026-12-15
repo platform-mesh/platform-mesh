@@ -72,6 +72,17 @@ else
     unset KEYCLOAK_ADMIN_USER KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_BASE_URL
 fi
 
+# The static users of Dex (DEX_USERS in lib/settings.Tiltfile) the e2e tests
+# log in as when Dex is the identity provider: users without the admin group,
+# so that one can be kept out of the organization of the other.
+if [ -n "$(_pm_kubectl get deployment dex --ignore-not-found -o name 2>/dev/null)" ]; then
+    DEX_USERS="dev@portal.localhost,viewer@portal.localhost"
+    DEX_PASSWORD="password"
+    export DEX_USERS DEX_PASSWORD
+else
+    unset DEX_USERS DEX_PASSWORD
+fi
+
 KCP_URL="https://kcp.api.$BASE_DOMAIN:$_tilt_port"
 export KCP_URL
 

@@ -53,7 +53,17 @@ tasks:
       - go test -count=1 -p {{.P}} -timeout 40m {{.PKG}} {{.ADDITIONAL_COMMAND_ARGS}}
   # --- upgrade: its own kind cluster, release first, then this checkout -------
   upgrade:
-    desc: 'Run the upgrade test (tests/upgrade): install the latest release into a kind cluster of its own, then upgrade it to this checkout (UPGRADE_FROM= another release, UPGRADE_CLUSTER= cluster name, UPGRADE_KEEP_CLUSTER=true keeps it, UPGRADE_PARALLEL_BUILD= images built at a time).'
+    desc: 'Run the upgrade test (tests/upgrade) with Keycloak: install the latest release into a kind cluster of its own, then upgrade it to this checkout (UPGRADE_FROM= another release, UPGRADE_CLUSTER= cluster name, UPGRADE_KEEP_CLUSTER=true keeps it, UPGRADE_PARALLEL_BUILD= images built at a time).'
+    cmds:
+      - task: upgrade:run
+        vars: {TEST: TestUpgrade, UPGRADE_FROM: '{{.UPGRADE_FROM}}', UPGRADE_CLUSTER: '{{.UPGRADE_CLUSTER}}', UPGRADE_KEEP_CLUSTER: '{{.UPGRADE_KEEP_CLUSTER}}', UPGRADE_PARALLEL_BUILD: '{{.UPGRADE_PARALLEL_BUILD}}', ADDITIONAL_COMMAND_ARGS: '{{.ADDITIONAL_COMMAND_ARGS}}'}
+  upgrade:dex:
+    desc: 'Run the upgrade test (tests/upgrade) with Dex as identity provider, on a kind cluster of its own (pm-upgrade-dex); same variables as upgrade.'
+    cmds:
+      - task: upgrade:run
+        vars: {TEST: TestUpgradeDex, UPGRADE_FROM: '{{.UPGRADE_FROM}}', UPGRADE_CLUSTER: '{{.UPGRADE_CLUSTER}}', UPGRADE_KEEP_CLUSTER: '{{.UPGRADE_KEEP_CLUSTER}}', UPGRADE_PARALLEL_BUILD: '{{.UPGRADE_PARALLEL_BUILD}}', ADDITIONAL_COMMAND_ARGS: '{{.ADDITIONAL_COMMAND_ARGS}}'}
+  upgrade:run:
+    internal: true
     env:
       UPGRADE_TEST: 'true'
       UPGRADE_FROM: '{{.UPGRADE_FROM}}'
@@ -64,7 +74,7 @@ tasks:
       # One package, not ./upgrade/...: go test only streams -v output for a
       # single package, and buffers it until the end for more. The scenarios
       # package next to it has no tests of its own.
-      - go test -count=1 -v -timeout 180m ./upgrade/ {{.ADDITIONAL_COMMAND_ARGS}}
+      - go test -count=1 -v -timeout 180m -run '^{{.TEST}}$' ./upgrade/ {{.ADDITIONAL_COMMAND_ARGS}}
   # --- e2e: against a deployed Platform Mesh (KUBECONFIG, ADMIN_KUBECONFIG) --
   e2e:
     desc: 'Run tests/e2e Go suites against the cluster KUBECONFIG points at, then the portal suite (TEST_RUN_ID= for the sharded portal run).'

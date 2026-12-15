@@ -19,9 +19,15 @@ limitations under the License.
 // "pmctl quickstart": first the release, then, over it, the checkout built
 // into a local registry ("--dev").
 //
-// Run it with `task test-upgrade`. It needs docker, go and task, and takes a
-// while: it builds every image of the checkout. A plain `go test ./...` skips
-// it.
+// There are two tests, one per identity provider, each on a kind cluster of
+// its own: TestUpgrade with Keycloak, and TestUpgradeDex with Dex. Scenarios
+// and steps that need what one of them has and the other has not (a realm
+// per organization, invites, the IAM service) say so with their Requires,
+// and are left out on the other.
+//
+// Run them with `task test-upgrade` and `task test-upgrade-dex`. They need
+// docker, go and task, and take a while: each builds every image of the
+// checkout. A plain `go test ./...` skips them.
 //
 // What has to survive the upgrade is described by the scenarios in
 // tests/upgrade/scenarios: each lists steps that seed data into the release,
@@ -34,7 +40,8 @@ limitations under the License.
 //
 //	UPGRADE_TEST          true runs the test; `task test-upgrade` sets it
 //	UPGRADE_FROM          release to upgrade from, e.g. v26.11.0 (default: the latest)
-//	UPGRADE_CLUSTER       name of the kind cluster (default: pm-upgrade)
+//	UPGRADE_CLUSTER       name of the kind cluster (default: pm-upgrade, and
+//	                      pm-upgrade-dex for TestUpgradeDex)
 //	UPGRADE_KEEP_CLUSTER  true keeps the cluster after a passed run; after a
 //	                      failed one it is always kept, for a look at it
 //	UPGRADE_PARALLEL_BUILD  images built at a time (default: the quickstart default)
@@ -88,6 +95,9 @@ var _ scenarios.Environment = &environment{}
 type environment struct {
 	// cluster is the name of the kind cluster.
 	cluster string
+	// idp is the identity provider of the installation, a value of
+	// quickstart.Options.IDP.
+	idp string
 	// kubeconfig of the kind cluster. The CA certificate of the
 	// installation is written next to it.
 	kubeconfig string
@@ -97,14 +107,31 @@ type environment struct {
 	caFile string
 }
 
-// TestUpgrade runs the upgrade test from the specified release to the checkout.
-// It installs the release specified by UPGRADE_FROM, seeds data, upgrades to the checkout, and verifies that the seeded data survives.
+// TestUpgrade runs the upgrade test from the specified release to the checkout,
+// with Keycloak as identity provider. It installs the release specified by
+// UPGRADE_FROM, seeds data, upgrades to the checkout, and verifies that the
+// seeded data survives.
 func TestUpgrade(t *testing.T) {
 	if run, _ := strconv.ParseBool(os.Getenv("UPGRADE_TEST")); !run {
 		t.Skip("creates a kind cluster and builds the checkout: run it with `task test-upgrade`")
 	}
+	testUpgrade(t, newEnvironment(t, quickstart.IDPKeycloak, "pm-upgrade"))
+}
+
+// TestUpgradeDex is TestUpgrade with Dex as identity provider. Dex has
+// static users only, so the installation gets the users of the scenarios
+// (scenarios.Users) as static users besides its own.
+func TestUpgradeDex(t *testing.T) {
+	if run, _ := strconv.ParseBool(os.Getenv("UPGRADE_TEST")); !run {
+		t.Skip("creates a kind cluster and builds the checkout: run it with `task test-upgrade-dex`")
+	}
+	testUpgrade(t, newEnvironment(t, quickstart.IDPDex, "pm-upgrade-dex"))
+}
+
+// testUpgrade is the upgrade test on env.
+func testUpgrade(t *testing.T, env *environment) {
+	t.Helper()
 	setVerbosity(t)
-	env := newEnvironment(t)
 
 	// 1. The latest release. quickstart returns once the installation is
 	//    ready: PlatformMesh is Ready, the charts and their workloads are
@@ -112,6 +139,9 @@ func TestUpgrade(t *testing.T) {
 	from := os.Getenv("UPGRADE_FROM")
 	phase(t, "install release", func(t *testing.T) {
 		env.quickstart(t, from, false, releaseTimeout)
+	})
+	phase(t, "identity provider of the release", func(t *testing.T) {
+		env.checkIDP(t)
 	})
 	phase(t, "verify release", func(t *testing.T) {
 		verify(t, env)
@@ -137,6 +167,9 @@ func TestUpgrade(t *testing.T) {
 	})
 	phase(t, "migrate after upgrade", func(t *testing.T) {
 		env.migrate(t, from, migrate.PhaseAfter)
+	})
+	phase(t, "identity provider of the checkout", func(t *testing.T) {
+		env.checkIDP(t)
 	})
 	phase(t, "verify checkout", func(t *testing.T) {
 		verify(t, env)
@@ -170,20 +203,32 @@ func setVerbosity(t *testing.T) {
 	require.NoError(t, fs.Set("v", v), "UPGRADE_VERBOSITY")
 }
 
-// newEnvironment prepares the environment and registers its cleanup. The
-// files of the cluster go to .test/<cluster>, which git ignores.
-func newEnvironment(t *testing.T) *environment {
+// checkIDP fails the test unless the installation has the identity
+// provider of the test: the scenarios adapt to the one they find, so a test
+// on the wrong one would pass and test nothing it is named for.
+func (e *environment) checkIDP(t *testing.T) {
+	t.Helper()
+	features, err := pm.FeaturesOf(t.Context(), e)
+	require.NoError(t, err)
+	want := map[string]pm.Feature{quickstart.IDPKeycloak: pm.WithKeycloak, quickstart.IDPDex: pm.WithDex}[e.idp]
+	require.True(t, features.Has(want), "the installation should have %s, it has %s", want, features)
+}
+
+// newEnvironment prepares the environment for an installation with the
+// identity provider idp, on the kind cluster UPGRADE_CLUSTER or else
+// cluster, and registers its cleanup. The files of the cluster go to
+// .test/<cluster>, which git ignores.
+func newEnvironment(t *testing.T, idp, cluster string) *environment {
 	t.Helper()
 
-	cluster := os.Getenv("UPGRADE_CLUSTER")
-	if cluster == "" {
-		cluster = "pm-upgrade"
+	if name := os.Getenv("UPGRADE_CLUSTER"); name != "" {
+		cluster = name
 	}
 	dir, err := filepath.Abs(filepath.Join(".test", cluster))
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(dir, 0o750))
 
-	env := &environment{cluster: cluster, kubeconfig: filepath.Join(dir, "kubeconfig")}
+	env := &environment{cluster: cluster, idp: idp, kubeconfig: filepath.Join(dir, "kubeconfig")}
 	t.Cleanup(func() {
 		keep, _ := strconv.ParseBool(os.Getenv("UPGRADE_KEEP_CLUSTER"))
 		if t.Failed() || keep {
@@ -251,7 +296,12 @@ func (e *environment) quickstart(t *testing.T, version string, dev bool, timeout
 	o.Kubeconfig = e.kubeconfig
 	o.Version = version
 	o.Dev = dev
-	o.IDP = quickstart.IDPKeycloak
+	o.IDP = e.idp
+	if e.idp == quickstart.IDPDex {
+		for _, email := range scenarios.Users() {
+			o.DexUsers = append(o.DexUsers, quickstart.DexUser{Email: email, Password: scenarios.Password})
+		}
+	}
 	o.ServiceValues = smallRequests
 	o.ServiceDependsOn = installOrder
 	o.Timeout = timeout
@@ -334,6 +384,9 @@ func (e *environment) KCP(ctx context.Context) (*rest.Config, error) {
 // Keycloak of the installation, which is served under the address of the
 // portal.
 func (e *environment) Keycloak(ctx context.Context) (keycloak.Client, error) {
+	if e.idp != quickstart.IDPKeycloak {
+		return nil, fmt.Errorf("the installation has no Keycloak: its identity provider is %s", e.idp)
+	}
 	admin, err := e.secret(ctx, "keycloak-admin")
 	if err != nil {
 		return nil, err

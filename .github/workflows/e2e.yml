@@ -46,6 +46,14 @@ concurrency:
 
 jobs:
   e2e:
+    name: e2e (${{ matrix.idp }})
+    # One environment per identity provider. The Go suites read what the
+    # environment has and skip what needs another (pm.Require); the portal
+    # suite runs with Keycloak only.
+    strategy:
+      fail-fast: false
+      matrix:
+        idp: [keycloak, dex]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     permissions:
@@ -130,13 +138,19 @@ jobs:
           HELM: ${{ steps.helm.outputs.path }}
 
       - name: Install Playwright
+        if: matrix.idp == 'keycloak'
         run: task tests:portal-e2e:setup
 
       - name: Bring up the Tilt environment
         shell: bash # use bash with implicit pipefail so `|& tee` doesn't mask a failing `tilt:ci` call
+        env:
+          IDP: ${{ matrix.idp }}
         run: |
           set -o pipefail
-          task tilt:ci -- --debug --output-snapshot-on-exit="$GITHUB_WORKSPACE/contrib/tilt/.cache/tilt-snapshot.json" |& tee tilt-ci.log
+          # Keycloak is in the default selection; --with=dex replaces it.
+          tiltfile_args=()
+          if [ "$IDP" = dex ]; then tiltfile_args=(-- --with=dex); fi
+          task tilt:ci -- --debug --output-snapshot-on-exit="$GITHUB_WORKSPACE/contrib/tilt/.cache/tilt-snapshot.json" "${tiltfile_args[@]}" |& tee tilt-ci.log
 
       - name: Run e2e (Go suites, then portal)
         env:
@@ -159,7 +173,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: runtime-artifacts
+          name: runtime-artifacts-${{ matrix.idp }}
           path: |
             runtime-artifacts/
             tilt-ci.log
@@ -170,7 +184,7 @@ jobs:
           retention-days: 5
 
       - name: Upload Playwright artifacts
-        if: failure()
+        if: failure() && matrix.idp == 'keycloak'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-artifacts

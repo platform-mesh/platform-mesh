@@ -21,6 +21,7 @@ import (
 	"fmt"
 
 	"go.platform-mesh.io/platform-mesh/tests/framework/iam"
+	"go.platform-mesh.io/platform-mesh/tests/framework/pm"
 	"go.platform-mesh.io/platform-mesh/tests/framework/tenant"
 
 	corev1 "k8s.io/api/core/v1"
@@ -63,19 +64,22 @@ func Roles() Scenario {
 
 	return Scenario{
 		Name: "roles",
+		// The roles are granted and read through the IAM service, and
+		// OpenFGA is what enforces them.
+		Requires: []pm.Feature{pm.WithIAMService, pm.WithOpenFGA},
 
 		// ORDER MATTERS. Every step builds on the ones before it.
 		Seed: []Step{
 			// 1. The organization, and its owner able to log in: the
 			//    owner is who grants the role in step 5.
 			{Name: "organization", Run: seedOrganization(rolesOrg, rolesOwner)},
-			{Name: "password of the owner", Run: seedPassword(rolesOrg, rolesOwner)},
+			{Name: "password of the owner", Run: seedPassword(rolesOrg, rolesOwner), Requires: needsKeycloak},
 			// 2. The two colleagues. An invite makes its user a user of
 			//    the realm, so the password comes after the invite.
-			{Name: "invite of the member", Run: seedInvite(rolesOrg, "member", rolesMember)},
-			{Name: "password of the member", Run: seedPassword(rolesOrg, rolesMember)},
-			{Name: "invite of the guest", Run: seedInvite(rolesOrg, "guest", rolesGuest)},
-			{Name: "password of the guest", Run: seedPassword(rolesOrg, rolesGuest)},
+			{Name: "invite of the member", Run: seedInvite(rolesOrg, "member", rolesMember), Requires: needsKeycloak},
+			{Name: "password of the member", Run: seedPassword(rolesOrg, rolesMember), Requires: needsKeycloak},
+			{Name: "invite of the guest", Run: seedInvite(rolesOrg, "guest", rolesGuest), Requires: needsKeycloak},
+			{Name: "password of the guest", Run: seedPassword(rolesOrg, rolesGuest), Requires: needsKeycloak},
 			// 3. The account the role is on, with data to read in it.
 			{Name: "account", Run: seedAccount(org, rolesAccount, rolesOwner)},
 			{Name: "data in the account", Run: seedData(account)},

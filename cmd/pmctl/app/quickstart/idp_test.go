@@ -21,6 +21,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/bcrypt"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -96,6 +97,30 @@ stringData:
 	assert.Equal(t, dexScope, names["OIDC_SCOPE"])
 	assert.Equal(t, "true", names["OIDC_CALLBACK_ON_BASE_DOMAIN"])
 	assert.Len(t, env, len(configuredEnv)+4)
+}
+
+// TestDexUsers: the users of Options.DexUsers come after the default
+// ones, can log in with their password, and are told apart by their e-mail.
+func TestDexUsers(t *testing.T) {
+	o := NewOptions(genericiooptions.NewTestIOStreamsDiscard())
+	o.DexUsers = []DexUser{
+		{Email: "owner@a.example.com", Password: "secret-a"},
+		{Email: "owner@b.example.com", Password: "secret-b"},
+	}
+	users, err := o.staticDexUsers()
+	require.NoError(t, err)
+	require.Len(t, users, len(dexUsers)+2)
+	assert.Equal(t, dexUsers, users[:len(dexUsers)])
+
+	seen := map[string]bool{}
+	for i, want := range o.DexUsers {
+		got := users[len(dexUsers)+i]
+		assert.Equal(t, want.Email, got.Email)
+		require.NoError(t, bcrypt.CompareHashAndPassword([]byte(got.Hash), []byte(want.Password)), want.Email)
+		assert.False(t, seen[got.Username], "username %s twice", got.Username)
+		assert.False(t, seen[got.UserID], "user ID %s twice", got.UserID)
+		seen[got.Username], seen[got.UserID] = true, true
+	}
 }
 
 func TestValidateIDP(t *testing.T) {

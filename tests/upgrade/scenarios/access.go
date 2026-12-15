@@ -37,14 +37,30 @@ import (
 //   - impersonatingClient: the kcp admin acting as a user. kcp skips the
 //     login but authorizes the request as the user, so this checks roles
 //     and nothing else. It works for users who cannot log in at all.
-//   - userClient: the user, logged in to Keycloak, with their token. This is
-//     the whole way a request of a user takes.
+//   - userClient: the user, logged in to the identity provider, with their
+//     token. This is the whole way a request of a user takes.
 //
 // The clients are the framework's (pm.NewClient), which keeps them: a step
 // is called over and over, and gets the same client each time.
 
-// password is the password of every user the scenarios give one.
-const password = "MyPass1234"
+// Password is the password of every user the scenarios log in as. With
+// Keycloak the scenarios set it (seedPassword); an identity provider with
+// static users, like Dex, has to have the users of Users with it.
+const Password = "MyPass1234"
+
+// Users are the e-mail addresses of the users the scenarios log in as, or
+// act as. An installation with Dex has to have each as a static user with
+// Password: Dex has no invites, so the scenarios cannot add them.
+func Users() []string {
+	return []string{
+		tenantOwner, tenantColleague, tenantStranger, tenantNewColleague,
+		rolesOwner, rolesMember, rolesGuest,
+		isolationOwnerA, isolationOwnerB,
+		offboardingOwner, offboardingColleague,
+		consumerOwner, consumerGuest,
+		extensionsOwner,
+	}
+}
 
 // stepFunc is what a Step runs. The step files return it from functions of the
 // names a scenario uses.
@@ -78,18 +94,12 @@ func kubeClient(ctx context.Context, env Environment) (ctrlruntimeclient.Client,
 	return pm.NewClient(cfg)
 }
 
-// login logs the user in to the realm of the organization and returns their
-// ID token, which is what kcp and the services of Platform Mesh take.
+// login logs the user in to the organization and returns their ID token,
+// which is what kcp and the services of Platform Mesh take: with Keycloak in
+// the realm of the organization, with another identity provider at the
+// issuer the organization names (tenant.Authenticate).
 func login(ctx context.Context, env Environment, org, email string) (string, error) {
-	kcp, err := env.KCP(ctx)
-	if err != nil {
-		return "", err
-	}
-	kc, err := env.Keycloak(ctx)
-	if err != nil {
-		return "", err
-	}
-	return tenant.Login(ctx, kcp, kc, org, email, password)
+	return tenant.Authenticate(ctx, env, org, email, Password)
 }
 
 // userClient is a client for the workspace at path, as the user with the
