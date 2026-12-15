@@ -108,7 +108,7 @@ tasks:
     cmds:
       - KIND={{.KIND}} hack/kind.sh up --config contrib/tilt/kind.yaml
       - contrib/tilt/hack/export-kind-kubeconfig.sh
-      - contrib/tilt/hack/print-urls.sh
+      - contrib/tilt/hack/print-urls.sh {{.CLI_ARGS}}
       # Arguments after `--` go to the Tiltfile, e.g. task tilt:up -- core --frontend-cors
       - 'PATH="{{dir .KIND}}:$PATH" {{.TILT}} up -f ./contrib/tilt/Tiltfile -- {{.CLI_ARGS}}'
 

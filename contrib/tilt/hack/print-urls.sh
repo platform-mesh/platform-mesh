@@ -25,6 +25,10 @@
 # prints the Keycloak admin credentials (secret keycloak-admin), once
 # Tilt has deployed Keycloak, and the Dex users when Tilt runs with --with=dex.
 #
+# Arguments are those given to the Tiltfile (task tilt:up -- <args>): with
+# --with=dex the Dex users are printed before Tilt has deployed Dex, and the
+# Keycloak admin is left out, as Dex replaces Keycloak.
+#
 # KIND_CLUSTER_NAME selects the cluster (default platform-mesh), PORT the
 # NodePort (default 31000, PORT in lib/settings.Tiltfile), TILT_PORT the
 # Tilt UI port (default 10350) and PLATFORM_NAMESPACE the namespace of
@@ -57,18 +61,33 @@ keycloak_user="$(keycloak_field username)"
 keycloak_password="$(keycloak_field password)"
 pending="(not deployed yet, rerun: task tilt:help)"
 
-# Dex is deployed only when Tilt runs with --with=dex.
-dex="$(kubectl --context "$ctx" -n "${PLATFORM_NAMESPACE:-platform-mesh-system}" \
-        get deployment dex --ignore-not-found -o name 2> /dev/null)"
+# Dex runs only with --with=dex: from the Tiltfile arguments (--with=dex,
+# --with dex, comma-separated lists), else from the deployed cluster.
+dex=""
+with_next=""
+for arg in "$@"; do
+    case "$with_next$arg" in
+        --with=*) list="${arg#--with=}" ;;
+        --with) with_next=1; continue ;;
+        1*) list="$arg" ;;
+        *) list="" ;;
+    esac
+    with_next=""
+    case ",$list," in *,dex,*) dex=1 ;; esac
+done
+test -n "$dex" || dex="$(_pm_kubectl get deployment dex --ignore-not-found -o name 2> /dev/null)"
+
+keycloak="
+  Keycloak admin  https://$base/keycloak/admin/
+    username      ${keycloak_user:-$pending}
+    password      ${keycloak_password:-$pending}"
+test -z "$dex" || keycloak=""
 
 cat <<EOF
 
 Platform Mesh (available once Tilt has finished deploying):
 
-  Portal          https://$base/
-  Keycloak admin  https://$base/keycloak/admin/
-    username      ${keycloak_user:-$pending}
-    password      ${keycloak_password:-$pending}
+  Portal          https://$base/$keycloak
   kcp API         https://kcp.api.$base
   Tilt UI         http://localhost:${TILT_PORT:-10350}/
 
