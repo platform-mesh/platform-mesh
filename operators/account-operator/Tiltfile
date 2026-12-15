@@ -13,7 +13,7 @@
 # limitations under the License.
 
 load("../../contrib/tilt/lib/component.Tiltfile", "component", "go_service")
-load("../../contrib/tilt/lib/settings.Tiltfile", "DEX_CLIENT_ID", "DEX_ISSUER", "DEX_KUBECTL_SCOPES")
+load("../../contrib/tilt/lib/settings.Tiltfile", "DEX_ISSUER", "DEX_KUBECTL_CLIENT_ID", "DEX_KUBECTL_SCOPES")
 
 
 def _deploy(c, ctx):
@@ -23,7 +23,9 @@ def _deploy(c, ctx):
         # issuer every AccountInfo has, read by the portal for its kubeconfigs.
         overrides["oidc"] = {
             "issuerUrl": DEX_ISSUER,
-            "clients": {"kubectl": DEX_CLIENT_ID},
+            # The public client, as platform-mesh-operator derives it from
+            # kubectlClientID: the client of the portal is confidential.
+            "clients": {"kubectl": DEX_KUBECTL_CLIENT_ID},
             "scopes": DEX_KUBECTL_SCOPES,
         }
     return go_service(path="operators/account-operator", overrides=overrides)(c, ctx)
