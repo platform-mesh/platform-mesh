@@ -12,8 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("../../lib/component.Tiltfile", "chart_service", "component")
+load("../../lib/component.Tiltfile", "component")
 load("../../lib/helpers.py", "service_values")
+load("../../lib/ui.Tiltfile", "ui_service")
 load(
     "../../lib/settings.Tiltfile",
     "DEX_CLIENT_ID",
@@ -35,7 +36,7 @@ def _deploy(c, ctx):
             # Dex has no wildcard redirect URIs; only the base domain's callback is registered.
             {"name": "OIDC_CALLBACK_ON_BASE_DOMAIN", "value": "true"},
         ]
-    return chart_service(overrides=overrides)(c, ctx)
+    return ui_service("portal", overrides=overrides)(c, ctx)
 
 
 COMPONENT = component(

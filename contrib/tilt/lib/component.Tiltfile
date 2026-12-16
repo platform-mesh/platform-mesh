@@ -126,8 +126,12 @@ def go_service(path, workloads=[], overrides={}, deps=GO_DEPS, exclude=None):
     return run
 
 
-def chart_service(workloads=[], overrides={}):
-    """charts/<name> with its kind values, running the released image (UIs)."""
+def chart_service(workloads=[], overrides={}, live_image=None, resource_deps=[]):
+    """charts/<name> with its kind values, running the released image (UIs).
+
+    live_image, resource_deps: an image the caller builds instead, and what
+    the workloads wait for besides the needs (see lib/ui.Tiltfile)
+    """
 
     def run(c, ctx):
         service(
@@ -136,8 +140,9 @@ def chart_service(workloads=[], overrides={}):
             TEMPLATE_VARS,
             overrides=overrides,
             workloads=workloads,
-            resource_deps=ctx.deps,
+            resource_deps=ctx.deps + resource_deps,
             labels=[c.label],
+            live_image=live_image,
         )
 
     return run
