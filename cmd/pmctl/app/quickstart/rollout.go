@@ -26,168 +26,30 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
-	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/tools/clientcmd"
 )
 
-// pauseHelmUpgrades stops the old operator so it cannot undo suspension, drains
-// Helm actions, then stops helm-controller while target inputs are prepared.
-// The operator chart starts the new operator; Helm stays stopped on failure.
-func (o *Options) pauseHelmUpgrades(ctx context.Context, kube kubernetes.Interface) (int32, error) {
-	cfg, err := clientcmd.BuildConfigFromFlags("", o.Kubeconfig)
-	if err != nil {
-		return 0, err
-	}
-	client, err := dynamic.NewForConfig(cfg)
-	if err != nil {
-		return 0, err
-	}
-	releases := client.Resource(helmReleaseGVR).Namespace(namespace)
-	list, err := releases.List(ctx, metav1.ListOptions{LabelSelector: "core.platform-mesh.io/operator-created=true"})
-	if err != nil {
-		return 0, err
-	}
-	if _, err := o.stopController(ctx, kube, operatorChart); err != nil {
-		return 0, err
-	}
-	suspended := map[string]int64{}
-	for _, release := range list.Items {
-		patched, err := releases.Patch(ctx, release.GetName(), types.MergePatchType, []byte(`{"spec":{"suspend":true}}`), metav1.PatchOptions{})
-		if err != nil {
-			return 0, err
-		}
-		suspended[patched.GetName()] = suspendGeneration(&release, patched)
-	}
-	if err := o.poll(ctx, "Pausing component upgrades", func(ctx context.Context) (bool, string, error) {
-		list, err := releases.List(ctx, metav1.ListOptions{})
-		if err != nil {
-			return false, "", err
-		}
-		for _, release := range list.Items {
-			if helmReleaseBusy(&release, suspended) {
-				return false, "waiting for " + release.GetName(), nil
-			}
-		}
-		return true, "", nil
-	}); err != nil {
-		return 0, err
-	}
-	return o.stopController(ctx, kube, "helm-controller")
-}
-
-// helmReleaseBusy reports whether helm-controller can still run a Helm action for
-// a release. For a release that pauseHelmUpgrades suspended, the Reconciling
-// condition is not a signal: helm-controller skips a suspended release and keeps
-// the condition of its last reconcile, for example "Fulfilling prerequisites",
-// while the release stays suspended. Instead, the reconcile that sees the
-// suspension sets the observed generation to the generation of the suspend patch.
-// helm-controller does not reconcile a release twice at the same time, so after
-// that no Helm action runs while the release stays suspended.
-func helmReleaseBusy(release *unstructured.Unstructured, suspended map[string]int64) bool {
-	if generation, ok := suspended[release.GetName()]; ok {
-		observed, _, _ := unstructured.NestedInt64(release.Object, "status", "observedGeneration")
-		return observed < generation
-	}
-	status, _ := condition(release, "Reconciling")
-	return status == string(metav1.ConditionTrue)
-}
-
-// suspendGeneration returns the observed generation that shows that helm-controller
-// saw the suspension of a release, or 0 when there is nothing to wait for:
-//   - The release was suspended before, so the patch did not change the generation
-//     and no reconcile of the release can start a Helm action.
-//   - helm-controller rejects the chart reference of the release before it can
-//     start a Helm action, and it does not update the status then.
-func suspendGeneration(before, patched *unstructured.Unstructured) int64 {
-	if patched.GetGeneration() == before.GetGeneration() {
-		return 0
-	}
-	_, hasChartRef, _ := unstructured.NestedMap(patched.Object, "spec", "chartRef")
-	_, hasChart, _ := unstructured.NestedMap(patched.Object, "spec", "chart")
-	if hasChartRef == hasChart {
-		return 0
-	}
-	return patched.GetGeneration()
-}
-
-func resumeHelmUpgrades(ctx context.Context, kube kubernetes.Interface, replicas int32) error {
-	// Target reconciliation restores each release's configured suspension.
-	deployments := kube.AppsV1().Deployments(namespace)
-	scale, err := deployments.GetScale(ctx, "helm-controller", metav1.GetOptions{})
-	if err != nil {
-		return err
-	}
-	scale.Spec.Replicas = replicas
-	_, err = deployments.UpdateScale(ctx, scale.Name, scale, metav1.UpdateOptions{})
-	return err
-}
-
-func (o *Options) stopController(ctx context.Context, kube kubernetes.Interface, name string) (int32, error) {
-	deployments := kube.AppsV1().Deployments(namespace)
-	deployment, err := deployments.Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return 0, err
-	}
-	scale, err := deployments.GetScale(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return 0, err
-	}
-	replicas := scale.Spec.Replicas
-	scale.Spec.Replicas = 0
-	if _, err := deployments.UpdateScale(ctx, name, scale, metav1.UpdateOptions{}); err != nil {
-		return 0, err
-	}
-	err = o.poll(ctx, "Stopping "+name, func(ctx context.Context) (bool, string, error) {
-		pods, err := kube.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{LabelSelector: metav1.FormatLabelSelector(deployment.Spec.Selector)})
-		return err == nil && len(pods.Items) == 0, "waiting for controller pods to terminate", err
-	})
-	return replicas, err
-}
-
-// waitUpgradeSources waits for the release's charts and image values while
-// helm-controller is stopped. Platform Mesh charts share the release version;
-// externally built components can keep their own versions.
-func (o *Options) waitUpgradeSources(ctx context.Context, previousVersion string) error {
-	cfg, err := clientcmd.BuildConfigFromFlags("", o.Kubeconfig)
-	if err != nil {
-		return err
-	}
-	client, err := dynamic.NewForConfig(cfg)
-	if err != nil {
-		return err
-	}
+// rolledOut reports whether every chart and image of the release is in place
+// and every HelmRelease has deployed its chart. Platform Mesh charts share the
+// release version; externally built components can keep their own versions.
+func rolledOut(ctx context.Context, client dynamic.Interface, targetVersion, previousVersion string) (done bool, detail string, err error) {
 	resourceGVR := schema.GroupVersionResource{Group: "delivery.ocm.software", Version: "v1alpha1", Resource: "resources"}
-	return o.poll(ctx, "Preparing component upgrades", func(ctx context.Context) (bool, string, error) {
-		component, err := client.Resource(componentGVR).Namespace(namespace).Get(ctx, "platform-mesh", metav1.GetOptions{})
-		if err != nil {
-			return false, "", err
+	list, err := client.Resource(resourceGVR).Namespace(namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return false, "", err
+	}
+	for i := range list.Items {
+		ready, detail, err := checkResource(ctx, client, &list.Items[i], targetVersion, previousVersion)
+		if err != nil || !ready {
+			return false, detail, err
 		}
-		componentVersion, _, err := unstructured.NestedString(component.Object, "status", "component", "version")
-		if err != nil {
-			return false, "", fmt.Errorf("reading OCM component version: %w", err)
-		}
-		if componentVersion != o.Version {
-			return false, "waiting for OCM component", nil
-		}
-		list, err := client.Resource(resourceGVR).Namespace(namespace).List(ctx, metav1.ListOptions{})
-		if err != nil {
-			return false, "", err
-		}
-		for i := range list.Items {
-			ready, detail, err := checkUpgradeResource(ctx, client, &list.Items[i], o.Version, previousVersion)
-			if err != nil || !ready {
-				return false, detail, err
-			}
-		}
-		return true, "", nil
-	})
+	}
+	return true, "", nil
 }
 
-// checkUpgradeResource reports whether a resource blocks the upgrade.
-// Unrelated artifacts and resources without a HelmRelease do not block it.
-func checkUpgradeResource(
+// checkResource reports whether a resource and the HelmRelease it belongs to
+// are rolled out. Unrelated artifacts and resources without a HelmRelease are.
+func checkResource(
 	ctx context.Context,
 	client dynamic.Interface,
 	resource *unstructured.Unstructured,
@@ -247,9 +109,15 @@ func checkUpgradeResource(
 	case "chart":
 		ociRepositoryGVR := schema.GroupVersionResource{Group: "source.toolkit.fluxcd.io", Version: "v1", Resource: "ocirepositories"}
 		sources := client.Resource(ociRepositoryGVR).Namespace(releaseNamespace)
-		return checkUpgradeChart(ctx, sources, release, releaseName, resourceVersion)
+		ready, detail, err := checkChartSource(ctx, sources, release, releaseName, resourceVersion)
+		if err != nil || !ready {
+			return ready, detail, err
+		}
+		if detail := releasePending(release, resourceVersion); detail != "" {
+			return false, releaseName + ": " + detail, nil
+		}
 	case "image":
-		matched, err := upgradeImageMatches(resource, release)
+		matched, err := imageInjected(resource, release)
 		if err != nil {
 			return false, "", fmt.Errorf("reading image value for %s: %w", releaseName, err)
 		}
@@ -260,7 +128,7 @@ func checkUpgradeResource(
 	return true, "", nil
 }
 
-func checkUpgradeChart(
+func checkChartSource(
 	ctx context.Context,
 	sources dynamic.ResourceInterface,
 	release *unstructured.Unstructured,
@@ -312,7 +180,30 @@ func checkUpgradeChart(
 	return true, "", nil
 }
 
-type upgradeImage struct {
+func releasePending(release *unstructured.Unstructured, chartVersion string) string {
+	if suspended, _, _ := unstructured.NestedBool(release.Object, "spec", "suspend"); suspended {
+		return "suspended"
+	}
+	history, _, _ := unstructured.NestedSlice(release.Object, "status", "history")
+	deployed := ""
+	if len(history) > 0 {
+		if latest, ok := history[0].(map[string]any); ok {
+			deployed, _ = latest["chartVersion"].(string)
+			deployed, _, _ = strings.Cut(deployed, "+")
+		}
+	}
+	status, message := condition(release, "Ready")
+	if deployed != chartVersion {
+		return fmt.Sprintf("chart at %q: %s", deployed, message)
+	}
+	observed, _, _ := unstructured.NestedInt64(release.Object, "status", "observedGeneration")
+	if status != string(metav1.ConditionTrue) || observed != release.GetGeneration() {
+		return message
+	}
+	return ""
+}
+
+type injectedImage struct {
 	Registry   string `json:"registry"`
 	Repository string `json:"repository"`
 	Tag        string `json:"tag"`
@@ -321,12 +212,12 @@ type upgradeImage struct {
 
 // Compare coordinates as well as tags: relocated external images can keep
 // their tags, and an old digest would override an otherwise matching tag.
-func upgradeImageMatches(resource, release *unstructured.Unstructured) (bool, error) {
+func imageInjected(resource, release *unstructured.Unstructured) (bool, error) {
 	additional, _, err := unstructured.NestedMap(resource.Object, "status", "additional")
 	if err != nil {
 		return false, err
 	}
-	var expected upgradeImage
+	var expected injectedImage
 	if additional != nil {
 		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(additional, &expected); err != nil {
 			return false, err
@@ -353,7 +244,7 @@ func upgradeImageMatches(resource, release *unstructured.Unstructured) (bool, er
 	if err != nil {
 		return false, err
 	}
-	var actual upgradeImage
+	var actual injectedImage
 	if parent != nil {
 		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(parent, &actual); err != nil {
 			return false, err
