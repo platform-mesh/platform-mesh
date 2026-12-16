@@ -163,6 +163,9 @@ tasks:
           task tilt:up -- --access-virtual-workspace-src=<dir>
                                                build access-virtual-workspace from another checkout than
                                                operators/account-operator/virtual-workspace
+          TILT_MAX_PARALLEL_UPDATES=16 task tilt:ci
+                                               run at most N builds+deploys in parallel (default 16);
+                                               works for tilt:up too
           task tilt:up -- --ui-hot-reload      portal, iam-ui and marketplace-ui from ../ui (platform-mesh/ui):
                                                `ng build --watch` on the host, synced into the pods; needs
                                                the checkout's node and pnpm on PATH
