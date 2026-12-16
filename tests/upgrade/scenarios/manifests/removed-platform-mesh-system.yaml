@@ -1,0 +1,58 @@
+# Copyright The Platform Mesh Authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# What 26.10 applied to root:platform-mesh-system and the manifests no longer
+# hold: the CRDs of the kcp init-agent, cut down to what kcp needs to serve
+# them.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: inittargets.initialization.kcp.io
+spec:
+  group: initialization.kcp.io
+  names:
+    kind: InitTarget
+    listKind: InitTargetList
+    plural: inittargets
+    singular: inittarget
+  scope: Cluster
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        x-kubernetes-preserve-unknown-fields: true
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: inittemplates.initialization.kcp.io
+spec:
+  group: initialization.kcp.io
+  names:
+    kind: InitTemplate
+    listKind: InitTemplateList
+    plural: inittemplates
+    singular: inittemplate
+  scope: Cluster
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        x-kubernetes-preserve-unknown-fields: true
