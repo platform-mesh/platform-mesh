@@ -20,15 +20,14 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"net/netip"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 
 	remotev1alpha1 "go.platform-mesh.io/apis/providers/remote/v1alpha1"
 	"go.platform-mesh.io/golang-commons/logger"
+	agentclient "go.platform-mesh.io/remote-providers-agent-server/client"
 
 	authenticationv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -202,7 +201,7 @@ func mintSAToken(ctx context.Context, kubeconfig *clientcmdapi.Config, saNamespa
 	}
 	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
 	if !allowPrivateAddresses {
-		dialer.Control = refuseNonPublicAddress
+		dialer.Control = agentclient.RefuseNonPublicAddressDialer
 	}
 	restCfg.Dial = dialer.DialContext
 	httpClient, err := rest.HTTPClientFor(restCfg)
@@ -226,29 +225,6 @@ func mintSAToken(ctx context.Context, kubeconfig *clientcmdapi.Config, saNamespa
 		return "", fmt.Errorf("TokenRequest for %s/%s returned empty token", saNamespace, saName)
 	}
 	return tr.Status.Token, nil
-}
-
-// sharedAddressSpace is 100.64.0.0/10 (RFC 6598), used by carrier-grade NAT
-// and some cluster networks. netip does not count it as private.
-var sharedAddressSpace = netip.MustParsePrefix("100.64.0.0/10")
-
-// refuseNonPublicAddress is a net.Dialer Control function. It runs on the
-// resolved IP being connected to, so DNS cannot point around it.
-func refuseNonPublicAddress(_, address string, _ syscall.RawConn) error {
-	host, _, err := net.SplitHostPort(address)
-	if err != nil {
-		return err
-	}
-	ip, err := netip.ParseAddr(host)
-	if err != nil {
-		return err
-	}
-	ip = ip.Unmap()
-	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() || sharedAddressSpace.Contains(ip) {
-		return fmt.Errorf("refusing to connect to non-public address %s", ip)
-	}
-	return nil
 }
 
 // writeKubeconfigWithToken rewrites the kubeconfig in `secret` with

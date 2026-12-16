@@ -23,11 +23,11 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
+
+	agentclient "go.platform-mesh.io/remote-providers-agent-server/client"
 )
 
 // httpTimeout is the request timeout per delivery attempt.
@@ -45,7 +45,7 @@ const httpTimeout = 30 * time.Second
 func newHTTPClient(caDir string, allowPrivateAddresses bool) (*http.Client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	if !allowPrivateAddresses {
-		dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: refuseNonPublicAddress}
+		dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: agentclient.RefuseNonPublicAddressDialer}
 		transport.DialContext = dialer.DialContext
 	}
 	if caDir != "" {
@@ -84,36 +84,11 @@ func newHTTPClient(caDir string, allowPrivateAddresses bool) (*http.Client, erro
 	}, nil
 }
 
-var errNonPublicAddress = errors.New("refusing to connect to a non-public address")
-
 // dialErrorForStatus returns err for a Connection's status. A refused dial
 // error names the address the URL resolved to, which the user must not learn.
 func dialErrorForStatus(err error) error {
-	if errors.Is(err, errNonPublicAddress) {
-		return errNonPublicAddress
+	if errors.Is(err, agentclient.ErrNonPublicAddress) {
+		return agentclient.ErrNonPublicAddress
 	}
 	return err
-}
-
-// sharedAddressSpace is 100.64.0.0/10 (RFC 6598), used by carrier-grade NAT
-// and some cluster networks. netip does not count it as private.
-var sharedAddressSpace = netip.MustParsePrefix("100.64.0.0/10")
-
-// refuseNonPublicAddress is a net.Dialer Control function. It runs on the
-// resolved IP being connected to, so DNS cannot point around it.
-func refuseNonPublicAddress(_, address string, _ syscall.RawConn) error {
-	host, _, err := net.SplitHostPort(address)
-	if err != nil {
-		return err
-	}
-	ip, err := netip.ParseAddr(host)
-	if err != nil {
-		return err
-	}
-	ip = ip.Unmap()
-	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() || sharedAddressSpace.Contains(ip) {
-		return errNonPublicAddress
-	}
-	return nil
 }

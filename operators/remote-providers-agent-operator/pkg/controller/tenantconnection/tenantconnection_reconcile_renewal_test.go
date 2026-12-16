@@ -340,7 +340,7 @@ func TestMintSATokenRefusesPrivateAddresses(t *testing.T) {
 	kubeconfig := kubeconfigFor(srv)
 
 	_, err := mintSAToken(context.Background(), kubeconfig, testSANamespace, testSAName, testTTL, false)
-	require.ErrorContains(t, err, "refusing to connect to non-public address 127.0.0.1")
+	require.ErrorContains(t, err, "refusing to connect to a non-public address")
 
 	token, err := mintSAToken(context.Background(), kubeconfig, testSANamespace, testSAName, testTTL, true)
 	require.NoError(t, err)

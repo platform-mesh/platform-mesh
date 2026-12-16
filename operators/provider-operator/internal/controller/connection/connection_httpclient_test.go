@@ -27,6 +27,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	agentclient "go.platform-mesh.io/remote-providers-agent-server/client"
 )
 
 // writeConfigMapMount lays out dir like a mounted ConfigMap: each key is a
@@ -137,32 +139,6 @@ func TestNewHTTPClientRefusesPrivateAddresses(t *testing.T) {
 	if err == nil {
 		_ = resp.Body.Close()
 	}
-	require.ErrorIs(t, err, errNonPublicAddress)
+	require.ErrorIs(t, err, agentclient.ErrNonPublicAddress)
 	assert.NotContains(t, dialErrorForStatus(err).Error(), "127.0.0.1", "the status message names the resolved address")
-}
-
-func TestRefuseNonPublicAddress(t *testing.T) {
-	for _, tc := range []struct {
-		address string
-		refused bool
-	}{
-		{address: "127.0.0.1:443", refused: true},
-		{address: "10.0.0.1:443", refused: true},
-		{address: "172.16.0.1:443", refused: true},
-		{address: "192.168.1.1:443", refused: true},
-		{address: "100.64.0.1:443", refused: true},
-		{address: "169.254.169.254:443", refused: true},
-		{address: "0.0.0.0:443", refused: true},
-		{address: "[::1]:443", refused: true},
-		{address: "[fd00::1]:443", refused: true},
-		{address: "[fe80::1]:443", refused: true},
-		{address: "[::ffff:10.0.0.1]:443", refused: true},
-		{address: "8.8.8.8:443", refused: false},
-		{address: "[2001:4860:4860::8888]:443", refused: false},
-	} {
-		t.Run(tc.address, func(t *testing.T) {
-			err := refuseNonPublicAddress("tcp", tc.address, nil)
-			assert.Equal(t, tc.refused, err != nil, "error: %v", err)
-		})
-	}
 }
