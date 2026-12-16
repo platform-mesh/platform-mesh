@@ -51,3 +51,19 @@ func TestRefuseNonPublicAddressDialer(t *testing.T) {
 		})
 	}
 }
+
+func TestHTTPSProxySet(t *testing.T) {
+	t.Setenv("HTTPS_PROXY", "")
+	t.Setenv("https_proxy", "")
+	if HTTPSProxySet() {
+		t.Error("HTTPSProxySet() = true without a proxy")
+	}
+	for _, name := range []string{"HTTPS_PROXY", "https_proxy"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "http://proxy.example:3128")
+			if !HTTPSProxySet() {
+				t.Errorf("HTTPSProxySet() = false with %s set", name)
+			}
+		})
+	}
+}

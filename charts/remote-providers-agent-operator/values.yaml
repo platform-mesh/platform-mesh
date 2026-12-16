@@ -27,8 +27,7 @@ operator:
   # -- Enable leader election so only one replica mints tokens at a
   # time. Keep on in production; safe to leave on with replicas=1.
   leaderElect: true
-  # -- Allow renewing tokens against kcp on loopback, private and link-local
-  # addresses. Tenants choose the kcp URL. Set it when calls go through an
-  # egress proxy or kcp is on a private network, and restrict destinations
-  # with NetworkPolicy or at the proxy instead.
+  # -- Allow connecting to kcp on private, loopback and link-local addresses.
+  # If your setup uses an HTTPS proxy, this value is required. If set,
+  # restrict egress with a NetworkPolicy instead.
   allowPrivateKCPAddresses: false

@@ -28,6 +28,7 @@ import (
 
 	remotev1alpha1 "go.platform-mesh.io/apis/providers/remote/v1alpha1"
 	"go.platform-mesh.io/golang-commons/logger"
+	agentclient "go.platform-mesh.io/remote-providers-agent-server/client"
 	tenantctrl "go.platform-mesh.io/remote-providers-agent-operator/pkg/controller/tenant"
 	tenantconnectionctrl "go.platform-mesh.io/remote-providers-agent-operator/pkg/controller/tenantconnection"
 
@@ -59,7 +60,7 @@ func Execute() {
 	pflag.StringVar(&metricsAddr, "metrics-bind-address", ":8080", "Metrics listen address.")
 	pflag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "Health probe listen address.")
 	pflag.BoolVar(&leaderElect, "leader-elect", true, "Enable leader election.")
-	pflag.BoolVar(&allowPrivateKCPAddresses, "allow-private-kcp-addresses", false, "Allow renewing tokens against kcp on loopback, private and link-local addresses. The kcp URL is chosen by the tenant. Set it when calls go through an egress proxy or kcp is on a private network, and restrict destinations with NetworkPolicy or at the proxy instead.")
+	pflag.BoolVar(&allowPrivateKCPAddresses, "allow-private-kcp-addresses", false, "Allow connecting to kcp on private, loopback and link-local addresses. If your setup uses an HTTPS proxy, this flag is required. If set, restrict egress with a NetworkPolicy instead.")
 	pflag.StringVar(&logLevel, "log-level", "info", "Set the log level")
 	pflag.BoolVar(&logNoJSON, "no-json", false, "Disable JSON logging")
 	pflag.Parse()
@@ -78,6 +79,10 @@ func Execute() {
 
 	if namespace == "" {
 		setupLog.Error(fmt.Errorf("flag missing"), "--namespace is required")
+		os.Exit(1)
+	}
+	if !allowPrivateKCPAddresses && agentclient.HTTPSProxySet() {
+		setupLog.Error(fmt.Errorf("flag missing"), "HTTPS_PROXY is set: set --allow-private-kcp-addresses to use the proxy")
 		os.Exit(1)
 	}
 

@@ -19,6 +19,10 @@ exposure:
 connection:
   # -- Run the Connection controller, which delivers kubeconfigs to remote providers
   enabled: false
+  # -- Allow connecting to agent servers on private, loopback and link-local addresses.
+  # If your setup uses an HTTPS proxy, this value is required. If set, restrict egress
+  # with a NetworkPolicy instead.
+  allowPrivateAddresses: false
 
 extraArgs: []
 

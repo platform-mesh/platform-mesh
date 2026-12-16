@@ -142,3 +142,13 @@ func TestNewHTTPClientRefusesPrivateAddresses(t *testing.T) {
 	require.ErrorIs(t, err, agentclient.ErrNonPublicAddress)
 	assert.NotContains(t, dialErrorForStatus(err).Error(), "127.0.0.1", "the status message names the resolved address")
 }
+
+func TestNewHTTPClientRefusesProxyWithoutFlag(t *testing.T) {
+	t.Setenv("HTTPS_PROXY", "http://proxy.example:3128")
+
+	_, err := newHTTPClient("", false)
+	require.ErrorContains(t, err, "--connection-allow-private-addresses")
+
+	_, err = newHTTPClient("", true)
+	require.NoError(t, err)
+}

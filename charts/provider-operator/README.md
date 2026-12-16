@@ -6,6 +6,7 @@ Onboards providers into Platform Mesh (providers.platform-mesh.io)
 ## Values
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
+| connection.allowPrivateAddresses | bool | `false` | Allow connecting to agent servers on private, loopback and link-local addresses. If your setup uses an HTTPS proxy, this value is required. If set, restrict egress with a NetworkPolicy instead. |
 | deployment.revisionHistoryLimit | int | `3` |  |
 | exposure.baseDomain | string | `""` | Public hostname without protocol or port. Required. |
 | exposure.port | int | `443` | Public port. |

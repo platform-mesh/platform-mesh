@@ -31,6 +31,9 @@ spec:
           {{- if .Values.connection.enabled }}
           - --controllers-connection-enabled
           {{- end }}
+          {{- if .Values.connection.allowPrivateAddresses }}
+          - --connection-allow-private-addresses
+          {{- end }}
           {{- include "common.commonOperatorArgs" . | indent 8 }}
         env:
         {{- include "common.basicEnvironment" . | nindent 10 }}

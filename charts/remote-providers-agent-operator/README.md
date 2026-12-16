@@ -56,7 +56,8 @@ a Tenant's registration token can send any https URL. The operator calls that
 URL to renew the token, and refuses loopback, private and link-local addresses
 unless `operator.allowPrivateKCPAddresses` is set. Set it when the operator's
 calls go through an egress proxy or kcp is on a private network, and restrict
-destinations with a NetworkPolicy or at the proxy instead.
+destinations with a NetworkPolicy or at the proxy instead. The operator does
+not start when `HTTPS_PROXY` is set and this value is not.
 
 Your service operators use the same kubeconfig and get no such check. Limit
 their egress, for example with a NetworkPolicy that denies your cluster's
@@ -71,7 +72,7 @@ private ranges.
 | image.digest | string | `""` | Image digest (when set, overrides tag: registry/repository@digest). |
 | image.registry | string | `"ghcr.io"` | Image registry. |
 | image.repository | string | `"platform-mesh/platform-mesh/remote-providers-agent-operator"` | Image repository (without registry). |
-| operator.allowPrivateKCPAddresses | bool | `false` | Allow renewing tokens against kcp on loopback, private and link-local addresses. Tenants choose the kcp URL. Set it when calls go through an egress proxy or kcp is on a private network, and restrict destinations with NetworkPolicy or at the proxy instead. |
+| operator.allowPrivateKCPAddresses | bool | `false` | Allow connecting to kcp on private, loopback and link-local addresses. If your setup uses an HTTPS proxy, this value is required. If set, restrict egress with a NetworkPolicy instead. |
 | operator.leaderElect | bool | `true` | Enable leader election so only one replica mints tokens at a time. Keep on in production; safe to leave on with replicas=1. |
 | security.mountServiceAccountToken | bool | `true` |  |
 

@@ -173,7 +173,8 @@ func (o *Options) operatorValues(src *source, gatewayClusterIP string) operatorV
 				SetDefaultPassword:    o.SetDefaultPassword,
 			}}},
 			"provider-operator": {Values: providerOperatorValues{
-				Connection: connectionValues{Enabled: true},
+				// Local agent servers are on private addresses.
+				Connection: connectionValues{Enabled: true, AllowPrivateAddresses: true},
 			}},
 		},
 		Image: src.image,

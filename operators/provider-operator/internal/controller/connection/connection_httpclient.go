@@ -43,6 +43,9 @@ const httpTimeout = 30 * time.Second
 // allowPrivateAddresses is set, it refuses to connect to addresses that are
 // not public.
 func newHTTPClient(caDir string, allowPrivateAddresses bool) (*http.Client, error) {
+	if !allowPrivateAddresses && agentclient.HTTPSProxySet() {
+		return nil, errors.New("HTTPS_PROXY is set: set --connection-allow-private-addresses to use the proxy")
+	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	if !allowPrivateAddresses {
 		dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: agentclient.RefuseNonPublicAddressDialer}

@@ -112,10 +112,9 @@ type ConnectionConfig struct {
 	// startup.
 	ServerCADir string
 
-	// AllowPrivateAddresses lets the controller connect to loopback, private
-	// and link-local addresses. Set it when calls go through an egress proxy or
-	// reach agent servers on private networks, and restrict destinations with
-	// NetworkPolicy or at the proxy instead.
+	// AllowPrivateAddresses allows connecting to agent servers on private,
+	// loopback and link-local addresses. If your setup uses an HTTPS proxy,
+	// it is required. If set, restrict egress with a NetworkPolicy instead.
 	AllowPrivateAddresses bool
 }
 
@@ -142,7 +141,7 @@ func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.Connection.APIExportEndpointSliceName, "connection-apiexport-endpointslice-name", c.Connection.APIExportEndpointSliceName, "Name of the connections.providers.platform-mesh.io APIExportEndpointSlice")
 	fs.StringVar(&c.Connection.KCPExternalURL, "connection-kcp-external-url", c.Connection.KCPExternalURL, "Publicly reachable kcp URL, without a /clusters path, written into the kubeconfigs delivered to remote providers; defaults to --provider-kubeconfig-server-url")
 	fs.StringVar(&c.Connection.KCPCABundlePath, "connection-kcp-ca-bundle-path", c.Connection.KCPCABundlePath, "Path of a PEM-encoded kcp CA bundle written into the kubeconfigs delivered to remote providers; defaults to kcp's root CA from the kube-root-ca.crt ConfigMap in the Connection's namespace")
-	fs.BoolVar(&c.Connection.AllowPrivateAddresses, "connection-allow-private-addresses", c.Connection.AllowPrivateAddresses, "Allow connecting to remote providers agent servers on loopback, private and link-local addresses. Set it when calls go through an egress proxy or reach agent servers on private networks, and restrict destinations with NetworkPolicy or at the proxy instead")
+	fs.BoolVar(&c.Connection.AllowPrivateAddresses, "connection-allow-private-addresses", c.Connection.AllowPrivateAddresses, "Allow connecting to agent servers on private, loopback and link-local addresses. If your setup uses an HTTPS proxy, this flag is required. If set, restrict egress with a NetworkPolicy instead.")
 	fs.StringVar(&c.Connection.ServerCADir, "connection-server-ca-dir", c.Connection.ServerCADir, "Directory of PEM-encoded CA bundles trusted, in addition to the system CAs, when calling remote providers agent servers")
 }
 

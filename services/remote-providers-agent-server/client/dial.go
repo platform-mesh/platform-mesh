@@ -20,6 +20,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"os"
 	"syscall"
 )
 
@@ -45,6 +46,12 @@ func refuseNonPublicAddress(address string) error {
 		return ErrNonPublicAddress
 	}
 	return nil
+}
+
+// HTTPSProxySet reports whether HTTPS_PROXY (or https_proxy) is set. Behind a
+// proxy, RefuseNonPublicAddress only sees the proxy's address.
+func HTTPSProxySet() bool {
+	return os.Getenv("HTTPS_PROXY") != "" || os.Getenv("https_proxy") != ""
 }
 
 // RefuseNonPublicAddressDialer is a net.Dialer Control function. It refuses

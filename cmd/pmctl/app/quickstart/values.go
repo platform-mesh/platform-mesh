@@ -283,7 +283,8 @@ type providerOperatorValues struct {
 }
 
 type connectionValues struct {
-	Enabled bool `json:"enabled"`
+	Enabled               bool `json:"enabled"`
+	AllowPrivateAddresses bool `json:"allowPrivateAddresses"`
 }
 
 // helmValues converts typed values to the map helm takes.

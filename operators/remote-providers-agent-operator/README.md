@@ -31,7 +31,7 @@ All Secrets live in the namespace given with `--namespace`, which must be the se
 |---|---|---|
 | `--namespace` | | Namespace of the registration token and kubeconfig Secrets. Required. |
 | `--leader-elect` | `true` | Leader election. |
-| `--allow-private-kcp-addresses` | `false` | Renew tokens against kcp on loopback, private and link-local addresses. Tenants choose the kcp URL; set it only behind an egress proxy or for a kcp on a private network, and restrict destinations with NetworkPolicy or at the proxy. |
+| `--allow-private-kcp-addresses` | `false` | Allow connecting to kcp on private, loopback and link-local addresses. If your setup uses an HTTPS proxy, this flag is required. If set, restrict egress with a NetworkPolicy instead. |
 | `--metrics-bind-address` | `:8080` | Metrics listen address. |
 | `--health-probe-bind-address` | `:8081` | Health probe listen address. |
 | `--log-level`, `--no-json` | `info`, `false` | Logging. |

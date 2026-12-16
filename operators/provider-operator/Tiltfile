@@ -26,14 +26,12 @@ COMPONENT = component(
         path="operators/provider-operator",
         overrides={
             "log": {"level": "debug"},
-            "connection": {"enabled": True},
+            # remote-providers-agent-server is an in-cluster Service, so allow
+            # private addresses.
+            "connection": {"enabled": True, "allowPrivateAddresses": True},
             # Trust the local CA that signs remote-providers-agent-server's
-            # certificate. Only ca.crt is mounted, not the CA's key. That
-            # server is an in-cluster Service, so allow private addresses.
-            "extraArgs": [
-                "--connection-server-ca-dir=/server-ca",
-                "--connection-allow-private-addresses",
-            ],
+            # certificate. Only ca.crt is mounted, not the CA's key.
+            "extraArgs": ["--connection-server-ca-dir=/server-ca"],
             "extraVolumes": [{
                 "name": "server-ca",
                 "secret": {
