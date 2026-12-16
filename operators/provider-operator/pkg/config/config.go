@@ -83,7 +83,7 @@ type ProvidersConfig struct {
 // ConnectionConfig configures the Connection controller, which delivers
 // ServiceAccount kubeconfigs to remote providers agent servers.
 //
-// KCPExternalURL and KCPCABundlePath are not the operator's credential; they
+// KcpExternalURL and KcpCABundlePath are not the operator's credential; they
 // go into the delivered kubeconfig so the remote provider's cluster can reach
 // and trust PM's kcp.
 type ConnectionConfig struct {
@@ -94,17 +94,17 @@ type ConnectionConfig struct {
 	// APIExportEndpointSlice in the workspace KCP.Kubeconfig points at.
 	APIExportEndpointSliceName string
 
-	// KCPExternalURL is the publicly reachable kcp URL, without a /clusters path,
+	// KcpExternalURL is the publicly reachable kcp URL, without a /clusters path,
 	// written into the delivered kubeconfigs. Empty means
 	// Providers.KubeconfigServerURL.
-	KCPExternalURL string
+	KcpExternalURL string
 
-	// KCPCABundlePath is the path of a PEM-encoded CA bundle written into the
+	// KcpCABundlePath is the path of a PEM-encoded CA bundle written into the
 	// delivered kubeconfigs, so the remote provider's cluster can trust kcp.
 	// Empty means kcp's root CA, from the kube-root-ca.crt ConfigMap in the
-	// Connection's namespace. Set it when KCPExternalURL is served with a
+	// Connection's namespace. Set it when KcpExternalURL is served with a
 	// certificate kcp's root CA does not sign.
-	KCPCABundlePath string
+	KcpCABundlePath string
 
 	// ServerCADir is a directory of PEM-encoded CA bundles, such as a mounted
 	// ConfigMap, trusted in addition to the system CAs when calling remote
@@ -139,8 +139,8 @@ func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 
 	fs.BoolVar(&c.Connection.Enabled, "controllers-connection-enabled", c.Connection.Enabled, "Enable the Connection controller")
 	fs.StringVar(&c.Connection.APIExportEndpointSliceName, "connection-apiexport-endpointslice-name", c.Connection.APIExportEndpointSliceName, "Name of the connections.providers.platform-mesh.io APIExportEndpointSlice")
-	fs.StringVar(&c.Connection.KCPExternalURL, "connection-kcp-external-url", c.Connection.KCPExternalURL, "Publicly reachable kcp URL, without a /clusters path, written into the kubeconfigs delivered to remote providers; defaults to --provider-kubeconfig-server-url")
-	fs.StringVar(&c.Connection.KCPCABundlePath, "connection-kcp-ca-bundle-path", c.Connection.KCPCABundlePath, "Path of a PEM-encoded kcp CA bundle written into the kubeconfigs delivered to remote providers; defaults to kcp's root CA from the kube-root-ca.crt ConfigMap in the Connection's namespace")
+	fs.StringVar(&c.Connection.KcpExternalURL, "connection-kcp-external-url", c.Connection.KcpExternalURL, "Publicly reachable kcp URL, without a /clusters path, written into the kubeconfigs delivered to remote providers; defaults to --provider-kubeconfig-server-url")
+	fs.StringVar(&c.Connection.KcpCABundlePath, "connection-kcp-ca-bundle-path", c.Connection.KcpCABundlePath, "Path of a PEM-encoded kcp CA bundle written into the kubeconfigs delivered to remote providers; defaults to kcp's root CA from the kube-root-ca.crt ConfigMap in the Connection's namespace")
 	fs.BoolVar(&c.Connection.AllowPrivateAddresses, "connection-allow-private-addresses", c.Connection.AllowPrivateAddresses, "Allow connecting to agent servers on private, loopback and link-local addresses. If your setup uses an HTTPS proxy, this flag is required. If set, restrict egress with a NetworkPolicy instead.")
 	fs.StringVar(&c.Connection.ServerCADir, "connection-server-ca-dir", c.Connection.ServerCADir, "Directory of PEM-encoded CA bundles trusted, in addition to the system CAs, when calling remote providers agent servers")
 }

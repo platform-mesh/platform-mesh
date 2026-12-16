@@ -151,7 +151,7 @@ func startControllers(t *testing.T, kcpEnv *kcptc.Instance, path string, s *runt
 		Client:                   mgr.GetClient(),
 		Scheme:                   mgr.GetScheme(),
 		Namespace:                testNamespace,
-		AllowPrivateKCPAddresses: true,
+		AllowPrivateKcpAddresses: true,
 		// Renew every token on sight: kcp's shortest token lives 10 minutes,
 		// and the tests do not wait for 20% of that to be left.
 		RenewalThresholdFraction: 1,

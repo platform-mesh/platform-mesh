@@ -30,4 +30,4 @@ operator:
   # -- Allow connecting to kcp on private, loopback and link-local addresses.
   # If your setup uses an HTTPS proxy, this value is required. If set,
   # restrict egress with a NetworkPolicy instead.
-  allowPrivateKCPAddresses: false
+  allowPrivateKcpAddresses: false

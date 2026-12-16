@@ -49,7 +49,7 @@ kubectl get tenantconnections -l remote.providers.platform-mesh.io/tenant=acme
 The kubeconfig Platform Mesh delivers names the kcp it was sent from, and whoever holds
 a Tenant's registration token can send any https URL. The operator calls that
 URL to renew the token, and refuses loopback, private and link-local addresses
-unless `operator.allowPrivateKCPAddresses` is set. Set it when the operator's
+unless `operator.allowPrivateKcpAddresses` is set. Set it when the operator's
 calls go through an egress proxy or kcp is on a private network, and restrict
 destinations with a NetworkPolicy or at the proxy instead. The operator does
 not start when `HTTPS_PROXY` is set and this value is not.

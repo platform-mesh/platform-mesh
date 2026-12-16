@@ -53,14 +53,14 @@ func Execute() {
 		logLevel    string
 		logNoJSON   bool
 
-		allowPrivateKCPAddresses bool
+		allowPrivateKcpAddresses bool
 	)
 
 	pflag.StringVar(&namespace, "namespace", "", "Namespace the agent keeps its objects in, such as the registration token and kubeconfig Secrets. Required.")
 	pflag.StringVar(&metricsAddr, "metrics-bind-address", ":8080", "Metrics listen address.")
 	pflag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "Health probe listen address.")
 	pflag.BoolVar(&leaderElect, "leader-elect", true, "Enable leader election.")
-	pflag.BoolVar(&allowPrivateKCPAddresses, "allow-private-kcp-addresses", false, "Allow connecting to kcp on private, loopback and link-local addresses. If your setup uses an HTTPS proxy, this flag is required. If set, restrict egress with a NetworkPolicy instead.")
+	pflag.BoolVar(&allowPrivateKcpAddresses, "allow-private-kcp-addresses", false, "Allow connecting to kcp on private, loopback and link-local addresses. If your setup uses an HTTPS proxy, this flag is required. If set, restrict egress with a NetworkPolicy instead.")
 	pflag.StringVar(&logLevel, "log-level", "info", "Set the log level")
 	pflag.BoolVar(&logNoJSON, "no-json", false, "Disable JSON logging")
 	pflag.Parse()
@@ -81,7 +81,7 @@ func Execute() {
 		setupLog.Error(fmt.Errorf("flag missing"), "--namespace is required")
 		os.Exit(1)
 	}
-	if !allowPrivateKCPAddresses && agentclient.HTTPSProxySet() {
+	if !allowPrivateKcpAddresses && agentclient.HTTPSProxySet() {
 		setupLog.Error(fmt.Errorf("flag missing"), "HTTPS_PROXY is set: set --allow-private-kcp-addresses to use the proxy")
 		os.Exit(1)
 	}
@@ -125,7 +125,7 @@ func Execute() {
 		Client:                   mgr.GetClient(),
 		Scheme:                   mgr.GetScheme(),
 		Namespace:                namespace,
-		AllowPrivateKCPAddresses: allowPrivateKCPAddresses,
+		AllowPrivateKcpAddresses: allowPrivateKcpAddresses,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to register TenantConnection reconciler")
 		os.Exit(1)

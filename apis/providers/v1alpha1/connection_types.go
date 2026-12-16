@@ -101,9 +101,9 @@ const (
 	// named by spec.serviceAccountRef does not exist.
 	ConnectionServiceAccountNotFoundReason = "ServiceAccountNotFound"
 
-	// ConnectionKCPCAPendingReason is set while kcp has not published its root
+	// ConnectionKcpCAPendingReason is set while kcp has not published its root
 	// CA in the Connection's namespace.
-	ConnectionKCPCAPendingReason = "KCPCAPending"
+	ConnectionKcpCAPendingReason = "KcpCAPending"
 
 	// ConnectionSATokenPendingReason is set while the ServiceAccount's token
 	// Secret has no token yet.

@@ -55,7 +55,7 @@ func (r *Reconciler) reconcilers() []reconciler {
 			client:                   r.Client,
 			ttl:                      r.ttl(),
 			renewalThresholdFraction: r.renewalThresholdFraction(),
-			allowPrivateAddresses:    r.AllowPrivateKCPAddresses,
+			allowPrivateAddresses:    r.AllowPrivateKcpAddresses,
 			mintSAToken:              mintSAToken,
 		},
 	}

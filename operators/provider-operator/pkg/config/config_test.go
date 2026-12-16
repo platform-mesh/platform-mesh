@@ -59,8 +59,8 @@ func TestAddFlags(t *testing.T) {
 	assert.Equal(t, "https://kcp.example.com", cfg.Providers.KubeconfigServerURL)
 	assert.Equal(t, 2*time.Hour, cfg.Providers.KubeconfigTokenExpiration)
 	assert.True(t, cfg.Connection.Enabled)
-	assert.Equal(t, "https://kcp.public.example.com", cfg.Connection.KCPExternalURL)
-	assert.Equal(t, "/kcp-ca/ca.crt", cfg.Connection.KCPCABundlePath)
+	assert.Equal(t, "https://kcp.public.example.com", cfg.Connection.KcpExternalURL)
+	assert.Equal(t, "/kcp-ca/ca.crt", cfg.Connection.KcpCABundlePath)
 	assert.Equal(t, "/server-ca", cfg.Connection.ServerCADir)
 	assert.True(t, cfg.Connection.AllowPrivateAddresses)
 }

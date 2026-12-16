@@ -124,7 +124,7 @@ func (r *deliveryReconciler) reconcile(ctx context.Context, cl ctrlruntimeclient
 	}
 	if len(caBundle) == 0 {
 		setKubeconfigDelivered(conn, metav1.ConditionFalse,
-			pmprovidersv1alpha1.ConnectionKCPCAPendingReason,
+			pmprovidersv1alpha1.ConnectionKcpCAPendingReason,
 			fmt.Sprintf("waiting for kcp to publish its CA in ConfigMap %s/%s", conn.Namespace, kubeRootCAConfigMap))
 		return result{requeueAfter: retryOther}, nil
 	}

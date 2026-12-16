@@ -75,9 +75,9 @@ type Reconciler struct {
 	// which it is renewed. Zero means DefaultRenewalThresholdFraction.
 	RenewalThresholdFraction float64
 
-	// AllowPrivateKCPAddresses lets renewal connect to kcp on loopback,
+	// AllowPrivateKcpAddresses lets renewal connect to kcp on loopback,
 	// private and link-local addresses.
-	AllowPrivateKCPAddresses bool
+	AllowPrivateKcpAddresses bool
 }
 
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {

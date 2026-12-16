@@ -73,8 +73,8 @@ func newReconcilers(mgr mcmanager.Manager, cfg *config.ConnectionConfig, httpCli
 		&deliveryReconciler{
 			httpClient:      httpClient,
 			versions:        newVersionCache(),
-			kcpExternalURL:  cfg.KCPExternalURL,
-			kcpCABundlePath: cfg.KCPCABundlePath,
+			kcpExternalURL:  cfg.KcpExternalURL,
+			kcpCABundlePath: cfg.KcpCABundlePath,
 			apiReader:       apiReaderFromContext(mgr),
 		},
 	}

@@ -33,7 +33,7 @@ def _deploy(c, ctx):
                 c.name,
                 {
                     "crds": {"enabled": True},
-                    "operator": {"leaderElect": False, "allowPrivateKCPAddresses": True},
+                    "operator": {"leaderElect": False, "allowPrivateKcpAddresses": True},
                 },
             )
         ],

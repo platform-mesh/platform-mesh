@@ -226,7 +226,7 @@ func TestDeliveryReconcilerWaitsForRootCA(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, result{requeueAfter: retryOther}, res)
-	requireCondition(t, fx.conn, pmprovidersv1alpha1.ConnectionConditionKubeconfigDelivered, metav1.ConditionFalse, pmprovidersv1alpha1.ConnectionKCPCAPendingReason)
+	requireCondition(t, fx.conn, pmprovidersv1alpha1.ConnectionConditionKubeconfigDelivered, metav1.ConditionFalse, pmprovidersv1alpha1.ConnectionKcpCAPendingReason)
 }
 
 func TestDeliveryReconcilerFailsWithoutUsableTokens(t *testing.T) {

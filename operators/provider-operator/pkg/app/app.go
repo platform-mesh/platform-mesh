@@ -111,8 +111,8 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg config.OperatorConfig, de
 	if err := errors.Join(cfg.Providers.Validate(), cfg.Connection.Validate()); err != nil {
 		return err
 	}
-	if cfg.Connection.KCPExternalURL == "" {
-		cfg.Connection.KCPExternalURL = cfg.Providers.KubeconfigServerURL
+	if cfg.Connection.KcpExternalURL == "" {
+		cfg.Connection.KcpExternalURL = cfg.Providers.KubeconfigServerURL
 	}
 	log := deps.Log
 	common := deps.common()

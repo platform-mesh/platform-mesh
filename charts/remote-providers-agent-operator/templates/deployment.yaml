@@ -46,6 +46,6 @@ spec:
           args:
             - --leader-elect={{ .Values.operator.leaderElect }}
             - --namespace={{ .Release.Namespace }}
-            {{- if .Values.operator.allowPrivateKCPAddresses }}
+            {{- if .Values.operator.allowPrivateKcpAddresses }}
             - --allow-private-kcp-addresses
             {{- end }}
