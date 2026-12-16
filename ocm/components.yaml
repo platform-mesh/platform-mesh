@@ -67,6 +67,13 @@ components:
   virtual-workspaces:
     path: golang-commons/virtual-workspaces
     library: true
+  # The marketplace's policy controller, started by `marketplace controller`
+  # and by the integration tests. A module of its own inside the service's
+  # directory, because the service builds against the kcp fork of Kubernetes
+  # and the root module, which holds those tests, must not.
+  marketplace-controller:
+    path: services/marketplace/controller
+    library: true
 
   # --- operators -------------------------------------------------------------
   account-operator:

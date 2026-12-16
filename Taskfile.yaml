@@ -60,6 +60,7 @@ vars:
     - subroutines
     - golang-commons
     - virtual-workspaces
+    - marketplace-controller
 
     # operators
     - account-operator
@@ -87,6 +88,7 @@ vars:
     - subroutines
     - golang-commons
     - virtual-workspaces
+    - marketplace-controller
 
   # Renovate CLI image. Cannot be placed in tools/ as vars from other
   # taskfile are not visible.

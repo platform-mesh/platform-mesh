@@ -24,7 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	pmmarketplacev1alpha1 "go.platform-mesh.io/apis/marketplace/v1alpha1"
-	"go.platform-mesh.io/marketplace/pkg/policy"
+	"go.platform-mesh.io/marketplace/controller/policy"
 
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"

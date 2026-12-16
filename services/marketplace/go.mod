@@ -6,6 +6,7 @@ replace (
 	go.platform-mesh.io/apis => ../../apis
 	go.platform-mesh.io/golang-commons => ../../golang-commons
 	go.platform-mesh.io/golang-commons/virtual-workspaces => ../../golang-commons/virtual-workspaces
+	go.platform-mesh.io/marketplace/controller => ./controller
 	go.platform-mesh.io/subroutines => ../../subroutines
 )
 
@@ -58,7 +59,7 @@ require (
 	github.com/stretchr/testify v1.12.1
 	go.platform-mesh.io/apis v0.1.0
 	go.platform-mesh.io/golang-commons/virtual-workspaces v0.0.0-00010101000000-000000000000
-	k8s.io/api v0.37.0
+	go.platform-mesh.io/marketplace/controller v0.0.0-00010101000000-000000000000
 	k8s.io/apimachinery v0.37.0
 	k8s.io/apiserver v0.37.0
 	k8s.io/client-go v0.37.0
@@ -171,6 +172,7 @@ require (
 	gopkg.in/go-jose/go-jose.v2 v2.6.3 // indirect
 	gopkg.in/inf.v0 v0.9.1 // indirect
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
+	k8s.io/api v0.37.0 // indirect
 	k8s.io/apiextensions-apiserver v0.37.0 // indirect
 	k8s.io/cloud-provider v0.0.0 // indirect
 	k8s.io/cluster-bootstrap v0.0.0 // indirect
