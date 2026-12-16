@@ -53,8 +53,6 @@ var Component = pmbootstrap.Component{
 	Manifests: pmbootstrap.MustSub(files, "manifests"),
 	Init:      pmbootstrap.MustSub(files, "init"),
 	WorkspaceTypes: map[string]pmbootstrap.WorkspaceTypePatch{
-		"org":     {Extend: []pmbootstrap.TypeReference{{Name: "openfga", Path: pmbootstrap.RootWorkspace}}},
-		"account": {Extend: []pmbootstrap.TypeReference{{Name: "openfga", Path: pmbootstrap.RootWorkspace}}},
 		"provider": {DefaultAPIBindings: []pmbootstrap.ExportReference{
 			{Export: "provider-fga.platform-mesh.io", Path: pmbootstrap.SystemWorkspace},
 			{Export: "provider-openfga.platform-mesh.io", Path: pmbootstrap.SystemWorkspace},

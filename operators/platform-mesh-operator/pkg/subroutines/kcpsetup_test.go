@@ -547,6 +547,8 @@ users:
 	// The fga split migration lists APIBindings in root:orgs first; an
 	// empty list means nothing to migrate.
 	mockKcpClient.EXPECT().List(mock.Anything, mock.Anything).Return(nil).Maybe()
+	// The objects of earlier releases are deleted after the tree is applied.
+	mockKcpClient.EXPECT().Delete(mock.Anything, mock.Anything).Return(nil).Maybe()
 
 	s.helperMock.EXPECT().
 		NewKcpClient(mock.Anything, "root").
@@ -858,6 +860,10 @@ func (s *KcpsetupTestSuite) TestCreateWorkspaces() {
 
 	// Mock apply calls for applying manifests (flexible count)
 	mockKcpClient.EXPECT().Apply(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	// The objects of earlier releases are deleted after the tree is applied;
+	// no APIExports and APIResourceSchemas means no superseded schemas.
+	mockKcpClient.EXPECT().Delete(mock.Anything, mock.Anything).Return(nil).Maybe()
+	mockKcpClient.EXPECT().List(mock.Anything, mock.Anything).Return(nil).Maybe()
 	err = s.testObj.CreateKcpResources(context.Background(), &rest.Config{}, &pmcorev1alpha1.PlatformMesh{})
 	s.Assert().Nil(err)
 
@@ -1305,7 +1311,6 @@ func (s *KcpsetupTestSuite) Test_KeycloakManifests_FeatureDisableKeycloak() {
 		s.Assert().NotContains(without, file)
 	}
 	for _, file := range []string{
-		"workspace-type-keycloak.yaml",
 		"01-platform-mesh-system/apiexport-keycloak.platform-mesh.io.yaml",
 		"01-platform-mesh-system/apibinding-keycloak.platform-mesh.io.yaml",
 	} {
@@ -1388,9 +1393,11 @@ func (s *KcpsetupTestSuite) Test_OpenFGAManifests_FeatureDisableOpenFGA() {
 		}
 		return out
 	}
+	// OpenFGA works for Accounts, not as a workspace initializer: no type
+	// extends one of its own, with OpenFGA or without.
 	for _, file := range []string{"02-root/workspace-type-org.yaml", "02-root/workspace-type-account.yaml"} {
 		s.Assert().NotContains(names(withoutTree, file, "spec", "extend", "with"), "openfga", file)
-		s.Assert().Contains(names(withTree, file, "spec", "extend", "with"), "openfga", file)
+		s.Assert().NotContains(names(withTree, file, "spec", "extend", "with"), "openfga", file)
 	}
 	for _, export := range []string{"provider-fga.platform-mesh.io", "provider-openfga.platform-mesh.io"} {
 		s.Assert().NotContains(names(withoutTree, "02-root/workspace-type-provider.yaml", "spec", "defaultAPIBindings"), export)

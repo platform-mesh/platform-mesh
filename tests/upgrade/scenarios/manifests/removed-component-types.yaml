@@ -12,10 +12,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+
+# The WorkspaceTypes whose initializers and terminators the
+# pm-openfga-operator and the pm-keycloak-operator served until 26.12, when
+# they moved to working for Accounts. Not seeded: the release has them. The
+# components-off-workspaces migration deletes them once no workspace carries
+# their stamps.
 apiVersion: tenancy.kcp.io/v1alpha1
 kind: WorkspaceType
 metadata:
   name: openfga
-spec:
-  initializer: true
-  terminator: true
+---
+apiVersion: tenancy.kcp.io/v1alpha1
+kind: WorkspaceType
+metadata:
+  name: keycloak

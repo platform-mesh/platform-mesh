@@ -315,6 +315,17 @@ func (r *KcpsetupSubroutine) createKcpResources(ctx context.Context, config *res
 		return gcerrors.Wrap(err, "Failed to apply dir structure")
 	}
 
+	// What earlier releases applied and the tree no longer holds.
+	removeOpts := applyOptions(ctx, config, templateData, inst, r.kcpHelper, r.cfg.Subroutines.Deployment.IgnoredResources)
+	if err := pmbootstrap.Remove(ctx, kcpmanifests.Removed, removeOpts); err != nil {
+		log.Err(err).Msg("Failed to remove objects the manifests no longer hold")
+		return gcerrors.Wrap(err, "Failed to remove objects the manifests no longer hold")
+	}
+	if err := pmbootstrap.RemoveSupersededSchemas(ctx, kcpmanifests.SupersededSchemas, removeOpts); err != nil {
+		log.Err(err).Msg("Failed to remove superseded APIResourceSchemas")
+		return gcerrors.Wrap(err, "Failed to remove superseded APIResourceSchemas")
+	}
+
 	return nil
 }
 

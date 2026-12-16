@@ -71,8 +71,6 @@ var deprecatedRoleCommands = []struct {
 	{"fga", app.RoleController},
 	{"system", app.RoleSystem},
 	{"model-generator", app.RoleModelGenerator},
-	{"initializer", app.RoleInitializer},
-	{"terminator", app.RoleTerminator},
 }
 
 func getKubeconfigFromPath(kubeconfigPath string) (*rest.Config, error) {

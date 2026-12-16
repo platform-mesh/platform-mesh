@@ -132,7 +132,7 @@ func TestInit(t *testing.T) {
 	org := &kcptenancyv1alpha1.WorkspaceType{}
 	require.NoError(t, root.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "org"}, org))
 	extends, _ := refs(t, org)
-	require.Equal(t, []string{"openfga"}, extends)
+	require.Empty(t, extends, "OpenFGA works for Accounts, not as an initializer of the type")
 
 	// An operator identity is admin of its workspace and of nothing else.
 	asAccountOperator, err := pmbootstrap.ClientFor(pmbootstrap.OperatorConfig(admin, tokens[accountoperator.Name]))

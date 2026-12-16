@@ -8,13 +8,10 @@ tests:
   - it: operator matches the snapshot
     set:
       kubeconfigSecret: kcp-kubeconfig
-      initializer:
+      operator:
         extraArgs:
           - --test=myval
           - --test2=myval
-        kubeconfigSecret: kcp-initializer-kubeconfig
-      terminator:
-        kubeconfigSecret: kcp-terminator-kubeconfig
     asserts:
       - matchSnapshot: {}
   - it: operator matches the snapshot w. sentry
@@ -50,14 +47,10 @@ tests:
           value: /readyz
   - it: renders feature gates from values
     set:
-      roles.initializer: standalone
-      roles.terminator: standalone
       featureGates:
         LegacyAPIs: false
     templates:
       - deployment-server.yaml
-      - deployment-initializer.yaml
-      - deployment-terminator.yaml
     asserts:
       - contains:
           path: spec.template.spec.containers[0].args
@@ -161,18 +154,28 @@ tests:
         any: true
         content:
           name: IDP_SMTP_PASSWORD
-  - it: passes the additional redirect and post-logout URLs to every deployment that configures the identity provider
+  - it: passes the additional redirect and post-logout URLs to the shared deployment
     set:
-      roles.controller: standalone
-      roles.initializer: standalone
       idp.additionalRedirectUrls:
         - http://${org-name}.portal.localhost:4300/*
       idp.additionalPostLogoutRedirectUrls:
         - http://${org-name}.portal.localhost:4300/logout*
-    templates:
-      - deployment-server.yaml
-      - deployment-controller.yaml
-      - deployment-initializer.yaml
+    template: deployment-server.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --idp-additional-redirect-urls=http://${org-name}.portal.localhost:4300/*
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --idp-additional-post-logout-redirect-urls=http://${org-name}.portal.localhost:4300/logout*
+  - it: passes the additional redirect and post-logout URLs to the standalone controller
+    set:
+      roles.controller: standalone
+      idp.additionalRedirectUrls:
+        - http://${org-name}.portal.localhost:4300/*
+      idp.additionalPostLogoutRedirectUrls:
+        - http://${org-name}.portal.localhost:4300/logout*
+    template: deployment-controller.yaml
     asserts:
       - contains:
           path: spec.template.spec.containers[0].args

@@ -26,12 +26,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	platformeshconfig "go.platform-mesh.io/golang-commons/config"
-	"go.platform-mesh.io/golang-commons/kcpconfig"
-	iclient "go.platform-mesh.io/pm-keycloak-operator/internal/client"
-	"go.platform-mesh.io/pm-keycloak-operator/internal/controller"
 	"go.platform-mesh.io/pm-keycloak-operator/internal/features"
-	"go.platform-mesh.io/pm-keycloak-operator/internal/predicates"
-	"go.platform-mesh.io/pm-keycloak-operator/internal/terminatingworkspaces"
 	"go.platform-mesh.io/pm-keycloak-operator/pkg/config"
 
 	"k8s.io/apimachinery/pkg/runtime"
@@ -46,7 +41,6 @@ import (
 	mcmultiprovider "sigs.k8s.io/multicluster-runtime/providers/multi"
 
 	"github.com/kcp-dev/multicluster-provider/apiexport"
-	"github.com/kcp-dev/multicluster-provider/initializingworkspaces"
 	pathaware "github.com/kcp-dev/multicluster-provider/path-aware"
 )
 
@@ -58,22 +52,16 @@ type Role string
 const (
 	// RoleController is the controller role, see RunController.
 	RoleController Role = "controller"
-	// RoleInitializer is the initializer role, see RunInitializer.
-	RoleInitializer Role = "initializer"
-	// RoleTerminator is the terminator role, see RunTerminator.
-	RoleTerminator Role = "terminator"
 )
 
 // Leader election IDs of the roles. Each role runs on its own manager.
 const (
-	controllerLeaderElectionID  = "pm-keycloak-operator.platform-mesh.io"
-	initializerLeaderElectionID = "pm-keycloak-operator-initializer.platform-mesh.io"
-	terminatorLeaderElectionID  = "pm-keycloak-operator-terminator.platform-mesh.io"
+	controllerLeaderElectionID = "pm-keycloak-operator.platform-mesh.io"
 )
 
 // AllRoles returns every role of the operator, in the order Run starts them.
 func AllRoles() []Role {
-	return []Role{RoleController, RoleInitializer, RoleTerminator}
+	return []Role{RoleController}
 }
 
 type runFunc func(context.Context, *rest.Config, *config.Config, Deps) error
@@ -82,10 +70,6 @@ func (r Role) runFunc() runFunc {
 	switch r {
 	case RoleController:
 		return RunController
-	case RoleInitializer:
-		return RunInitializer
-	case RoleTerminator:
-		return RunTerminator
 	}
 	return nil
 }
@@ -211,107 +195,6 @@ func RunController(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config,
 	}
 
 	log.Info().Msg("starting controller manager")
-	return start(ctx, mgr)
-}
-
-// RunInitializer runs the initializer role until ctx is done: it sets up the
-// identity of the organization workspaces that carry the initializer of the
-// cfg.WorkspaceTypeName WorkspaceType and removes the initializer from them.
-//
-// kcpCfg is a kcp rest config; the WorkspaceType is looked up in the
-// workspace cfg.WorkspacePath, whatever workspace kcpCfg points at.
-func RunInitializer(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, deps Deps) error {
-	if err := prepare(kcpCfg, cfg, &deps); err != nil {
-		return err
-	}
-	kcpCfg, err := kcpconfig.ForWorkspace(kcpCfg, cfg.WorkspacePath)
-	if err != nil {
-		return err
-	}
-	scheme := NewScheme()
-
-	mgrOpts, err := managerOptions(ctx, scheme, initializerLeaderElectionID, deps)
-	if err != nil {
-		return err
-	}
-	provider, err := initializingworkspaces.New(kcpCfg, cfg.WorkspaceTypeName, initializingworkspaces.Options{Scheme: scheme})
-	if err != nil {
-		return fmt.Errorf("creating initializingworkspaces provider: %w", err)
-	}
-	mgr, err := mcmanager.New(kcpCfg, provider, mgrOpts)
-	if err != nil {
-		return fmt.Errorf("creating manager: %w", err)
-	}
-
-	runtimeClient, err := runtimeClient(scheme, deps)
-	if err != nil {
-		return err
-	}
-
-	roleCfg := *cfg
-	if roleCfg.IDP.AdditionalRedirectURLs == nil {
-		roleCfg.IDP.AdditionalRedirectURLs = []string{}
-	}
-
-	kcpClientGetter := iclient.NewConfigSchemeKCPClientGetter(kcpCfg, scheme)
-	orgReconciler, err := controller.NewOrgLogicalClusterController(deps.Log, kcpClientGetter, roleCfg, runtimeClient, mgr, controller.ControllerOptions{
-		Name:            "OrgLogicalClusterInitializer",
-		InitializerName: roleCfg.InitializerName(),
-	})
-	if err != nil {
-		return fmt.Errorf("creating OrgLogicalClusterInitializer: %w", err)
-	}
-	if err := orgReconciler.SetupWithManager(mgr, deps.CommonConfig, predicates.LogicalClusterIsAccountTypeOrg()); err != nil {
-		return fmt.Errorf("setting up OrgLogicalClusterInitializer: %w", err)
-	}
-
-	deps.Log.Info().Msg("starting initializer manager")
-	return start(ctx, mgr)
-}
-
-// RunTerminator runs the terminator role until ctx is done: it cleans up
-// after the organization workspaces in deletion that carry the terminator of
-// the cfg.WorkspaceTypeName WorkspaceType and removes the terminator from
-// them.
-//
-// kcpCfg is a kcp rest config; the WorkspaceType is looked up in the
-// workspace cfg.WorkspacePath, whatever workspace kcpCfg points at.
-func RunTerminator(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, deps Deps) error {
-	if err := prepare(kcpCfg, cfg, &deps); err != nil {
-		return err
-	}
-	kcpCfg, err := kcpconfig.ForWorkspace(kcpCfg, cfg.WorkspacePath)
-	if err != nil {
-		return err
-	}
-	scheme := NewScheme()
-
-	mgrOpts, err := managerOptions(ctx, scheme, terminatorLeaderElectionID, deps)
-	if err != nil {
-		return err
-	}
-	provider, err := terminatingworkspaces.New(kcpCfg, cfg.WorkspaceTypeName, terminatingworkspaces.Options{Scheme: scheme})
-	if err != nil {
-		return fmt.Errorf("creating terminatingworkspaces provider: %w", err)
-	}
-	mgr, err := mcmanager.New(kcpCfg, provider, mgrOpts)
-	if err != nil {
-		return fmt.Errorf("creating manager: %w", err)
-	}
-
-	kcpClientGetter := iclient.NewConfigSchemeKCPClientGetter(kcpCfg, scheme)
-	orgReconciler, err := controller.NewOrgLogicalClusterController(deps.Log, kcpClientGetter, *cfg, nil, mgr, controller.ControllerOptions{
-		Name:           "OrgLogicalClusterTerminator",
-		TerminatorName: cfg.TerminatorName(),
-	})
-	if err != nil {
-		return fmt.Errorf("creating OrgLogicalClusterTerminator: %w", err)
-	}
-	if err := orgReconciler.SetupWithManager(mgr, deps.CommonConfig, predicates.LogicalClusterIsAccountTypeOrg()); err != nil {
-		return fmt.Errorf("setting up OrgLogicalClusterTerminator: %w", err)
-	}
-
-	deps.Log.Info().Msg("starting terminator manager")
 	return start(ctx, mgr)
 }
 

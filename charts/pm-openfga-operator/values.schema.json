@@ -9,9 +9,7 @@
       "required": [
         "controller",
         "system",
-        "generator",
-        "initializer",
-        "terminator"
+        "generator"
       ],
       "properties": {
         "controller": {
@@ -31,22 +29,6 @@
           ]
         },
         "generator": {
-          "type": "string",
-          "enum": [
-            "shared",
-            "standalone",
-            "disabled"
-          ]
-        },
-        "initializer": {
-          "type": "string",
-          "enum": [
-            "shared",
-            "standalone",
-            "disabled"
-          ]
-        },
-        "terminator": {
           "type": "string",
           "enum": [
             "shared",

@@ -86,14 +86,10 @@ operator match the snapshot:
                 - --roles=controller
                 - --roles=system
                 - --roles=generator
-                - --roles=initializer
-                - --roles=terminator
                 - --fga-target=openfga.platform-mesh-system.svc.cluster.local:8081
                 - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
-                - --initializer-kcp-kubeconfig=/initializer-kubeconfig/kubeconfig
                 - --test=myval
                 - --test2=myval
-                - --terminator-kcp-kubeconfig=/terminator-kubeconfig/kubeconfig
                 - --leader-elect
                 - --metrics-bind-address=:9090
                 - --health-probe-bind-address=:8090
@@ -149,10 +145,6 @@ operator match the snapshot:
               volumeMounts:
                 - mountPath: /api-kubeconfig
                   name: external-api-server
-                - mountPath: /initializer-kubeconfig
-                  name: initializer-kubeconfig
-                - mountPath: /terminator-kubeconfig
-                  name: terminator-kubeconfig
                 - mountPath: /etc/ssl/certs/domain-ca.crt
                   name: domain-ca
                   readOnly: true
@@ -167,12 +159,6 @@ operator match the snapshot:
             - name: external-api-server
               secret:
                 secretName: kcp-kubeconfig
-            - name: initializer-kubeconfig
-              secret:
-                secretName: kcp-initializer-kubeconfig
-            - name: terminator-kubeconfig
-              secret:
-                secretName: kcp-terminator-kubeconfig
             - name: domain-ca
               secret:
                 secretName: domain-certificate
@@ -286,12 +272,8 @@ operator match the snapshot w. sentry:
                 - --roles=controller
                 - --roles=system
                 - --roles=generator
-                - --roles=initializer
-                - --roles=terminator
                 - --fga-target=openfga.platform-mesh-system.svc.cluster.local:8081
                 - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
-                - --initializer-kcp-kubeconfig=/initializer-kubeconfig/kubeconfig
-                - --terminator-kcp-kubeconfig=/terminator-kubeconfig/kubeconfig
                 - --leader-elect
                 - --metrics-bind-address=:9090
                 - --health-probe-bind-address=:8090
@@ -354,10 +336,6 @@ operator match the snapshot w. sentry:
               volumeMounts:
                 - mountPath: /api-kubeconfig
                   name: external-api-server
-                - mountPath: /initializer-kubeconfig
-                  name: initializer-kubeconfig
-                - mountPath: /terminator-kubeconfig
-                  name: terminator-kubeconfig
                 - mountPath: /etc/ssl/certs/domain-ca.crt
                   name: domain-ca
                   readOnly: true
@@ -375,12 +353,6 @@ operator match the snapshot w. sentry:
             - name: external-api-server
               secret:
                 secretName: pm-openfga-operator-kubeconfig
-            - name: initializer-kubeconfig
-              secret:
-                secretName: openfga-initializer-kubeconfig
-            - name: terminator-kubeconfig
-              secret:
-                secretName: openfga-terminator-kubeconfig
             - name: domain-ca
               secret:
                 secretName: domain-certificate

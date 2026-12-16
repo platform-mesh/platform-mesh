@@ -26,11 +26,9 @@ import (
 	"go.platform-mesh.io/pm-openfga-operator/internal/features"
 	"go.platform-mesh.io/pm-openfga-operator/internal/fga"
 	"go.platform-mesh.io/pm-openfga-operator/internal/legacy"
-	"go.platform-mesh.io/pm-openfga-operator/internal/predicates"
 	"go.platform-mesh.io/pm-openfga-operator/pkg/config"
 
 	"k8s.io/client-go/rest"
-	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
 	multiprovider "sigs.k8s.io/multicluster-runtime/providers/multi"
 
@@ -148,30 +146,13 @@ func RunOperator(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, d
 	coreEngageOpts := controller.WithClustersFromNamedProvider(operatorCoreProviderName, config.ProviderSeparator)
 	kcpClientGetter := iclient.NewConfigSchemeKCPClientGetter(kcpCfg, scheme)
 
-	orgReconciler, err := controller.NewOrgLogicalClusterController(log, kcpClientGetter, *cfg, mgr, fgaClient, storeIDGetter, controller.ControllerOptions{
-		Name: orgReconcilerName,
-	})
-	if err != nil {
-		return fmt.Errorf("creating org logicalcluster reconciler: %w", err)
-	}
-	if err := orgReconciler.WithEngageOptions(coreEngageOpts).SetupWithManager(mgr, commonCfg,
-		predicates.LogicalClusterIsAccountTypeOrg(),
-		predicates.HasInitializerPredicate(cfg.InitializerName()),
-	); err != nil {
-		return fmt.Errorf("setting up org logicalcluster controller: %w", err)
-	}
-
-	accountReconciler, err := controller.NewAccountLogicalClusterController(log, *cfg, fgaClient, storeIDGetter, mgr, kcpClientGetter, controller.ControllerOptions{
-		Name: accountReconcilerName,
-	})
-	if err != nil {
-		return fmt.Errorf("creating account logicalcluster reconciler: %w", err)
-	}
-	if err := accountReconciler.WithEngageOptions(coreEngageOpts).SetupWithManager(mgr, commonCfg,
-		predicate.Not(predicates.LogicalClusterIsAccountTypeOrg()),
-		predicates.HasInitializerPredicate(cfg.InitializerName()),
-	); err != nil {
-		return fmt.Errorf("setting up account logicalcluster controller: %w", err)
+	// What the openfga workspace initializer and terminator did, done for
+	// Accounts: the Store of an organization, the tuples of any other Account.
+	if err := controller.SetupAccountAuthorization(mgr, *cfg, commonCfg, fgaClient, storeIDGetter, kcpClientGetter, controller.AccountAuthorizationOptions{
+		CoreProviderName: operatorCoreProviderName,
+		Log:              log,
+	}); err != nil {
+		return err
 	}
 	if err := controller.NewAccountInfoReconciler(log, mgr).SetupWithManager(mgr, commonCfg, coreEngageOpts); err != nil {
 		return fmt.Errorf("setting up accountinfo controller: %w", err)

@@ -161,26 +161,6 @@ var DefaultProviderConnections = []pmcorev1alpha1.ProviderConnection{
 		AdminAuth: ptr.To(true),
 	},
 	{
-		Path:      "root",
-		Secret:    "openfga-initializer-kubeconfig",
-		AdminAuth: ptr.To(true),
-	},
-	{
-		Path:      "root",
-		Secret:    "openfga-terminator-kubeconfig",
-		AdminAuth: ptr.To(true),
-	},
-	{
-		Path:      "root",
-		Secret:    "keycloak-initializer-kubeconfig",
-		AdminAuth: ptr.To(true),
-	},
-	{
-		Path:      "root",
-		Secret:    "keycloak-terminator-kubeconfig",
-		AdminAuth: ptr.To(true),
-	},
-	{
 		Path:      "root:platform-mesh-system",
 		Secret:    "virtual-workspaces-kubeconfig",
 		AdminAuth: ptr.To(true),

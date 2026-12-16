@@ -1065,3 +1065,57 @@ func TestClusterFromContext_Error(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "resolving cluster client")
 }
+
+// TestOptimisticLock: another writer sets a condition while the lifecycle
+// reconciles. Without the lock the lifecycle's patch (a JSON merge patch,
+// which replaces status.conditions whole) drops it; with it the patch
+// conflicts, the object is reconciled again, and both conditions stay.
+func TestOptimisticLock(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		lock     bool
+		wantKept bool
+	}{
+		{name: "without the lock the other condition is lost"},
+		{name: "with the lock it is kept", lock: true, wantKept: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			obj := newTestObj("test", "default")
+			cl := fake.NewClientBuilder().WithScheme(newScheme()).WithObjects(obj).WithStatusSubresource(obj).Build()
+			key := types.NamespacedName{Name: "test", Namespace: "default"}
+
+			wrote := false
+			sub := &processorSub{
+				name: "step1",
+				fn: func(ctx context.Context, _ ctrlruntimeclient.Object) (subroutines.Result, error) {
+					if !wrote {
+						// The other writer, between the lifecycle's read and its patch.
+						other := &testObject{}
+						require.NoError(t, cl.Get(ctx, key, other))
+						meta.SetStatusCondition(&other.Status.Conditions, metav1.Condition{Type: "OtherReady", Status: metav1.ConditionTrue, Reason: "Done"})
+						require.NoError(t, cl.Status().Update(ctx, other))
+						wrote = true
+					}
+					return subroutines.OK(), nil
+				},
+			}
+			lc := setupLifecycle(cl, sub).WithConditions(conditions.NewManager())
+			if tc.lock {
+				lc = lc.WithOptimisticLock()
+			}
+
+			result, err := lc.Reconcile(context.Background(), newReq("test", "default"))
+			require.NoError(t, err)
+			if tc.lock {
+				assert.Equal(t, time.Second, result.RequeueAfter, "the conflict requeues")
+				_, err = lc.Reconcile(context.Background(), newReq("test", "default"))
+				require.NoError(t, err)
+			}
+
+			fetched := &testObject{}
+			require.NoError(t, cl.Get(context.Background(), key, fetched))
+			assert.Equal(t, tc.wantKept, meta.IsStatusConditionTrue(fetched.Status.Conditions, "OtherReady"))
+			assert.NotNil(t, meta.FindStatusCondition(fetched.Status.Conditions, "Ready"))
+		})
+	}
+}

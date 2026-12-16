@@ -72,6 +72,15 @@ spec:
         args:
           - server
           - --roles=controller
+          {{- if not .Values.subroutines.idpEnabled }}
+          - --initializer-idp-enabled=false
+          {{- end }}
+          {{- if not .Values.subroutines.inviteEnabled }}
+          - --initializer-invite-enabled=false
+          {{- end }}
+          {{- if not .Values.subroutines.workspaceAuthEnabled }}
+          - --initializer-workspace-auth-enabled=false
+          {{- end }}
           {{- include "pm-keycloak-operator.featureGates" . | indent 10 }}
           {{- include "pm-keycloak-operator.keycloakArgs" . | indent 10 }}
           {{- with .Values.jwt.userIdClaim }}

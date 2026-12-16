@@ -45,11 +45,6 @@ Manages the Keycloak identity provider of a Platform Mesh installation (keycloak
 | initContainer.enabled | bool | `true` | Enable the init container |
 | initContainer.keycloakClientId | string | `"admin-cli"` | Keycloak client ID for admin authentication |
 | initContainer.keycloakUser | string | `"keycloak-admin"` | Keycloak username for admin authentication |
-| initializer.extraArgs | list | `[]` |  |
-| initializer.kubeconfigSecret | string | `"keycloak-initializer-kubeconfig"` | The kubeconfig secret for the initializer role, mounted into whichever Deployment runs it. Empty uses kubeconfigSecret, whose credentials must then reach the workspace of the WorkspaceType |
-| initializer.subroutines.idpEnabled | bool | `true` | Enable IDPSubroutine (Keycloak identity provider configuration) |
-| initializer.subroutines.inviteEnabled | bool | `true` | Enable InviteSubroutine (creates Invite resources for org creator) |
-| initializer.subroutines.workspaceAuthEnabled | bool | `true` | Enable WorkspaceAuthConfigurationSubroutine (JWT authentication setup) |
 | jwt.userIdClaim | string | `"email"` |  |
 | keycloak.baseUrl | string | `""` | Explicit Keycloak base URL for the operator and init container; empty derives the public URL plus /keycloak. |
 | keycloak.client.secret.key | string | `"client_secret"` |  |
@@ -64,12 +59,11 @@ Manages the Keycloak identity provider of a Platform Mesh installation (keycloak
 | operator.maxConcurrentReconciles | int | `10` |  |
 | operator.shutdownTimeout | string | `"1m"` |  |
 | region | string | `""` | region indicator, used for logging and observability |
-| roles | object | `{"controller":"shared","initializer":"shared","terminator":"shared"}` | Where each role of the operator runs: `shared` in the shared Deployment together with every other shared role, `standalone` in a Deployment of its own, `disabled` not at all |
+| roles | object | `{"controller":"shared"}` | Where each role of the operator runs: `shared` in the shared Deployment together with every other shared role, `standalone` in a Deployment of its own, `disabled` not at all |
 | roles.controller | string | `"shared"` | Reconciles IdentityProviderConfigurations, Invites and the identity setup of organizations against Keycloak; runs the init containers and the webhook |
-| roles.initializer | string | `"shared"` | Sets up the identity of new organization workspaces |
-| roles.terminator | string | `"shared"` | Cleans up after organization workspaces in deletion |
-| terminator.extraArgs | list | `[]` |  |
-| terminator.kubeconfigSecret | string | `"keycloak-terminator-kubeconfig"` | The kubeconfig secret for the terminator role, mounted into whichever Deployment runs it. Empty uses kubeconfigSecret, whose credentials must then reach the workspace of the WorkspaceType |
+| subroutines.idpEnabled | bool | `true` | Enable IDPSubroutine (Keycloak identity provider configuration) |
+| subroutines.inviteEnabled | bool | `true` | Enable InviteSubroutine (creates Invite resources for org creator) |
+| subroutines.workspaceAuthEnabled | bool | `true` | Enable WorkspaceAuthConfigurationSubroutine (JWT authentication setup) |
 | tracing.collector.endpoint | string | `"observability-opentelemetry-collector.platform-mesh-observability.svc.cluster.local:4317"` |  |
 | webhooks.caDuration | string | `"2160h"` | CA certificate duration (default: 3 months) |
 | webhooks.caRenewBefore | string | `"720h"` | CA certificate renewal time before expiration (default: 30 days) |

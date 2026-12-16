@@ -154,7 +154,7 @@ func TestInstall(t *testing.T) {
 
 	require.NoError(t, root.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "org"}, org))
 	extends, bindings = refs(t, org)
-	require.Equal(t, []string{"openfga"}, extends)
+	require.Empty(t, extends, "OpenFGA works for Accounts, not as an initializer of the type")
 	require.Contains(t, bindings, "terminal.platform-mesh.io", "what the terminal added survives OpenFGA installing itself")
 	require.Contains(t, bindings, accountoperator.Export, "what the platform set survives")
 

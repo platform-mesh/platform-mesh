@@ -42,15 +42,11 @@ import (
 const (
 	operatorLeaderElectionID       = "pm-openfga-operator.platform-mesh.io"
 	modelGeneratorLeaderElectionID = "pm-openfga-operator-generator.platform-mesh.io"
-	initializerLeaderElectionID    = "pm-openfga-operator-initializer.platform-mesh.io"
-	terminatorLeaderElectionID     = "pm-openfga-operator-terminator.platform-mesh.io"
 	systemLeaderElectionID         = "pm-openfga-operator-system.platform-mesh.io"
 )
 
 // Controller names of the LogicalCluster controllers.
 const (
-	orgReconcilerName      = "OrgLogicalClusterReconciler"
-	accountReconcilerName  = "AccountLogicalClusterReconciler"
 	orgInitializerName     = "OrgLogicalClusterInitializer"
 	accountInitializerName = "AccountLogicalClusterInitializer"
 	orgTerminatorName      = "OrgLogicalClusterTerminator"

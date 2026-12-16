@@ -32,7 +32,6 @@ import (
 	"go.platform-mesh.io/pm-keycloak-operator/internal/controller"
 	"go.platform-mesh.io/pm-keycloak-operator/internal/features"
 	"go.platform-mesh.io/pm-keycloak-operator/internal/legacy"
-	"go.platform-mesh.io/pm-keycloak-operator/internal/predicates"
 	"go.platform-mesh.io/pm-keycloak-operator/internal/subroutine/idp"
 	internalwebhook "go.platform-mesh.io/pm-keycloak-operator/internal/webhook"
 	"go.platform-mesh.io/pm-keycloak-operator/pkg/config"
@@ -118,7 +117,6 @@ func SetupOperatorControllers(ctx context.Context, mgr mcmanager.Manager, cfg *c
 
 	kcpClientGetter := iclient.NewManagerKCPClientGetter(mgr, deps.KeycloakProvider)
 	kcpClientGetterWithConfig := iclient.NewConfigSchemeKCPClientGetter(deps.RestConfig, scheme)
-	keycloakEngageOpts := controller.WithClustersFromNamedProvider(config.KeycloakProviderName, config.ProviderSeparator)
 
 	// With LegacyAPIs a keycloak IdentityProviderConfiguration created next to
 	// its deprecated core twin takes over that twin's realm and clients and
@@ -164,17 +162,10 @@ func SetupOperatorControllers(ctx context.Context, mgr mcmanager.Manager, cfg *c
 		}
 	}
 
-	orgReconciler, err := controller.NewOrgLogicalClusterController(log, kcpClientGetterWithConfig, *cfg, deps.RuntimeClient, mgr, controller.ControllerOptions{
-		Name: "OrgLogicalClusterReconciler",
-	})
-	if err != nil {
-		return fmt.Errorf("creating logicalcluster reconciler: %w", err)
-	}
-	if err := orgReconciler.WithEngageOptions(keycloakEngageOpts).SetupWithManager(mgr, commonCfg,
-		predicates.LogicalClusterIsAccountTypeOrg(),
-		predicates.HasInitializerPredicate(cfg.InitializerName()),
-	); err != nil {
-		return fmt.Errorf("setting up logicalcluster controller: %w", err)
+	// What the keycloak workspace initializer and terminator did, done for
+	// organization Accounts.
+	if err := controller.SetupOrgIdentity(mgr, *cfg, commonCfg, deps.RuntimeClient, kcpClientGetterWithConfig, log); err != nil {
+		return err
 	}
 
 	if cfg.Webhooks.Enabled {

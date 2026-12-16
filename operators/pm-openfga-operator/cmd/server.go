@@ -42,18 +42,18 @@ var serverCmd = &cobra.Command{
 
 The operator is made of roles, each a manager of its own:
 
-  controller       writes Stores, AuthorizationModels and account tuples to OpenFGA
+  controller       writes Stores, AuthorizationModels and account tuples to
+                   OpenFGA: the Store of an organization and the tuples of
+                   any other Account, kept on the Account with a finalizer
+                   and the AuthorizationReady condition
   system           writes the bind tuples of APIExportPolicies to OpenFGA
   generator        generates AuthorizationModels from the APIBindings of an organization
-  initializer      initializes organization and account workspaces
-  terminator       cleans up after organization and account workspaces in deletion
 
 By default all of them run in this process, on one kcp kubeconfig: its
 credentials must reach the workspace of the APIExports (--kcp-workspace, or
-the one the kubeconfig points at) and the workspace of the WorkspaceType
-(--workspace-path). When they do not, give the initializer and the terminator
-kubeconfigs of their own with --initializer-kcp-kubeconfig and
---terminator-kcp-kubeconfig (and the system role with --system-kcp-kubeconfig). To run a role in a Deployment of its own, name it in
+the one the kubeconfig points at) and, as admin, the workspaces of the
+Accounts. The system role can have a kubeconfig of its own with
+--system-kcp-kubeconfig. To run a role in a Deployment of its own, name it in
 --roles there and leave it out everywhere else.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runRoles(rolesFlag.Roles...)
@@ -114,9 +114,7 @@ func runRoles(roles ...app.Role) error {
 // runs none of them does not have to mount it.
 func kcpConfigs(roles []app.Role) (*rest.Config, map[app.Role]*rest.Config, error) {
 	paths := map[app.Role]string{
-		app.RoleInitializer: operatorCfg.KCP.InitializerKubeconfig,
-		app.RoleTerminator:  operatorCfg.KCP.TerminatorKubeconfig,
-		app.RoleSystem:      operatorCfg.KCP.SystemKubeconfig,
+		app.RoleSystem: operatorCfg.KCP.SystemKubeconfig,
 	}
 	own := map[app.Role]*rest.Config{}
 	var shared, last *rest.Config

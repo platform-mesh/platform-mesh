@@ -71,10 +71,7 @@ func init() {
 var deprecatedRoleCommands = []struct {
 	use  string
 	role app.Role
-}{
-	{"initializer", app.RoleInitializer},
-	{"terminator", app.RoleTerminator},
-}
+}{}
 
 func getKubeconfigFromPath(kubeconfigPath string) (*rest.Config, error) {
 	if kubeconfigPath == "" {

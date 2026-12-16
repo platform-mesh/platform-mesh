@@ -67,6 +67,7 @@ type Lifecycle struct {
 	prepareCtx     func(ctx context.Context, obj ctrlruntimeclient.Object) (context.Context, error)
 	readOnly       bool
 	specPatch      bool
+	optimisticLock bool
 	initializer    string
 	terminator     string
 }
@@ -119,6 +120,27 @@ func (l *Lifecycle) WithPrepareContext(fn func(ctx context.Context, obj ctrlrunt
 func (l *Lifecycle) WithReadOnly() *Lifecycle {
 	l.readOnly = true
 	return l
+}
+
+// WithOptimisticLock makes every patch of the object (finalizers, metadata,
+// spec, status) carry the resourceVersion the reconciliation started from.
+// Patches are JSON merge patches, which replace lists such as
+// metadata.finalizers and status.conditions whole: without the lock, a
+// finalizer or condition another writer added in the meantime is dropped.
+// With it the patch fails with a conflict and the object is reconciled again
+// from what it is now. Use it for objects other controllers write to as well.
+func (l *Lifecycle) WithOptimisticLock() *Lifecycle {
+	l.optimisticLock = true
+	return l
+}
+
+// mergeFrom returns the merge patch from original, with the
+// resourceVersion of original when WithOptimisticLock is set.
+func (l *Lifecycle) mergeFrom(original ctrlruntimeclient.Object) ctrlruntimeclient.Patch {
+	if l.optimisticLock {
+		return ctrlruntimeclient.MergeFromWithOptions(original, ctrlruntimeclient.MergeFromWithOptimisticLock{})
+	}
+	return ctrlruntimeclient.MergeFrom(original)
 }
 
 // WithSpecPatch enables spec patching when spec changes are detected.
@@ -200,6 +222,10 @@ func (l *Lifecycle) Reconcile(ctx context.Context, req mcreconcile.Request) (rec
 	if !isDeleting && !l.readOnly {
 		added, err := l.addFinalizers(ctx, cl, obj)
 		if err != nil {
+			if apierrors.IsConflict(err) {
+				logger.V(1).Info("conflict adding finalizers, requeuing")
+				return reconcile.Result{RequeueAfter: time.Second}, nil
+			}
 			return reconcile.Result{}, fmt.Errorf("adding finalizers: %w", err)
 		}
 		if added {
@@ -456,7 +482,7 @@ func (l *Lifecycle) addFinalizers(ctx context.Context, cl ctrlruntimeclient.Clie
 	if len(missing) == 0 {
 		return false, nil
 	}
-	patch := ctrlruntimeclient.MergeFrom(obj.DeepCopyObject().(ctrlruntimeclient.Object))
+	patch := l.mergeFrom(obj.DeepCopyObject().(ctrlruntimeclient.Object))
 	obj.SetFinalizers(append(current, missing...))
 	return true, cl.Patch(ctx, obj, patch)
 }
@@ -480,7 +506,7 @@ func (l *Lifecycle) patchChanges(ctx context.Context, cl ctrlruntimeclient.Clien
 	}
 	if needsObjectPatch {
 		logger.V(1).Info("patching object")
-		patch := ctrlruntimeclient.MergeFrom(original)
+		patch := l.mergeFrom(original)
 		if err := cl.Patch(ctx, current, patch); err != nil {
 			return fmt.Errorf("patching object: %w", err)
 		}
@@ -506,7 +532,7 @@ func (l *Lifecycle) patchChanges(ctx context.Context, cl ctrlruntimeclient.Clien
 	}
 	if !equality.Semantic.DeepEqual(getMap(origData, "status"), getMap(currData, "status")) {
 		logger.V(1).Info("patching status")
-		patch := ctrlruntimeclient.MergeFrom(original)
+		patch := l.mergeFrom(original)
 		if err := cl.Status().Patch(ctx, current, patch); err != nil {
 			return fmt.Errorf("patching status: %w", err)
 		}

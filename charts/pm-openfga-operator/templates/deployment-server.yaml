@@ -1,5 +1,5 @@
 {{- /* The shared Deployment: every role with the mode "shared" in .Values.roles runs here. */ -}}
-{{- if or (eq .Values.roles.controller "shared") (eq .Values.roles.system "shared") (eq .Values.roles.generator "shared") (eq .Values.roles.initializer "shared") (eq .Values.roles.terminator "shared") }}
+{{- if or (eq .Values.roles.controller "shared") (eq .Values.roles.system "shared") (eq .Values.roles.generator "shared") }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -41,12 +41,6 @@ spec:
           {{- if eq .Values.roles.generator "shared" }}
           - --roles=generator
           {{- end }}
-          {{- if eq .Values.roles.initializer "shared" }}
-          - --roles=initializer
-          {{- end }}
-          {{- if eq .Values.roles.terminator "shared" }}
-          - --roles=terminator
-          {{- end }}
           {{- if .Values.coreModule }}
           - --core-module-path=/data/coreModule.fga
           {{- end }}
@@ -59,6 +53,9 @@ spec:
           - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
           {{- end }}
           {{- if eq .Values.roles.controller "shared" }}
+          {{- if not .Values.subroutines.workspaceEnabled }}
+          - --initializer-workspace-enabled=false
+          {{- end }}
           {{- with .Values.operator.extraArgs }}
           {{ toYaml . | nindent 10}}
           {{- end }}
@@ -73,25 +70,6 @@ spec:
           {{- end }}
           {{- if eq .Values.roles.generator "shared" }}
           {{- with .Values.generator.extraArgs }}
-          {{ toYaml . | nindent 10}}
-          {{- end }}
-          {{- end }}
-          {{- if eq .Values.roles.initializer "shared" }}
-          {{- if .Values.initializer.kubeconfigSecret }}
-          - --initializer-kcp-kubeconfig=/initializer-kubeconfig/kubeconfig
-          {{- end }}
-          {{- if not .Values.initializer.subroutines.workspaceEnabled }}
-          - --initializer-workspace-enabled=false
-          {{- end }}
-          {{- with .Values.initializer.extraArgs }}
-          {{ toYaml . | nindent 10}}
-          {{- end }}
-          {{- end }}
-          {{- if eq .Values.roles.terminator "shared" }}
-          {{- if .Values.terminator.kubeconfigSecret }}
-          - --terminator-kcp-kubeconfig=/terminator-kubeconfig/kubeconfig
-          {{- end }}
-          {{- with .Values.terminator.extraArgs }}
           {{ toYaml . | nindent 10}}
           {{- end }}
           {{- end }}
@@ -133,14 +111,6 @@ spec:
           - name: system-kubeconfig
             mountPath: /system-kubeconfig
           {{- end }}
-          {{- if and (eq .Values.roles.initializer "shared") .Values.initializer.kubeconfigSecret }}
-          - name: initializer-kubeconfig
-            mountPath: /initializer-kubeconfig
-          {{- end }}
-          {{- if and (eq .Values.roles.terminator "shared") .Values.terminator.kubeconfigSecret }}
-          - name: terminator-kubeconfig
-            mountPath: /terminator-kubeconfig
-          {{- end }}
           {{- if .Values.caSecret }}
           - name: domain-ca
             mountPath: /etc/ssl/certs/domain-ca.crt
@@ -162,16 +132,6 @@ spec:
         - name: system-kubeconfig
           secret:
             secretName: {{ .Values.system.kubeconfigSecret }}
-        {{- end }}
-        {{- if and (eq .Values.roles.initializer "shared") .Values.initializer.kubeconfigSecret }}
-        - name: initializer-kubeconfig
-          secret:
-            secretName: {{ .Values.initializer.kubeconfigSecret }}
-        {{- end }}
-        {{- if and (eq .Values.roles.terminator "shared") .Values.terminator.kubeconfigSecret }}
-        - name: terminator-kubeconfig
-          secret:
-            secretName: {{ .Values.terminator.kubeconfigSecret }}
         {{- end }}
         {{- if .Values.caSecret }}
         - name: domain-ca

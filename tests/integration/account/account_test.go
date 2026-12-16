@@ -74,6 +74,8 @@ var defaultOrgYAML []byte
 // the default org.
 type env struct {
 	orgs, defaultOrg ctrlruntimeclient.Client
+	// component records what the test component did.
+	component *recorder
 }
 
 func TestAccount(t *testing.T) {
@@ -83,6 +85,7 @@ func TestAccount(t *testing.T) {
 	t.Run("WorkspaceCreation", func(t *testing.T) { testWorkspaceCreation(t, e) })
 	t.Run("AccountInfoCreationForOrganization", func(t *testing.T) { testAccountInfoCreationForOrganization(t, e) })
 	t.Run("WorkspaceFinalizerRemovesWorkspace", func(t *testing.T) { testWorkspaceFinalizerRemovesWorkspace(t, e) })
+	t.Run("ComponentWorksForAccount", func(t *testing.T) { testComponentWorksForAccount(t, e) })
 }
 
 // setup builds the platform-mesh-system tree, runs the account-operator
@@ -119,6 +122,7 @@ func setup(t *testing.T) *env {
 	cfg.Subroutines.WorkspaceType.Enabled = true
 	cfg.Kcp.ProviderWorkspace = core.RootCluster.Path().String()
 	require.NoError(t, app.SetupControllers(mgr, cfg, app.Deps{Log: log, Common: &platformmeshconfig.CommonServiceConfig{}}))
+	rec := setupTestComponent(t, mgr)
 	manager.Start(t, mgr)
 
 	acc := &pmcorev1alpha1.Account{}
@@ -132,6 +136,7 @@ func setup(t *testing.T) *env {
 	return &env{
 		orgs:       p.OrgsClient,
 		defaultOrg: defaultOrgClient,
+		component:  rec,
 	}
 }
 

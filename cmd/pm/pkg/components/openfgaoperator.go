@@ -71,9 +71,6 @@ func OpenFGAOperator() Component {
 			"01-platform-mesh-system/apiexportendpointslice-openfga.platform-mesh.io.yaml",
 			"01-platform-mesh-system/apiexportendpointslice-provider-openfga.platform-mesh.io.yaml",
 		},
-		// The type whose initializer and terminator the operator serves;
-		// the org and account types extend it.
-		WorkspaceTypes: []string{"workspace-type-openfga.yaml"},
 		// The store of :root:orgs itself: who may create organizations.
 		OrgsManifests: []string{"03-orgs/store.yaml"},
 		Run: func(ctx context.Context, env Env) error {
@@ -117,8 +114,6 @@ func OpenFGAOperator() Component {
 				{"fga", env.Platform.System.String(), fgaapp.RunOperator},
 				{"system", env.Platform.System.String(), fgaapp.RunSystem},
 				{"model-generator", env.Platform.System.String(), fgaapp.RunModelGenerator},
-				{"initializer", env.Platform.Root.String(), fgaapp.RunInitializer},
-				{"terminator", env.Platform.Root.String(), fgaapp.RunTerminator},
 			}
 			g, ctx := errgroup.WithContext(ctx)
 			for _, role := range roles {

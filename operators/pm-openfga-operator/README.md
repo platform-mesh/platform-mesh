@@ -15,7 +15,7 @@ and `system` exports while the feature gate `LegacyAPIs` is on (default);
 an object of the new group adopts the OpenFGA state of a same-name legacy
 object and marks it `openfga.platform-mesh.io/migrated=true`.
 
-- **Store** - serves as CRD representation of OpenFGA store entity. Stores are created during logical clusters initialization phase or at deployment phase of Platform-mesh installation. When created, dedicated controller will create a **store** in OpenFGA.
+- **Store** - serves as CRD representation of OpenFGA store entity. Stores are created for organization Accounts or at deployment phase of Platform-mesh installation. When created, dedicated controller will create a **store** in OpenFGA.
 - **AuthorizationModel** - serves as CRD representation of OpenFGA Authorization model entity. AuthorizationModels are created when not default ApiBinding is created in the user's workspace. When created, dedicated controller will update Authorization model in the related store in OpenFGA.
 - **ApiExportPolicy** - CRD for granting **bind** permissions. When provider creates an API to share this API with other customers of Platform-mesh, he needs to get **bind** permissions and after this other users will be able to bind provider's API and use it
 - **ProviderPermissions** - configures roles and permission expressions for resources in a provider's APIExport.
@@ -80,12 +80,12 @@ watch authorization. Existing overrides that reference resource-local roles or
 relations must be rewritten as parent expressions before upgrading.
 
 ## Features
-- **Initialization of logical clusters** - This feature consist of 2 parts:
-    - **organization level logical clusters** - operator creates the **Store** resource to initialize an organization (identity provider setup is done by pm-keycloak-operator)
-    - **account level logical clusters** - operator creates additional tuples in organization's store for accounts hieracy
+- **Authorization of Accounts** - This feature consist of 2 parts:
+    - **organizations** - operator creates the **Store** resource for an organization Account (identity provider setup is done by pm-keycloak-operator)
+    - **accounts** - operator creates additional tuples in organization's store for the account hierarchy
 - **Authorization Model generation** - to execute authorization checks in OpenFGA against custom resource which are created by the user, operator generates Authorization Model for each resource in ApiExport when the ApiExport is bound (ApiBinding is created). The model is created in the workspace where **ApiExport** and **ApiResourceSchema** resource live.
 - **ApiExport bindability control** - ApiExportPolicy controller creates all necessary tuples in OpenFGA to support authorization checks for **bind** kcp's verb. More information about this [ApiExportPolicy ADR](https://github.com/platform-mesh/architecture/blob/main/adr/002-apiexport-binding-access-control.md)
-- **Reconcile logical cluster** - pm-openfga-operator reconciles logical clusters after they are initialized and applies the same logic as initializer does. It keeps already initialized logical clusters up to date if something has been changed in initializing flow.
+- **Reconcile Accounts** - pm-openfga-operator reconciles every Account through the `core.platform-mesh.io` APIExport: the Store of an organization, the tuples of any other Account. It reports them in the Account's `AuthorizationReady` condition, which the account-operator waits for before the Account is Ready, and removes them when the Account is deleted (finalizer `openfga.platform-mesh.io/account`). There is no workspace initializer or terminator.
 
 ## Getting started
 

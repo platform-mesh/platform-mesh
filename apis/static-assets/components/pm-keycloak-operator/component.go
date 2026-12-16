@@ -55,7 +55,6 @@ var Component = pmbootstrap.Component{
 	Init:      pmbootstrap.MustSub(files, "init"),
 	WorkspaceTypes: map[string]pmbootstrap.WorkspaceTypePatch{
 		"org": {
-			Extend:             []pmbootstrap.TypeReference{{Name: "keycloak", Path: pmbootstrap.RootWorkspace}},
 			DefaultAPIBindings: []pmbootstrap.ExportReference{{Export: "keycloak.platform-mesh.io", Path: pmbootstrap.SystemWorkspace}},
 		},
 		"account": {
