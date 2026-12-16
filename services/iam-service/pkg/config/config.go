@@ -24,7 +24,7 @@ import (
 )
 
 type IDMConfig struct {
-	// Provider selects the identity provider integration: "keycloak" or "none".
+	// Provider selects the identity provider integration: "keycloak", "none", or "scim".
 	Provider        string
 	ExcludedTenants []string
 }
@@ -41,7 +41,24 @@ type OpenFGAConfig struct {
 }
 
 type JWTConfig struct {
-	UserIDClaim string
+	UserIDClaim    string
+	UsernamePrefix string
+}
+
+type SCIMCacheConfig struct {
+	Enabled bool
+	TTL     time.Duration
+}
+
+type SCIMConfig struct {
+	BaseURL             string
+	BearerToken         string
+	BearerTokenFile     string
+	CAFile              string
+	EmailFilterTemplate string
+	PageSize            int
+	Timeout             time.Duration
+	Cache               SCIMCacheConfig
 }
 
 type KeycloakCacheConfig struct {
@@ -86,6 +103,7 @@ type ServiceConfig struct {
 	JWT          JWTConfig
 	IDM          IDMConfig
 	Keycloak     KeycloakConfig
+	SCIM         SCIMConfig
 	Pagination   PaginationConfig
 	Sorting      SortingConfig
 	Roles        RolesConfig
@@ -115,6 +133,16 @@ func NewServiceConfig() *ServiceConfig {
 				TTL:     time.Hour,
 			},
 		},
+		SCIM: SCIMConfig{
+			BearerToken:         os.Getenv("SCIM_BEARER_TOKEN"),
+			EmailFilterTemplate: `emails.value eq "%s"`,
+			PageSize:            100,
+			Timeout:             10 * time.Second,
+			Cache: SCIMCacheConfig{
+				Enabled: true,
+				TTL:     time.Hour,
+			},
+		},
 		Pagination: PaginationConfig{
 			DefaultLimit: 10,
 			DefaultPage:  1,
@@ -139,7 +167,8 @@ func (c *ServiceConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.DurationVar(&c.OpenFGA.StoreCacheTTL, "openfga-store-cache-ttl", c.OpenFGA.StoreCacheTTL, "Set OpenFGA store cache TTL")
 
 	fs.StringVar(&c.JWT.UserIDClaim, "jwt-user-id-claim", c.JWT.UserIDClaim, "Set JWT user id claim")
-	fs.StringVar(&c.IDM.Provider, "idm-provider", c.IDM.Provider, "Set the identity provider integration: keycloak, or none to run without a user directory")
+	fs.StringVar(&c.JWT.UsernamePrefix, "jwt-username-prefix", c.JWT.UsernamePrefix, "Set prefix prepended to JWT user IDs (matching kcp --oidc-username-prefix)")
+	fs.StringVar(&c.IDM.Provider, "idm-provider", c.IDM.Provider, "Set the identity provider integration: keycloak, none, or scim")
 	fs.StringSliceVar(&c.IDM.ExcludedTenants, "excluded-tenants", c.IDM.ExcludedTenants, "Set IDM excluded tenants")
 
 	fs.StringVar(&c.Keycloak.BaseURL, "keycloak-base-url", c.Keycloak.BaseURL, "Set Keycloak base URL")
@@ -147,6 +176,16 @@ func (c *ServiceConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.IntVar(&c.Keycloak.PageSize, "keycloak-page-size", c.Keycloak.PageSize, "Set Keycloak page size")
 	fs.BoolVar(&c.Keycloak.Cache.Enabled, "keycloak-cache-enabled", c.Keycloak.Cache.Enabled, "Enable keycloak user cache")
 	fs.DurationVar(&c.Keycloak.Cache.TTL, "keycloak-user-cache-ttl", c.Keycloak.Cache.TTL, "Set keycloak user cache TTL")
+
+	fs.StringVar(&c.SCIM.BaseURL, "scim-base-url", c.SCIM.BaseURL, "Set SCIM 2.0 directory base URL")
+	fs.StringVar(&c.SCIM.BearerToken, "scim-bearer-token", c.SCIM.BearerToken, "Set SCIM bearer token (or set SCIM_BEARER_TOKEN env var)")
+	fs.StringVar(&c.SCIM.BearerTokenFile, "scim-bearer-token-file", c.SCIM.BearerTokenFile, "Set file path containing SCIM bearer token")
+	fs.StringVar(&c.SCIM.CAFile, "scim-ca-file", c.SCIM.CAFile, "Set optional CA certificate bundle path for SCIM server TLS")
+	fs.StringVar(&c.SCIM.EmailFilterTemplate, "scim-email-filter-template", c.SCIM.EmailFilterTemplate, "Set SCIM filter template for email lookup")
+	fs.IntVar(&c.SCIM.PageSize, "scim-page-size", c.SCIM.PageSize, "Set SCIM page size")
+	fs.DurationVar(&c.SCIM.Timeout, "scim-timeout", c.SCIM.Timeout, "Set SCIM HTTP request timeout")
+	fs.BoolVar(&c.SCIM.Cache.Enabled, "scim-cache-enabled", c.SCIM.Cache.Enabled, "Enable SCIM user cache")
+	fs.DurationVar(&c.SCIM.Cache.TTL, "scim-user-cache-ttl", c.SCIM.Cache.TTL, "Set SCIM user cache TTL")
 
 	fs.IntVar(&c.Pagination.DefaultLimit, "pagination-default-limit", c.Pagination.DefaultLimit, "Set default pagination limit")
 	fs.IntVar(&c.Pagination.DefaultPage, "pagination-default-page", c.Pagination.DefaultPage, "Set default pagination page")

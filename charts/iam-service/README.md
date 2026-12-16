@@ -23,12 +23,13 @@ A Helm chart for Kubernetes
 | gatewayApi.httpRoute.pathPrefix | string | `"/iam/graphql"` |  |
 | health.port | int | `8080` |  |
 | hostAliases.enabled | bool | `false` |  |
-| idm.provider | string | `"keycloak"` | Identity provider integration: keycloak, or none to run without a user directory. With none the keycloak values are ignored and the client secret is not needed. |
+| idm.provider | string | `"keycloak"` | Identity provider integration: keycloak, none to run without a user directory, or scim for an external SCIM 2.0 directory. With none or scim the keycloak values are ignored and the client secret is not needed. |
 | image.digest | string | `""` | The image digest (when set, overrides tag: registry/repository@digest) |
 | image.pullPolicy | string | `"IfNotPresent"` |  |
 | image.registry | string | `"ghcr.io"` | The image registry |
 | image.repository | string | `"platform-mesh/platform-mesh/iam-service"` | The image repository path (without registry) |
 | jwt.userIdClaim | string | `"email"` |  |
+| jwt.usernamePrefix | string | `""` |  |
 | kcp.kubeconfig.secretName | string | `"iam-service-kubeconfig"` |  |
 | keycloak.baseUrl | string | `""` | Explicit Keycloak base URL for an external identity provider; empty derives the public URL plus /keycloak when exposure.baseDomain is set. Required without a base domain. |
 | keycloak.client.id | string | `"iam-service"` |  |
@@ -51,6 +52,15 @@ A Helm chart for Kubernetes
 | roles.raw.roles[1].roles[1].description | string | `"Limited access to resources within the account. Can view and interact with resources but cannot administrate them."` |  |
 | roles.raw.roles[1].roles[1].displayName | string | `"Member"` |  |
 | roles.raw.roles[1].roles[1].id | string | `"member"` |  |
+| scim.baseUrl | string | `""` | SCIM 2.0 user directory base URL (required when idm.provider is scim). |
+| scim.bearerToken.secret.key | string | `"token"` | Key inside the SCIM bearer token Secret. |
+| scim.bearerToken.secret.name | string | `""` | Optional Secret name containing the SCIM bearer token. |
+| scim.caSecret | string | `""` | Optional Secret containing a CA certificate (tls.crt) trusted when connecting to the SCIM server. |
+| scim.cache.enabled | bool | `true` | Enable in-memory caching for SCIM user lookups. |
+| scim.cache.ttl | string | `"1h"` | TTL for cached SCIM user lookups. |
+| scim.emailFilterTemplate | string | `""` | Optional SCIM filter template for email lookups (default: 'emails.value eq "%s"'). |
+| scim.pageSize | int | `100` | Number of users requested per SCIM page. |
+| scim.timeout | string | `"10s"` | HTTP request timeout for SCIM directory queries. |
 
 ## Overriding Values
 

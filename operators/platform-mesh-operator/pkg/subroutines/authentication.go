@@ -56,8 +56,8 @@ func applyOIDCAuthentication(inst *pmcorev1alpha1.PlatformMesh, services map[str
 	return nil
 }
 
-// oidcServiceValues returns what makes kcp, the portal and the account-operator
-// use oidc, keyed by service.
+// oidcServiceValues returns what makes kcp, the portal, account-operator, and
+// (when claims/prefixes are configured) iam-service use oidc, keyed by profile service.
 // Claims and prefixes left empty are omitted, so the charts' defaults apply.
 func oidcServiceValues(oidc *pmcorev1alpha1.OIDCAuthentication) map[string]map[string]any {
 	kcpOIDC := map[string]any{
@@ -101,7 +101,7 @@ func oidcServiceValues(oidc *pmcorev1alpha1.OIDCAuthentication) map[string]map[s
 		accountOIDC["scopes"] = scopes
 	}
 
-	return map[string]map[string]any{
+	serviceValues := map[string]map[string]any{
 		"account-operator": {
 			"values": map[string]any{
 				"oidc": accountOIDC,
@@ -126,4 +126,21 @@ func oidcServiceValues(oidc *pmcorev1alpha1.OIDCAuthentication) map[string]map[s
 			},
 		},
 	}
+
+	iamJWT := map[string]any{}
+	if oidc.UsernameClaim != "" {
+		iamJWT["userIdClaim"] = oidc.UsernameClaim
+	}
+	if oidc.UsernamePrefix != "" {
+		iamJWT["usernamePrefix"] = oidc.UsernamePrefix
+	}
+	if len(iamJWT) > 0 {
+		serviceValues["iam-service"] = map[string]any{
+			"values": map[string]any{
+				"jwt": iamJWT,
+			},
+		}
+	}
+
+	return serviceValues
 }

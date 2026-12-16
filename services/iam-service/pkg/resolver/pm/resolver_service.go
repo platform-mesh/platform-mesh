@@ -57,7 +57,7 @@ func (s *Service) Me(ctx context.Context) (*graph.User, error) {
 	}
 
 	u := &graph.User{
-		UserID:    webToken.Subject,
+		UserID:    s.transformer.TokenUserID(webToken),
 		Email:     webToken.Mail,
 		FirstName: &webToken.FirstName,
 		LastName:  &webToken.LastName,
@@ -67,7 +67,8 @@ func (s *Service) Me(ctx context.Context) (*graph.User, error) {
 }
 
 func (s *Service) User(ctx context.Context, userID string) (*graph.User, error) {
-	user, err := s.userDirectory.UserByMail(ctx, userID)
+	lookupID := s.transformer.StripPrefix(userID)
+	user, err := s.userDirectory.UserByMail(ctx, lookupID)
 	if err != nil {
 		return nil, err
 	}
@@ -84,6 +85,12 @@ func (s *Service) Users(ctx context.Context, rctx graph.ResourceContext, roleFil
 	allUserRoles, err := s.fgaService.ListUsers(ctx, rctx, roleFilters)
 	if err != nil {
 		return nil, err
+	}
+
+	for _, ur := range allUserRoles {
+		if ur != nil && ur.User != nil {
+			ur.User.Email = s.transformer.StripPrefix(ur.User.Email)
+		}
 	}
 
 	err = s.userDirectory.EnrichUserRoles(ctx, allUserRoles)

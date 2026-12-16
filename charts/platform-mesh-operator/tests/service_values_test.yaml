@@ -266,3 +266,21 @@ tests:
           path: stringData["values.yaml"]
           value: |
             false
+  - it: renders iam-service values for non-Keycloak directories
+    set:
+      services.iam-service.values:
+        idm:
+          provider: scim
+        scim:
+          baseUrl: https://scim.example.com/v2
+    documentSelector:
+      path: metadata.name
+      value: values-iam-service
+    asserts:
+      - equal:
+          path: stringData["values.yaml"]
+          value: |
+            idm:
+              provider: scim
+            scim:
+              baseUrl: https://scim.example.com/v2

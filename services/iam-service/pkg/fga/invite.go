@@ -30,6 +30,7 @@ import (
 	"go.platform-mesh.io/golang-commons/fga/util"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/iam-service/pkg/graph"
+	"go.platform-mesh.io/iam-service/pkg/idm"
 	"go.platform-mesh.io/iam-service/pkg/roles"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -128,23 +129,56 @@ func (s *Service) createInviteIfNotExists(ctx context.Context, wsClient ctrlrunt
 	return nil
 }
 
+func (s *Service) supportsInvites() bool {
+	if supporter, ok := s.idmChecker.(idm.InviteSupporter); ok {
+		return supporter.SupportsInvites()
+	}
+	return true
+}
+
 // processInvites processes invite requests: checks if users exist, creates Invite resources if not, and assigns roles
 func (s *Service) processInvites(ctx context.Context, rctx graph.ResourceContext, invites []*graph.InviteInput, storeID, fgaTypeName, clusterId string, log *logger.Logger) (int, []string) {
 	var inviteErrors []string
 	var assignedCount int
+	supportsInvites := s.supportsInvites()
 
 	for _, invite := range invites {
 		inviteLog := log.MustChildLoggerWithAttributes("email", sanitizeUserID(invite.Email))
 		inviteLog.Debug().Interface("roles", invite.Roles).Msg("Processing invite")
 
-		// Check if user exists in IDM system and create Invite if not
-		if err := s.checkAndInviteUser(ctx, invite.Email, rctx); err != nil {
-			errMsg := fmt.Sprintf("failed to create invite for user '%s': %v", sanitizeUserID(invite.Email), err)
-			inviteErrors = append(inviteErrors, errMsg)
-			inviteLog.Warn().Err(err).Msg("Failed to create Invite for user, continuing with role assignment")
+		targetUserID := invite.Email
+		if !supportsInvites {
+			if _, err := mail.ParseAddress(invite.Email); err != nil {
+				inviteErrors = append(inviteErrors, fmt.Sprintf("invalid email format for '%s': %v", sanitizeUserID(invite.Email), err))
+				continue
+			}
+
+			usr, err := s.idmChecker.UserByMail(ctx, invite.Email)
+			if err != nil {
+				inviteErrors = append(inviteErrors, fmt.Sprintf("failed to check if user '%s' exists in directory: %v", sanitizeUserID(invite.Email), err))
+				continue
+			}
+			if usr == nil {
+				inviteErrors = append(inviteErrors, fmt.Sprintf("user '%s' not found in directory; invitations are not supported without Keycloak", sanitizeUserID(invite.Email)))
+				continue
+			}
+
+			transformed := s.transformer.Transform(usr)
+			if transformed != nil && transformed.UserID != "" {
+				targetUserID = transformed.UserID
+			} else {
+				targetUserID = s.transformer.FormatUserID(invite.Email)
+			}
+		} else {
+			// Check if user exists in IDM system and create Invite if not
+			if err := s.checkAndInviteUser(ctx, invite.Email, rctx); err != nil {
+				errMsg := fmt.Sprintf("failed to create invite for user '%s': %v", sanitizeUserID(invite.Email), err)
+				inviteErrors = append(inviteErrors, errMsg)
+				inviteLog.Warn().Err(err).Msg("Failed to create Invite for user, continuing with role assignment")
+			}
 		}
 
-		// Assign roles to the invited user (using email as userID)
+		// Assign roles to the invited user
 		// Validate that only available roles are being assigned
 		roleDefinitions, err := s.rolesRetriever.GetRoleDefinitions(rctx)
 		if err != nil { // coverage-ignore: difficult to test without mocking - requires nil config
@@ -165,7 +199,7 @@ func (s *Service) processInvites(ctx context.Context, rctx graph.ResourceContext
 			}
 
 			// Create the role tuple and assign role tuple for this user-role combination
-			count, errs := s.assignRoleToUser(ctx, invite.Email, role, rctx, storeID, fgaTypeName, clusterId, roleLog)
+			count, errs := s.assignRoleToUser(ctx, targetUserID, role, rctx, storeID, fgaTypeName, clusterId, roleLog)
 			assignedCount += count
 			inviteErrors = append(inviteErrors, errs...)
 		}

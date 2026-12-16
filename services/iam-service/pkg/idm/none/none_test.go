@@ -25,6 +25,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"go.platform-mesh.io/golang-commons/context/keys"
+	pmjwt "go.platform-mesh.io/golang-commons/jwt"
+	"go.platform-mesh.io/iam-service/pkg/config"
 	appcontext "go.platform-mesh.io/iam-service/pkg/context"
 	fgamocks "go.platform-mesh.io/iam-service/pkg/fga/mocks"
 	"go.platform-mesh.io/iam-service/pkg/graph"
@@ -139,4 +142,41 @@ func TestTenantRetriever(t *testing.T) {
 	tenant, err := TenantRetriever{}.GetIDMTenant("http://127.0.0.1:8080/oidc")
 	require.NoError(t, err)
 	assert.Empty(t, tenant)
+}
+
+func TestSupportsInvitesAndPrefix(t *testing.T) {
+	d := NewWithJWT(nil, nil, config.JWTConfig{UserIDClaim: "email", UsernamePrefix: "oidc:"})
+	assert.False(t, d.SupportsInvites())
+
+	user, err := d.UserByMail(context.Background(), "oidc:alice@example.com")
+	require.NoError(t, err)
+	assert.Equal(t, &graph.User{UserID: "oidc:alice@example.com", Email: "alice@example.com"}, user)
+
+	userRoles := []*graph.UserRoles{{User: &graph.User{Email: "oidc:alice@example.com"}}}
+	require.NoError(t, d.EnrichUserRoles(context.Background(), userRoles))
+	assert.Equal(t, "oidc:alice@example.com", userRoles[0].User.UserID)
+	assert.Equal(t, "alice@example.com", userRoles[0].User.Email)
+}
+
+func TestGetUsers_IncludesCallerAndPrefixedOpenFGAUsers(t *testing.T) {
+	fga := fgamocks.NewOpenFGAServiceClient(t)
+	stores := &fakeStores{}
+
+	fga.EXPECT().Read(mock.Anything, mock.Anything).Return(&openfgav1.ReadResponse{
+		Tuples: []*openfgav1.Tuple{
+			tuple("user:oidc:bob@example.com", "assignee", "role:core_platform-mesh_io_account/c1/acme/owner"),
+		},
+	}, nil).Once()
+
+	ctx := orgContext()
+	ctx = context.WithValue(ctx, keys.WebTokenCtxKey, pmjwt.WebToken{
+		ParsedAttributes: pmjwt.ParsedAttributes{Mail: "caller@example.com"},
+	})
+
+	users, err := NewWithJWT(fga, stores, config.JWTConfig{UserIDClaim: "email", UsernamePrefix: "oidc:"}).GetUsers(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []*graph.User{
+		{UserID: "oidc:bob@example.com", Email: "bob@example.com"},
+		{UserID: "oidc:caller@example.com", Email: "caller@example.com"},
+	}, users)
 }

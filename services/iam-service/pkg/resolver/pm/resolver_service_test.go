@@ -375,3 +375,57 @@ func TestService_User_DirectCall(t *testing.T) {
 	// This covers the User method implementation
 	assert.NotNil(t, realService.userDirectory)
 }
+
+type stubUserDirectory struct {
+	user  *graph.User
+	users []*graph.User
+}
+
+func (s stubUserDirectory) UserByMail(_ context.Context, email string) (*graph.User, error) {
+	if s.user != nil && s.user.Email == email {
+		cp := *s.user
+		return &cp, nil
+	}
+	return nil, nil
+}
+
+func (s stubUserDirectory) GetUsers(context.Context) ([]*graph.User, error) {
+	return s.users, nil
+}
+
+func (s stubUserDirectory) EnrichUserRoles(_ context.Context, userRoles []*graph.UserRoles) error {
+	for _, ur := range userRoles {
+		if ur != nil && ur.User != nil && s.user != nil && ur.User.Email == s.user.Email {
+			ur.User.UserID = s.user.UserID
+			ur.User.FirstName = s.user.FirstName
+			ur.User.LastName = s.user.LastName
+		}
+	}
+	return nil
+}
+
+func TestService_PrefixAndUserLookup(t *testing.T) {
+	cfg := &config.ServiceConfig{
+		JWT:        config.JWTConfig{UserIDClaim: "email", UsernamePrefix: "oidc:"},
+		Pagination: config.PaginationConfig{DefaultLimit: 10, DefaultPage: 1},
+	}
+	rolesRetriever, err := roles.NewFileBasedRolesRetriever(filepath.Join("testdata", "roles.yaml"))
+	assert.NoError(t, err)
+	mockFGA := mocks.NewOpenFGAServiceClient(t)
+	svc := NewResolverService(mockFGA, stubUserDirectory{
+		user: &graph.User{
+			UserID:    "dir-1",
+			Email:     "alice@example.com",
+			FirstName: ptr.To("Alice"),
+			LastName:  ptr.To("Smith"),
+		},
+	}, cfg, nil, rolesRetriever)
+
+	u, err := svc.User(context.Background(), "oidc:alice@example.com")
+	assert.NoError(t, err)
+	if assert.NotNil(t, u) {
+		assert.Equal(t, "oidc:alice@example.com", u.UserID)
+		assert.Equal(t, "alice@example.com", u.Email)
+		assert.Equal(t, "Alice", *u.FirstName)
+	}
+}

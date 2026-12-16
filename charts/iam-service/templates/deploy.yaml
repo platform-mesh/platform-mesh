@@ -1,6 +1,9 @@
 {{- $_ := required "exposure.baseDomain is required" .Values.exposure.baseDomain -}}
-{{- if not (has .Values.idm.provider (list "keycloak" "none")) -}}
-{{- fail (printf "idm.provider must be keycloak or none, got %q" .Values.idm.provider) -}}
+{{- if not (has .Values.idm.provider (list "keycloak" "none" "scim")) -}}
+{{- fail (printf "idm.provider must be keycloak, none, or scim, got %q" .Values.idm.provider) -}}
+{{- end -}}
+{{- if and (eq .Values.idm.provider "scim") (not .Values.scim.baseUrl) -}}
+{{- fail "scim.baseUrl is required when idm.provider is scim" -}}
 {{- end -}}
 
 apiVersion: apps/v1
@@ -45,11 +48,27 @@ spec:
           - "--keycloak-base-url={{ .Values.exposure.protocol }}://{{ .Values.exposure.baseDomain }}{{ .Values.exposure.normalizedPort }}/keycloak"
           {{- end }}
           - --keycloak-client-id={{ .Values.keycloak.client.id }}
+          {{- else if eq .Values.idm.provider "scim" }}
+          - --idm-provider=scim
+          - {{ printf "--scim-base-url=%s" .Values.scim.baseUrl | quote }}
+          {{- if .Values.scim.emailFilterTemplate }}
+          - {{ printf "--scim-email-filter-template=%s" .Values.scim.emailFilterTemplate | quote }}
+          {{- end }}
+          {{- if .Values.scim.caSecret }}
+          - --scim-ca-file=/etc/ssl/certs/scim-ca.crt
+          {{- end }}
+          - --scim-page-size={{ .Values.scim.pageSize }}
+          - --scim-timeout={{ .Values.scim.timeout }}
+          - --scim-cache-enabled={{ .Values.scim.cache.enabled }}
+          - --scim-user-cache-ttl={{ .Values.scim.cache.ttl }}
           {{- else }}
           - --idm-provider={{ .Values.idm.provider }}
           {{- end }}
           - --roles-file-path=/roles/roles.yaml
           - --jwt-user-id-claim={{ .Values.jwt.userIdClaim  }}
+          {{- if .Values.jwt.usernamePrefix }}
+          - {{ printf "--jwt-username-prefix=%s" .Values.jwt.usernamePrefix | quote }}
+          {{- end }}
           - --openfga-grpc-addr={{ .Values.openfga.endpoint }}
           {{- if .Values.log.noJson }}
           - --no-json
@@ -69,6 +88,13 @@ spec:
                 name: {{ .Values.keycloak.client.secret.name }}
                 key: {{ .Values.keycloak.client.secret.key }}
           {{- end }}
+          {{- if and (eq .Values.idm.provider "scim") .Values.scim.bearerToken.secret.name }}
+          - name: SCIM_BEARER_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: {{ .Values.scim.bearerToken.secret.name }}
+                key: {{ .Values.scim.bearerToken.secret.key }}
+          {{- end }}
         volumeMounts:
         {{- include "common.extraVolumeMounts" . | nindent 8 }}
           - name: external-api-server
@@ -78,6 +104,12 @@ spec:
           {{- if .Values.caSecret }}
           - name: domain-ca
             mountPath: /etc/ssl/certs/domain-ca.crt
+            subPath: tls.crt
+            readOnly: true
+          {{- end }}
+          {{- if and (eq .Values.idm.provider "scim") .Values.scim.caSecret }}
+          - name: scim-ca
+            mountPath: /etc/ssl/certs/scim-ca.crt
             subPath: tls.crt
             readOnly: true
           {{- end }}
@@ -94,6 +126,11 @@ spec:
         - name: domain-ca
           secret:
             secretName: {{ .Values.caSecret }}
+        {{- end }}
+        {{- if and (eq .Values.idm.provider "scim") .Values.scim.caSecret }}
+        - name: scim-ca
+          secret:
+            secretName: {{ .Values.scim.caSecret }}
         {{- end }}
 
 
