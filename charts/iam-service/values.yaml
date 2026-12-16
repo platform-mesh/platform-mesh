@@ -57,7 +57,7 @@ cors:
   allowedOrigins: []
 
 idm:
-  # -- Identity provider integration: keycloak, or none to run without a user directory. With none the keycloak values are ignored and the client secret is not needed.
+  # -- Identity provider integration: keycloak, none to run without a user directory, or scim for an external SCIM 2.0 directory. With none or scim the keycloak values are ignored and the client secret is not needed.
   provider: keycloak
 
 keycloak:
@@ -69,9 +69,34 @@ keycloak:
       name: iam-client-secret
       key: client_secret
 
+scim:
+  # -- SCIM 2.0 user directory base URL (required when idm.provider is scim).
+  baseUrl: ""
+  bearerToken:
+    secret:
+      # -- Optional Secret name containing the SCIM bearer token.
+      name: ""
+      # -- Key inside the SCIM bearer token Secret.
+      key: token
+  # -- Optional Secret containing a CA certificate (tls.crt) trusted when connecting to the SCIM server.
+  caSecret: ""
+  # -- Optional SCIM filter template for email lookups (default: 'emails.value eq "%s"').
+  emailFilterTemplate: ""
+  # -- Number of users requested per SCIM page.
+  pageSize: 100
+  # -- HTTP request timeout for SCIM directory queries.
+  timeout: 10s
+  cache:
+    # -- Enable in-memory caching for SCIM user lookups.
+    enabled: true
+    # -- TTL for cached SCIM user lookups.
+    ttl: 1h
+
 # JWT configuration
 jwt:
   userIdClaim: "email"
+  # -- Prefix prepended to resolved JWT user IDs (matching kcp --oidc-username-prefix).
+  usernamePrefix: ""
 
 roles:
   raw:

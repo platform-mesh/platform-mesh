@@ -287,7 +287,7 @@ func featureToggleConflicts(inst *pmcorev1alpha1.PlatformMesh, services map[stri
 
 // iamAllowedWithoutKeycloak reports whether an enabled IAM service or UI may
 // run with FeatureDisableKeycloak because iam-service is configured with a
-// directory provider that does not use Keycloak (idm.provider == "none").
+// directory provider that does not use Keycloak ("none" or "scim").
 func iamAllowedWithoutKeycloak(services map[string]any, service string) bool {
 	if service != "iam-service" && service != "iam-ui" {
 		return false
@@ -297,7 +297,10 @@ func iamAllowedWithoutKeycloak(services map[string]any, service string) bool {
 		return false
 	}
 	provider, found, err := unstructured.NestedString(services, "iam-service", "values", "idm", "provider")
-	return err == nil && found && provider == "none"
+	if err != nil || !found {
+		return false
+	}
+	return provider == "none" || provider == "scim"
 }
 
 // pruneDisabledDependencies drops dependsOn entries pointing at a disabled component. Flux

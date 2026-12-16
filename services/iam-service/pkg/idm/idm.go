@@ -29,7 +29,17 @@ const (
 	// ProviderNone runs without a user directory: users are known only by the
 	// identifier found in tokens and OpenFGA tuples.
 	ProviderNone = "none"
+	// ProviderSCIM looks users up in an external SCIM 2.0 directory.
+	ProviderSCIM = "scim"
 )
+
+// InviteSupporter is an optional interface that a UserDirectory may implement
+// to advertise whether Keycloak Invite CRs can be created for unknown users.
+// Providers that return false rely on direct OpenFGA role assignments for known
+// directory users (or arbitrary emails in "none" mode).
+type InviteSupporter interface {
+	SupportsInvites() bool
+}
 
 // UserDirectory is the user directory of the identity provider.
 type UserDirectory interface {

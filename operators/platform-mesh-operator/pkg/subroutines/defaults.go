@@ -63,6 +63,8 @@ const FeatureEnableTerminalControllerManager = "feature-enable-terminal-controll
 var FeatureToggleConflicts = map[string][][]string{
 	FeatureDisableKeycloak: {
 		{"pm-keycloak-operator", "enabled"},
+		// iam-service and iam-ui are permitted when iam-service.values.idm.provider
+		// is a Keycloak-free directory ("none" or "scim"); see iamAllowedWithoutKeycloak.
 		{"iam-service", "enabled"},
 		{"iam-ui", "enabled"},
 		{"infra", "values", "keycloak", "operator", "enabled"},

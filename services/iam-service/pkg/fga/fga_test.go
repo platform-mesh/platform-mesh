@@ -88,6 +88,9 @@ func TestNew(t *testing.T) {
 	service := New(client, cfg, nil, nil, rolesRetriever)
 
 	assert.NotNil(t, service)
+
+	nilCfgService := New(client, nil, nil, nil, rolesRetriever)
+	assert.NotNil(t, nilCfgService)
 }
 
 func TestService_ListUsers_Success(t *testing.T) {

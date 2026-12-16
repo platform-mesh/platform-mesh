@@ -52,6 +52,7 @@ import (
 	"go.platform-mesh.io/iam-service/pkg/graph"
 	"go.platform-mesh.io/iam-service/pkg/idm"
 	"go.platform-mesh.io/iam-service/pkg/idm/none"
+	"go.platform-mesh.io/iam-service/pkg/idm/scim"
 	"go.platform-mesh.io/iam-service/pkg/keycloak"
 	idmmw "go.platform-mesh.io/iam-service/pkg/middleware/idm"
 	kcpmiddleware "go.platform-mesh.io/iam-service/pkg/middleware/kcp"
@@ -353,9 +354,19 @@ func newIDM(ctx context.Context, serviceCfg *config.ServiceConfig, fgaClient ope
 		if override != nil {
 			return override, none.TenantRetriever{}, nil
 		}
-		return none.New(fgaClient, store.NewFGAStoreHelper(serviceCfg.OpenFGA.StoreCacheTTL)), none.TenantRetriever{}, nil
+		return none.NewWithJWT(fgaClient, store.NewFGAStoreHelper(serviceCfg.OpenFGA.StoreCacheTTL), serviceCfg.JWT), none.TenantRetriever{}, nil
+	case idm.ProviderSCIM:
+		log.Info().Msg("Using SCIM 2.0 user directory")
+		if override != nil {
+			return override, none.TenantRetriever{}, nil
+		}
+		userDirectory, err := scim.New(serviceCfg)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to create scim directory client: %w", err)
+		}
+		return userDirectory, none.TenantRetriever{}, nil
 	default:
-		return nil, nil, fmt.Errorf("unknown idm provider %q, must be %q or %q", serviceCfg.IDM.Provider, idm.ProviderKeycloak, idm.ProviderNone)
+		return nil, nil, fmt.Errorf("unknown idm provider %q, must be %q, %q, or %q", serviceCfg.IDM.Provider, idm.ProviderKeycloak, idm.ProviderNone, idm.ProviderSCIM)
 	}
 }
 

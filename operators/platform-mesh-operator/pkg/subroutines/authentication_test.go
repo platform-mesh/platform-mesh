@@ -55,6 +55,7 @@ func Test_oidcServiceValues(t *testing.T) {
 		oidc         pmcorev1alpha1.OIDCAuthentication
 		kcpOIDC      map[string]any
 		accountOIDC  map[string]any
+		iamJWT       map[string]any
 		discoveryURL string
 	}{
 		"issuer and client only leave claims and prefixes to the chart": {
@@ -134,6 +135,10 @@ func Test_oidcServiceValues(t *testing.T) {
 				"issuerUrl": "https://issuer.example",
 				"clients":   map[string]any{"kubectl": "platform-mesh"},
 			},
+			iamJWT: map[string]any{
+				"userIdClaim":    "sub",
+				"usernamePrefix": "oidc:",
+			},
 			discoveryURL: "https://issuer.example/.well-known/openid-configuration",
 		},
 		"trailing slash of the issuer is not doubled in the discovery URL": {
@@ -160,7 +165,7 @@ func Test_oidcServiceValues(t *testing.T) {
 
 			values := oidcServiceValues(&cas.oidc)
 
-			assert.Equal(t, map[string]map[string]any{
+			expected := map[string]map[string]any{
 				"account-operator": {
 					"values": map[string]any{
 						"oidc": cas.accountOIDC,
@@ -184,7 +189,16 @@ func Test_oidcServiceValues(t *testing.T) {
 						},
 					},
 				},
-			}, values)
+			}
+			if cas.iamJWT != nil {
+				expected["iam-service"] = map[string]any{
+					"values": map[string]any{
+						"jwt": cas.iamJWT,
+					},
+				}
+			}
+
+			assert.Equal(t, expected, values)
 		})
 	}
 }
@@ -387,5 +401,68 @@ services:
 				},
 			},
 		}, portal["values"])
+	})
+
+	t.Run("iam-service receives oidc claim and prefix and is allowed with iam-ui when idm.provider is none or scim", func(t *testing.T) {
+		t.Parallel()
+
+		for _, provider := range []string{"none", "scim"} {
+			t.Run(provider, func(t *testing.T) {
+				t.Parallel()
+
+				profile := `
+infra: {}
+components:
+  services:
+    infra:
+      enabled: true
+      values: {}
+    portal:
+      enabled: true
+      values: {}
+    iam-service:
+      enabled: true
+      values: {}
+    iam-ui:
+      enabled: true
+      values: {}
+`
+				sub, inst := oidcTestInstance(t, profile)
+				inst.Spec.Services = &pmcorev1alpha1.ServicesConfiguration{
+					Infra:      &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+					Portal:     &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+					IAMService: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+					IAMUI:      &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+				}
+				inst.Spec.Authentication.OIDC.UsernameClaim = "preferred_username"
+				inst.Spec.Authentication.OIDC.UsernamePrefix = "oidc:"
+				raw, err := json.Marshal(map[string]any{
+					"services": map[string]any{
+						"iam-service": map[string]any{
+							"values": map[string]any{
+								"idm": map[string]any{"provider": provider},
+							},
+						},
+					},
+				})
+				require.NoError(t, err)
+				inst.Spec.Values = apiextensionsv1.JSON{Raw: raw}
+
+				services := servicesOf(t, sub, inst)
+				iamService, ok := services["iam-service"].(map[string]any)
+				require.True(t, ok)
+				assert.Equal(t, true, iamService["enabled"])
+				iamValues := iamService["values"].(map[string]any)
+				assert.Equal(t, map[string]any{
+					"userIdClaim":    "preferred_username",
+					"usernamePrefix": "oidc:",
+				}, iamValues["jwt"])
+				assert.Equal(t, map[string]any{"provider": provider}, iamValues["idm"])
+
+				iamUI, ok := services["iam-ui"].(map[string]any)
+				require.True(t, ok)
+				assert.Equal(t, true, iamUI["enabled"])
+			})
+		}
 	})
 }

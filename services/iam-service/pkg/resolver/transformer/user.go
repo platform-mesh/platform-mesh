@@ -17,6 +17,9 @@ limitations under the License.
 package transformer
 
 import (
+	"strings"
+
+	pmjwt "go.platform-mesh.io/golang-commons/jwt"
 	"go.platform-mesh.io/iam-service/pkg/config"
 	"go.platform-mesh.io/iam-service/pkg/graph"
 )
@@ -32,16 +35,68 @@ func NewUserTransformer(serviceCfg *config.JWTConfig) *UserTransformer {
 }
 
 func (t *UserTransformer) Transform(user *graph.User) *graph.User {
-	if user == nil {
-		return nil
+	if user == nil || t == nil || t.serviceCfg == nil {
+		return user
 	}
 
+	user.Email = t.StripPrefix(user.Email)
+
 	switch t.serviceCfg.UserIDClaim {
-	case "email":
-		user.UserID = user.Email
+	case "email", "mail":
+		if user.Email != "" {
+			user.UserID = user.Email
+		}
 	default:
 		// no-op
 	}
 
+	if user.UserID != "" {
+		user.UserID = t.FormatUserID(user.UserID)
+	}
+
 	return user
+}
+
+// TokenUserID extracts the user ID from webToken according to UserIDClaim
+// and prepends UsernamePrefix when configured.
+func (t *UserTransformer) TokenUserID(webToken pmjwt.WebToken) string {
+	var claim string
+	if t == nil || t.serviceCfg == nil {
+		return strings.TrimSpace(webToken.Subject)
+	}
+
+	switch t.serviceCfg.UserIDClaim {
+	case "email", "mail":
+		claim = webToken.Mail
+	case "sub", "":
+		claim = webToken.Subject
+	default:
+		if v, ok := webToken.Claims.String(t.serviceCfg.UserIDClaim); ok {
+			claim = v
+		}
+	}
+
+	return t.FormatUserID(claim)
+}
+
+// FormatUserID prepends UsernamePrefix to id when id is non-empty and not
+// already prefixed.
+func (t *UserTransformer) FormatUserID(id string) string {
+	id = strings.TrimSpace(id)
+	if id == "" || t == nil || t.serviceCfg == nil || t.serviceCfg.UsernamePrefix == "" {
+		return id
+	}
+	if strings.HasPrefix(id, t.serviceCfg.UsernamePrefix) {
+		return id
+	}
+	return t.serviceCfg.UsernamePrefix + id
+}
+
+// StripPrefix removes UsernamePrefix from id if configured.
+func (t *UserTransformer) StripPrefix(id string) string {
+	id = strings.TrimSpace(id)
+	if t == nil || t.serviceCfg == nil || t.serviceCfg.UsernamePrefix == "" {
+		return id
+	}
+	return strings.TrimPrefix(id, t.serviceCfg.UsernamePrefix)
 }

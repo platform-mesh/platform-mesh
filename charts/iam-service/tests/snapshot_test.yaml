@@ -58,7 +58,44 @@ tests:
       idm.provider: dex
     asserts:
     - failedTemplate:
-        errorMessage: idm.provider must be keycloak or none, got "dex"
+        errorMessage: idm.provider must be keycloak, none, or scim, got "dex"
+    template: deploy.yaml
+  - it: requires scim.baseUrl when idm.provider is scim
+    set:
+      idm.provider: scim
+    asserts:
+    - failedTemplate:
+        errorMessage: scim.baseUrl is required when idm.provider is scim
+    template: deploy.yaml
+  - it: renders SCIM flags, bearer token secret, and JWT username prefix
+    set:
+      idm.provider: scim
+      scim.baseUrl: https://scim.example.net/v2
+      scim.bearerToken.secret.name: scim-token
+      jwt.usernamePrefix: "oidc:"
+    asserts:
+    - contains:
+        path: spec.template.spec.containers[0].args
+        content: --idm-provider=scim
+    - contains:
+        path: spec.template.spec.containers[0].args
+        content: --scim-base-url=https://scim.example.net/v2
+    - contains:
+        path: spec.template.spec.containers[0].args
+        content: "--jwt-username-prefix=oidc:"
+    - contains:
+        path: spec.template.spec.containers[0].env
+        content:
+          name: SCIM_BEARER_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: scim-token
+              key: token
+    - notContains:
+        path: spec.template.spec.containers[0].env
+        content:
+          name: KEYCLOAK_CLIENT_SECRET
+        any: true
     template: deploy.yaml
   - it: uses the explicit route hostnames
     set:
