@@ -41,10 +41,12 @@ func TestPolicyAcrossShards(t *testing.T) {
 	org := createWorkspace(t, instance, "root:marketplace-org-", kcptc.ShardB)
 	teamA := createWorkspace(t, instance, org.path+":team-a", kcptc.ShardA)
 	teamB := createWorkspace(t, instance, org.path+":team-b", kcptc.ShardB)
+	outside := createWorkspace(t, instance, "root:marketplace-outside-", kcptc.ShardA)
 
 	createExport(t, provider, "storage")
 	bindProvidersExport(t, platform, provider)
 
+	bindTenantsExport(t, platform, outside)
 	bindTenantsExport(t, platform, org)
 	bindTenantsExport(t, platform, teamA)
 	bindTenantsExport(t, platform, teamB)
@@ -62,8 +64,28 @@ func TestPolicyAcrossShards(t *testing.T) {
 	require.Equal(t, "Applied", ready.Reason,
 		"policy engineering on %s must be applied in %s on %s: %s", kcptc.ShardB, provider.path, kcptc.ShardA, ready.Message)
 
-	subjects := waitForSubjects(t, provider, "marketplace:"+org.cluster+":engineering:storage", 3)
+	binding := "marketplace:" + org.cluster + ":engineering:storage"
+	subjects := waitForSubjects(t, provider, binding, 3)
 
 	require.ElementsMatch(t, []string{org.bindGroup(), teamA.bindGroup(), teamB.bindGroup()}, subjects,
-		"the ClusterRoleBinding in %s must name the org and both teams, one team on each shard", provider.path)
+		"the ClusterRoleBinding in %s must name the org and both teams, not %s outside the org", provider.path, outside.path)
+
+	t.Run("ClusterRoleBinding deleted in the provider workspace", func(t *testing.T) {
+		deleteClusterRoleBinding(t, provider, binding)
+
+		subjects := waitForSubjects(t, provider, binding, 3)
+
+		require.ElementsMatch(t, []string{org.bindGroup(), teamA.bindGroup(), teamB.bindGroup()}, subjects,
+			"the ClusterRoleBinding deleted in %s must come back with the org and both teams", provider.path)
+	})
+
+	t.Run("account that binds the tenants export later", func(t *testing.T) {
+		teamC := createWorkspace(t, instance, org.path+":team-c", kcptc.ShardA)
+		bindTenantsExport(t, platform, teamC)
+
+		subjects := waitForSubjects(t, provider, binding, 4)
+
+		require.ElementsMatch(t, []string{org.bindGroup(), teamA.bindGroup(), teamB.bindGroup(), teamC.bindGroup()}, subjects,
+			"the ClusterRoleBinding in %s must gain %s once it binds the tenants export", provider.path, teamC.path)
+	})
 }

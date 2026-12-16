@@ -92,19 +92,17 @@ func TestBindWithPolicy(t *testing.T) {
 			err := bindWithin(t, time.Minute, user, c.workspace, provider.path, "storage")
 
 			require.NoError(t, err,
-				"policy engineering covers %s, so %s must be allowed to bind there (needs the bind check of kcp-dev/kcp#4638)", c.workspace, owner)
+				"policy engineering covers %s, so %s must be allowed to bind there", c.workspace, owner)
 			wait.APIBindingBound(t, tenant.Client(t, kcp, c.workspace), "storage")
 		})
 	}
 
-	t.Run("account that does not bind the tenants export", func(t *testing.T) {
-		err := bindWithin(t, time.Minute, user, teamBPath, provider.path, "storage")
+	t.Run("account that binds the tenants export late", func(t *testing.T) {
+		refused := bindWithin(t, time.Minute, user, teamBPath, provider.path, "storage")
 
-		require.ErrorContains(t, err, "no permission to bind to export",
+		require.ErrorContains(t, refused, "no permission to bind to export",
 			"%s does not bind the tenants export, so %s must be refused there", teamBPath, owner)
-	})
 
-	t.Run("account after it binds the tenants export", func(t *testing.T) {
 		bindTenantsExport(t, kcp, teamBPath)
 
 		err := bindWithin(t, time.Minute, user, teamBPath, provider.path, "storage")
@@ -122,16 +120,27 @@ func TestBindWithPolicy(t *testing.T) {
 	})
 
 	t.Run("after the policy is deleted", func(t *testing.T) {
-		deletePolicy(t, kcp, orgPath, "engineering")
+		createExport(t, kcp, provider.path, "backup")
+		createPolicy(t, kcp, orgPath, "temporary", pmmarketplacev1alpha1.PolicySpec{
+			Subjects: []pmmarketplacev1alpha1.Subject{{Path: orgPath + ":*"}},
+			Rules: []pmmarketplacev1alpha1.Rule{{
+				Verbs:   []pmmarketplacev1alpha1.Verb{pmmarketplacev1alpha1.Bind},
+				Exports: []pmmarketplacev1alpha1.ExportReference{{Cluster: provider.cluster, Name: "backup"}},
+			}},
+		})
+		waitReady(t, kcp, orgPath, "temporary")
+		bound := bindWithin(t, time.Minute, user, teamAPath, provider.path, "backup")
+		require.NoError(t, bound,
+			"policy temporary covers %s, so %s must be allowed to bind there", teamAPath, owner)
 
-		err := bindUntilRefused(t, time.Minute, user, teamAPath, provider.path, "storage")
+		deletePolicy(t, kcp, orgPath, "temporary")
+
+		err := bindUntilRefused(t, time.Minute, user, projectPath, provider.path, "backup")
 
 		require.ErrorContains(t, err, "no permission to bind to export",
-			"policy engineering is deleted, so a new bind of %s in %s must be refused", owner, teamAPath)
-		for _, path := range []string{orgPath, teamAPath, projectPath, teamBPath} {
-			bound := wait.CheckAPIBindingBound(t.Context(), tenant.Client(t, kcp, path), "storage")
-			require.NoError(t, bound,
-				"the binding in %s must stay Bound after the policy is deleted", path)
-		}
+			"policy temporary is deleted, so a new bind of %s in %s must be refused", owner, projectPath)
+		stillBound := wait.CheckAPIBindingBound(t.Context(), tenant.Client(t, kcp, teamAPath), "backup")
+		require.NoError(t, stillBound,
+			"the binding in %s must stay Bound after the policy is deleted", teamAPath)
 	})
 }

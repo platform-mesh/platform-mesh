@@ -111,7 +111,13 @@ func bindExport(t *testing.T, platform *fixtures.Platform, ws workspace, name st
 	t.Helper()
 	export := &kcpapisv1alpha2.APIExport{}
 	require.NoError(t, platform.SystemClient.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: name}, export), "reading APIExport %s in %s", name, platform.System)
-	fixtures.Apply(t, ws.client, fixtures.BindingFor(export, platform.System))
+	wait.Eventually(t, func() (bool, string) {
+		err := ws.client.Create(t.Context(), fixtures.BindingFor(export, platform.System))
+		if err != nil && !apierrors.IsAlreadyExists(err) {
+			return false, err.Error()
+		}
+		return true, ""
+	}, wait.Timeout, wait.Tick, "APIBinding %s should be created in %s once the bind permission has reached its shard", name, ws.path)
 	wait.APIBindingBound(t, ws.client, name)
 }
 
@@ -136,6 +142,12 @@ func waitReady(t *testing.T, ws workspace, name string) metav1.Condition {
 		return policy, wait.CheckReadyAt(policy.Status.Conditions, policy.Generation)
 	})
 	return *meta.FindStatusCondition(policy.Status.Conditions, "Ready")
+}
+
+func deleteClusterRoleBinding(t *testing.T, ws workspace, name string) {
+	t.Helper()
+	binding := &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: name}}
+	require.NoError(t, ws.client.Delete(t.Context(), binding), "deleting ClusterRoleBinding %s in %s", name, ws.path)
 }
 
 func waitForSubjects(t *testing.T, ws workspace, name string, count int) []string {
