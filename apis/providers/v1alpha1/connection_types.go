@@ -31,6 +31,26 @@ const (
 	// delivery of the kubeconfig succeeded. The kubeconfig is delivered
 	// again every 30 minutes.
 	ConnectionConditionKubeconfigDelivered = "KubeconfigDelivered"
+
+	// ConnectionConditionTokenRenewalAllowed reports whether the ServiceAccount
+	// may create tokens for itself. The provider needs this to renew its
+	// token. Delivery does not depend on it.
+	ConnectionConditionTokenRenewalAllowed = "TokenRenewalAllowed"
+)
+
+// Reasons for the TokenRenewalAllowed condition.
+const (
+	// ConnectionTokenRequestAllowedReason is set when the ServiceAccount may
+	// create tokens for itself.
+	ConnectionTokenRequestAllowedReason = "TokenRequestAllowed"
+
+	// ConnectionTokenRequestForbiddenReason is set when the ServiceAccount may
+	// not create tokens for itself.
+	ConnectionTokenRequestForbiddenReason = "TokenRequestForbidden"
+
+	// ConnectionTokenRenewalCheckFailedReason is set when the permission could
+	// not be checked.
+	ConnectionTokenRenewalCheckFailedReason = "CheckFailed"
 )
 
 // Reasons for the Valid condition.

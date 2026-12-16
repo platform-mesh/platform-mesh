@@ -91,13 +91,9 @@ func serviceAccountToken(ctx context.Context, cl ctrlruntimeclient.Client, conn 
 // SA-token controller it returns ("", nil) so the caller can requeue
 // instead of blocking.
 //
-// TokenRequest would be cleaner but requires kcp to support
-// subresource PermissionClaims. Until a tagged kcp release ships that,
-// long-lived SA-token Secrets are the only path.
-//
-// TODO: switch to TokenRequest once kcp supports subresource
-// PermissionClaims. The token minted here has no exp, which has two
-// costs until then:
+// TODO: use TokenRequest through a serviceaccounts/token permission claim
+// (kcp v0.34 supports it). Until then the token never expires, which has two
+// costs:
 //   - the remote side holds a credential that never expires, however
 //     often the remote providers agent renews it;
 //   - every resync (resyncInterval) overwrites the agent's renewed

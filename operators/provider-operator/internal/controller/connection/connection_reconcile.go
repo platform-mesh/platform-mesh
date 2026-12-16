@@ -69,6 +69,7 @@ func newReconcilers(mgr mcmanager.Manager, cfg *config.ConnectionConfig, httpCli
 		&finalizerReconciler{},
 		&validateReconciler{},
 		&saTokenReconciler{mintTokenForServiceAccount: defaultSATokenMinter},
+		&renewalCheckReconciler{canRequestOwnToken: defaultCanRequestOwnToken},
 		&deliveryReconciler{
 			httpClient:      httpClient,
 			versions:        newVersionCache(),
@@ -120,6 +121,10 @@ func setValid(conn *pmprovidersv1alpha1.Connection, status metav1.ConditionStatu
 
 func setKubeconfigDelivered(conn *pmprovidersv1alpha1.Connection, status metav1.ConditionStatus, reason, msg string) {
 	setCondition(conn, pmprovidersv1alpha1.ConnectionConditionKubeconfigDelivered, status, reason, msg)
+}
+
+func setTokenRenewalAllowed(conn *pmprovidersv1alpha1.Connection, status metav1.ConditionStatus, reason, msg string) {
+	setCondition(conn, pmprovidersv1alpha1.ConnectionConditionTokenRenewalAllowed, status, reason, msg)
 }
 
 func clearKubeconfigDelivered(conn *pmprovidersv1alpha1.Connection) {

@@ -94,11 +94,7 @@ func TestHandshakeHappyPath(t *testing.T) {
 	acctCl := remoteProvidersClient(t, acctCfg)
 
 	// 2. Bind connections.providers.platform-mesh.io in the account
-	// workspace so Connection resources are reachable there, accepting the
-	// export's secrets, serviceaccounts and configmaps claims so
-	// provider-operator can read the token Secret, check the ServiceAccount,
-	// mint its token and read kcp's root CA through the APIExport virtual
-	// workspace.
+	// workspace and accept its permission claims.
 	claim := func(group, resource string) kcpapisv1alpha2.AcceptablePermissionClaim {
 		return kcpapisv1alpha2.AcceptablePermissionClaim{
 			ScopedPermissionClaim: kcpapisv1alpha2.ScopedPermissionClaim{
@@ -121,6 +117,7 @@ func TestHandshakeHappyPath(t *testing.T) {
 				claim("", "secrets"),
 				claim("", "serviceaccounts"),
 				claim("", "configmaps"),
+				claim("authorization.k8s.io", "localsubjectaccessreviews"),
 			},
 		},
 	}
@@ -192,7 +189,8 @@ func TestHandshakeHappyPath(t *testing.T) {
 	}
 	require.NoError(t, acctCl.Create(ctx, conn))
 
-	// 7. provider-operator reports the delivery as KubeconfigDelivered=True.
+	// 7. provider-operator delivers the kubeconfig and sees that the
+	// ServiceAccount may renew its token.
 	wait.Eventually(t, func() (bool, string) {
 		cur := &pmprovidersv1alpha1.Connection{}
 		if err := acctCl.Get(ctx, ctrlruntimeclient.ObjectKey{Name: conn.Name, Namespace: conn.Namespace}, cur); err != nil {
@@ -205,8 +203,16 @@ func TestHandshakeHappyPath(t *testing.T) {
 		if cond.Status != metav1.ConditionTrue || cond.Reason != pmprovidersv1alpha1.ConnectionHandshakeSucceededReason {
 			return false, fmt.Sprintf("KubeconfigDelivered=%s reason=%s: %s", cond.Status, cond.Reason, cond.Message)
 		}
+		// Allowed by the renew-self Role from step 3.
+		cond = meta.FindStatusCondition(cur.Status.Conditions, pmprovidersv1alpha1.ConnectionConditionTokenRenewalAllowed)
+		if cond == nil {
+			return false, "TokenRenewalAllowed condition not set yet"
+		}
+		if cond.Status != metav1.ConditionTrue {
+			return false, fmt.Sprintf("TokenRenewalAllowed=%s reason=%s: %s", cond.Status, cond.Reason, cond.Message)
+		}
 		return true, ""
-	}, readinessTimeout, pollInterval, "Connection should reach HandshakeSucceeded")
+	}, readinessTimeout, pollInterval, "Connection should reach HandshakeSucceeded with TokenRenewalAllowed")
 
 	// 8. Remote side records exactly one Active TenantConnection tagged
 	// with the Tenant, carrying the kubeconfig the server stored.

@@ -57,11 +57,12 @@ func stubController(calls *[]string, stubs ...*stubReconciler) *Controller {
 
 func TestNewReconcilersOrder(t *testing.T) {
 	reconcilers := newReconcilers(nil, &config.ConnectionConfig{}, nil)
-	require.Len(t, reconcilers, 4)
+	require.Len(t, reconcilers, 5)
 	assert.IsType(t, &finalizerReconciler{}, reconcilers[0])
 	assert.IsType(t, &validateReconciler{}, reconcilers[1])
 	assert.IsType(t, &saTokenReconciler{}, reconcilers[2])
-	assert.IsType(t, &deliveryReconciler{}, reconcilers[3])
+	assert.IsType(t, &renewalCheckReconciler{}, reconcilers[3])
+	assert.IsType(t, &deliveryReconciler{}, reconcilers[4])
 }
 
 func TestReconcileRunsAllReconcilersInOrder(t *testing.T) {

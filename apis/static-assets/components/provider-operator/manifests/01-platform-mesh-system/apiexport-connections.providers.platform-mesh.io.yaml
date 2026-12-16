@@ -43,6 +43,11 @@ spec:
       resource: configmaps
       verbs:
         - get
+    # It checks that the ServiceAccount may create tokens for itself.
+    - group: authorization.k8s.io
+      resource: localsubjectaccessreviews
+      verbs:
+        - create
   resources:
     - group: providers.platform-mesh.io
       name: connections
