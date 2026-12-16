@@ -62,7 +62,7 @@ don't know, and kcp's owner binding in new workspaces names the plain ServiceAcc
   `--provider-kubeconfig-server-url`. The provider renews the token itself, so the
   ServiceAccount needs `create` on `serviceaccounts/token` for its own name. The
   `TokenRenewalAllowed` condition shows whether it has it.
-  On by default; `--controllers-connection-enabled=false` turns it off.
+  Off by default; `--controllers-connection-enabled` turns it on.
 
 ## Status
 

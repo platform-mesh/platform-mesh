@@ -126,7 +126,6 @@ func NewOperatorConfig() OperatorConfig {
 			KubeconfigTokenExpiration:  time.Hour,
 		},
 		Connection: ConnectionConfig{
-			Enabled:                    true,
 			APIExportEndpointSliceName: "connections.providers.platform-mesh.io",
 		},
 	}

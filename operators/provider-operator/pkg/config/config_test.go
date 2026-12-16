@@ -30,7 +30,7 @@ import (
 func TestDefaults(t *testing.T) {
 	cfg := NewOperatorConfig()
 	assert.Equal(t, "providers.platform-mesh.io", cfg.Providers.APIExportEndpointSliceName)
-	assert.True(t, cfg.Connection.Enabled)
+	assert.False(t, cfg.Connection.Enabled)
 	assert.Equal(t, "connections.providers.platform-mesh.io", cfg.Connection.APIExportEndpointSliceName)
 	assert.Equal(t, time.Hour, cfg.Providers.KubeconfigTokenExpiration)
 	assert.Empty(t, cfg.Providers.KubeconfigServerURL)
@@ -47,7 +47,7 @@ func TestAddFlags(t *testing.T) {
 		"--providers-apiexport-endpointslice-name=custom.providers.io",
 		"--provider-kubeconfig-server-url=https://kcp.example.com",
 		"--provider-kubeconfig-token-expiration=2h",
-		"--controllers-connection-enabled=false",
+		"--controllers-connection-enabled",
 		"--connection-kcp-external-url=https://kcp.public.example.com",
 		"--connection-kcp-ca-bundle-path=/kcp-ca/ca.crt",
 		"--connection-server-ca-dir=/server-ca",
@@ -58,7 +58,7 @@ func TestAddFlags(t *testing.T) {
 	assert.Equal(t, "custom.providers.io", cfg.Providers.APIExportEndpointSliceName)
 	assert.Equal(t, "https://kcp.example.com", cfg.Providers.KubeconfigServerURL)
 	assert.Equal(t, 2*time.Hour, cfg.Providers.KubeconfigTokenExpiration)
-	assert.False(t, cfg.Connection.Enabled)
+	assert.True(t, cfg.Connection.Enabled)
 	assert.Equal(t, "https://kcp.public.example.com", cfg.Connection.KCPExternalURL)
 	assert.Equal(t, "/kcp-ca/ca.crt", cfg.Connection.KCPCABundlePath)
 	assert.Equal(t, "/server-ca", cfg.Connection.ServerCADir)
@@ -93,6 +93,7 @@ func TestValidate(t *testing.T) {
 	assert.ErrorContains(t, cfg.Validate(), "--provider-kubeconfig-token-expiration")
 
 	cfg = valid()
+	cfg.Connection.Enabled = true
 	cfg.Connection.APIExportEndpointSliceName = ""
 	assert.ErrorContains(t, cfg.Validate(), "--connection-apiexport-endpointslice-name")
 	cfg.Connection.Enabled = false

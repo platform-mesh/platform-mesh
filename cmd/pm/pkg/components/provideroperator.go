@@ -47,6 +47,7 @@ func ProviderOperator() Component {
 			}
 			cfg := config.NewOperatorConfig()
 			cfg.Providers.APIExportEndpointSliceName = providersExport
+			cfg.Connection.Enabled = true
 			cfg.Connection.APIExportEndpointSliceName = connectionsExport
 			cfg.Providers.KubeconfigServerURL = env.Config.Host
 			return app.Run(ctx, env.ConfigFor(env.Platform.System), cfg, app.Deps{Log: log, Common: quietCommon()})

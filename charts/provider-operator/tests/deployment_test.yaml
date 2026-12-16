@@ -64,6 +64,21 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: exposure.baseDomain is required
+  - it: leaves the Connection controller off by default
+    template: deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --controllers-connection-enabled
+  - it: turns the Connection controller on
+    template: deployment.yaml
+    set:
+      connection:
+        enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --controllers-connection-enabled
   - it: renders no hostAliases by default
     template: deployment.yaml
     asserts:

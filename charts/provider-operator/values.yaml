@@ -16,6 +16,10 @@ exposure:
   # -- Public port.
   port: 443
 
+connection:
+  # -- Run the Connection controller, which delivers kubeconfigs to remote providers
+  enabled: false
+
 extraArgs: []
 
 # -- Static host entries for the pods, e.g. to reach kcp's virtual workspace URLs (the shard hostnames) where DNS does not resolve them

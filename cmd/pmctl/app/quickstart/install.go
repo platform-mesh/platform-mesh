@@ -172,6 +172,9 @@ func (o *Options) operatorValues(src *source, gatewayClusterIP string) operatorV
 				AllowUnverifiedEmails: o.AllowUnverifiedEmails,
 				SetDefaultPassword:    o.SetDefaultPassword,
 			}}},
+			"provider-operator": {Values: providerOperatorValues{
+				Connection: connectionValues{Enabled: true},
+			}},
 		},
 		Image: src.image,
 	}
