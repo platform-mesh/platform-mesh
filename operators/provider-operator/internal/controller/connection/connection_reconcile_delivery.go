@@ -27,7 +27,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"sync"
 	"time"
 
 	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
@@ -40,6 +39,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/cache"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	mccontext "sigs.k8s.io/multicluster-runtime/pkg/context"
@@ -63,8 +63,9 @@ const kubeRootCAConfigMap = "kube-root-ca.crt"
 // Connection's token Secret is deleted with it, unless the provider has already
 // renewed it.
 type deliveryReconciler struct {
-	httpClient      *http.Client
-	versions        *versionCache
+	httpClient *http.Client
+	// versions holds the protocol version picked for each server URL.
+	versions        *cache.LRUExpireCache
 	kcpExternalURL  string
 	kcpCABundlePath string
 	// apiReader returns an uncached reader for the cluster in ctx. kcp's root
@@ -203,8 +204,8 @@ func (r *deliveryReconciler) deleteRemote(ctx context.Context, cl ctrlruntimecli
 // /versions when it is not cached. When there is none, it sets
 // KubeconfigDelivered and returns ok=false with the retry.
 func (r *deliveryReconciler) version(ctx context.Context, conn *pmprovidersv1alpha1.Connection) (version string, res result, ok bool) {
-	if cached, hit := r.versions.get(conn.Spec.URL); hit {
-		return cached, result{}, true
+	if cached, hit := r.versions.Get(conn.Spec.URL); hit {
+		return cached.(string), result{}, true
 	}
 	picked, serverVersions, err := negotiateVersion(ctx, r.httpClient, conn.Spec.URL)
 	if err != nil {
@@ -221,7 +222,7 @@ func (r *deliveryReconciler) version(ctx context.Context, conn *pmprovidersv1alp
 				serverVersions, agentclient.SupportedVersions))
 		return "", result{requeueAfter: retryRejected}, false
 	}
-	r.versions.set(conn.Spec.URL, picked)
+	r.versions.Add(conn.Spec.URL, picked, versionCacheTTL)
 	return picked, result{}, true
 }
 
@@ -258,13 +259,13 @@ func (r *deliveryReconciler) describeFailure(baseURL, requestID string, err erro
 		return reason, fmt.Sprintf("%s rejected the request: %s: %s (request-id %s)",
 			baseURL, agentErr.Reason, agentErr.Message, requestID), retry
 	case errors.As(err, &unexpected):
-		r.versions.invalidate(baseURL)
+		r.versions.Remove(baseURL)
 		return pmprovidersv1alpha1.ConnectionServerUnreachableReason,
 			fmt.Sprintf("%s returned HTTP %d without a remote providers agent response; "+
 				"the agent server may be down or not exposed at this URL (request-id %s)",
 				baseURL, unexpected.StatusCode, requestID), retryUnreachable
 	default:
-		r.versions.invalidate(baseURL)
+		r.versions.Remove(baseURL)
 		return pmprovidersv1alpha1.ConnectionServerUnreachableReason,
 			fmt.Sprintf("could not reach %s: %v (request-id %s)", baseURL, dialErrorForStatus(err), requestID), retryUnreachable
 	}
@@ -284,36 +285,13 @@ func newRequestID() string {
 	return hex.EncodeToString(b[:])
 }
 
-// versionCache remembers the protocol version picked for each server URL. It
-// is safe for concurrent use.
-type versionCache struct {
-	mu    sync.Mutex
-	store map[string]string
-}
+const (
+	versionCacheSize = 1000
+	versionCacheTTL  = time.Hour
+)
 
-func newVersionCache() *versionCache {
-	return &versionCache{store: map[string]string{}}
-}
-
-func (c *versionCache) get(baseURL string) (string, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	version, ok := c.store[baseURL]
-	return version, ok
-}
-
-func (c *versionCache) set(baseURL, version string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.store[baseURL] = version
-}
-
-// invalidate forgets the version for baseURL, so the next delivery reads
-// /versions again.
-func (c *versionCache) invalidate(baseURL string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	delete(c.store, baseURL)
+func newVersionCache() *cache.LRUExpireCache {
+	return cache.NewLRUExpireCache(versionCacheSize)
 }
 
 // negotiateVersion reads <baseURL>/versions and returns the newest version

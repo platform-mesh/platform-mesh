@@ -44,7 +44,7 @@ import (
 // rootCAReader.
 func newDeliveryReconciler(httpClient *http.Client, baseURL string, rootCAReader ctrlruntimeclient.Reader) *deliveryReconciler {
 	versions := newVersionCache()
-	versions.set(baseURL, agentclient.V1)
+	versions.Add(baseURL, agentclient.V1, versionCacheTTL)
 	return &deliveryReconciler{
 		httpClient:     httpClient,
 		versions:       versions,
@@ -158,7 +158,7 @@ func TestDeliveryReconcilerMapsRejections(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Equal(t, result{requeueAfter: tc.wantRetry}, res)
-			_, cached := r.versions.get(srv.URL)
+			_, cached := r.versions.Get(srv.URL)
 			assert.True(t, cached, "the version is kept for an answer from the agent server")
 			c := requireCondition(t, fx.conn, pmprovidersv1alpha1.ConnectionConditionKubeconfigDelivered, metav1.ConditionFalse, tc.wantReason)
 			for _, want := range []string{tc.serverReason, "server says why", gotRequestID} {
@@ -178,7 +178,7 @@ func TestDeliveryReconcilerForgetsVersionWhenServerIsUnreachable(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, result{requeueAfter: retryUnreachable}, res)
-	_, cached := r.versions.get(srv.URL)
+	_, cached := r.versions.Get(srv.URL)
 	assert.False(t, cached)
 	requireCondition(t, fx.conn, pmprovidersv1alpha1.ConnectionConditionKubeconfigDelivered, metav1.ConditionFalse, pmprovidersv1alpha1.ConnectionServerUnreachableReason)
 }
@@ -194,7 +194,7 @@ func TestDeliveryReconcilerReportsNonAgentResponseAsUnreachable(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, result{requeueAfter: retryUnreachable}, res)
-	_, cached := r.versions.get(srv.URL)
+	_, cached := r.versions.Get(srv.URL)
 	assert.False(t, cached)
 	c := requireCondition(t, fx.conn, pmprovidersv1alpha1.ConnectionConditionKubeconfigDelivered, metav1.ConditionFalse, pmprovidersv1alpha1.ConnectionServerUnreachableReason)
 	assert.Contains(t, c.Message, "without a remote providers agent response")
@@ -270,7 +270,7 @@ func TestVersionReadsAndCachesVersion(t *testing.T) {
 
 	assert.True(t, ok)
 	assert.Equal(t, agentclient.V1, version)
-	cached, hit := r.versions.get(srv.URL)
+	cached, hit := r.versions.Get(srv.URL)
 	assert.True(t, hit)
 	assert.Equal(t, agentclient.V1, cached)
 }
@@ -303,17 +303,6 @@ func TestVersionReportsNoCommonVersion(t *testing.T) {
 	assert.False(t, ok)
 	assert.Equal(t, result{requeueAfter: retryRejected}, res)
 	requireCondition(t, fx.conn, pmprovidersv1alpha1.ConnectionConditionKubeconfigDelivered, metav1.ConditionFalse, pmprovidersv1alpha1.ConnectionUnsupportedProtocolVersionReason)
-}
-
-func TestVersionCacheInvalidate(t *testing.T) {
-	c := newVersionCache()
-	c.set("u", agentclient.V1)
-	_, hit := c.get("u")
-	require.True(t, hit)
-
-	c.invalidate("u")
-	_, hit = c.get("u")
-	assert.False(t, hit)
 }
 
 // agentStub serves /versions and answers DELETE on the v1 connection
