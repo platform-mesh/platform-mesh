@@ -24,6 +24,7 @@ import (
 	"go.platform-mesh.io/account-operator/pkg/subroutines/manageaccountinfo"
 	"go.platform-mesh.io/account-operator/pkg/subroutines/util"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+	"go.platform-mesh.io/apis/static-assets/accountkinds"
 	"go.platform-mesh.io/golang-commons/controller/lifecycle/ratelimiter"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/subroutines"
@@ -120,7 +121,7 @@ func (r *WorkspaceSubroutine) Process(ctx context.Context, obj ctrlruntimeclient
 	}
 	clusterClient := clusterRef.GetClient()
 
-	workspaceTypeName := util.GetWorkspaceTypeName(instance.Name, instance.Spec.Type)
+	workspaceTypeName := util.FlatWorkspaceTypeName(instance.Name)
 	orgsClusterName := clusterName
 	if instance.Spec.Type == pmcorev1alpha1.AccountTypeOrg {
 		if err := util.CheckOrgPlacement(ctx, clusterRef.GetAPIReader()); err != nil {
@@ -139,11 +140,34 @@ func (r *WorkspaceSubroutine) Process(ctx context.Context, obj ctrlruntimeclient
 		if accountInfo.Spec.Organization.Name == "" {
 			return subroutines.StopWithRequeue(r.limiter.When(instance), "AccountInfo organization name not set yet"), nil
 		}
+		// The AccountInfo here is the one of the Account that holds this
+		// one: its kind has to allow this one's.
+		if !mayHold(accountInfo.Spec.Account.Type, instance.Spec.Type) {
+			return subroutines.OK(), fmt.Errorf("an Account of type %q cannot hold an Account of type %q", accountInfo.Spec.Account.Type, instance.Spec.Type)
+		}
 		orgsClusterName = multicluster.ClusterName(accountInfo.Spec.Organization.OriginClusterId)
 		if orgsClusterName == "" {
 			orgsClusterName = util.OrgsWorkspacePath
 		}
-		workspaceTypeName = util.GetWorkspaceTypeName(accountInfo.Spec.Organization.Name, instance.Spec.Type)
+		workspaceTypeName = util.FlatWorkspaceTypeName(accountInfo.Spec.Organization.Name)
+	}
+
+	// The type is set when the workspace is created and never after: kcp
+	// does not change it, and workspaces created before the flat type keep
+	// theirs.
+	existing := &kcptenancyv1alpha1.Workspace{}
+	err = clusterClient.Get(ctx, ctrlruntimeclient.ObjectKey{Name: instance.Name}, existing)
+	switch {
+	case err == nil:
+		if _, err := controllerutil.CreateOrUpdate(ctx, clusterClient, existing, func() error {
+			return controllerutil.SetOwnerReference(instance, existing, clusterClient.Scheme())
+		}); err != nil {
+			return subroutines.OK(), err
+		}
+		r.limiter.Forget(instance)
+		return subroutines.OK(), nil
+	case !apierrors.IsNotFound(err):
+		return subroutines.OK(), err
 	}
 
 	ready, err := r.checkWorkspaceTypeReady(ctx, orgsClusterName, workspaceTypeName)
@@ -154,15 +178,19 @@ func (r *WorkspaceSubroutine) Process(ctx context.Context, obj ctrlruntimeclient
 		return subroutines.StopWithRequeue(r.limiter.When(instance), "Workspace type not ready yet"), nil
 	}
 
-	createdWorkspace := &kcptenancyv1alpha1.Workspace{ObjectMeta: metav1.ObjectMeta{Name: instance.Name}}
-	if _, err = controllerutil.CreateOrUpdate(ctx, clusterClient, createdWorkspace, func() error {
-		createdWorkspace.Spec.Type = &kcptenancyv1alpha1.WorkspaceTypeReference{
-			Name: kcptenancyv1alpha1.WorkspaceTypeName(workspaceTypeName),
-			Path: util.OrgsWorkspacePath,
-		}
-
-		return controllerutil.SetOwnerReference(instance, createdWorkspace, clusterClient.Scheme())
-	}); err != nil {
+	createdWorkspace := &kcptenancyv1alpha1.Workspace{
+		ObjectMeta: metav1.ObjectMeta{Name: instance.Name},
+		Spec: kcptenancyv1alpha1.WorkspaceSpec{
+			Type: &kcptenancyv1alpha1.WorkspaceTypeReference{
+				Name: kcptenancyv1alpha1.WorkspaceTypeName(workspaceTypeName),
+				Path: util.OrgsWorkspacePath,
+			},
+		},
+	}
+	if err := controllerutil.SetOwnerReference(instance, createdWorkspace, clusterClient.Scheme()); err != nil {
+		return subroutines.OK(), err
+	}
+	if err := clusterClient.Create(ctx, createdWorkspace); err != nil && !apierrors.IsAlreadyExists(err) {
 		return subroutines.OK(), err
 	}
 
@@ -189,4 +217,18 @@ func (r *WorkspaceSubroutine) checkWorkspaceTypeReady(ctx context.Context, orgsC
 		return false, err
 	}
 	return conditionshelper.IsTrue(wst, conditionsapi.ReadyCondition), nil
+}
+
+// mayHold reports whether an Account of the kind parent may hold one of the
+// kind child. Kinds without rules (types allow-listed on the webhook but not
+// in accountkinds) are not checked.
+func mayHold(parent, child pmcorev1alpha1.AccountType) bool {
+	kinds := accountkinds.All()
+	if _, ok := kinds[string(parent)]; !ok {
+		return true
+	}
+	if _, ok := kinds[string(child)]; !ok {
+		return true
+	}
+	return accountkinds.MayHold(kinds, string(parent), string(child))
 }
