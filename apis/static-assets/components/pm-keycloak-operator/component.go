@@ -63,6 +63,10 @@ var Component = pmbootstrap.Component{
 		},
 		"orgs": {AuthenticationConfigurations: []string{"orgs-authentication"}},
 	},
+	AccountKinds: map[string][]pmbootstrap.ExportReference{
+		"org":     {{Export: "keycloak.platform-mesh.io", Path: pmbootstrap.SystemWorkspace}},
+		"account": {{Export: "keycloak.platform-mesh.io", Path: pmbootstrap.SystemWorkspace}},
+	},
 }
 
 // InitOptions are what the init of the component is rendered with.
