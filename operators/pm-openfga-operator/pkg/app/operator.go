@@ -154,9 +154,11 @@ func RunOperator(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, d
 	if err != nil {
 		return fmt.Errorf("creating org logicalcluster reconciler: %w", err)
 	}
+	// Every organization and account workspace, not only the initializing
+	// ones: workspaces of the flat WorkspaceTypes carry no initializer of
+	// OpenFGA, and what they get is written idempotently.
 	if err := orgReconciler.WithEngageOptions(coreEngageOpts).SetupWithManager(mgr, commonCfg,
 		predicates.LogicalClusterIsAccountTypeOrg(),
-		predicates.HasInitializerPredicate(cfg.InitializerName()),
 	); err != nil {
 		return fmt.Errorf("setting up org logicalcluster controller: %w", err)
 	}
@@ -169,9 +171,18 @@ func RunOperator(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, d
 	}
 	if err := accountReconciler.WithEngageOptions(coreEngageOpts).SetupWithManager(mgr, commonCfg,
 		predicate.Not(predicates.LogicalClusterIsAccountTypeOrg()),
-		predicates.HasInitializerPredicate(cfg.InitializerName()),
+		predicates.LogicalClusterIsAccount(),
 	); err != nil {
 		return fmt.Errorf("setting up account logicalcluster controller: %w", err)
+	}
+	// Workspaces of the flat WorkspaceTypes carry no terminator either: the
+	// Account above the workspace holds a finalizer instead.
+	accountCleanup, err := controller.NewAccountCleanupController(*cfg, mgr, fgaClient, storeIDGetter, kcpClientGetter)
+	if err != nil {
+		return fmt.Errorf("creating account cleanup reconciler: %w", err)
+	}
+	if err := accountCleanup.WithEngageOptions(coreEngageOpts).SetupWithManager(mgr, commonCfg); err != nil {
+		return fmt.Errorf("setting up account cleanup controller: %w", err)
 	}
 	if err := controller.NewAccountInfoReconciler(log, mgr).SetupWithManager(mgr, commonCfg, coreEngageOpts); err != nil {
 		return fmt.Errorf("setting up accountinfo controller: %w", err)

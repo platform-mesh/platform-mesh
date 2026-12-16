@@ -44,3 +44,18 @@ func LogicalClusterIsAccountTypeOrg() predicate.Predicate {
 		return len(parts) == 3 && parts[0] == "root" && parts[1] == "orgs"
 	})
 }
+
+// LogicalClusterIsAccount returns a predicate that filters for LogicalClusters
+// below an organization in root:orgs: the workspaces of Accounts other than
+// organizations. Other workspaces bound to core.platform-mesh.io, such as
+// root:orgs itself, are no Accounts.
+func LogicalClusterIsAccount() predicate.Predicate {
+	return predicate.NewPredicateFuncs(func(object ctrlruntimeclient.Object) bool {
+		lc, ok := object.(*kcpcorev1alpha1.LogicalCluster)
+		if !ok {
+			return false
+		}
+		parts := strings.Split(lc.Annotations[kcpPathAnnotation], ":")
+		return len(parts) > 3 && parts[0] == "root" && parts[1] == "orgs"
+	})
+}
