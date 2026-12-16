@@ -20,8 +20,10 @@ import (
 	"context"
 	"encoding/pem"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -309,14 +311,18 @@ func TestRenewalReconcilerRejectsInvalidServiceAccountNames(t *testing.T) {
 	}
 }
 
-func TestMintSATokenRefusesPrivateAddresses(t *testing.T) {
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// tokenRequestHandler answers a TokenRequest for the test ServiceAccount with
+// the token "renewed".
+func tokenRequestHandler(t *testing.T) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/clusters/x/api/v1/namespaces/"+testSANamespace+"/serviceaccounts/"+testSAName+"/token", r.URL.Path)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"kind":"TokenRequest","apiVersion":"authentication.k8s.io/v1","status":{"token":"renewed"}}`))
-	}))
-	defer srv.Close()
+	})
+}
 
+// kubeconfigFor returns a kubeconfig for the logical cluster x on srv.
+func kubeconfigFor(srv *httptest.Server) *clientcmdapi.Config {
 	kubeconfig := clientcmdapi.NewConfig()
 	kubeconfig.Clusters["kcp"] = &clientcmdapi.Cluster{
 		Server:                   srv.URL + "/clusters/x",
@@ -325,6 +331,13 @@ func TestMintSATokenRefusesPrivateAddresses(t *testing.T) {
 	kubeconfig.AuthInfos["sa"] = &clientcmdapi.AuthInfo{Token: "current"}
 	kubeconfig.Contexts["kcp"] = &clientcmdapi.Context{Cluster: "kcp", AuthInfo: "sa"}
 	kubeconfig.CurrentContext = "kcp"
+	return kubeconfig
+}
+
+func TestMintSATokenRefusesPrivateAddresses(t *testing.T) {
+	srv := httptest.NewTLSServer(tokenRequestHandler(t))
+	defer srv.Close()
+	kubeconfig := kubeconfigFor(srv)
 
 	_, err := mintSAToken(context.Background(), kubeconfig, testSANamespace, testSAName, testTTL, false)
 	require.ErrorContains(t, err, "refusing to connect to non-public address 127.0.0.1")
@@ -332,4 +345,24 @@ func TestMintSATokenRefusesPrivateAddresses(t *testing.T) {
 	token, err := mintSAToken(context.Background(), kubeconfig, testSANamespace, testSAName, testTTL, true)
 	require.NoError(t, err)
 	assert.Equal(t, "renewed", token)
+}
+
+func TestMintSATokenClosesItsConnection(t *testing.T) {
+	var open atomic.Int32
+	srv := httptest.NewUnstartedServer(tokenRequestHandler(t))
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		switch state {
+		case http.StateNew:
+			open.Add(1)
+		case http.StateClosed, http.StateHijacked:
+			open.Add(-1)
+		}
+	}
+	srv.StartTLS()
+	defer srv.Close()
+
+	_, err := mintSAToken(context.Background(), kubeconfigFor(srv), testSANamespace, testSAName, testTTL, true)
+	require.NoError(t, err)
+	assert.Eventually(t, func() bool { return open.Load() == 0 }, 5*time.Second, 10*time.Millisecond,
+		"the connection should be closed, not left idle")
 }
