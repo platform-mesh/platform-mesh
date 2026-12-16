@@ -372,7 +372,7 @@ func TestApply(t *testing.T) {
 			"a ClusterRole the marketplace did not write must not be overwritten")
 	})
 
-	t.Run("one of two providers does not take part", func(t *testing.T) {
+	t.Run("one of two providers does not bind the providers export", func(t *testing.T) {
 		policies := makePolicy(
 			pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"},
 			pmmarketplacev1alpha1.ExportReference{Cluster: "provider2", Name: "catalog"},
@@ -391,7 +391,7 @@ func TestApply(t *testing.T) {
 			"provider2 must still hold its objects")
 	})
 
-	t.Run("provider that holds only leftover objects does not take part", func(t *testing.T) {
+	t.Run("provider that holds only leftover objects does not bind the providers export", func(t *testing.T) {
 		policies := makePolicy(pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "offer"})
 		listed := providers{"provider1": fake.NewClientBuilder().Build()}
 		require.NoError(t, policy.Apply(t.Context(), listed, listed.client, policy.RBAC(policies, workspaces)),

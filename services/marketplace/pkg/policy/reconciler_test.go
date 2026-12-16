@@ -177,7 +177,7 @@ func TestReconcile(t *testing.T) {
 		})
 	}
 
-	t.Run("provider workspace does not take part", func(t *testing.T) {
+	t.Run("provider workspace does not bind the providers export", func(t *testing.T) {
 		org1 := orgWorkspace(scheme, org.DeepCopy(), engineering.DeepCopy()).Build()
 		orgs := tenants{"org1": org1}
 		clients := providers{}
@@ -406,7 +406,7 @@ func TestReconcile(t *testing.T) {
 		})
 	}
 
-	t.Run("two exports in a provider that does not take part", func(t *testing.T) {
+	t.Run("two exports in a provider that does not bind the providers export", func(t *testing.T) {
 		both := engineering.DeepCopy()
 		both.Spec.Rules[0].Exports = append(both.Spec.Rules[0].Exports, pmmarketplacev1alpha1.ExportReference{Cluster: "provider1", Name: "catalog"})
 		org1 := orgWorkspace(scheme, org.DeepCopy(), both).Build()
@@ -417,7 +417,7 @@ func TestReconcile(t *testing.T) {
 		_, err := reconciler.Reconcile(t.Context(), mcreconcile.Request{})
 
 		require.Error(t, err,
-			"a provider workspace that does not take part must reach the caller, so the run is repeated")
+			"a provider workspace that does not bind the providers export must reach the caller, so the run is repeated")
 		found := conditionsOf(t, org1, "engineering")
 		require.Len(t, found, 1,
 			"the Policy must carry one condition")
@@ -435,7 +435,7 @@ func TestReconcile(t *testing.T) {
 		clients := providers{}
 		reconciler := policy.NewReconciler(orgs, orgs, clients, clients.client, orgs.client)
 		_, err := reconciler.Reconcile(t.Context(), mcreconcile.Request{})
-		require.Error(t, err, "first run, while provider1 does not take part")
+		require.Error(t, err, "first run, while provider1 does not bind the providers export")
 		clients["provider1"] = fake.NewClientBuilder().Build()
 
 		_, err = reconciler.Reconcile(t.Context(), mcreconcile.Request{})
