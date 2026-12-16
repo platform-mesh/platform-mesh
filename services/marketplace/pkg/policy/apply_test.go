@@ -144,7 +144,7 @@ func TestApply(t *testing.T) {
 			"creating the objects of one policy in an empty provider workspace must succeed")
 		found := objectsIn(t, provider1)
 		require.Equal(t, rbac["provider1"], found,
-			"the missing objects must be created: provider1 must hold the ClusterRole and the ClusterRoleBinding the policy asks for")
+			"provider1 must hold the ClusterRole and the ClusterRoleBinding the policy asks for")
 	})
 
 	t.Run("two empty provider workspaces", func(t *testing.T) {
@@ -163,10 +163,10 @@ func TestApply(t *testing.T) {
 			"creating the objects of one policy in two empty provider workspaces must succeed")
 		found1 := objectsIn(t, provider1)
 		require.Equal(t, rbac["provider1"], found1,
-			"the objects must be created in each provider: provider1 must hold those for its export offer and nothing for catalog")
+			"provider1 must hold the objects for offer and none for catalog")
 		found2 := objectsIn(t, provider2)
 		require.Equal(t, rbac["provider2"], found2,
-			"the objects must be created in each provider: provider2 must hold those for its export catalog and nothing for offer")
+			"provider2 must hold the objects for catalog and none for offer")
 	})
 
 	t.Run("policy widened to more workspaces", func(t *testing.T) {
@@ -181,10 +181,10 @@ func TestApply(t *testing.T) {
 		err := policy.Apply(t.Context(), clients, clients.client, rbac)
 
 		require.NoError(t, err,
-			"the run after the policy was changed to name the org and every workspace under it must succeed")
+			"the run after the policy was widened must succeed")
 		found := objectsIn(t, provider1)
 		require.Equal(t, rbac["provider1"], found,
-			"the ClusterRoleBinding in provider1 must be updated: it names the org and the team workspace")
+			"the ClusterRoleBinding in provider1 must name the org and the team workspace")
 	})
 
 	t.Run("ClusterRole changed in the provider workspace", func(t *testing.T) {
@@ -205,7 +205,7 @@ func TestApply(t *testing.T) {
 			"the run after the ClusterRole was changed in the provider workspace must succeed")
 		found := objectsIn(t, provider1)
 		require.Equal(t, rbac["provider1"], found,
-			"the ClusterRole in provider1 must be restored: it allows the bind on offer only again")
+			"the ClusterRole in provider1 must allow the bind on offer only again")
 	})
 
 	t.Run("ClusterRoleBinding annotated by kcp, then changed", func(t *testing.T) {
@@ -229,9 +229,9 @@ func TestApply(t *testing.T) {
 		require.NoError(t, provider1.Get(t.Context(), key, &found),
 			"reading the ClusterRoleBinding after the second run")
 		require.Equal(t, rbac["provider1"].ClusterRoleBindings[0].Subjects, found.Subjects,
-			"the ClusterRoleBinding must be restored: it names the org workspace again")
+			"the ClusterRoleBinding must name the org workspace again")
 		require.Equal(t, "apis.kcp.io", found.Annotations["internal.kcp.io/replicate"],
-			"the update must keep the annotation kcp put on the object: kcp refuses an update that removes it")
+			"kcp's annotation must be kept: kcp refuses an update that removes it")
 	})
 
 	t.Run("ClusterRole annotated by kcp, then changed", func(t *testing.T) {
@@ -256,9 +256,9 @@ func TestApply(t *testing.T) {
 		require.NoError(t, provider1.Get(t.Context(), key, &found),
 			"reading the ClusterRole after the second run")
 		require.Equal(t, rbac["provider1"].ClusterRoles[0].Rules, found.Rules,
-			"the ClusterRole must be restored: it allows the bind on offer only again")
+			"the ClusterRole must allow the bind on offer only again")
 		require.Equal(t, "apis.kcp.io", found.Annotations["internal.kcp.io/replicate"],
-			"the update must keep the annotation kcp put on the object: kcp refuses an update that removes it")
+			"kcp's annotation must be kept: kcp refuses an update that removes it")
 	})
 
 	t.Run("second run with nothing changed", func(t *testing.T) {
@@ -275,7 +275,7 @@ func TestApply(t *testing.T) {
 			"a second run with the same policy must succeed")
 		after := resourceVersionsIn(t, provider1)
 		require.Equal(t, before, after,
-			"objects that already are as the policy asks must be left alone: no resourceVersion may change")
+			"no resourceVersion may change when the objects already are as the policy asks")
 	})
 
 	t.Run("export taken out of the policy", func(t *testing.T) {
@@ -296,7 +296,7 @@ func TestApply(t *testing.T) {
 			"the run after catalog was taken out of the policy must succeed")
 		found := objectsIn(t, provider1)
 		require.Equal(t, rbac["provider1"], found,
-			"the objects for catalog must be deleted: provider1 must hold the objects for offer and none for catalog")
+			"provider1 must hold the objects for offer and none for catalog")
 	})
 
 	t.Run("only policy deleted", func(t *testing.T) {
@@ -313,9 +313,9 @@ func TestApply(t *testing.T) {
 			"the run after the only policy was deleted must succeed")
 		found := objectsIn(t, provider1)
 		require.Empty(t, found.ClusterRoles,
-			"provider1 must not keep the ClusterRole of a policy that is gone, also when no policy names provider1 any more")
+			"provider1 must not keep the ClusterRole of a policy that is gone")
 		require.Empty(t, found.ClusterRoleBindings,
-			"provider1 must not keep the ClusterRoleBinding of a policy that is gone, also when no policy names provider1 any more")
+			"provider1 must not keep the ClusterRoleBinding of a policy that is gone")
 	})
 
 	t.Run("RBAC of the provider without the marketplace label", func(t *testing.T) {
@@ -344,7 +344,7 @@ func TestApply(t *testing.T) {
 			"a run without policies over a provider workspace that holds its own RBAC must succeed")
 		after := objectsIn(t, provider1)
 		require.Equal(t, before, after,
-			"objects without the marketplace's label are never touched: the provider's own ClusterRole and ClusterRoleBinding must stay as they are")
+			"the provider's own ClusterRole and ClusterRoleBinding must stay as they are")
 	})
 
 	t.Run("foreign ClusterRole of a wanted name", func(t *testing.T) {
@@ -366,7 +366,7 @@ func TestApply(t *testing.T) {
 		err := policy.Apply(t.Context(), clients, clients.client, rbac)
 
 		require.Error(t, err,
-			"a ClusterRole of the wanted name that the marketplace did not write must be reported as an error")
+			"a ClusterRole the marketplace did not write must be reported as an error")
 		after := objectsIn(t, provider1)
 		require.Equal(t, before.ClusterRoles, after.ClusterRoles,
 			"a ClusterRole the marketplace did not write must not be overwritten")
@@ -385,10 +385,10 @@ func TestApply(t *testing.T) {
 
 		require.EqualError(t, err,
 			"getting a client for provider workspace provider1 to write ClusterRole marketplace:org1:engineering:offer: provider workspace provider1 does not bind the provider export",
-			"the provider workspace that does not bind the provider export must be reported once, with the ClusterRole that could not be written")
+			"provider1 must be reported once, with the ClusterRole that could not be written")
 		found := objectsIn(t, provider2)
 		require.Equal(t, rbac["provider2"], found,
-			"the other provider must still be written: provider2 must hold its objects although provider1 could not be reached")
+			"provider2 must still hold its objects")
 	})
 
 	t.Run("provider that holds only leftover objects does not take part", func(t *testing.T) {
@@ -402,7 +402,7 @@ func TestApply(t *testing.T) {
 		err := policy.Apply(t.Context(), listed, clients.client, rbac)
 
 		require.ErrorContains(t, err, "provider1",
-			"the provider workspace must be reported although no policy asks for anything there: its leftover objects could not be deleted")
+			"provider1 must be reported: its leftover objects could not be deleted")
 	})
 
 	t.Run("foreign ClusterRole of a wanted name, next to a second export", func(t *testing.T) {
@@ -426,7 +426,7 @@ func TestApply(t *testing.T) {
 		err := policy.Apply(t.Context(), clients, clients.client, rbac)
 
 		require.Error(t, err,
-			"the ClusterRole for offer exists without the marketplace's label and must be reported as an error")
+			"the foreign ClusterRole for offer must be reported as an error")
 		found := objectsIn(t, provider1)
 		names := map[string][]string{}
 		for _, role := range found.ClusterRoles {
@@ -440,7 +440,7 @@ func TestApply(t *testing.T) {
 			"ClusterRoleBinding": {"marketplace:org1:engineering:catalog"},
 		}
 		require.Equal(t, expected, names,
-			"catalog must get its ClusterRole and ClusterRoleBinding; no ClusterRoleBinding may point at the ClusterRole for offer, which the marketplace did not write")
+			"catalog must get both objects, offer no ClusterRoleBinding for its foreign ClusterRole")
 	})
 
 	t.Run("create forbidden by the API server", func(t *testing.T) {
@@ -484,10 +484,10 @@ func TestApply(t *testing.T) {
 		err := policy.Apply(t.Context(), listed, clients.client, rbac)
 
 		require.True(t, apierrors.IsConflict(err),
-			"the update must carry the resourceVersion that was listed and so be refused as a conflict, got: %v", err)
+			"the update must be refused as a conflict, got: %v", err)
 		found := objectsIn(t, provider2)
 		require.Equal(t, rbac["provider2"], found,
-			"the other provider must still be written: provider2 must hold its objects although the update in provider1 was refused")
+			"provider2 must still hold its objects")
 	})
 
 	t.Run("ClusterRole changed since it was listed", func(t *testing.T) {
@@ -511,13 +511,13 @@ func TestApply(t *testing.T) {
 		err := policy.Apply(t.Context(), listed, clients.client, rbac)
 
 		require.True(t, apierrors.IsConflict(err),
-			"the update must carry the resourceVersion that was listed and so be refused as a conflict, got: %v", err)
+			"the update must be refused as a conflict, got: %v", err)
 		found1 := objectsIn(t, provider1)
 		require.Empty(t, found1.ClusterRoleBindings,
 			"the ClusterRoleBinding for offer must be held back until its ClusterRole could be written")
 		found2 := objectsIn(t, provider2)
 		require.Equal(t, rbac["provider2"], found2,
-			"the other provider must still be written: provider2 must hold its objects although the update in provider1 was refused")
+			"provider2 must still hold its objects")
 	})
 
 	t.Run("ClusterRoleBinding refused on create", func(t *testing.T) {
@@ -541,10 +541,10 @@ func TestApply(t *testing.T) {
 		err := policy.Apply(t.Context(), clients, clients.client, rbac)
 
 		require.ErrorIs(t, err, refused,
-			"what the API server answered to the create of the ClusterRoleBinding must reach the caller")
+			"the error of the ClusterRoleBinding create must reach the caller")
 		found := objectsIn(t, provider2)
 		require.Equal(t, rbac["provider2"], found,
-			"the other provider must still be written: provider2 must hold its objects although the create in provider1 was refused")
+			"provider2 must still hold its objects")
 	})
 
 	t.Run("export moved to another provider, deletes refused", func(t *testing.T) {
@@ -569,12 +569,12 @@ func TestApply(t *testing.T) {
 		err := policy.Apply(t.Context(), clients, clients.client, rbac)
 
 		require.ErrorIs(t, err, refusedBinding,
-			"what the API server answered to the delete of the ClusterRoleBinding must reach the caller")
+			"the error of the ClusterRoleBinding delete must reach the caller")
 		require.ErrorIs(t, err, refusedRole,
-			"what the API server answered to the delete of the ClusterRole must reach the caller")
+			"the error of the ClusterRole delete must reach the caller")
 		found := objectsIn(t, provider2)
 		require.Equal(t, rbac["provider2"], found,
-			"the other provider must still be written: provider2 must hold its objects although the deletes in provider1 were refused")
+			"provider2 must still hold its objects")
 	})
 
 	t.Run("export of the same name in two providers, one taken out", func(t *testing.T) {
@@ -596,7 +596,7 @@ func TestApply(t *testing.T) {
 			"the run after offer of provider2 was taken out of the policy must succeed")
 		found1 := objectsIn(t, provider1)
 		require.Equal(t, rbac["provider1"], found1,
-			"objects are deleted only where the policy no longer names the export: provider1 must keep the objects for its export offer")
+			"provider1 must keep the objects for its export offer")
 		found2 := objectsIn(t, provider2)
 		require.Empty(t, found2.ClusterRoles,
 			"provider2 must not keep the ClusterRole for its export offer")

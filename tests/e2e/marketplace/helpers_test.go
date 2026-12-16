@@ -181,6 +181,12 @@ func waitReady(t *testing.T, kcp *rest.Config, path, name string) metav1.Conditi
 	return *meta.FindStatusCondition(policy.Status.Conditions, "Ready")
 }
 
+func deletePolicy(t *testing.T, kcp *rest.Config, path, name string) {
+	t.Helper()
+	policy := &pmmarketplacev1alpha1.Policy{ObjectMeta: metav1.ObjectMeta{Name: name}}
+	require.NoError(t, tenant.Client(t, kcp, path).Delete(t.Context(), policy), "deleting policy %s in %s", name, path)
+}
+
 func logIn(t *testing.T, kcp *rest.Config, org, email string) *rest.Config {
 	t.Helper()
 	token, err := tenant.Login(t.Context(), kcp, pm.Keycloak(t), org, email, password)
@@ -204,6 +210,33 @@ func bindWithin(t *testing.T, timeout time.Duration, user *rest.Config, path, ex
 	for {
 		err := cl.Create(t.Context(), binding)
 		if !apierrors.IsForbidden(err) || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-t.Context().Done():
+			return t.Context().Err()
+		case <-time.After(tick):
+		}
+	}
+}
+
+// bindUntilRefused attempts to bind as a dry run. Admitted bindings leave no objects behind.
+func bindUntilRefused(t *testing.T, timeout time.Duration, user *rest.Config, path, exportPath, export string) error {
+	t.Helper()
+	cl, err := tenant.NewClient(user, path)
+	if err != nil {
+		return err
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		binding := &kcpapisv1alpha2.APIBinding{
+			ObjectMeta: metav1.ObjectMeta{GenerateName: export + "-"},
+			Spec: kcpapisv1alpha2.APIBindingSpec{
+				Reference: kcpapisv1alpha2.BindingReference{Export: &kcpapisv1alpha2.ExportBindingReference{Path: exportPath, Name: export}},
+			},
+		}
+		err := cl.Create(t.Context(), binding, ctrlruntimeclient.DryRunAll)
+		if apierrors.IsForbidden(err) || time.Now().After(deadline) {
 			return err
 		}
 		select {

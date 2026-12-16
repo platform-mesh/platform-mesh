@@ -93,7 +93,7 @@ func TestReconcile(t *testing.T) {
 			"a run with one policy, its org workspace and one provider workspace must succeed")
 		found := objectsIn(t, provider1)
 		require.Len(t, found.ClusterRoles, 1,
-			"the RBAC of the policy must be written into the provider workspace: provider1 must hold the ClusterRole for the bind on offer")
+			"provider1 must hold the ClusterRole for the bind on offer")
 		named := subjectNames(found.ClusterRoleBindings)
 		expected := map[string][]string{
 			"marketplace:org1:engineering:offer": {"system:kcp:apibinding:cluster:org1"},
@@ -122,7 +122,7 @@ func TestReconcile(t *testing.T) {
 			"marketplace:org1:engineering:offer": {"system:kcp:apibinding:cluster:org1"},
 		}
 		require.Equal(t, expected, named,
-			"the workspace without a path must be left out: the ClusterRoleBinding names the org workspace only")
+			"the ClusterRoleBinding must name the org workspace only")
 	})
 
 	for _, list := range []struct {
@@ -173,7 +173,7 @@ func TestReconcile(t *testing.T) {
 				"the failed list must reach the caller, so the run is repeated")
 			after := objectsIn(t, provider1)
 			require.Equal(t, before, after,
-				"nothing may be written or deleted in provider1 while it is unknown what the policies ask for")
+				"nothing may be written or deleted in provider1 when the list failed")
 		})
 	}
 
@@ -186,7 +186,7 @@ func TestReconcile(t *testing.T) {
 		_, err := reconciler.Reconcile(t.Context(), mcreconcile.Request{})
 
 		require.ErrorContains(t, err, "provider1",
-			"what Apply could not write must reach the caller as an error that names the provider workspace, so the run is repeated")
+			"the returned error must name the provider workspace that could not be written")
 	})
 
 	applied := metav1.Condition{
@@ -215,7 +215,7 @@ func TestReconcile(t *testing.T) {
 		expected.ObservedGeneration = 3
 		found := conditionsOf(t, org1, "engineering")
 		require.Equal(t, []metav1.Condition{expected}, found,
-			"once its RBAC is written the Policy must carry one condition: Ready, reason Applied, for the generation that was read")
+			"the Policy must carry only Ready with reason Applied, for the generation that was read")
 	})
 
 	t.Run("subject matches no workspace", func(t *testing.T) {
@@ -230,7 +230,7 @@ func TestReconcile(t *testing.T) {
 		_, err := reconciler.Reconcile(t.Context(), mcreconcile.Request{})
 
 		require.NoError(t, err,
-			"a policy whose only subject is a workspace that does not exist is not an error, the run must succeed")
+			"a policy whose subject matches no workspace is not an error")
 		expected := []metav1.Condition{{
 			Type:    "Ready",
 			Status:  metav1.ConditionFalse,
@@ -259,7 +259,7 @@ func TestReconcile(t *testing.T) {
 		_, err := reconciler.Reconcile(t.Context(), mcreconcile.Request{})
 
 		require.ErrorContains(t, err, "marketplace:org1:sales:catalog",
-			"the ClusterRole that exists without the marketplace's label must reach the caller, so the run is repeated")
+			"the foreign ClusterRole must reach the caller, so the run is repeated")
 		require.Equal(t, []metav1.Condition{applied}, conditionsOf(t, org1, "engineering"),
 			"the policy whose RBAC is written must be Ready, whatever happened to the other policy")
 		found := conditionsOf(t, org1, "sales")
@@ -270,7 +270,7 @@ func TestReconcile(t *testing.T) {
 			Message: `creating ClusterRole marketplace:org1:sales:catalog in provider workspace provider1: clusterroles.rbac.authorization.k8s.io "marketplace:org1:sales:catalog" already exists`,
 		}}
 		require.Equal(t, expected, found,
-			"only the policy whose ClusterRole could not be written must be not Ready, and its condition must say why")
+			"the policy whose ClusterRole could not be written must be not Ready and say why")
 	})
 
 	t.Run("same policy name in two orgs, one blocked", func(t *testing.T) {
@@ -291,9 +291,9 @@ func TestReconcile(t *testing.T) {
 		_, err := reconciler.Reconcile(t.Context(), mcreconcile.Request{})
 
 		require.Error(t, err,
-			"the ClusterRole of the policy in org2 exists without the marketplace's label, so the run must return an error")
+			"the foreign ClusterRole of the policy in org2 must be returned as an error")
 		require.Equal(t, []metav1.Condition{applied}, conditionsOf(t, org1, "engineering"),
-			"the policy in org1 must be Ready: its RBAC is written, and the failure belongs to the policy of the same name in org2")
+			"the policy in org1 must be Ready: the failure belongs to its namesake in org2")
 		found := conditionsOf(t, org2, "engineering")
 		require.Len(t, found, 1,
 			"the policy in org2 must carry one condition")
@@ -326,7 +326,7 @@ func TestReconcile(t *testing.T) {
 		}}
 		found := conditionsOf(t, org1, "engineering")
 		require.Equal(t, expected, found,
-			"the policy whose ClusterRoleBinding could not be created must be not Ready, and its condition must say why")
+			"the policy whose ClusterRoleBinding could not be created must be not Ready and say why")
 	})
 
 	for _, object := range []struct {
@@ -402,7 +402,7 @@ func TestReconcile(t *testing.T) {
 			require.Equal(t, expected, conditionsOf(t, org1, "engineering"),
 				"the policy that asks for the object must be not Ready and say that the update was refused")
 			require.Equal(t, []metav1.Condition{applied}, conditionsOf(t, org2, "sales"),
-				"the policy that somebody wrote into the annotations in provider1 must stay Ready: a failure follows what the policies ask for, not what an object in a provider workspace says")
+				"the policy named only in the object's annotations must stay Ready")
 		})
 	}
 
@@ -424,9 +424,9 @@ func TestReconcile(t *testing.T) {
 		require.Equal(t, "ApplyFailed", found[0].Reason,
 			"the Policy must be not Ready and say that its RBAC could not be written")
 		require.Contains(t, found[0].Message, "marketplace:org1:engineering:offer",
-			"the condition must name every object that could not be written: the ClusterRole for offer is missing")
+			"the condition must name the ClusterRole for offer")
 		require.Contains(t, found[0].Message, "marketplace:org1:engineering:catalog",
-			"the condition must name every object that could not be written: the ClusterRole for catalog is missing")
+			"the condition must name the ClusterRole for catalog")
 	})
 
 	t.Run("provider joins after a failed run", func(t *testing.T) {
@@ -443,7 +443,7 @@ func TestReconcile(t *testing.T) {
 		require.NoError(t, err,
 			"the run after provider1 joined must succeed")
 		require.Equal(t, []metav1.Condition{applied}, conditionsOf(t, org1, "engineering"),
-			"the Policy that was not Ready must become Ready once its RBAC is written, and still carry one condition only")
+			"the Policy must become Ready and still carry one condition only")
 	})
 
 	t.Run("list of ClusterRoles fails on two shards", func(t *testing.T) {
@@ -463,7 +463,7 @@ func TestReconcile(t *testing.T) {
 		require.ErrorIs(t, err, shard2,
 			"the failed list must reach the caller with every error it joined, so the run is repeated")
 		require.Empty(t, conditionsOf(t, org1, "engineering"),
-			"no condition may be written: nothing is known about the policy when the provider workspaces could not be listed, also when the list error joins several errors as Apply's write failures do")
+			"no condition may be written when the provider workspaces could not be listed")
 	})
 
 	t.Run("second run with nothing changed", func(t *testing.T) {
@@ -486,7 +486,7 @@ func TestReconcile(t *testing.T) {
 		require.NoError(t, org1.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "engineering"}, &after),
 			"reading the Policy after the second run")
 		require.Equal(t, before.ResourceVersion, after.ResourceVersion,
-			"the status must not be written again when the condition is already as it should be, or every write would lead to the next run")
+			"an unchanged condition must not be written again: every write leads to the next run")
 	})
 
 	t.Run("status update refused for one of two policies", func(t *testing.T) {
@@ -510,7 +510,7 @@ func TestReconcile(t *testing.T) {
 		require.ErrorContains(t, err, "engineering",
 			"the returned error must name the Policy whose status could not be written")
 		require.Equal(t, []metav1.Condition{applied}, conditionsOf(t, org1, "sales"),
-			"the other policy must still get its condition: one refused status update does not end the run")
+			"the other policy must still get its condition")
 	})
 
 	t.Run("no client for the workspace of the policy", func(t *testing.T) {
@@ -522,7 +522,7 @@ func TestReconcile(t *testing.T) {
 		_, err := reconciler.Reconcile(t.Context(), mcreconcile.Request{})
 
 		require.ErrorContains(t, err, "org1",
-			"the workspace whose Policy could not get its condition must be named in the returned error, so the run is repeated")
+			"the returned error must name the workspace of the Policy")
 	})
 
 	t.Run("export dropped, delete refused: policy stays ready", func(t *testing.T) {
@@ -548,11 +548,11 @@ func TestReconcile(t *testing.T) {
 		_, err = reconciler.Reconcile(t.Context(), mcreconcile.Request{})
 
 		require.ErrorIs(t, err, refused,
-			"the failed delete of the objects for catalog must reach the caller, so the run is repeated")
+			"the failed delete must reach the caller, so the run is repeated")
 		found := conditionsOf(t, org1, "engineering")
 		require.Len(t, found, 1,
 			"the Policy must carry one condition")
 		require.Equal(t, "Applied", found[0].Reason,
-			"the Policy must stay Ready: a failed delete is not reported on the Policy, and what it asks for now is in place")
+			"the Policy must stay Ready: a failed delete is not reported on the Policy")
 	})
 }

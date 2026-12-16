@@ -328,7 +328,7 @@ func TestRBAC(t *testing.T) {
 			"marketplace:org1:sales:offer":       {"system:kcp:apibinding:cluster:team2"},
 		}
 		require.Equal(t, expected, named,
-			"two policies for one export must give two ClusterRoleBindings, each naming only the subjects of its own policy")
+			"each policy must get its own ClusterRoleBinding, naming only its own subjects")
 	})
 
 	t.Run("subject names several workspaces", func(t *testing.T) {

@@ -42,6 +42,11 @@ func TestBindWithPolicy(t *testing.T) {
 	projectPath := teamAPath + ":project"
 	teamBPath := orgPath + ":team-b"
 
+	otherOwner := fmt.Sprintf("other-owner-%s@example.com", id)
+	otherOrg := "e2e-marketplace-other-" + id
+	otherOrgPath := tenant.OrganizationPath(otherOrg)
+	otherTeamPath := otherOrgPath + ":team"
+
 	provider := createProviderWorkspace(t, kcp, "e2e-marketplace-"+id)
 	createExport(t, kcp, provider.path, "storage")
 	bindProvidersExport(t, kcp, provider.path)
@@ -55,6 +60,10 @@ func TestBindWithPolicy(t *testing.T) {
 	bindTenantsExport(t, kcp, teamAPath)
 	bindTenantsExport(t, kcp, projectPath)
 
+	createOrganization(t, kcp, otherOrg, otherOwner)
+	createAccount(t, kcp, otherOrgPath, "team", otherOwner)
+	bindTenantsExport(t, kcp, otherTeamPath)
+
 	bindPoliciesExport(t, kcp, orgPath)
 	createPolicy(t, kcp, orgPath, "engineering", pmmarketplacev1alpha1.PolicySpec{
 		Subjects: []pmmarketplacev1alpha1.Subject{{Path: orgPath + ":*"}},
@@ -65,10 +74,10 @@ func TestBindWithPolicy(t *testing.T) {
 	})
 	ready := waitReady(t, kcp, orgPath, "engineering")
 	require.Equal(t, "Applied", ready.Reason,
-		"policy engineering names %s:* and export storage of %s, and both workspaces bind their marketplace export, so its RBAC must be in the provider workspace: %s",
-		orgPath, provider.path, ready.Message)
+		"policy engineering must be applied in %s: %s", provider.path, ready.Message)
 
 	user := logIn(t, kcp, org, owner)
+	otherUser := logIn(t, kcp, otherOrg, otherOwner)
 
 	cases := []struct {
 		name      string
@@ -83,10 +92,7 @@ func TestBindWithPolicy(t *testing.T) {
 			err := bindWithin(t, time.Minute, user, c.workspace, provider.path, "storage")
 
 			require.NoError(t, err,
-				"%s binds the tenants export and policy engineering names %s:*, so %s must be allowed to bind export storage of %s there within a minute. "+
-					"\"no permission to bind to export\" is kcp's bind check and can also mean this kcp lacks the check for the workspace group (kcp-dev/kcp#4638); "+
-					"\"cannot create resource\" is Platform Mesh refusing the user in their own workspace",
-				c.workspace, orgPath, owner, provider.path)
+				"policy engineering covers %s, so %s must be allowed to bind there (needs the bind check of kcp-dev/kcp#4638)", c.workspace, owner)
 			wait.APIBindingBound(t, tenant.Client(t, kcp, c.workspace), "storage")
 		})
 	}
@@ -95,9 +101,7 @@ func TestBindWithPolicy(t *testing.T) {
 		err := bindWithin(t, time.Minute, user, teamBPath, provider.path, "storage")
 
 		require.ErrorContains(t, err, "no permission to bind to export",
-			"%s does not bind the tenants export, so %s:* of policy engineering must not cover it and kcp's bind check must still refuse %s there after a minute. "+
-				"No error means the bind was admitted; \"cannot create resource\" is Platform Mesh refusing the user in their own workspace",
-			teamBPath, orgPath, owner)
+			"%s does not bind the tenants export, so %s must be refused there", teamBPath, owner)
 	})
 
 	t.Run("account after it binds the tenants export", func(t *testing.T) {
@@ -106,8 +110,28 @@ func TestBindWithPolicy(t *testing.T) {
 		err := bindWithin(t, time.Minute, user, teamBPath, provider.path, "storage")
 
 		require.NoError(t, err,
-			"%s now binds the tenants export and policy engineering was not changed, so %s must be allowed to bind export storage of %s there within a minute",
-			teamBPath, owner, provider.path)
+			"%s now binds the tenants export, so %s must be allowed to bind there", teamBPath, owner)
 		wait.APIBindingBound(t, tenant.Client(t, kcp, teamBPath), "storage")
+	})
+
+	t.Run("user of another org", func(t *testing.T) {
+		err := bindWithin(t, time.Minute, otherUser, otherTeamPath, provider.path, "storage")
+
+		require.ErrorContains(t, err, "no permission to bind to export",
+			"%s is not in the org policy engineering names, so %s must be refused there", otherTeamPath, otherOwner)
+	})
+
+	t.Run("after the policy is deleted", func(t *testing.T) {
+		deletePolicy(t, kcp, orgPath, "engineering")
+
+		err := bindUntilRefused(t, time.Minute, user, teamAPath, provider.path, "storage")
+
+		require.ErrorContains(t, err, "no permission to bind to export",
+			"policy engineering is deleted, so a new bind of %s in %s must be refused", owner, teamAPath)
+		for _, path := range []string{orgPath, teamAPath, projectPath, teamBPath} {
+			bound := wait.CheckAPIBindingBound(t.Context(), tenant.Client(t, kcp, path), "storage")
+			require.NoError(t, bound,
+				"the binding in %s must stay Bound after the policy is deleted", path)
+		}
 	})
 }
