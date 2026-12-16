@@ -213,3 +213,24 @@ tests:
     asserts:
       - hasDocuments:
           count: 0
+  - it: mounts the system kubeconfig into a standalone system pod without a shared kubeconfig
+    template: deployment-system.yaml
+    set:
+      roles.system: standalone
+      kubeconfigSecret: ""
+      system.kubeconfigSecret: system-kubeconfig
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --kcp-kubeconfig=/api-kubeconfig/kubeconfig
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: external-api-server
+            mountPath: /api-kubeconfig
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: external-api-server
+            secret:
+              secretName: system-kubeconfig

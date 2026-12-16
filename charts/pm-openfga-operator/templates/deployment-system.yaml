@@ -68,7 +68,7 @@ spec:
         {{- include "common.basicEnvironment" . | nindent 10 }}
         volumeMounts:
           {{- include "common.extraVolumeMounts" . | nindent 10 }}
-          {{- if .Values.kubeconfigSecret }}
+          {{- if $systemKubeconfigSecret }}
           - name: external-api-server
             mountPath: /api-kubeconfig
           {{- end }}
