@@ -15,7 +15,7 @@
 apiVersion: apis.kcp.io/v1alpha1
 kind: APIResourceSchema
 metadata:
-  name: v261215-25609494.connections.providers.platform-mesh.io
+  name: v261216-ebc87b8a.connections.providers.platform-mesh.io
 spec:
   group: providers.platform-mesh.io
   names:
@@ -112,6 +112,8 @@ spec:
               x-kubernetes-validations:
               - message: url must be an https URL
                 rule: isURL(self) && url(self).getScheme() == 'https'
+              - message: url is immutable
+                rule: self == oldSelf
           required:
           - registrationTokenSecretRef
           - serviceAccountRef

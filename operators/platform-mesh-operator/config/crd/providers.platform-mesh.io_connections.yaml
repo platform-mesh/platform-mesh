@@ -115,6 +115,8 @@ spec:
                 x-kubernetes-validations:
                 - message: url must be an https URL
                   rule: isURL(self) && url(self).getScheme() == 'https'
+                - message: url is immutable
+                  rule: self == oldSelf
             required:
             - registrationTokenSecretRef
             - serviceAccountRef

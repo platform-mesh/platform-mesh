@@ -51,7 +51,7 @@ spec:
   resources:
     - group: providers.platform-mesh.io
       name: connections
-      schema: v261215-25609494.connections.providers.platform-mesh.io
+      schema: v261216-ebc87b8a.connections.providers.platform-mesh.io
       storage:
         crd: {}
 status: {}

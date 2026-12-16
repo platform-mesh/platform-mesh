@@ -140,6 +140,7 @@ type ConnectionSpec struct {
 
 	// url is the https base URL of the remote providers agent server.
 	// +kubebuilder:validation:XValidation:rule="isURL(self) && url(self).getScheme() == 'https'",message="url must be an https URL"
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="url is immutable"
 	// +required
 	URL string `json:"url"`
 
