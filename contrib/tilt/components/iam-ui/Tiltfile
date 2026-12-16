@@ -12,7 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("../../lib/component.Tiltfile", "chart_service", "component")
+load("../../lib/component.Tiltfile", "component")
+load("../../lib/ui.Tiltfile", "ui_service")
 
 # User and role management UI, see services/iam-service.
 COMPONENT = component(
@@ -21,5 +22,5 @@ COMPONENT = component(
     # "gateway": the chart ships an HTTPRoute.
     needs=["platform-mesh-operator", "gateway"],
     alongside=["platformmesh", "keycloak", "openfga"],
-    runtime=chart_service(),
+    runtime=ui_service("iam-ui"),
 )

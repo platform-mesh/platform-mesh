@@ -163,7 +163,12 @@ tasks:
           task tilt:up -- --access-virtual-workspace-src=<dir>
                                                build access-virtual-workspace from another checkout than
                                                operators/account-operator/virtual-workspace
-          task tilt:e2e                        run the e2e suites (Go, then portal) against Tilt
+          task tilt:up -- --ui-hot-reload      portal, iam-ui and marketplace-ui from ../ui (platform-mesh/ui):
+                                               `ng build --watch` on the host, synced into the pods; needs
+                                               the checkout's node and pnpm on PATH
+          task tilt:up -- --ui-hot-reload --ui-src=<dir>
+                                               same from another checkout of platform-mesh/ui
+          task tilt:e2e                       run the e2e suites (Go, then portal) against Tilt
           task tilt:trust                      trust the environment's CA on this machine, for the browser and
                                                kubeconfigs from the portal; again after recreating the cluster
           task tilt:untrust                    remove that CA again
