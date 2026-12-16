@@ -27,7 +27,7 @@ Install the remote-providers-agent-crds chart once, before them.
 | image.registry | string | `"ghcr.io"` | Image registry. |
 | image.repository | string | `"platform-mesh/platform-mesh/remote-providers-agent-server"` | Image repository (without registry). |
 | ingress | object | `{"annotations":{},"className":"","enabled":false,"hosts":[],"tls":[]}` | Optional Ingress exposing the server, for clusters without Gateway API. TLS ends at the Ingress: set tls.enabled=false so the Pod serves plain HTTP, or use your ingress controller's backend TLS annotations to keep TLS to the Pod. |
-| pathPrefix | string | `""` | Optional URL path prefix under which /versions and /vN/connections are mounted. Leave empty for root. Use when fronting the server with an ingress that preserves a prefix on the request path (e.g. "/platform-mesh" to serve at https://host/platform-mesh/{versions,v1/connections/...}). |
+| pathPrefix | string | `""` | Optional URL path prefix under which /versions and /vN/connections are mounted. It must start with /. Leave empty for root. Use when fronting the server with an ingress that preserves a prefix on the request path (e.g. "/platform-mesh" to serve at https://host/platform-mesh/{versions,v1/connections/...}). |
 | port | int | `8443` | Port the server listens on inside the Pod. Exposed through the Service below. |
 | security.mountServiceAccountToken | bool | `true` |  |
 | service.nodePort | string | `""` | Static NodePort to pin when service.type is NodePort. Leave unset to let Kubernetes assign one from the service-node-port-range. |

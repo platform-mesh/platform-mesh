@@ -48,6 +48,9 @@ spec:
               port: health
           args:
             {{- with .Values.pathPrefix }}
+            {{- if not (hasPrefix "/" .) }}
+            {{- fail "pathPrefix must start with /" }}
+            {{- end }}
             - --path-prefix={{ . }}
             {{- end }}
             {{- if .Values.tls.enabled }}

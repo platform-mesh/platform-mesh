@@ -211,3 +211,20 @@ func writeCert(t *testing.T, dir string, serial int64) (certFile, keyFile string
 	}
 	return certFile, keyFile
 }
+
+func TestPathPrefixFrom(t *testing.T) {
+	for flag, want := range map[string]string{
+		"":               "",
+		"/":              "",
+		"/platform-mesh":  "/platform-mesh",
+		"/platform-mesh/": "/platform-mesh",
+	} {
+		got, err := pathPrefixFrom(flag)
+		if err != nil || got != want {
+			t.Errorf("pathPrefixFrom(%q) = %q, %v; want %q", flag, got, err, want)
+		}
+	}
+	if _, err := pathPrefixFrom("platform-mesh"); err == nil {
+		t.Error("pathPrefixFrom accepted a prefix without a leading /")
+	}
+}

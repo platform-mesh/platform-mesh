@@ -71,7 +71,7 @@ func Execute() {
 		enableHTTP2 bool
 	)
 
-	pflag.StringVar(&pathPrefix, "path-prefix", "", "URL path prefix to mount /versions and /vN/connections under. Leave empty for root. Use when fronting the server with an ingress that preserves a prefix (e.g. \"/platform-mesh\").")
+	pflag.StringVar(&pathPrefix, "path-prefix", "", "URL path prefix to mount /versions and /vN/connections under. It must start with /. Leave empty for root. Use when fronting the server with an ingress that preserves a prefix (e.g. \"/platform-mesh\").")
 	pflag.StringVar(&namespace, "namespace", "", "Namespace the agent keeps its objects in, such as the registration token and kubeconfig Secrets. Required.")
 	pflag.StringVar(&tlsCertFile, "tls-cert-file", "", "Path to PEM-encoded TLS cert for the server. Leave empty to serve plain HTTP (expects TLS termination upstream).")
 	pflag.StringVar(&tlsKeyFile, "tls-key-file", "", "Path to PEM-encoded TLS key for the server. Must be set together with --tls-cert-file.")
@@ -101,6 +101,11 @@ func Execute() {
 	}
 	if namespace == "" {
 		setupLog.Error(fmt.Errorf("flag missing"), "--namespace is required")
+		os.Exit(1)
+	}
+	pathPrefix, err = pathPrefixFrom(pathPrefix)
+	if err != nil {
+		setupLog.Error(err, "invalid --path-prefix")
 		os.Exit(1)
 	}
 
@@ -141,10 +146,6 @@ func Execute() {
 		Namespace: namespace,
 		Recorder:  mgr.GetEventRecorder("remote-providers-agent-server"),
 	}
-
-	// Normalize --path-prefix: trim trailing slash so callers can
-	// concatenate "/versions" and "/v1/connections/" directly. Empty = root.
-	pathPrefix = strings.TrimRight(pathPrefix, "/")
 
 	// Mux routes: unauthenticated /versions probe + PUT/DELETE on
 	// /vN/connections/{connectionID} per supported protocol version.
@@ -287,3 +288,12 @@ func (r *connectHTTPRunnable) Start(ctx context.Context) error {
 }
 
 var _ manager.Runnable = (*connectHTTPRunnable)(nil)
+
+// pathPrefixFrom checks the --path-prefix flag and trims trailing slashes, so
+// the routes can be appended to it. Empty means the root.
+func pathPrefixFrom(flag string) (string, error) {
+	if flag != "" && !strings.HasPrefix(flag, "/") {
+		return "", fmt.Errorf("--path-prefix %q must start with /", flag)
+	}
+	return strings.TrimRight(flag, "/"), nil
+}

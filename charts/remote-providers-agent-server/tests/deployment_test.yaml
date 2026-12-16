@@ -59,3 +59,10 @@ tests:
             secretName: provider-tls
     asserts:
       - matchSnapshot: {}
+  - it: fails with a pathPrefix that does not start with /
+    template: deployment.yaml
+    set:
+      pathPrefix: platform-mesh
+    asserts:
+      - failedTemplate:
+          errorMessage: pathPrefix must start with /

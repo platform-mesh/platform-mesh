@@ -30,7 +30,7 @@ Events. The protocol, including a client, is in [`client`](client).
 | `--namespace` | | Namespace of the registration token and kubeconfig Secrets. Required. |
 | `--tls-cert-file`, `--tls-key-file` | | TLS certificate and key, reloaded when they change. Leave both empty to serve plain HTTP behind a gateway or ingress that ends TLS. |
 | `--listen` | `:8443` | Listen address. |
-| `--path-prefix` | | Path prefix the endpoints are served under, for an ingress that keeps it. |
+| `--path-prefix` | | Path prefix the endpoints are served under, for an ingress that keeps it. It must start with `/`. |
 | `--enable-http2` | `false` | HTTP/2. |
 | `--metrics-bind-address` | `:8080` | Metrics listen address. |
 | `--health-probe-bind-address` | `:8081` | Health probe listen address. Ready once the server accepts connections. |
