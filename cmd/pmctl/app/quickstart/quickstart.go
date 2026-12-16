@@ -421,10 +421,11 @@ func (o *Options) Run(ctx context.Context) error {
 	}
 
 	_, _ = fmt.Fprintf(o.ErrOut, "Installing Platform Mesh %s ...\n", o.Version)
-	if err := o.install(ctx, helm, src); err != nil {
+	previousVersion, err := o.install(ctx, helm, src)
+	if err != nil {
 		return err
 	}
-	if err := o.waitReady(ctx); err != nil {
+	if err := o.waitReady(ctx, previousVersion); err != nil {
 		return err
 	}
 
