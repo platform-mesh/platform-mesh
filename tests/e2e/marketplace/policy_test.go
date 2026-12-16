@@ -1,0 +1,113 @@
+/*
+Copyright The Platform Mesh Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package marketplace
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	pmmarketplacev1alpha1 "go.platform-mesh.io/apis/marketplace/v1alpha1"
+	"go.platform-mesh.io/platform-mesh/tests/framework/pm"
+	"go.platform-mesh.io/platform-mesh/tests/framework/tenant"
+	"go.platform-mesh.io/platform-mesh/tests/framework/wait"
+
+	"k8s.io/apimachinery/pkg/util/rand"
+)
+
+func TestBindWithPolicy(t *testing.T) {
+	kcp := pm.KCP(t, "")
+	id := rand.String(8)
+
+	owner := fmt.Sprintf("owner-%s@example.com", id)
+	org := "e2e-marketplace-" + id
+	orgPath := tenant.OrganizationPath(org)
+	teamAPath := orgPath + ":team-a"
+	projectPath := teamAPath + ":project"
+	teamBPath := orgPath + ":team-b"
+
+	provider := createProviderWorkspace(t, kcp, "e2e-marketplace-"+id)
+	createExport(t, kcp, provider.path, "storage")
+	bindProvidersExport(t, kcp, provider.path)
+
+	createOrganization(t, kcp, org, owner)
+	createAccount(t, kcp, orgPath, "team-a", owner)
+	createAccount(t, kcp, teamAPath, "project", owner)
+	createAccount(t, kcp, orgPath, "team-b", owner)
+
+	bindTenantsExport(t, kcp, orgPath)
+	bindTenantsExport(t, kcp, teamAPath)
+	bindTenantsExport(t, kcp, projectPath)
+
+	bindPoliciesExport(t, kcp, orgPath)
+	createPolicy(t, kcp, orgPath, "engineering", pmmarketplacev1alpha1.PolicySpec{
+		Subjects: []pmmarketplacev1alpha1.Subject{{Path: orgPath + ":*"}},
+		Rules: []pmmarketplacev1alpha1.Rule{{
+			Verbs:   []pmmarketplacev1alpha1.Verb{pmmarketplacev1alpha1.Bind},
+			Exports: []pmmarketplacev1alpha1.ExportReference{{Cluster: provider.cluster, Name: "storage"}},
+		}},
+	})
+	ready := waitReady(t, kcp, orgPath, "engineering")
+	require.Equal(t, "Applied", ready.Reason,
+		"policy engineering names %s:* and export storage of %s, and both workspaces bind their marketplace export, so its RBAC must be in the provider workspace: %s",
+		orgPath, provider.path, ready.Message)
+
+	user := logIn(t, kcp, org, owner)
+
+	cases := []struct {
+		name      string
+		workspace string
+	}{
+		{name: "org workspace", workspace: orgPath},
+		{name: "account", workspace: teamAPath},
+		{name: "account inside an account", workspace: projectPath},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := bindWithin(t, time.Minute, user, c.workspace, provider.path, "storage")
+
+			require.NoError(t, err,
+				"%s binds the tenants export and policy engineering names %s:*, so %s must be allowed to bind export storage of %s there within a minute. "+
+					"\"no permission to bind to export\" is kcp's bind check and can also mean this kcp lacks the check for the workspace group (kcp-dev/kcp#4638); "+
+					"\"cannot create resource\" is Platform Mesh refusing the user in their own workspace",
+				c.workspace, orgPath, owner, provider.path)
+			wait.APIBindingBound(t, tenant.Client(t, kcp, c.workspace), "storage")
+		})
+	}
+
+	t.Run("account that does not bind the tenants export", func(t *testing.T) {
+		err := bindWithin(t, time.Minute, user, teamBPath, provider.path, "storage")
+
+		require.ErrorContains(t, err, "no permission to bind to export",
+			"%s does not bind the tenants export, so %s:* of policy engineering must not cover it and kcp's bind check must still refuse %s there after a minute. "+
+				"No error means the bind was admitted; \"cannot create resource\" is Platform Mesh refusing the user in their own workspace",
+			teamBPath, orgPath, owner)
+	})
+
+	t.Run("account after it binds the tenants export", func(t *testing.T) {
+		bindTenantsExport(t, kcp, teamBPath)
+
+		err := bindWithin(t, time.Minute, user, teamBPath, provider.path, "storage")
+
+		require.NoError(t, err,
+			"%s now binds the tenants export and policy engineering was not changed, so %s must be allowed to bind export storage of %s there within a minute",
+			teamBPath, owner, provider.path)
+		wait.APIBindingBound(t, tenant.Client(t, kcp, teamBPath), "storage")
+	})
+}
