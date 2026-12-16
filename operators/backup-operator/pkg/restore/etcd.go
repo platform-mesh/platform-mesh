@@ -142,7 +142,7 @@ func (r *Restore) etcdStep(ctx context.Context, me archivev1alpha1.Etcd) (string
 	case etcdStorePrepared:
 		v, ok := etcd.Annotations[ReplicasAnnotation]
 		if ok {
-			n, err := strconv.Atoi(v)
+			n, err := strconv.ParseInt(v, 10, 32)
 			if err != nil {
 				return "", fatalError{fmt.Sprintf("bad annotation %s=%q", ReplicasAnnotation, v)}
 			}

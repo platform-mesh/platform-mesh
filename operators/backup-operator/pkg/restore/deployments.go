@@ -113,7 +113,7 @@ func scaleBack(ctx context.Context, cl ctrlruntimeclient.Client, d *appsv1.Deplo
 	if !ok {
 		return nil
 	}
-	n, err := strconv.Atoi(v)
+	n, err := strconv.ParseInt(v, 10, 32)
 	if err != nil {
 		return fatalError{fmt.Sprintf("deployment %s: bad annotation %s=%q", d.Name, ReplicasAnnotation, v)}
 	}
