@@ -70,7 +70,6 @@ spec:
     remediation:
       retries: {{ $config.install.remediation.retries | default -1 }}
   upgrade:
-    timeout: {{ $config.upgrade.timeout | default "5m" }}
     remediation:
       retries: {{ $config.upgrade.remediation.retries | default 3 }}
   values:
