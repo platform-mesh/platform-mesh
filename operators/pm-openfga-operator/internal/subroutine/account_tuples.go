@@ -35,6 +35,7 @@ import (
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
 
 	"github.com/kcp-dev/logicalcluster/v3"
+	kcpcore "github.com/kcp-dev/sdk/apis/core"
 	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 )
 
@@ -62,6 +63,9 @@ func (s *AccountTuplesSubroutine) Initialize(ctx context.Context, obj ctrlruntim
 
 func (s *AccountTuplesSubroutine) reconcile(ctx context.Context, obj ctrlruntimeclient.Object) (subroutines.Result, error) {
 	lc := obj.(*kcpcorev1alpha1.LogicalCluster)
+	if outsideAccountTree(ctx, lc) {
+		return subroutines.OK(), nil
+	}
 
 	accountPath, err := platformmeshpath.NewAccountPathFromLogicalCluster(lc)
 	if err != nil {
@@ -122,6 +126,9 @@ func (s *AccountTuplesSubroutine) reconcile(ctx context.Context, obj ctrlruntime
 // Terminate implements subroutines.Terminator.
 func (s *AccountTuplesSubroutine) Terminate(ctx context.Context, obj ctrlruntimeclient.Object) (subroutines.Result, error) {
 	lc := obj.(*kcpcorev1alpha1.LogicalCluster)
+	if outsideAccountTree(ctx, lc) {
+		return subroutines.OK(), nil
+	}
 
 	accountPath, err := platformmeshpath.NewAccountPathFromLogicalCluster(lc)
 	if err != nil {
@@ -227,4 +234,18 @@ func (s *AccountTuplesSubroutine) clusterAndIDFromLogicalClusterForPath(ctx cont
 	}
 
 	return clusterID, lc, nil
+}
+
+// outsideAccountTree reports whether lc is a workspace outside root:orgs that
+// carries the initializer or terminator anyway: the workspaces in
+// root:providers are of the root:provider type, which the provider Accounts
+// of the organizations extend. They are no Accounts and get no tuples. A
+// LogicalCluster without a path is not skipped, so that it fails.
+func outsideAccountTree(ctx context.Context, lc *kcpcorev1alpha1.LogicalCluster) bool {
+	path, ok := lc.Annotations[kcpcore.LogicalClusterPathAnnotationKey]
+	if !ok || platformmeshpath.IsPlatformMeshAccountPath(path) {
+		return false
+	}
+	logger.LoadLoggerFromContext(ctx).Debug().Str("path", path).Msg("Skipped account tuples for workspace outside root:orgs")
+	return true
 }

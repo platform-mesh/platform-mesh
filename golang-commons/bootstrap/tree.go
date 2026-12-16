@@ -26,6 +26,7 @@ import (
 
 	"github.com/go-logr/logr"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/wait"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
@@ -233,6 +234,11 @@ func ApplyTree(ctx context.Context, fsys fs.FS, dir, wsPath string, o ApplyOptio
 
 // ApplyFile renders one manifest file and server-side applies its objects
 // to the workspace of cl.
+//
+// Workspaces are only created: one that exists is left as it is. Nothing of
+// a Workspace can be changed once it is created (kcp rejects a new type), so
+// a manifest that changes, such as the type of :root:providers, applies to
+// new installations only.
 func ApplyFile(ctx context.Context, fsys fs.FS, filePath, wsPath string, cl ctrlruntimeclient.Client, o ApplyOptions) error {
 	log := o.log()
 	objs, err := renderFile(fsys, filePath, o.Data)
@@ -250,6 +256,12 @@ func ApplyFile(ctx context.Context, fsys fs.FS, filePath, wsPath string, cl ctrl
 				continue
 			}
 		}
+		if exists, err := workspaceExists(ctx, cl, obj); err != nil {
+			return fmt.Errorf("%s: %w", filePath, err)
+		} else if exists {
+			log.V(1).Info("Skipping manifest of existing Workspace", "file", filePath, "name", obj.GetName())
+			continue
+		}
 		err := cl.Apply(ctx, ctrlruntimeclient.ApplyConfigurationFromUnstructured(obj),
 			ctrlruntimeclient.FieldOwner(o.FieldOwner), ctrlruntimeclient.ForceOwnership)
 		if err != nil {
@@ -261,6 +273,25 @@ func ApplyFile(ctx context.Context, fsys fs.FS, filePath, wsPath string, cl ctrl
 		log.Info("Applied manifest file", "file", filePath, "kind", obj.GetKind(), "name", obj.GetName())
 	}
 	return nil
+}
+
+// workspaceExists reports whether obj is a Workspace that exists already.
+func workspaceExists(ctx context.Context, cl ctrlruntimeclient.Client, obj *unstructured.Unstructured) (bool, error) {
+	gvk := obj.GroupVersionKind()
+	if gvk.Group != kcptenancyv1alpha1.SchemeGroupVersion.Group || gvk.Kind != "Workspace" {
+		return false, nil
+	}
+	existing := &unstructured.Unstructured{}
+	existing.SetGroupVersionKind(gvk)
+	err := cl.Get(ctx, ctrlruntimeclient.ObjectKey{Name: obj.GetName()}, existing)
+	switch {
+	case err == nil:
+		return true, nil
+	case apierrors.IsNotFound(err):
+		return false, nil
+	default:
+		return false, fmt.Errorf("getting Workspace %s: %w", obj.GetName(), err)
+	}
 }
 
 // WaitForWorkspace waits until the workspace name in the workspace parent

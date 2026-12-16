@@ -12,17 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# What 26.10 applied to root and the manifests no longer hold: the type of the
+# security-operator, extended by root:org and root:account back then.
 apiVersion: tenancy.kcp.io/v1alpha1
 kind: WorkspaceType
 metadata:
-  name: providers
+  name: security
 spec:
-  defaultAPIBindings:
-      - export: tenancy.kcp.io
-        path: root
-      - export: topology.kcp.io
-        path: root
-  limitAllowedChildren:
-    types:
-      - name: provider
-        path: root
+  initializer: true
+  terminator: true

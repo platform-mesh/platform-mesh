@@ -74,6 +74,10 @@ var defaultOrgYAML []byte
 // the default org.
 type env struct {
 	orgs, defaultOrg ctrlruntimeclient.Client
+	// client returns a client for the workspace at path.
+	client func(t *testing.T, path string) ctrlruntimeclient.Client
+	// defaultOrgPath is the path of the default org's workspace.
+	defaultOrgPath string
 }
 
 func TestAccount(t *testing.T) {
@@ -83,6 +87,7 @@ func TestAccount(t *testing.T) {
 	t.Run("WorkspaceCreation", func(t *testing.T) { testWorkspaceCreation(t, e) })
 	t.Run("AccountInfoCreationForOrganization", func(t *testing.T) { testAccountInfoCreationForOrganization(t, e) })
 	t.Run("WorkspaceFinalizerRemovesWorkspace", func(t *testing.T) { testWorkspaceFinalizerRemovesWorkspace(t, e) })
+	t.Run("ProviderAccount", func(t *testing.T) { testProviderAccount(t, e) })
 }
 
 // setup builds the platform-mesh-system tree, runs the account-operator
@@ -127,11 +132,18 @@ func setup(t *testing.T) *env {
 	// The account controller creates the org's workspace.
 	wait.WorkspaceReady(t, p.OrgsClient, defaultOrg)
 
-	defaultOrgClient, err := kcpEnv.Client(p.Orgs.Join(defaultOrg).String(), ctrlruntimeclient.Options{Scheme: s})
-	require.NoError(t, err)
+	client := func(t *testing.T, path string) ctrlruntimeclient.Client {
+		t.Helper()
+		cl, err := kcpEnv.Client(path, ctrlruntimeclient.Options{Scheme: s})
+		require.NoError(t, err)
+		return cl
+	}
+	defaultOrgPath := p.Orgs.Join(defaultOrg).String()
 	return &env{
-		orgs:       p.OrgsClient,
-		defaultOrg: defaultOrgClient,
+		orgs:           p.OrgsClient,
+		defaultOrg:     client(t, defaultOrgPath),
+		client:         client,
+		defaultOrgPath: defaultOrgPath,
 	}
 }
 
@@ -297,4 +309,55 @@ func testWorkspaceFinalizerRemovesWorkspace(t *testing.T, e *env) {
 			return false, "Workspace still exists"
 		}
 	}, wait.Timeout, defaultTickInterval, "Workspace %s should be gone", accountName)
+}
+
+// testProviderAccount creates a provider Account in the default org: its
+// workspace is of the org's provider type, which extends root:account and
+// root:provider, it gets an AccountInfo like any account, and it cannot have
+// child workspaces.
+func testProviderAccount(t *testing.T, e *env) {
+	ctx := t.Context()
+	accountName := "test-provider-account"
+	account := &pmcorev1alpha1.Account{
+		ObjectMeta: metav1.ObjectMeta{Name: accountName},
+		Spec:       pmcorev1alpha1.AccountSpec{Type: pmcorev1alpha1.AccountTypeProvider},
+	}
+	require.NoError(t, e.defaultOrg.Create(ctx, account))
+
+	ws := &kcptenancyv1alpha1.Workspace{}
+	wait.Eventually(t, func() (bool, string) {
+		if err := e.defaultOrg.Get(ctx, ctrlruntimeclient.ObjectKey{Name: accountName}, ws); err != nil {
+			return false, err.Error()
+		}
+		return ws.Status.Phase == kcpcorev1alpha1.LogicalClusterPhaseReady, fmt.Sprintf("Workspace is %q", ws.Status.Phase)
+	}, defaultTestTimeout*2, defaultTickInterval, "Workspace %s should be Ready", accountName)
+	require.NotNil(t, ws.Spec.Type)
+	assert.Equal(t, kcptenancyv1alpha1.WorkspaceTypeName(fmt.Sprintf("%s-%s", defaultOrg, pmcorev1alpha1.AccountTypeProvider)), ws.Spec.Type.Name)
+
+	providerClient := e.client(t, e.defaultOrgPath+":"+accountName)
+	info := &pmcorev1alpha1.AccountInfo{}
+	wait.Eventually(t, func() (bool, string) {
+		if err := providerClient.Get(ctx, ctrlruntimeclient.ObjectKey{Name: manageaccountinfo.DefaultAccountInfoName}, info); err != nil {
+			return false, err.Error()
+		}
+		return true, ""
+	}, defaultTestTimeout, defaultTickInterval, "AccountInfo of %s should be created", accountName)
+	assert.Equal(t, pmcorev1alpha1.AccountTypeProvider, info.Spec.Account.Type)
+	require.NotNil(t, info.Spec.ParentAccount)
+	assert.Equal(t, defaultOrg, info.Spec.ParentAccount.Name)
+	assert.Equal(t, defaultOrg, info.Spec.Organization.Name)
+
+	// Provider Accounts are leaves.
+	child := &kcptenancyv1alpha1.Workspace{
+		ObjectMeta: metav1.ObjectMeta{Name: "child"},
+		Spec: kcptenancyv1alpha1.WorkspaceSpec{Type: &kcptenancyv1alpha1.WorkspaceTypeReference{
+			Name: kcptenancyv1alpha1.WorkspaceTypeName(fmt.Sprintf("%s-%s", defaultOrg, pmcorev1alpha1.AccountTypeAccount)),
+			Path: "root:orgs",
+		}},
+	}
+	// A provider Account does not bind tenancy.kcp.io, so it does not even
+	// serve Workspaces; its type forbids children all the same.
+	err := providerClient.Create(ctx, child)
+	require.Error(t, err, "a provider Account must not have child workspaces")
+	assert.True(t, meta.IsNoMatchError(err) || apierrors.IsForbidden(err), "creating a child workspace should fail, got: %v", err)
 }

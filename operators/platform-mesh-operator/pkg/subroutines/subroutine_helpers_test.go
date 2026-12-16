@@ -38,6 +38,7 @@ import (
 	testfixtures "go.platform-mesh.io/platform-mesh-operator/pkg/subroutines/test"
 
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/rest"
@@ -429,7 +430,9 @@ func (s *HelperTestSuite) TestConstructorOK() {
 
 func (s *HelperTestSuite) TestApplyManifestFromFile() {
 	cl := new(mocks.Client)
-	// Server-side apply (no Get needed)
+	// Workspaces are only created: ApplyFile looks for them first.
+	cl.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything).
+		Return(apierrors.NewNotFound(schema.GroupResource{Group: "tenancy.kcp.io", Resource: "workspaces"}, "")).Maybe()
 	cl.EXPECT().Apply(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	err := ApplyManifestFromFile(s.T().Context(), kcpmanifests.Resources, "workspace-platform-mesh-system.yaml", cl, make(map[string]any), "root:platform-mesh-system", &pmcorev1alpha1.PlatformMesh{}, nil)
 	s.Assert().Nil(err)

@@ -34,7 +34,9 @@ import (
 	"go.platform-mesh.io/subroutines"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
@@ -547,6 +549,8 @@ users:
 	// The fga split migration lists APIBindings in root:orgs first; an
 	// empty list means nothing to migrate.
 	mockKcpClient.EXPECT().List(mock.Anything, mock.Anything).Return(nil).Maybe()
+	// The objects of earlier releases are deleted after the tree is applied.
+	mockKcpClient.EXPECT().Delete(mock.Anything, mock.Anything).Return(nil).Maybe()
 
 	s.helperMock.EXPECT().
 		NewKcpClient(mock.Anything, "root").
@@ -858,6 +862,10 @@ func (s *KcpsetupTestSuite) TestCreateWorkspaces() {
 
 	// Mock apply calls for applying manifests (flexible count)
 	mockKcpClient.EXPECT().Apply(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	// The objects of earlier releases are deleted after the tree is applied;
+	// no APIExports and APIResourceSchemas means no superseded schemas.
+	mockKcpClient.EXPECT().Delete(mock.Anything, mock.Anything).Return(nil).Maybe()
+	mockKcpClient.EXPECT().List(mock.Anything, mock.Anything).Return(nil).Maybe()
 	err = s.testObj.CreateKcpResources(context.Background(), &rest.Config{}, &pmcorev1alpha1.PlatformMesh{})
 	s.Assert().Nil(err)
 
@@ -1243,6 +1251,8 @@ func (s *KcpsetupTestSuite) Test_ApplyManifestFromFile_DoesNotSkipNonContentConf
 	path := "workspace-platform-mesh-system.yaml"
 
 	// Even with toggle enabled, non-ContentConfiguration files should be applied
+	kcpClientMock.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything).
+		Return(apierrors.NewNotFound(schema.GroupResource{Group: "tenancy.kcp.io", Resource: "workspaces"}, "platform-mesh-system")).Once()
 	kcpClientMock.EXPECT().Apply(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 
 	err := ApplyManifestFromFile(ctx, kcpmanifests.Resources, path, kcpClientMock, templateData, "root", &pmcorev1alpha1.PlatformMesh{}, nil)

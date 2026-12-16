@@ -59,7 +59,7 @@ func TestFinalize(t *testing.T) {
 		expectError bool
 	}{
 		{
-			name: "should delete both workspacetypes",
+			name: "should delete all workspacetypes",
 			obj: &pmcorev1alpha1.Account{
 				ObjectMeta: metav1.ObjectMeta{
 					Name: "test",
@@ -72,7 +72,7 @@ func TestFinalize(t *testing.T) {
 				client.EXPECT().
 					Delete(mock.Anything, mock.Anything, mock.Anything).
 					Return(nil).
-					Twice()
+					Times(3)
 			},
 		},
 		{
@@ -89,7 +89,7 @@ func TestFinalize(t *testing.T) {
 				client.EXPECT().
 					Delete(mock.Anything, mock.Anything, mock.Anything).
 					Return(apierrors.NewNotFound(schema.GroupResource{}, "not found")).
-					Twice()
+					Times(3)
 			},
 		},
 		{
@@ -157,12 +157,12 @@ func TestProcess(t *testing.T) {
 				client.EXPECT().
 					Get(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 					Return(apierrors.NewNotFound(schema.GroupResource{}, "not found")).
-					Twice()
+					Times(3)
 
 				client.EXPECT().
 					Create(mock.Anything, mock.Anything, mock.Anything).
 					Return(nil).
-					Twice()
+					Times(3)
 			},
 		},
 	}
@@ -243,6 +243,49 @@ func TestProcess_PreservesAuthenticationConfigurations(t *testing.T) {
 		"AuthenticationConfigurations should be preserved on account workspace type")
 }
 
+func TestProcess_InheritsOrgAuthenticationConfigurations(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, kcptenancyv1alpha1.AddToScheme(scheme))
+
+	orgAuthConfigs := []kcptenancyv1alpha1.AuthenticationConfigurationReference{{Name: "test"}}
+	ownAuthConfigs := []kcptenancyv1alpha1.AuthenticationConfigurationReference{{Name: "own"}}
+	fakeClient := fake.NewClientBuilder().
+		WithScheme(scheme).
+		WithObjects(
+			// The keycloak operator configured the org and account types, but
+			// the provider type is new.
+			&kcptenancyv1alpha1.WorkspaceType{
+				ObjectMeta: metav1.ObjectMeta{Name: "test-org"},
+				Spec:       kcptenancyv1alpha1.WorkspaceTypeSpec{AuthenticationConfigurations: orgAuthConfigs},
+			},
+			&kcptenancyv1alpha1.WorkspaceType{
+				ObjectMeta: metav1.ObjectMeta{Name: "test-account"},
+				Spec:       kcptenancyv1alpha1.WorkspaceTypeSpec{AuthenticationConfigurations: ownAuthConfigs},
+			},
+		).
+		Build()
+
+	cluster := mocks.NewCluster(t)
+	mgr := mocks.NewManager(t)
+	mgr.EXPECT().ClusterFromContext(mock.Anything).Return(cluster, nil)
+	cluster.EXPECT().GetClient().Return(fakeClient)
+	cluster.EXPECT().GetAPIReader().Return(placementReader(t, "root:orgs"))
+
+	_, err := workspacetype.New(mgr).Process(t.Context(), &pmcorev1alpha1.Account{
+		ObjectMeta: metav1.ObjectMeta{Name: "test"},
+		Spec:       pmcorev1alpha1.AccountSpec{Type: pmcorev1alpha1.AccountTypeOrg},
+	})
+	require.NoError(t, err)
+
+	provider := &kcptenancyv1alpha1.WorkspaceType{}
+	require.NoError(t, fakeClient.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "test-provider"}, provider))
+	assert.Equal(t, orgAuthConfigs, provider.Spec.AuthenticationConfigurations, "a new type gets the org's authentication configurations")
+
+	account := &kcptenancyv1alpha1.WorkspaceType{}
+	require.NoError(t, fakeClient.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "test-account"}, account))
+	assert.Equal(t, ownAuthConfigs, account.Spec.AuthenticationConfigurations, "configurations a type has are kept")
+}
+
 func TestWorkspaceTypesWithoutPathAlias(t *testing.T) {
 	scheme := runtime.NewScheme()
 	require.NoError(t, kcptenancyv1alpha1.AddToScheme(scheme))
@@ -260,7 +303,7 @@ func TestWorkspaceTypesWithoutPathAlias(t *testing.T) {
 	s := workspacetype.New(mgr)
 	_, err := s.Process(ctx, account)
 	require.NoError(t, err)
-	for _, name := range []string{"org-a-org", "org-a-account"} {
+	for _, name := range []string{"org-a-org", "org-a-account", "org-a-provider"} {
 		require.NoError(t, client.Get(ctx, ctrlruntimeclient.ObjectKey{Name: name}, &kcptenancyv1alpha1.WorkspaceType{}))
 	}
 	_, err = s.Finalize(ctx, account)
@@ -268,6 +311,46 @@ func TestWorkspaceTypesWithoutPathAlias(t *testing.T) {
 	var remaining kcptenancyv1alpha1.WorkspaceTypeList
 	require.NoError(t, client.List(ctx, &remaining))
 	assert.Empty(t, remaining.Items)
+}
+
+func TestProcess_ProviderWorkspaceType(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, kcptenancyv1alpha1.AddToScheme(scheme))
+	client := fake.NewClientBuilder().WithScheme(scheme).Build()
+	cluster := mocks.NewCluster(t)
+	cluster.EXPECT().GetClient().Return(client)
+	cluster.EXPECT().GetAPIReader().Return(placementReader(t, "root:orgs"))
+	mgr := mocks.NewManager(t)
+	mgr.EXPECT().ClusterFromContext(mock.Anything).Return(cluster, nil)
+
+	s := workspacetype.New(mgr)
+	_, err := s.Process(t.Context(), &pmcorev1alpha1.Account{
+		ObjectMeta: metav1.ObjectMeta{Name: "org-a"},
+		Spec:       pmcorev1alpha1.AccountSpec{Type: pmcorev1alpha1.AccountTypeOrg},
+	})
+	require.NoError(t, err)
+
+	orgs := func(name string) kcptenancyv1alpha1.WorkspaceTypeReference {
+		return kcptenancyv1alpha1.WorkspaceTypeReference{Name: kcptenancyv1alpha1.WorkspaceTypeName(name), Path: "root:orgs"}
+	}
+
+	provider := &kcptenancyv1alpha1.WorkspaceType{}
+	require.NoError(t, client.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "org-a-provider"}, provider))
+	assert.Equal(t, "org-a", provider.Labels["core.platform-mesh.io/org"])
+	assert.Equal(t, []kcptenancyv1alpha1.WorkspaceTypeReference{
+		{Name: "provider", Path: "root"},
+	}, provider.Spec.Extend.With)
+	assert.Equal(t, []kcptenancyv1alpha1.WorkspaceTypeReference{orgs("org-a-org"), orgs("org-a-account")}, provider.Spec.LimitAllowedParents.Types)
+	require.NotNil(t, provider.Spec.LimitAllowedChildren)
+	assert.True(t, provider.Spec.LimitAllowedChildren.None, "provider Accounts cannot have children")
+	assert.Nil(t, provider.Spec.DefaultChildWorkspaceType)
+
+	// Organizations and accounts allow provider Accounts as children.
+	for _, name := range []string{"org-a-org", "org-a-account"} {
+		wst := &kcptenancyv1alpha1.WorkspaceType{}
+		require.NoError(t, client.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: name}, wst))
+		assert.Equal(t, []kcptenancyv1alpha1.WorkspaceTypeReference{orgs("org-a-account"), orgs("org-a-provider")}, wst.Spec.LimitAllowedChildren.Types, name)
+	}
 }
 
 func placementReader(t *testing.T, path string) ctrlruntimeclient.Reader {
