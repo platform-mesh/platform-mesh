@@ -114,8 +114,17 @@ keycloak:
       name: pm-keycloak-operator-client-secret
       key: client_secret
 
+# -- Where each role of the operator runs: `shared` in the shared Deployment together with every other shared role, `standalone` in a Deployment of its own, `disabled` not at all
+roles:
+  # -- Reconciles IdentityProviderConfigurations, Invites and the identity setup of organizations against Keycloak; runs the init containers and the webhook
+  controller: shared
+  # -- Sets up the identity of new organization workspaces
+  initializer: shared
+  # -- Cleans up after organization workspaces in deletion
+  terminator: shared
+
 initializer:
-  # -- The kubeconfig secret for the initializer
+  # -- The kubeconfig secret for the initializer role, mounted into whichever Deployment runs it. Empty uses kubeconfigSecret, whose credentials must then reach the workspace of the WorkspaceType
   kubeconfigSecret: "keycloak-initializer-kubeconfig"
   extraArgs: []
   subroutines:
@@ -127,7 +136,7 @@ initializer:
     workspaceAuthEnabled: true
 
 terminator:
-  # -- The kubeconfig secret for the terminator
+  # -- The kubeconfig secret for the terminator role, mounted into whichever Deployment runs it. Empty uses kubeconfigSecret, whose credentials must then reach the workspace of the WorkspaceType
   kubeconfigSecret: "keycloak-terminator-kubeconfig"
   extraArgs: []
 
@@ -151,6 +160,9 @@ initContainer:
       namespace: platform-mesh-system
 
 operator:
+  shutdownTimeout: "1m"
+  maxConcurrentReconciles: 10
+  leaderElect: true
   extraArgs: []
 
 hostAliases:
@@ -165,3 +177,15 @@ clusterScopedName:
 init:
   # -- Install what the component owns in kcp (its APIExports, schemas, bindings and webhooks in root:platform-mesh-system) in an init container running the image's `init` command, with the component's own kcp kubeconfig. Needs the platform-mesh-operator to run with `componentsInit`, which then leaves these objects to the component and makes that kubeconfig admin of the component's workspace only. The IdentityProviderConfiguration webhook is then registered when `webhooks.enabled` is true: this value, not the PlatformMesh feature toggle `feature-disable-idp-webhook`, switches it off
   enabled: false
+
+enableHttp2: true
+
+health:
+  port: 8090
+
+metrics:
+  port: 9090
+
+tracing:
+  collector:
+    endpoint: "observability-opentelemetry-collector.platform-mesh-observability.svc.cluster.local:4317"

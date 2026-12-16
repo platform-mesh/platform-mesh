@@ -35,7 +35,7 @@ tests:
     asserts:
       - matchSnapshot: {}
   - it: has all health checks
-    template: deployment.yaml
+    template: deployment-server.yaml
     asserts:
       - equal:
           path: spec.template.spec.containers[0].livenessProbe.httpGet.path
@@ -48,13 +48,17 @@ tests:
           value: /readyz
   - it: renders feature gates from values
     set:
+      roles.controller: standalone
+      roles.system: standalone
+      roles.initializer: standalone
+      roles.terminator: standalone
       featureGates:
         OpenFGA: false
     templates:
-      - deployment.yaml
-      - system-deployment.yaml
-      - initializer-deployment.yaml
-      - terminator-deployment.yaml
+      - deployment-controller.yaml
+      - deployment-system.yaml
+      - deployment-initializer.yaml
+      - deployment-terminator.yaml
     asserts:
       - contains:
           path: spec.template.spec.containers[0].args

@@ -1,14 +1,22 @@
-{{- if and (eq .Values.schemaHandler.type "grpc") .Values.listener.networkPolicy.enabled }}
+{{- if and (eq .Values.schemaHandler.type "grpc") .Values.listener.networkPolicy.enabled (ne .Values.roles.listener "disabled") }}
 {{- $grpcPort := int .Values.listener.grpcPort }}
-{{- range $name, $port := dict "listener.port" .Values.listener.port "listener.metricsPort" .Values.listener.metricsPort "listener.healthCheck.port" .Values.listener.healthCheck.port }}
+{{- $shared := and (eq .Values.roles.listener "shared") (eq .Values.roles.gateway "shared") }}
+{{- $ports := dict "listener.port" .Values.listener.port "listener.metricsPort" .Values.listener.metricsPort "listener.healthCheck.port" .Values.listener.healthCheck.port }}
+{{- if $shared }}
+{{- $_ := set $ports "gateway.port" .Values.gateway.port }}
+{{- $_ := set $ports "gateway.metricsPort" .Values.gateway.metricsPort }}
+{{- $_ := set $ports "gateway.healthCheck.port" .Values.gateway.healthCheck.port }}
+{{- end }}
+{{- range $name, $port := $ports }}
 {{- if eq (int $port) $grpcPort }}
 {{- fail (printf "%s (%d) must differ from listener.grpcPort: the NetworkPolicy opens it to all peers, which would expose the gRPC schema stream" $name (int $port)) }}
 {{- end }}
 {{- end }}
 # The listener's gRPC schema stream is unauthenticated and carries cluster
 # connection metadata (including credentials). Restrict it to the gateway
-# pods of this release. All other listener ports keep their previous,
-# unrestricted reachability (metrics scraping, health checks).
+# pods of this release. All other ports of the listener pods keep their
+# previous, unrestricted reachability (metrics scraping, health checks and,
+# when the gateway shares the pod, the GraphQL endpoint).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -17,14 +25,14 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      app: {{ include "common.entity.name" . }}-listener
+      role.platform-mesh.io/listener: {{ include "common.entity.name" . }}
   policyTypes:
     - Ingress
   ingress:
     - from:
         - podSelector:
             matchLabels:
-              app: {{ include "common.entity.name" . }}
+              role.platform-mesh.io/gateway: {{ include "common.entity.name" . }}
         {{- with .Values.listener.networkPolicy.additionalGrpcFrom }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -38,4 +46,12 @@ spec:
           port: {{ .Values.listener.healthCheck.port }}
         - protocol: TCP
           port: {{ .Values.listener.port }}
+        {{- if $shared }}
+        - protocol: TCP
+          port: {{ .Values.gateway.port }}
+        - protocol: TCP
+          port: {{ .Values.gateway.metricsPort }}
+        - protocol: TCP
+          port: {{ .Values.gateway.healthCheck.port }}
+        {{- end }}
 {{- end }}

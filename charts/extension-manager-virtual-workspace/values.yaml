@@ -14,6 +14,7 @@ image:
   #  tag: latest
 
 deployment:
+  revisionHistoryLimit: 3
   entityLabel: ui.platform-mesh.io/entity
   contentForLabel: ui.platform-mesh.io/content-for
   # -- Name of the APIResourceSchema of ContentConfigurations. Empty uses the one the extension-manager-operator of this release installs; images older than this chart need it set

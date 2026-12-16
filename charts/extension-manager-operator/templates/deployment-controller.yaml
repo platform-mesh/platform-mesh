@@ -1,20 +1,22 @@
+{{- /* The controller role in a Deployment of its own. */ -}}
+{{- if eq .Values.roles.controller "standalone" }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "common.entity.name" . }}-operator
+  name: {{ include "common.entity.name" . }}-controller
   namespace: {{ .Release.Namespace }}
   {{- if .Values.commonAnnotations }}
   annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
   {{- end }}
 spec:
-  revisionHistoryLimit: {{ include "common.getKeyValue" (dict "Values" .Values "key" "deployment.revisionHistoryLimit") }}
+  revisionHistoryLimit: {{ .Values.deployment.revisionHistoryLimit }}
   selector:
     matchLabels:
-      {{- include "common.labelMatcher" . | indent 6 }}
+      service: {{ include "common.entity.name" . }}-controller
   template:
     metadata:
       labels:
-        {{- include "common.labelMatcher" . | indent 8 }}
+        service: {{ include "common.entity.name" . }}-controller
         control-plane: controller-manager
       annotations:
         sidecar.istio.io/inject: "{{ (include "common.istioEnabled" .) }}"
@@ -37,7 +39,6 @@ spec:
         {{- include "common.PortsMetricsHealth" . | nindent 10 }}
         args:
           - server
-          # The validation endpoint runs in a Deployment of its own.
           - --roles=controller
           {{- if .Values.kcp.apiExportEndpointSliceName }}
           - --kcp-api-export-endpoint-slice-name={{ .Values.kcp.apiExportEndpointSliceName }}
@@ -45,7 +46,33 @@ spec:
           {{- if .Values.entityTypeValidation.enabled }}
           - --entity-type-validation-enabled
           {{- end }}
-        {{- include "common.commonOperatorArgs" . | indent 8 }}
+          {{- if .Values.operator.leaderElect }}
+          - --leader-elect
+          {{- end }}
+          - --metrics-bind-address=:{{ .Values.metrics.port }}
+          - --health-probe-bind-address=:{{ .Values.health.port }}
+          - --log-level={{ .Values.log.level }}
+          {{- if .Values.log.noJson }}
+          - --no-json
+          {{- end }}
+          - --region={{ .Values.region }}
+          - --environment={{ .Values.environment }}
+          - --image-tag={{ include "common.image.tag" . }}
+          - --image-name="{{ include "common.image.name" . }}"
+          - --shutdown-timeout={{ .Values.operator.shutdownTimeout }}
+          - --max-concurrent-reconciles={{ .Values.operator.maxConcurrentReconciles }}
+          {{- if not .Values.enableHttp2 }}
+          - --enable-http2=false
+          {{- end }}
+          {{- if eq (include "common.tracingEnabled" .) "true" }}
+          - --tracing-enabled=true
+          - --tracing-config-service-name={{ include "common.entity.name" . }}.{{ .Release.Namespace }}
+          - --tracing-config-service-version={{ include "common.image.tag" . }}
+          - --tracing-config-collector-endpoint={{ .Values.tracing.collector.endpoint }}
+          {{- end }}
+          {{- with .Values.extraArgs }}
+          {{- toYaml . | nindent 10 }}
+          {{- end }}
         env:
         {{- include "common.basicEnvironment" . | nindent 10 }}
         {{- with .Values.kcp.kubeconfig.secret }}
@@ -66,3 +93,4 @@ spec:
           secret:
             secretName: {{ . }}
         {{- end }}
+{{- end }}

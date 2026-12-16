@@ -1,0 +1,60 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "roles": {
+      "description": "Where each role runs: shared in the shared Deployment, standalone in a Deployment of its own, disabled not at all.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "controller",
+        "system",
+        "generator",
+        "initializer",
+        "terminator"
+      ],
+      "properties": {
+        "controller": {
+          "type": "string",
+          "enum": [
+            "shared",
+            "standalone",
+            "disabled"
+          ]
+        },
+        "system": {
+          "type": "string",
+          "enum": [
+            "shared",
+            "standalone",
+            "disabled"
+          ]
+        },
+        "generator": {
+          "type": "string",
+          "enum": [
+            "shared",
+            "standalone",
+            "disabled"
+          ]
+        },
+        "initializer": {
+          "type": "string",
+          "enum": [
+            "shared",
+            "standalone",
+            "disabled"
+          ]
+        },
+        "terminator": {
+          "type": "string",
+          "enum": [
+            "shared",
+            "standalone",
+            "disabled"
+          ]
+        }
+      }
+    }
+  }
+}

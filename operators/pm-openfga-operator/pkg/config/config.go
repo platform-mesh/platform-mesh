@@ -63,6 +63,12 @@ type KCPConfig struct {
 	// client, is pointed at it. Empty keeps the workspace of the kubeconfig.
 	Workspace  string
 	Kubeconfig string
+	// InitializerKubeconfig, TerminatorKubeconfig and SystemKubeconfig are
+	// the kubeconfigs of the initializer, the terminator and the system
+	// role. Empty: Kubeconfig.
+	InitializerKubeconfig string
+	TerminatorKubeconfig  string
+	SystemKubeconfig      string
 }
 
 type APIExportEndpointSlices struct {
@@ -129,6 +135,9 @@ func (c *Config) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.FGA.CreatorRelation, "fga-creator-relation", c.FGA.CreatorRelation, "Set the OpenFGA creator relation name")
 	fs.StringVar(&c.KCP.Workspace, "kcp-workspace", c.KCP.Workspace, "Workspace the component runs against in kcp, replacing the path of the kubeconfig; empty keeps the workspace the kubeconfig points at")
 	fs.StringVar(&c.KCP.Kubeconfig, "kcp-kubeconfig", c.KCP.Kubeconfig, "Set the kcp kubeconfig path")
+	fs.StringVar(&c.KCP.InitializerKubeconfig, "initializer-kcp-kubeconfig", c.KCP.InitializerKubeconfig, "Set the kcp kubeconfig path of the initializer role; empty uses --kcp-kubeconfig")
+	fs.StringVar(&c.KCP.TerminatorKubeconfig, "terminator-kcp-kubeconfig", c.KCP.TerminatorKubeconfig, "Set the kcp kubeconfig path of the terminator role; empty uses --kcp-kubeconfig")
+	fs.StringVar(&c.KCP.SystemKubeconfig, "system-kcp-kubeconfig", c.KCP.SystemKubeconfig, "Set the kcp kubeconfig path of the system role; empty uses --kcp-kubeconfig")
 	fs.StringVar(&c.APIExportEndpointSlices.CorePlatformMeshIO, "api-export-endpoint-slice-name", c.APIExportEndpointSlices.CorePlatformMeshIO, "Set the core.platform-mesh.io APIExportEndpointSlice name")
 	fs.StringVar(&c.APIExportEndpointSlices.SystemPlatformMeshIO, "system-api-export-endpoint-slice-name", c.APIExportEndpointSlices.SystemPlatformMeshIO, "Set the system.platform-mesh.io APIExportEndpointSlice name (legacy APIExportPolicies)")
 	fs.StringVar(&c.APIExportEndpointSlices.ProvidersPlatformMeshIO, "providers-api-export-endpoint-slice-name", c.APIExportEndpointSlices.ProvidersPlatformMeshIO, "Set the providers.platform-mesh.io APIExportEndpointSlice name")

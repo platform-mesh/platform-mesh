@@ -37,7 +37,7 @@ tests:
     asserts:
       - matchSnapshot: {}
   - it: has all health checks
-    template: deployment.yaml
+    template: deployment-server.yaml
     asserts:
       - equal:
           path: spec.template.spec.containers[0].livenessProbe.httpGet.path
@@ -50,19 +50,21 @@ tests:
           value: /readyz
   - it: renders feature gates from values
     set:
+      roles.initializer: standalone
+      roles.terminator: standalone
       featureGates:
         LegacyAPIs: false
     templates:
-      - deployment.yaml
-      - initializer-deployment.yaml
-      - terminator-deployment.yaml
+      - deployment-server.yaml
+      - deployment-initializer.yaml
+      - deployment-terminator.yaml
     asserts:
       - contains:
           path: spec.template.spec.containers[0].args
           content: --feature-gates=LegacyAPIs=false
   - it: renders no feature gates by default
     templates:
-      - deployment.yaml
+      - deployment-server.yaml
     asserts:
       - notContains:
           path: spec.template.spec.containers[0].args
@@ -99,7 +101,7 @@ tests:
     - contains:
         path: spec.template.spec.containers[0].args
         content: --base-domain=example.com:8443
-    template: deployment.yaml
+    template: deployment-server.yaml
   - it: retains the explicit Keycloak endpoint
     set:
       keycloak.baseUrl: https://identity.example.net/keycloak
@@ -107,7 +109,7 @@ tests:
     - contains:
         path: spec.template.spec.containers[0].args
         content: --keycloak-base-url=https://identity.example.net/keycloak
-    template: deployment.yaml
+    template: deployment-server.yaml
   - it: init-container uses the shared Keycloak endpoint
     set:
       keycloak.baseUrl: https://shared.example.net/keycloak
@@ -130,7 +132,7 @@ tests:
   - it: reads SMTP credentials from an existing Secret
     set:
       idp.smtp.existingSecret.name: smtp-credentials
-    template: deployment.yaml
+    template: deployment-server.yaml
     asserts:
     - contains:
         path: spec.template.spec.containers[0].env
@@ -152,7 +154,7 @@ tests:
         path: spec.template.spec.containers[0].args[*]
         pattern: smtp-password
   - it: renders no SMTP credentials without an existing Secret
-    template: deployment.yaml
+    template: deployment-server.yaml
     asserts:
     - notContains:
         path: spec.template.spec.containers[0].env
