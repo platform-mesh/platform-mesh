@@ -103,7 +103,7 @@ def from_source(src):
             cmd="mkdir -p {bin} && ".format(bin=bin_dir)
             + " && ".join(
                 [
-                    "CGO_ENABLED=0 GOOS=linux GOARCH={} go build -o {}/{} {}".format(BUILD_GOARCH, bin_dir, out, pkg)
+                    "CGO_ENABLED=0 GOOS=linux GOARCH={} go build -buildvcs=false -o {}/{} {}".format(BUILD_GOARCH, bin_dir, out, pkg)
                     for out, pkg in BINARIES.items()
                 ]
             ),
