@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	accountresources "go.platform-mesh.io/apis/static-assets/resources/account-operator"
+	"go.platform-mesh.io/platform-mesh/tests/framework/e2e"
 	"go.platform-mesh.io/platform-mesh/tests/framework/fixtures"
 	"go.platform-mesh.io/platform-mesh/tests/framework/kcp"
 	"go.platform-mesh.io/platform-mesh/tests/framework/scheme"
@@ -95,6 +96,20 @@ func TestWorkspace(t *testing.T) {
 	lc := &kcpcorev1alpha1.LogicalCluster{}
 	require.NoError(t, cl.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: kcpcorev1alpha1.LogicalClusterName}, lc))
 	require.Equal(t, kcpcorev1alpha1.LogicalClusterPhaseReady, lc.Status.Phase)
+}
+
+// TestShards checks e2e.Shards, which e2e.RequireShards asks, against the
+// shards the sharded kcp reports.
+func TestShards(t *testing.T) {
+	instance, err := kcp.Default(t.Context())
+	require.NoError(t, err)
+	root, err := instance.Client(core.RootCluster.String(), ctrlruntimeclient.Options{Scheme: scheme.New(t)})
+	require.NoError(t, err)
+
+	got, err := e2e.Shards(t.Context(), root)
+	require.NoError(t, err)
+	require.Equal(t, len(instance.ShardNames()), got)
+	require.GreaterOrEqual(t, got, 2, "the framework's kcp is sharded")
 }
 
 func TestCRDRoundTrip(t *testing.T) {
