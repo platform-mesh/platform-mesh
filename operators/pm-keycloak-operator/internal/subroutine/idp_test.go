@@ -170,6 +170,8 @@ func TestIDPSubroutine_Initialize(t *testing.T) {
 						assert.Len(t, idp.Spec.Clients, 2)
 						assert.Equal(t, "acme", idp.Spec.Clients[0].ClientName)
 						assert.Equal(t, "portal-client-secret-acme-acme", idp.Spec.Clients[0].SecretRef.Name)
+						assert.Equal(t, []string{"http://acme.portal.localhost:4300/*", "https://acme.example.com/*"}, idp.Spec.Clients[0].RedirectURIs)
+						assert.Equal(t, []string{"http://acme.portal.localhost:4300/logout*", "https://acme.example.com/logout*"}, idp.Spec.Clients[0].PostLogoutRedirectURIs)
 						assert.Equal(t, "default", idp.Spec.Clients[0].SecretRef.Namespace)
 						assert.Equal(t, "kubectl", idp.Spec.Clients[1].ClientName)
 						assert.Equal(t, pmkeycloakv1alpha1.IdentityProviderClientTypePublic, idp.Spec.Clients[1].ClientType)
@@ -560,7 +562,8 @@ func TestIDPSubroutine_Initialize(t *testing.T) {
 			kcpHelper := mocks.NewMockKCPClientGetter(t)
 			cfg := config.Config{FeatureGates: features.New()}
 			require.NoError(t, cfg.FeatureGates.Set("LegacyAPIs=false"))
-			cfg.IDP.AdditionalRedirectURLs = []string{}
+			cfg.IDP.AdditionalRedirectURLs = []string{"http://${org-name}.portal.localhost:4300/*"}
+			cfg.IDP.AdditionalPostLogoutRedirectURLs = []string{"http://${org-name}.portal.localhost:4300/logout*"}
 			cfg.IDP.KubectlClientRedirectURLs = []string{"http://localhost:8000", "http://localhost:18000"}
 			cfg.BaseDomain = "example.com"
 			subroutine, err := NewIDPSubroutine(nil, mgr, kcpHelper, cfg)

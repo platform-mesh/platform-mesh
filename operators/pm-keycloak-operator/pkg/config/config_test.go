@@ -70,6 +70,7 @@ func TestConfigAddFlags(t *testing.T) {
 		"--kcp-kubeconfig=/tmp/kubeconfig",
 		"--keycloak-api-export-endpoint-slice-name=kc",
 		"--idp-kubectl-client-redirect-urls=http://localhost:7000,http://localhost:17000",
+		"--idp-additional-post-logout-redirect-urls=http://${org-name}.portal.localhost:4300/logout*",
 		"--webhooks-enabled=true",
 		"--webhooks-port=10443",
 		"--additional-audiences=aud-a,aud-b",
@@ -79,6 +80,7 @@ func TestConfigAddFlags(t *testing.T) {
 	assert.Equal(t, "/tmp/kubeconfig", cfg.KCP.Kubeconfig)
 	assert.Equal(t, "kc", cfg.APIExportEndpointSlices.KeycloakPlatformMeshIO)
 	assert.Equal(t, []string{"http://localhost:7000", "http://localhost:17000"}, cfg.IDP.KubectlClientRedirectURLs)
+	assert.Equal(t, []string{"http://${org-name}.portal.localhost:4300/logout*"}, cfg.IDP.AdditionalPostLogoutRedirectURLs)
 	assert.True(t, cfg.Webhooks.Enabled)
 	assert.Equal(t, 10443, cfg.Webhooks.Port)
 	assert.Equal(t, []string{"aud-a", "aud-b"}, cfg.AdditionalAudiences)

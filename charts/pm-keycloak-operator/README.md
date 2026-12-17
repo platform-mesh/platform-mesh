@@ -24,7 +24,8 @@ Manages the Keycloak identity provider of a Platform Mesh installation (keycloak
 | featureGates | object | `{}` |  |
 | health.port | int | `8090` |  |
 | hostAliases.enabled | bool | `false` |  |
-| idp.additionalRedirectUrls | list | `[]` | Additional redirect URLs to allow for OAuth clients (e.g. for local development callbacks) |
+| idp.additionalPostLogoutRedirectUrls | list | `[]` | Additional post-logout redirect URLs for the portal client of every organization. `${org-name}` is replaced by the organization. |
+| idp.additionalRedirectUrls | list | `[]` | Additional redirect URLs for the portal client of every organization (e.g. for local development callbacks). `${org-name}` is replaced by the organization. |
 | idp.allowUnverifiedEmails | Development only | `false` | Allow login without email verification. Must be false in production. |
 | idp.defaultPasswordPermanent | Development only | `false` | Keep the default password: invited users are not asked to change it at first login and are active right away. Needs setDefaultPassword. Must be false in production. |
 | idp.registrationAllowed | Development only | `false` | Allow self-registration of new users via IDP. Must be false in production. |
