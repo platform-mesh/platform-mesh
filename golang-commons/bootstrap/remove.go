@@ -140,23 +140,45 @@ var (
 )
 
 // RemoveSupersededSchemas deletes the schemas of s that a newer version of
-// the same resource replaced: no APIExport in s.Workspace serves them, an
-// APIExport serves another version of their resource, and they were created
-// before that version. So a schema is kept while an export serves it, a new
-// schema is kept until its export moves on to it (a component applies its
-// schemas and its export one after the other), and a schema whose resource
-// no export serves at all is left alone.
+// the same resource replaced (see SupersededSchemaNames).
 func RemoveSupersededSchemas(ctx context.Context, s SupersededSchemas, o ApplyOptions) error {
 	log := o.log()
 	cl, err := o.ClientFor(s.Workspace)
 	if err != nil {
 		return err
 	}
+	names, err := SupersededSchemaNames(ctx, s, cl)
+	if err != nil {
+		return err
+	}
 
+	var errs []error
+	for _, name := range names {
+		obj := &unstructured.Unstructured{}
+		obj.SetGroupVersionKind(apiResourceSchemaListGVK.GroupVersion().WithKind("APIResourceSchema"))
+		obj.SetName(name)
+		if err := cl.Delete(ctx, obj); err != nil && !apierrors.IsNotFound(err) {
+			errs = append(errs, fmt.Errorf("removing APIResourceSchema %s in %s: %w", name, s.Workspace, err))
+			continue
+		}
+		log.Info("Deleted APIResourceSchema no APIExport serves", "workspace", s.Workspace, "name", name)
+	}
+	return errors.Join(errs...)
+}
+
+// SupersededSchemaNames returns the names of the schemas of s that a newer
+// version of the same resource replaced: no APIExport in s.Workspace serves
+// them, an APIExport serves another version of their resource, and they
+// were created before that version. So a schema is kept while an export
+// serves it, a new schema is kept until its export moves on to it (a
+// component applies its schemas and its export one after the other), and a
+// schema whose resource no export serves at all is left alone. cl is a
+// client for s.Workspace.
+func SupersededSchemaNames(ctx context.Context, s SupersededSchemas, cl ctrlruntimeclient.Client) ([]string, error) {
 	exports := &unstructured.UnstructuredList{}
 	exports.SetGroupVersionKind(apiExportListGVK)
 	if err := cl.List(ctx, exports); err != nil {
-		return fmt.Errorf("listing APIExports in %s: %w", s.Workspace, err)
+		return nil, fmt.Errorf("listing APIExports in %s: %w", s.Workspace, err)
 	}
 	served := map[string]bool{}
 	for _, export := range exports.Items {
@@ -173,7 +195,7 @@ func RemoveSupersededSchemas(ctx context.Context, s SupersededSchemas, o ApplyOp
 	schemas := &unstructured.UnstructuredList{}
 	schemas.SetGroupVersionKind(apiResourceSchemaListGVK)
 	if err := cl.List(ctx, schemas); err != nil {
-		return fmt.Errorf("listing APIResourceSchemas in %s: %w", s.Workspace, err)
+		return nil, fmt.Errorf("listing APIResourceSchemas in %s: %w", s.Workspace, err)
 	}
 	// The creation time of the served version of every resource, by the
 	// name without the version.
@@ -184,9 +206,8 @@ func RemoveSupersededSchemas(ctx context.Context, s SupersededSchemas, o ApplyOp
 		}
 	}
 
-	var errs []error
-	for i := range schemas.Items {
-		obj := &schemas.Items[i]
+	var names []string
+	for _, obj := range schemas.Items {
 		if !s.Name.MatchString(obj.GetName()) || served[obj.GetName()] {
 			continue
 		}
@@ -195,13 +216,9 @@ func RemoveSupersededSchemas(ctx context.Context, s SupersededSchemas, o ApplyOp
 		if !ok || !created.Before(&since) {
 			continue
 		}
-		if err := cl.Delete(ctx, obj); err != nil && !apierrors.IsNotFound(err) {
-			errs = append(errs, fmt.Errorf("removing APIResourceSchema %s in %s: %w", obj.GetName(), s.Workspace, err))
-			continue
-		}
-		log.Info("Deleted APIResourceSchema no APIExport serves", "workspace", s.Workspace, "name", obj.GetName())
+		names = append(names, obj.GetName())
 	}
-	return errors.Join(errs...)
+	return names, nil
 }
 
 // schemaResource returns the name of a schema without its version:

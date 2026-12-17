@@ -547,7 +547,7 @@ users:
 	// The fga split migration lists APIBindings in root:orgs first; an
 	// empty list means nothing to migrate.
 	mockKcpClient.EXPECT().List(mock.Anything, mock.Anything).Return(nil).Maybe()
-	// The objects of earlier releases are deleted after the tree is applied.
+	// The remove-dropped migration deletes what earlier releases applied.
 	mockKcpClient.EXPECT().Delete(mock.Anything, mock.Anything).Return(nil).Maybe()
 
 	s.helperMock.EXPECT().
@@ -860,10 +860,6 @@ func (s *KcpsetupTestSuite) TestCreateWorkspaces() {
 
 	// Mock apply calls for applying manifests (flexible count)
 	mockKcpClient.EXPECT().Apply(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	// The objects of earlier releases are deleted after the tree is applied;
-	// no APIExports and APIResourceSchemas means no superseded schemas.
-	mockKcpClient.EXPECT().Delete(mock.Anything, mock.Anything).Return(nil).Maybe()
-	mockKcpClient.EXPECT().List(mock.Anything, mock.Anything).Return(nil).Maybe()
 	err = s.testObj.CreateKcpResources(context.Background(), &rest.Config{}, &pmcorev1alpha1.PlatformMesh{})
 	s.Assert().Nil(err)
 

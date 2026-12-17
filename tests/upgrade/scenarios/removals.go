@@ -19,14 +19,12 @@ package scenarios
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	kcpmanifests "go.platform-mesh.io/apis/static-assets/kcp"
+	pmbootstrap "go.platform-mesh.io/golang-commons/bootstrap"
 	"go.platform-mesh.io/platform-mesh/tests/framework/wait"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
@@ -143,41 +141,9 @@ func noSupersededSchemas() stepFunc {
 		if err != nil {
 			return err
 		}
-		exports := &unstructured.UnstructuredList{}
-		exports.SetGroupVersionKind(schema.GroupVersionKind{Group: "apis.kcp.io", Version: "v1alpha2", Kind: "APIExportList"})
-		if err := cl.List(ctx, exports); err != nil {
+		left, err := pmbootstrap.SupersededSchemaNames(ctx, kcpmanifests.SupersededSchemas, cl)
+		if err != nil {
 			return err
-		}
-		served := map[string]bool{}
-		for _, export := range exports.Items {
-			resources, _, _ := unstructured.NestedSlice(export.Object, "spec", "resources")
-			for _, r := range resources {
-				if m, ok := r.(map[string]any); ok {
-					if name, ok := m["schema"].(string); ok {
-						served[name] = true
-					}
-				}
-			}
-		}
-		schemas := &unstructured.UnstructuredList{}
-		schemas.SetGroupVersionKind(schema.GroupVersionKind{Group: "apis.kcp.io", Version: "v1alpha1", Kind: "APIResourceSchemaList"})
-		if err := cl.List(ctx, schemas); err != nil {
-			return err
-		}
-		resource := func(name string) string { _, r, _ := strings.Cut(name, "."); return r }
-		servedSince := map[string]metav1.Time{}
-		for _, s := range schemas.Items {
-			if served[s.GetName()] {
-				servedSince[resource(s.GetName())] = s.GetCreationTimestamp()
-			}
-		}
-		var left []string
-		for _, s := range schemas.Items {
-			since, ok := servedSince[resource(s.GetName())]
-			created := s.GetCreationTimestamp()
-			if kcpmanifests.SupersededSchemas.Name.MatchString(s.GetName()) && !served[s.GetName()] && ok && created.Before(&since) {
-				left = append(left, s.GetName())
-			}
 		}
 		if len(left) > 0 {
 			return fmt.Errorf("superseded APIResourceSchemas left: %v", left)
