@@ -92,6 +92,8 @@ func (s *BackupSchedule) SetConditions(conditions []metav1.Condition) {
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 
 // BackupSchedule creates Backups on a cron schedule and deletes old ones.
+// The name has at most 49 characters, so the names of its Backups (<schedule>-<yyyymmdd-hhmm>) have at most 63.
+// +kubebuilder:validation:XValidation:rule="size(self.metadata.name) <= 49",message="name must be at most 49 characters"
 type BackupSchedule struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`

@@ -75,7 +75,7 @@ spec:
   failedBackupsHistoryLimit: 3       # default 3
 ```
 
-- The Backups are named `<schedule>-<yyyymmdd-hhmm>`, have the label `backup.platform-mesh.io/schedule` and are owned by the schedule.
+- The Backups are named `<schedule>-<yyyymmdd-hhmm>`, have the label `backup.platform-mesh.io/schedule` and are owned by the schedule. The name of the schedule has at most 49 characters, so the Backup names have at most 63.
 - When the Backup of the run before still runs, the run is skipped. After a downtime only the last missed run is taken.
 - Completed and failed Backups over the limits are deleted, the oldest first: first the archive in S3, then the `Backup`. Backups that were not created by the schedule are not touched.
 - `suspend: true` stops new runs. Deleting the schedule deletes its `Backup` objects, but not their archives.

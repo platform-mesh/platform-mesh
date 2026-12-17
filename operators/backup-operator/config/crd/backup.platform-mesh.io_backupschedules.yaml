@@ -46,8 +46,9 @@ spec:
     name: v1alpha1
     schema:
       openAPIV3Schema:
-        description: BackupSchedule creates Backups on a cron schedule and deletes
-          old ones.
+        description: |-
+          BackupSchedule creates Backups on a cron schedule and deletes old ones.
+          The name has at most 49 characters, so the names of its Backups (<schedule>-<yyyymmdd-hhmm>) have at most 63.
         properties:
           apiVersion:
             description: |-
@@ -193,6 +194,9 @@ spec:
         required:
         - spec
         type: object
+        x-kubernetes-validations:
+        - message: name must be at most 49 characters
+          rule: size(self.metadata.name) <= 49
     served: true
     storage: true
     subresources:
