@@ -705,9 +705,9 @@ The Wait subroutine ensures specified resources are ready before marking reconci
 The Resource subroutine (in `pkg/subroutines/resource/`) manages OCM Resource objects for the deployment:
 
 - Watches OCM Resource objects and reconciles them based on deployment technology
-- For FluxCD: creates OCIRepository → HelmRelease chain with chartRef
+- For FluxCD: creates the chart sources (one pinned `OCIRepository` per chart version, a `GitRepository` or a `HelmRepository`). It never writes a `HelmRelease`; see [Release rollout (FluxCD)](#release-rollout-fluxcd)
 - For ArgoCD: updates Application objects with resolved OCI repository URLs from OCM Resources
-- Manages image version extraction and stores versions in the ImageVersionStore
+- For ArgoCD: manages image version extraction and stores versions in the ImageVersionStore
 
 #### Behavior selection: `repo` / `artifact`
 
@@ -715,16 +715,16 @@ Each OCM `Resource` declares what it represents via a `repo` and `artifact` valu
 
 | `repo` | `artifact` | Behavior |
 |--------|-----------|----------|
-| `oci` | `chart` | Create/update an `OCIRepository` |
+| `oci` | `chart` | Create an `OCIRepository` named `<release>-<hash of the chart>`, labelled `platform-mesh.io/chart-for: <release>` |
 | `git` | `chart` | Create/update a `GitRepository` |
-| `helm` | `chart` | Create/update a `HelmRepository` + the target `HelmRelease`'s `chartRef` |
-| `oci` or `helm` | `image` | Inject the image location into the target `HelmRelease`'s `spec.values` (see below) |
+| `helm` | `chart` | Create/update a `HelmRepository` |
+| `oci` or `helm` | `image` | Nothing for FluxCD: the DeploymentSubroutine writes the image location (see below) |
 
 For ArgoCD, `artifact: chart` updates the Application's `targetRevision`/`repoURL`, and `artifact: image` updates the Application's Helm values instead.
 
 #### Image localization
 
-For `artifact: image` Resources, the subroutine writes the image's registry/repository/tag/digest into the target `HelmRelease`'s Helm values, sourced from the OCM component version's access information — never from chart defaults. This keeps air-gapped deployments pinned to the internal registry instead of falling back to a chart's public-registry default.
+For `artifact: image` Resources, the image's registry/repository/tag/digest are written into the target `HelmRelease`'s Helm values (by the DeploymentSubroutine for FluxCD, by this subroutine for ArgoCD), sourced from the OCM component version's access information — never from chart defaults. This keeps air-gapped deployments pinned to the internal registry instead of falling back to a chart's public-registry default.
 
 The OCM Resource must declare `spec.additionalStatusFields` with CEL expressions that resolve the image's OCI coordinates onto `status.additional.*`:
 
@@ -761,7 +761,16 @@ Relevant annotations (all optional unless noted):
 | `path` | `image.tag` | Dot-path under `spec.values` where the tag is written |
 | `version-path` | `status.resource.version` | Dot-path on the Resource to fall back to when no localized tag is present |
 | `image-ref` | _(split)_ | Set to `combined` for charts expecting a single host-qualified `repository` instead of separate `registry`/`repository` |
-| `unsuspend` | _(none)_ | Set to `true` to clear `spec.suspend` on the target `HelmRelease` |
+| `unsuspend` | _(none)_ | Deprecated and ignored. HelmReleases are no longer suspended to wait for their images |
+
+#### Release rollout (FluxCD)
+
+A `HelmRelease` has three inputs that change on an upgrade: the values, the chart and the image coordinates. Flux upgrades a release whenever one of them changes, so writing them one at a time let it upgrade with the values of the new platform version and the chart or image of the old one (platform-mesh#894). The DeploymentSubroutine therefore is the only writer of `HelmRelease`s and writes all three in one apply:
+
+1. It reads the target release from the OCM `Component` (`status.component.version`, once `Ready` for its current generation) and applies nothing until the Component has resolved it.
+2. It applies every OCM `Resource` first, with the target release as an additional status field: `spec.additionalStatusFields.releaseFence: "'<release>'"`. A Resource reporting `status.additional.releaseFence` equal to the target release, `Ready` for its current generation, was resolved against that release.
+3. For each `HelmRelease`, it waits until the chart Resource and every image Resource feeding it (by `for`, or by name) report the target release. It then sets `chartRef` to the pinned `OCIRepository` of that chart (or `chart.spec.version` for a `HelmRepository` chart), the image coordinates, `spec.suspend: false` and the annotation `platform-mesh.io/release: <release>`, and applies it. Until then it does not apply the `HelmRelease` at all, so the deployed release keeps its matching set; the reconcile requeues with the releases it is waiting for.
+4. Once a `HelmRelease` points at a new pinned `OCIRepository`, the ones of other chart versions, and the unpinned one of earlier operators, are deleted.
 
 ## Provider Bootstrap
 

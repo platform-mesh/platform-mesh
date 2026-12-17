@@ -56,7 +56,7 @@ type ImageResourceAnnotations struct {
 	Repo      string `json:"repo,omitempty"`
 	Artifact  string `json:"artifact,omitempty"`
 	For       string `json:"for,omitempty"`
-	Unsuspend string `json:"unsuspend,omitempty"`
+	Unsuspend string `json:"unsuspend,omitempty"` // Deprecated: ignored, HelmReleases are no longer suspended to wait for images.
 	Path      string `json:"path,omitempty"`
 	ImageRef  string `json:"image-ref,omitempty"`
 }

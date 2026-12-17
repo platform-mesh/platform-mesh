@@ -524,9 +524,10 @@ func deploymentTechFileFilter(deploymentTech string, log *logger.Logger) func(fi
 
 // infraManifestPostProcess returns a post-process function that adjusts rendered infra manifests
 // before they are applied to the cluster. For ArgoCD Applications it preserves source fields set by
-// ResourceSubroutine; for FluxCD HelmReleases it merges Resource-managed image versions and respects
-// unsuspend state.
-func (r *DeploymentSubroutine) infraManifestPostProcess(ctx context.Context, log *logger.Logger, rendered map[string]struct{}) func(ctx context.Context, obj *unstructured.Unstructured) error {
+// ResourceSubroutine. For FluxCD HelmReleases it records the release as rendered and, with a gate,
+// writes the chart and image coordinates of the target release into it, or skips it while they
+// are not resolved, so the deployed release keeps its matching set (see rollout.go).
+func (r *DeploymentSubroutine) infraManifestPostProcess(ctx context.Context, log *logger.Logger, rendered map[string]struct{}, gate *rolloutGate) func(ctx context.Context, obj *unstructured.Unstructured) error {
 	return func(ctx context.Context, obj *unstructured.Unstructured) error {
 		if obj.GetKind() == "Application" && obj.GetAPIVersion() == "argoproj.io/v1alpha1" {
 			// preserveExistingArgoSourceFields strips placeholder values from the patch when the
@@ -538,20 +539,18 @@ func (r *DeploymentSubroutine) infraManifestPostProcess(ctx context.Context, log
 			r.mergeImageVersionsIntoHelmValues(obj.Object, obj.GetName(), obj.GetNamespace(), log)
 		}
 		if obj.GetKind() == "HelmRelease" && obj.GetAPIVersion() == "helm.toolkit.fluxcd.io/v2" {
+			// Recorded before the gate: a held-back release must not be pruned.
 			rendered[helmReleaseKey(obj.GetNamespace(), obj.GetName())] = struct{}{}
-			r.mergeImageVersionsIntoHelmReleaseValues(obj, obj.GetName(), obj.GetNamespace(), log)
-
-			// Diagnostic logging for suspended HelmReleases waiting on image injection
-			suspended, found, _ := unstructured.NestedBool(obj.Object, "spec", "suspend")
-			if found && suspended && r.imageVersionStore != nil {
-				// Check if this HelmRelease has been unsuspended by ResourceSubroutine
-				if !r.imageVersionStore.IsUnsuspended(obj.GetNamespace(), obj.GetName()) {
-					// HelmRelease is suspended and has not been unsuspended yet - likely waiting for image injection
-					log.Warn().
-						Str("helmRelease", obj.GetName()).
-						Str("namespace", obj.GetNamespace()).
-						Msg("HelmRelease created in suspended state. It will remain suspended until ResourceSubroutine processes OCM imageResources and sets suspend=false. If this HelmRelease never starts, verify that its imageResources configuration includes an entry with 'unsuspend: \"true\"' annotation.")
-				}
+			if gate == nil {
+				return nil
+			}
+			apply, err := gate.prepare(obj)
+			if err != nil {
+				return err
+			}
+			if !apply {
+				log.Debug().Str("helmRelease", obj.GetName()).Str("reason", gate.pending[helmReleaseKey(obj.GetNamespace(), obj.GetName())]).Msg("Held back HelmRelease until its inputs are resolved")
+				return errSkipObject
 			}
 		}
 		return nil
