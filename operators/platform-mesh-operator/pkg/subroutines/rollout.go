@@ -136,7 +136,7 @@ func ImageValues(obj *unstructured.Unstructured) ([]ImageValue, error) {
 
 	version, _, _ := unstructured.NestedString(obj.Object, versionPath...)
 	if version == "" {
-		return nil, fmt.Errorf("Resource %s/%s has no version at %v", obj.GetNamespace(), obj.GetName(), versionPath)
+		return nil, fmt.Errorf("resource %s/%s has no version at %v", obj.GetNamespace(), obj.GetName(), versionPath)
 	}
 	additional := func(field string) string {
 		value, _, _ := unstructured.NestedString(obj.Object, "status", "additional", field)
@@ -233,6 +233,8 @@ type rolloutGate struct {
 	pending map[string]string
 	// pinned are the OCIRepositories the applied HelmReleases point at, by HelmRelease key.
 	pinned map[string]string
+	// warnings are logged once per reconcile.
+	warnings []string
 }
 
 // newRolloutGate indexes the Resources rendered in this reconcile (rendered
@@ -290,28 +292,38 @@ func (g *rolloutGate) fresh(res *unstructured.Unstructured) string {
 // so the deployed release keeps its matching set.
 func (g *rolloutGate) prepare(obj *unstructured.Unstructured) (bool, error) {
 	key := helmReleaseKey(obj.GetNamespace(), obj.GetName())
-	if g.release == "" {
-		g.pending[key] = "OCM Component not resolved"
-		return false, nil
-	}
 	in := g.inputs[key]
-	if in == nil {
-		// Not fed by OCM: nothing to order.
-		return true, nil
+	if in == nil || in.chart == nil {
+		// Its chart source is created and versioned from a chart Resource only;
+		// without one the release would point at a source nothing updates.
+		if source := chartSourceKind(obj); source == ociRepositoryGVK.Kind || source == "HelmRepository" {
+			g.pending[key] = "no chart Resource feeds this release"
+			return false, nil
+		}
+		if in == nil {
+			// Not fed by OCM: nothing to order.
+			return true, nil
+		}
 	}
-	if in.chart == nil {
-		g.pending[key] = "chart Resource not rendered"
+	if g.release == "" {
+		g.pending[key] = "OCM Component has not resolved its version"
 		return false, nil
 	}
-	for _, res := range append([]*unstructured.Unstructured{in.chart}, in.images...) {
+	inputs := in.images
+	if in.chart != nil {
+		inputs = append([]*unstructured.Unstructured{in.chart}, inputs...)
+	}
+	for _, res := range inputs {
 		if reason := g.fresh(res); reason != "" {
 			g.pending[key] = reason
 			return false, nil
 		}
 	}
 
-	if err := g.setChart(obj, in.chart); err != nil {
-		return false, err
+	if in.chart != nil {
+		if err := g.setChart(obj, in.chart); err != nil {
+			return false, err
+		}
 	}
 	// Resources in name order, so overlapping paths resolve the same way every time.
 	images := slices.Clone(in.images)
@@ -334,10 +346,18 @@ func (g *rolloutGate) prepare(obj *unstructured.Unstructured) (bool, error) {
 	}
 
 	// The operator no longer suspends releases to wait for their image: it
-	// does not apply them until it has the image. Keep an explicit suspend.
-	if _, found, _ := unstructured.NestedBool(obj.Object, "spec", "suspend"); !found {
-		_ = unstructured.SetNestedField(obj.Object, false, "spec", "suspend")
+	// does not apply them until it has the image. An explicit suspend is kept,
+	// except one an image Resource still lifts the deprecated way
+	// (unsuspend: "true"): its image is resolved by now, which is when
+	// ResourceSubroutine used to clear it.
+	suspend, _, _ := unstructured.NestedBool(obj.Object, "spec", "suspend")
+	if suspend && slices.ContainsFunc(in.images, func(res *unstructured.Unstructured) bool {
+		return ResourceMetadataValue(res, "unsuspend") == "true"
+	}) {
+		suspend = false
+		g.warnings = append(g.warnings, fmt.Sprintf("HelmRelease %s: the unsuspend annotation is deprecated; drop suspend: true from the service configuration, the operator applies a release only once its image is resolved", key))
 	}
+	_ = unstructured.SetNestedField(obj.Object, suspend, "spec", "suspend")
 	annotations := obj.GetAnnotations()
 	if annotations == nil {
 		annotations = map[string]string{}
@@ -375,6 +395,15 @@ func (g *rolloutGate) setChart(obj *unstructured.Unstructured, chart *unstructur
 	}
 	// git: GitRepository follows the commit; nothing in the HelmRelease names it.
 	return nil
+}
+
+// chartSourceKind returns the kind of the source a HelmRelease takes its chart from.
+func chartSourceKind(obj *unstructured.Unstructured) string {
+	if kind, _, _ := unstructured.NestedString(obj.Object, "spec", "chartRef", "kind"); kind != "" {
+		return kind
+	}
+	kind, _, _ := unstructured.NestedString(obj.Object, "spec", "chart", "spec", "sourceRef", "kind")
+	return kind
 }
 
 // pendingMessage summarizes the held-back HelmReleases.

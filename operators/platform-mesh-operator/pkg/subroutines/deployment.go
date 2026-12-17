@@ -134,27 +134,30 @@ func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlrunti
 	deploymentTech := r.cfgOperator.Infra.GetDeploymentTechnology()
 
 	// The release whose inputs the HelmReleases are written with (see rollout.go).
-	// With FluxCD and OCM, nothing is applied until the Component has resolved
-	// it: Resources stamped with another release would let a stale input through.
 	release, gated, oErr := targetRelease(ctx, r.clientRuntime, inst)
 	if oErr != nil {
 		return subroutines.OK(), oErr
 	}
 	gated = gated && deploymentTech == deploymentTechFluxCD
-	if gated && release == "" {
-		return subroutines.StopWithRequeue(DefaultRequeueInterval, "OCM Component has not resolved its version"), nil
+	// While the Component has not resolved its version, the OCM Resources are
+	// rendered, to know which exist, but not applied: re-applying them would
+	// change their release fence. The gate then holds back every HelmRelease
+	// they feed; everything else is still applied.
+	applyResources := !gated || release != ""
+	if !applyResources {
+		log.Info().Msg("OCM Component has not resolved its version, holding back the HelmReleases it feeds")
 	}
 
 	// OCM Resources first: the HelmReleases below are written from their status.
 	renderedResources := make(map[string]struct{})
-	oErr = r.renderAndApplyRuntimeTemplates(ctx, inst, templateVars, release, renderedResources)
+	oErr = r.renderAndApplyRuntimeTemplates(ctx, inst, templateVars, release, applyResources, renderedResources)
 	if oErr != nil {
 		log.Error().Err(oErr).Msg("Failed to render and apply runtime templates")
 		return subroutines.OK(), oErr
 	}
 	log.Debug().Msg("Successfully rendered and applied runtime templates")
 
-	oErr = r.renderAndApplyComponentsRuntimeTemplates(ctx, inst, release, renderedResources)
+	oErr = r.renderAndApplyComponentsRuntimeTemplates(ctx, inst, release, applyResources, renderedResources)
 	if oErr != nil {
 		log.Error().Err(oErr).Msg("Failed to render and apply components runtime templates")
 		return subroutines.OK(), oErr
@@ -192,13 +195,17 @@ func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlrunti
 				return subroutines.OK(), oErr
 			}
 		}
+		for _, warning := range gate.warnings {
+			log.Warn().Msg(warning)
+		}
 		if len(gate.pending) > 0 {
-			// Not an error: the releases keep their deployed set until the
-			// inputs of the target release are resolved.
+			// Not an error, and not a reason to stop the chain: the held-back
+			// releases keep their deployed set until the inputs of the target
+			// release are resolved, while the later subroutines carry on.
 			log.Info().Str("release", release).Msg(gate.pendingMessage())
 			defer func() {
 				if err == nil && res.IsContinue() {
-					res = subroutines.StopWithRequeue(DefaultRequeueInterval, gate.pendingMessage())
+					res = subroutines.Pending(DefaultRequeueInterval, gate.pendingMessage())
 				}
 			}()
 		}
@@ -837,8 +844,9 @@ func (r *DeploymentSubroutine) renderAndApplyInfraTemplates(ctx context.Context,
 // In single-cluster deployments clientInfra == clientRuntime so the routing is transparent.
 //
 // Each OCM Resource is stamped with release (see stampReleaseFence) and its
-// "namespace/name" key recorded in renderedResources.
-func (r *DeploymentSubroutine) renderAndApplyRuntimeTemplates(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, templateVars apiextensionsv1.JSON, release string, renderedResources map[string]struct{}) error {
+// "namespace/name" key recorded in renderedResources. Without applyResources
+// the Resources are only recorded, not applied.
+func (r *DeploymentSubroutine) renderAndApplyRuntimeTemplates(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, templateVars apiextensionsv1.JSON, release string, applyResources bool, renderedResources map[string]struct{}) error {
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 
 	tmplVars, err := r.buildRuntimeTemplateVars(ctx, inst, templateVars)
@@ -858,6 +866,9 @@ func (r *DeploymentSubroutine) renderAndApplyRuntimeTemplates(ctx context.Contex
 				return err
 			}
 			renderedResources[helmReleaseKey(obj.GetNamespace(), obj.GetName())] = struct{}{}
+			if !applyResources {
+				return nil
+			}
 		}
 		return targetClient.Patch(ctx, obj, ctrlruntimeclient.Apply, ctrlruntimeclient.FieldOwner(fieldManagerDeployment), ctrlruntimeclient.ForceOwnership) //nolint:staticcheck // Apply via Patch is required for unstructured objects
 	}
@@ -897,8 +908,9 @@ func (r *DeploymentSubroutine) renderAndApplyComponentsInfraTemplates(ctx contex
 
 // renderAndApplyComponentsRuntimeTemplates renders gotemplates/components/runtime with service configuration
 // and applies the resulting manifests to the runtime cluster (OCM Resources), each stamped with
-// release (see stampReleaseFence) and recorded in renderedResources.
-func (r *DeploymentSubroutine) renderAndApplyComponentsRuntimeTemplates(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, release string, renderedResources map[string]struct{}) error {
+// release (see stampReleaseFence) and recorded in renderedResources. Without applyResources
+// they are only recorded, not applied.
+func (r *DeploymentSubroutine) renderAndApplyComponentsRuntimeTemplates(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, release string, applyResources bool, renderedResources map[string]struct{}) error {
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 
 	tmplVars, _, err := r.buildComponentsTemplateVars(ctx, inst)
@@ -912,6 +924,9 @@ func (r *DeploymentSubroutine) renderAndApplyComponentsRuntimeTemplates(ctx cont
 			return err
 		}
 		renderedResources[helmReleaseKey(obj.GetNamespace(), obj.GetName())] = struct{}{}
+		if !applyResources {
+			return errSkipObject
+		}
 		return nil
 	}
 	return r.renderAndApplyTemplates(ctx, "components/runtime", tmplVars, r.clientRuntime, log, "components-runtime", nil, stamp)

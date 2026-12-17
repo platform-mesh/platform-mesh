@@ -361,13 +361,69 @@ func TestRolloutGatePrepare(t *testing.T) {
 
 	t.Run("passes releases OCM does not feed", func(t *testing.T) {
 		t.Parallel()
-		gate := newGate(t, newRelease)
+		gate := newGate(t, "")
 		hr := renderedHelmRelease("custom")
+		require.NoError(t, unstructured.SetNestedField(hr.Object, "GitRepository", "spec", "chartRef", "kind"))
 		apply, err := gate.prepare(hr)
 		require.NoError(t, err)
-		assert.True(t, apply)
+		assert.True(t, apply, "even while the Component is unresolved")
 		chartRef, _, _ := unstructured.NestedString(hr.Object, "spec", "chartRef", "name")
 		assert.Equal(t, "custom", chartRef)
+	})
+
+	// A release whose chart source only a chart Resource creates must not be
+	// applied pointing at a source nothing updates (for example a chart
+	// Resource whose name does not match the HelmRelease).
+	for kind, hr := range map[string]*unstructured.Unstructured{
+		"OCIRepository": renderedHelmRelease("mismatched"),
+		"HelmRepository": func() *unstructured.Unstructured {
+			hr := renderedHelmRelease("mismatched")
+			unstructured.RemoveNestedField(hr.Object, "spec", "chartRef")
+			_ = unstructured.SetNestedField(hr.Object, "HelmRepository", "spec", "chart", "spec", "sourceRef", "kind")
+			return hr
+		}(),
+	} {
+		t.Run("holds back: no chart Resource for a "+kind+" chart", func(t *testing.T) {
+			t.Parallel()
+			gate := newGate(t, newRelease, chartResource("other-name", newRelease, newRelease))
+			apply, err := gate.prepare(hr)
+			require.NoError(t, err)
+			assert.False(t, apply)
+			assert.Equal(t, "no chart Resource feeds this release", gate.pending[helmReleaseKey(testNamespace, "mismatched")])
+		})
+	}
+
+	t.Run("unsuspend on an image Resource still lifts an explicit suspend", func(t *testing.T) {
+		t.Parallel()
+		image := imageResource("iam-service", "v2.0.0", newRelease)
+		annotations := image.GetAnnotations()
+		annotations["unsuspend"] = "true"
+		image.SetAnnotations(annotations)
+		gate := newGate(t, newRelease, chartResource("iam-service", newRelease, newRelease), image)
+		hr := renderedHelmRelease("iam-service")
+		require.NoError(t, unstructured.SetNestedField(hr.Object, true, "spec", "suspend"))
+
+		apply, err := gate.prepare(hr)
+		require.NoError(t, err)
+		require.True(t, apply)
+		suspend, _, _ := unstructured.NestedBool(hr.Object, "spec", "suspend")
+		assert.False(t, suspend)
+		require.Len(t, gate.warnings, 1)
+		assert.Contains(t, gate.warnings[0], "deprecated")
+	})
+
+	t.Run("an explicit suspend without unsuspend is kept", func(t *testing.T) {
+		t.Parallel()
+		gate := newGate(t, newRelease, chartResource("iam-service", newRelease, newRelease), imageResource("iam-service", "v2.0.0", newRelease))
+		hr := renderedHelmRelease("iam-service")
+		require.NoError(t, unstructured.SetNestedField(hr.Object, true, "spec", "suspend"))
+
+		apply, err := gate.prepare(hr)
+		require.NoError(t, err)
+		require.True(t, apply)
+		suspend, _, _ := unstructured.NestedBool(hr.Object, "spec", "suspend")
+		assert.True(t, suspend)
+		assert.Empty(t, gate.warnings)
 	})
 
 	t.Run("helm repository charts get their version", func(t *testing.T) {
@@ -422,7 +478,7 @@ func TestPruneChartRepositories(t *testing.T) {
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(ociRepositoryGVK.GroupVersion().WithKind("OCIRepositoryList"))
 	require.NoError(t, c.List(t.Context(), list))
-	got := []string{}
+	got := make([]string, 0, len(list.Items))
 	for _, item := range list.Items {
 		got = append(got, item.GetName())
 	}

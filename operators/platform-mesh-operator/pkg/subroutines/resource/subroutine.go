@@ -57,12 +57,6 @@ var helmRepoGvk = schema.GroupVersionKind{
 	Kind:    "HelmRepository",
 }
 
-var helmReleaseGvk = schema.GroupVersionKind{
-	Group:   "helm.toolkit.fluxcd.io",
-	Version: "v2",
-	Kind:    "HelmRelease",
-}
-
 var argocdApplicationGvk = schema.GroupVersionKind{
 	Group:   "argoproj.io",
 	Version: "v1alpha1",
