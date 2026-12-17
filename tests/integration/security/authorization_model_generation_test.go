@@ -269,7 +269,12 @@ func (suite *IntegrationSuite) createTestAPIBinding(ctx context.Context, client 
 		},
 	}
 
-	err := client.Create(ctx, binding)
+	// the bind check is Forbidden until the security-operator has written the data of the new account
+	var err error
+	suite.Assert().Eventually(func() bool {
+		err = client.Create(ctx, binding.DeepCopy())
+		return !apierrors.IsForbidden(err)
+	}, 30*time.Second, 500*time.Millisecond, "APIBinding %s is still forbidden", name)
 	if err != nil && !apierrors.IsAlreadyExists(err) {
 		suite.Require().NoError(err)
 	}

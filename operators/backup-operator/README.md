@@ -33,6 +33,8 @@ With the operator: create a `BackupStorage` and a `Backup`. Group `backup.platfo
 - `BackupStorage`: bucket, prefix, endpoint, credentials secret (`accessKeyID`, `secretAccessKey`) and encryption key secret (`key`, 32 bytes).
 - `Backup`: creating it takes one backup. It can not be changed later. `status.archive` is the key of the archive.
 
+A backup that is not finished one hour after the start fails, for example when druid never takes the snapshot. `spec.timeout` on the `Backup` changes this, the flag `--backup-timeout` of the operator (chart value `backupTimeout`) changes the default. `0s` means no timeout.
+
 ```yaml
 apiVersion: backup.platform-mesh.io/v1alpha1
 kind: Backup
@@ -53,7 +55,7 @@ backup-operator backup --name before-upgrade \
   --key-file backup.key
 ```
 
-`--etcd-store-endpoint` replaces the endpoint of the druid stores, when the one in the `Etcd` only works inside the cluster.
+`--etcd-store-endpoint` replaces the endpoint of the druid stores, when the one in the `Etcd` only works inside the cluster. `--timeout` (default `1h`) stops the command with an error when the backup is not finished.
 
 ## Restore
 
