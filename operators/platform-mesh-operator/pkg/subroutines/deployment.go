@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"strings"
 	"text/template"
@@ -149,19 +150,19 @@ func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlrunti
 	}
 
 	// OCM Resources first: the HelmReleases below are written from their status.
-	renderedResources := make(map[string]struct{})
-	oErr = r.renderAndApplyRuntimeTemplates(ctx, inst, templateVars, release, applyResources, renderedResources)
+	renderedResources, oErr := r.renderAndApplyRuntimeTemplates(ctx, inst, templateVars, release, applyResources)
 	if oErr != nil {
 		log.Error().Err(oErr).Msg("Failed to render and apply runtime templates")
 		return subroutines.OK(), oErr
 	}
 	log.Debug().Msg("Successfully rendered and applied runtime templates")
 
-	oErr = r.renderAndApplyComponentsRuntimeTemplates(ctx, inst, release, applyResources, renderedResources)
+	componentsResources, oErr := r.renderAndApplyComponentsRuntimeTemplates(ctx, inst, release, applyResources)
 	if oErr != nil {
 		log.Error().Err(oErr).Msg("Failed to render and apply components runtime templates")
 		return subroutines.OK(), oErr
 	}
+	maps.Copy(renderedResources, componentsResources)
 	log.Debug().Msg("Successfully rendered and applied components runtime templates")
 
 	var gate *rolloutGate
@@ -173,7 +174,7 @@ func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlrunti
 	}
 
 	// Render and apply infra templates directly from gotemplates/infra/infra using configuration
-	infraNamespace, infraRendered, oErr := r.renderAndApplyInfraTemplates(ctx, inst, templateVars, gate)
+	infraReleases, oErr := r.renderAndApplyInfraTemplates(ctx, inst, templateVars, gate)
 	if oErr != nil {
 		log.Error().Err(oErr).Msg("Failed to render and apply infra templates")
 		return subroutines.OK(), oErr
@@ -181,7 +182,7 @@ func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlrunti
 	log.Debug().Msg("Successfully rendered and applied infra templates")
 
 	// Render and apply components infra templates (HelmReleases for services)
-	componentsNamespace, componentsRendered, oErr := r.renderAndApplyComponentsInfraTemplates(ctx, inst, gate)
+	componentsReleases, oErr := r.renderAndApplyComponentsInfraTemplates(ctx, inst, gate)
 	if oErr != nil {
 		log.Error().Err(oErr).Msg("Failed to render and apply components infra templates")
 		return subroutines.OK(), oErr
@@ -211,7 +212,7 @@ func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlrunti
 		}
 	}
 
-	oErr = pruneHelmReleases(ctx, r.clientInfra, infraNamespace, infraRendered, componentsNamespace, componentsRendered, log)
+	oErr = pruneHelmReleases(ctx, r.clientInfra, infraReleases, componentsReleases, log)
 	if oErr != nil {
 		log.Error().Err(oErr).Msg("Failed to prune HelmReleases")
 		return subroutines.OK(), oErr
@@ -811,27 +812,27 @@ func (r *DeploymentSubroutine) mergeImageVersionsIntoHelmValues(obj map[string]a
 }
 
 // renderAndApplyInfraTemplates renders all templates in gotemplates/infra/infra and applies them.
-// Returns the namespace the HelmReleases are rendered into and their keys.
+// Returns the HelmReleases it rendered.
 // A non-nil gate holds back HelmReleases whose inputs are not resolved yet.
-func (r *DeploymentSubroutine) renderAndApplyInfraTemplates(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, templateVars apiextensionsv1.JSON, gate *rolloutGate) (string, map[string]struct{}, error) {
+func (r *DeploymentSubroutine) renderAndApplyInfraTemplates(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, templateVars apiextensionsv1.JSON, gate *rolloutGate) (renderedReleases, error) {
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 
 	tmplVars, err := r.buildInfraTemplateVars(ctx, inst, templateVars, r.cfgOperator)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to build infrastructure template variables")
-		return "", nil, err
+		return renderedReleases{}, err
 	}
 
 	deploymentTech, _ := tmplVars["deploymentTechnology"].(string)
 	deploymentTech = strings.ToLower(deploymentTech)
 
 	skipFile := deploymentTechFileFilter(deploymentTech, log)
-	infraNamespace, _ := tmplVars["helmReleaseNamespace"].(string)
-	rendered := make(map[string]struct{})
-	postProcess := r.infraManifestPostProcess(ctx, log, rendered, gate)
+	rendered := renderedReleases{keys: make(map[string]struct{})}
+	rendered.namespace, _ = tmplVars["helmReleaseNamespace"].(string)
+	postProcess := r.infraManifestPostProcess(ctx, log, rendered.keys, gate)
 
 	err = r.renderAndApplyTemplates(ctx, "infra/infra", tmplVars, r.clientInfra, log, "infra", skipFile, postProcess)
-	return infraNamespace, rendered, err
+	return rendered, err
 }
 
 // renderAndApplyRuntimeTemplates renders all templates in gotemplates/infra/runtime and applies them.
@@ -843,17 +844,19 @@ func (r *DeploymentSubroutine) renderAndApplyInfraTemplates(ctx context.Context,
 //
 // In single-cluster deployments clientInfra == clientRuntime so the routing is transparent.
 //
-// Each OCM Resource is stamped with release (see stampReleaseFence) and its
-// "namespace/name" key recorded in renderedResources. Without applyResources
-// the Resources are only recorded, not applied.
-func (r *DeploymentSubroutine) renderAndApplyRuntimeTemplates(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, templateVars apiextensionsv1.JSON, release string, applyResources bool, renderedResources map[string]struct{}) error {
+// Each OCM Resource is stamped with release (see stampReleaseFence), and the
+// "namespace/name" keys of the rendered Resources are returned. Without
+// applyResources the Resources are only rendered, not applied.
+func (r *DeploymentSubroutine) renderAndApplyRuntimeTemplates(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, templateVars apiextensionsv1.JSON, release string, applyResources bool) (map[string]struct{}, error) {
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 
 	tmplVars, err := r.buildRuntimeTemplateVars(ctx, inst, templateVars)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to build template variables for runtime templates")
-		return err
+		return nil, err
 	}
+
+	renderedResources := make(map[string]struct{})
 
 	// Route each rendered object to the correct cluster client based on its GVK.
 	// OCM Resources → runtime cluster (OCM controller lives there).
@@ -875,49 +878,52 @@ func (r *DeploymentSubroutine) renderAndApplyRuntimeTemplates(ctx context.Contex
 
 	// Use clientInfra as default (it will be overridden per-object by routingPostProcess).
 	// We pass a no-op postProcessObj and handle the actual Apply inside routingPostProcess.
-	return r.renderAndApplyTemplatesWithRouter(ctx, "infra/runtime", tmplVars, log, "runtime", nil, routingPostProcess)
+	err = r.renderAndApplyTemplatesWithRouter(ctx, "infra/runtime", tmplVars, log, "runtime", nil, routingPostProcess)
+	return renderedResources, err
 }
 
 // renderAndApplyComponentsInfraTemplates renders gotemplates/components/infra with service configuration
 // and applies the resulting manifests to the infra cluster.
-// Returns the namespace the HelmReleases are rendered into and their keys.
+// Returns the HelmReleases it rendered.
 // A non-nil gate holds back HelmReleases whose inputs are not resolved yet.
-func (r *DeploymentSubroutine) renderAndApplyComponentsInfraTemplates(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, gate *rolloutGate) (string, map[string]struct{}, error) {
+func (r *DeploymentSubroutine) renderAndApplyComponentsInfraTemplates(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, gate *rolloutGate) (renderedReleases, error) {
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 
 	tmplVars, _, err := r.buildComponentsTemplateVars(ctx, inst)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to build components template data for infra")
-		return "", nil, err
+		return renderedReleases{}, err
 	}
 	if err := r.ensureInfraCredentials(ctx, inst, tmplVars); err != nil {
-		return "", nil, err
+		return renderedReleases{}, err
 	}
 
 	deploymentTech, _ := tmplVars["deploymentTechnology"].(string)
 	deploymentTech = strings.ToLower(deploymentTech)
 
 	skipFile := deploymentTechFileFilter(deploymentTech, log)
-	componentsNamespace, _ := tmplVars["deploymentNamespace"].(string)
-	rendered := make(map[string]struct{})
-	postProcess := r.infraManifestPostProcess(ctx, log, rendered, gate)
+	rendered := renderedReleases{keys: make(map[string]struct{})}
+	rendered.namespace, _ = tmplVars["deploymentNamespace"].(string)
+	postProcess := r.infraManifestPostProcess(ctx, log, rendered.keys, gate)
 
 	err = r.renderAndApplyTemplates(ctx, "components/infra", tmplVars, r.clientInfra, log, "components-infra", skipFile, postProcess)
-	return componentsNamespace, rendered, err
+	return rendered, err
 }
 
 // renderAndApplyComponentsRuntimeTemplates renders gotemplates/components/runtime with service configuration
 // and applies the resulting manifests to the runtime cluster (OCM Resources), each stamped with
-// release (see stampReleaseFence) and recorded in renderedResources. Without applyResources
-// they are only recorded, not applied.
-func (r *DeploymentSubroutine) renderAndApplyComponentsRuntimeTemplates(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, release string, applyResources bool, renderedResources map[string]struct{}) error {
+// release (see stampReleaseFence). Returns the "namespace/name" keys of the rendered Resources.
+// Without applyResources they are only rendered, not applied.
+func (r *DeploymentSubroutine) renderAndApplyComponentsRuntimeTemplates(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh, release string, applyResources bool) (map[string]struct{}, error) {
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 
 	tmplVars, _, err := r.buildComponentsTemplateVars(ctx, inst)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to build components template data for runtime")
-		return err
+		return nil, err
 	}
+
+	renderedResources := make(map[string]struct{})
 
 	stamp := func(_ context.Context, obj *unstructured.Unstructured) error {
 		if err := stampReleaseFence(obj, release); err != nil {
@@ -929,7 +935,8 @@ func (r *DeploymentSubroutine) renderAndApplyComponentsRuntimeTemplates(ctx cont
 		}
 		return nil
 	}
-	return r.renderAndApplyTemplates(ctx, "components/runtime", tmplVars, r.clientRuntime, log, "components-runtime", nil, stamp)
+	err = r.renderAndApplyTemplates(ctx, "components/runtime", tmplVars, r.clientRuntime, log, "components-runtime", nil, stamp)
+	return renderedResources, err
 }
 
 func (r *DeploymentSubroutine) createKCPWebhookSecret(ctx context.Context, inst *pmcorev1alpha1.PlatformMesh) error {

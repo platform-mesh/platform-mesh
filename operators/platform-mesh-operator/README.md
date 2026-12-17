@@ -761,15 +761,15 @@ Relevant annotations (all optional unless noted):
 | `path` | `image.tag` | Dot-path under `spec.values` where the tag is written |
 | `version-path` | `status.resource.version` | Dot-path on the Resource to fall back to when no localized tag is present |
 | `image-ref` | _(split)_ | Set to `combined` for charts expecting a single host-qualified `repository` instead of separate `registry`/`repository` |
-| `unsuspend` | _(none)_ | Deprecated and ignored. HelmReleases are no longer suspended to wait for their images |
+| `unsuspend` | _(none)_ | Deprecated. HelmReleases are no longer suspended to wait for their images; `true` still lifts an explicit `suspend: true` once the image is resolved, with a warning |
 
 #### Release rollout (FluxCD)
 
 A `HelmRelease` has three inputs that change on an upgrade: the values, the chart and the image coordinates. Flux upgrades a release whenever one of them changes, so writing them one at a time let it upgrade with the values of the new platform version and the chart or image of the old one (platform-mesh#894). The DeploymentSubroutine therefore is the only writer of `HelmRelease`s and writes all three in one apply:
 
-1. It reads the target release from the OCM `Component` (`status.component.version`, once `Ready` for its current generation) and applies nothing until the Component has resolved it.
+1. It reads the target release from the OCM `Component` (`status.component.version`, once `Ready` for its current generation). While the Component has not resolved it, the OCM `Resource`s are not re-applied and every `HelmRelease` they feed is held back; everything else is still applied.
 2. It applies every OCM `Resource` first, with the target release as an additional status field: `spec.additionalStatusFields.releaseFence: "'<release>'"`. A Resource reporting `status.additional.releaseFence` equal to the target release, `Ready` for its current generation, was resolved against that release.
-3. For each `HelmRelease`, it waits until the chart Resource and every image Resource feeding it (by `for`, or by name) report the target release. It then sets `chartRef` to the pinned `OCIRepository` of that chart (or `chart.spec.version` for a `HelmRepository` chart), the image coordinates, `spec.suspend: false` and the annotation `platform-mesh.io/release: <release>`, and applies it. Until then it does not apply the `HelmRelease` at all, so the deployed release keeps its matching set; the reconcile requeues with the releases it is waiting for.
+3. For each `HelmRelease`, it waits until the chart Resource and every image Resource feeding it (by `for`, or by name) report the target release. It then sets `chartRef` to the pinned `OCIRepository` of that chart (or `chart.spec.version` for a `HelmRepository` chart), the image coordinates, `spec.suspend: false` and the annotation `platform-mesh.io/release: <release>`, and applies it. Until then it does not apply the `HelmRelease` at all, so the deployed release keeps its matching set. The subroutine reports `Pending` with the releases it is waiting for and requeues; the subroutines after it still run. A `HelmRelease` taking its chart from an `OCIRepository` or `HelmRepository` that no chart Resource feeds is held back too, since nothing would create or version its source. An explicit `suspend: true` is kept, unless an image Resource of the release carries the deprecated `unsuspend: "true"`, which still lifts it (with a warning).
 4. Once a `HelmRelease` points at a new pinned `OCIRepository`, the ones of other chart versions, and the unpinned one of earlier operators, are deleted.
 
 ## Provider Bootstrap

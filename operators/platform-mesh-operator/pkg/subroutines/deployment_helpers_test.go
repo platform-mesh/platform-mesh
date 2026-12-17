@@ -645,7 +645,10 @@ func Test_pruneHelmReleases(t *testing.T) {
 				).
 				Build()
 
-			err := pruneHelmReleases(t.Context(), fakeClient, cas.infraNamespace, cas.infraRendered, cas.componentsNamespace, cas.componentsRendered, testLogger(t))
+			err := pruneHelmReleases(t.Context(), fakeClient,
+				renderedReleases{namespace: cas.infraNamespace, keys: cas.infraRendered},
+				renderedReleases{namespace: cas.componentsNamespace, keys: cas.componentsRendered},
+				testLogger(t))
 			if cas.wantErr {
 				require.Error(t, err)
 			} else {

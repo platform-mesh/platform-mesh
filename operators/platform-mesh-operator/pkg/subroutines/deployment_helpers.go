@@ -316,22 +316,25 @@ func pruneDisabledDependencies(services map[string]any, disabled map[string]stru
 	}
 }
 
-// pruneHelmReleases deletes the operator-created HelmReleases in both namespaces
-// that were not rendered.
-// infraRendered and componentsRendered hold "namespace/name" keys.
+// renderedReleases is what one render pass produced: the namespace its
+// HelmReleases are rendered into and their "namespace/name" keys.
+type renderedReleases struct {
+	namespace string
+	keys      map[string]struct{}
+}
+
+// pruneHelmReleases deletes the operator-created HelmReleases in the infra and
+// components namespaces that were not rendered.
 func pruneHelmReleases(
 	ctx context.Context,
 	infraClient ctrlruntimeclient.Client,
-	infraNamespace string,
-	infraRendered map[string]struct{},
-	componentsNamespace string,
-	componentsRendered map[string]struct{},
+	infra, components renderedReleases,
 	log *logger.Logger,
 ) error {
 	// Both namespaces default to the same one, so each set alone would prune the other's releases.
 	keep := make(map[string]struct{})
-	maps.Copy(keep, infraRendered)
-	maps.Copy(keep, componentsRendered)
+	maps.Copy(keep, infra.keys)
+	maps.Copy(keep, components.keys)
 
 	// Nothing rendered means ArgoCD or invalid configuration, neither may uninstall a live stack.
 	if len(keep) == 0 {
@@ -339,11 +342,11 @@ func pruneHelmReleases(
 	}
 
 	// An empty namespace lists, and would prune, cluster-wide.
-	if infraNamespace == "" || componentsNamespace == "" {
+	if infra.namespace == "" || components.namespace == "" {
 		return errors.New("refusing to prune HelmReleases without a namespace")
 	}
 
-	for _, namespace := range slices.Compact([]string{infraNamespace, componentsNamespace}) {
+	for _, namespace := range slices.Compact([]string{infra.namespace, components.namespace}) {
 		list := &unstructured.UnstructuredList{}
 		list.SetGroupVersionKind(schema.GroupVersionKind{
 			Group:   "helm.toolkit.fluxcd.io",
