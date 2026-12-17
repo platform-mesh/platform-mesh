@@ -20,6 +20,7 @@ package backup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -113,10 +114,44 @@ func (d *Destination) get(ctx context.Context, namespace, name string, obj ctrlr
 func New(cl ctrlruntimeclient.Client, stores storage.Factory, dest *Destination, timeout time.Duration) []subroutines.Subroutine {
 	return []subroutines.Subroutine{
 		&Start{timeout: timeout},
-		&Preflight{cl: cl, dest: dest},
-		&EtcdSnapshot{cl: cl, stores: stores},
-		&Archive{cl: cl, stores: stores, dest: dest},
+		&withDeadline{Processor: &Preflight{cl: cl, dest: dest}, timeout: timeout},
+		&withDeadline{Processor: &EtcdSnapshot{cl: cl, stores: stores}, timeout: timeout},
+		&withDeadline{Processor: &Archive{cl: cl, stores: stores, dest: dest}, timeout: timeout},
 	}
+}
+
+// timeoutOf is spec.timeout, or the default of the operator or command.
+func timeoutOf(b *pmbackupv1alpha1.Backup, def time.Duration) time.Duration {
+	if b.Spec.Timeout != nil {
+		return b.Spec.Timeout.Duration
+	}
+	return def
+}
+
+func timedOut(b *pmbackupv1alpha1.Backup, timeout time.Duration) (subroutines.Result, error) {
+	return fail(b, fmt.Sprintf("backup timed out after %s: %s", timeout, b.Status.Message))
+}
+
+// withDeadline runs a subroutine with a context that ends at start time + timeout, so a stuck
+// call like an S3 upload is cancelled.
+type withDeadline struct {
+	subroutines.Processor
+	timeout time.Duration
+}
+
+func (w *withDeadline) Process(ctx context.Context, obj ctrlruntimeclient.Object) (subroutines.Result, error) {
+	b := obj.(*pmbackupv1alpha1.Backup)
+	timeout := timeoutOf(b, w.timeout)
+	if timeout <= 0 || b.Status.StartTime == nil {
+		return w.Processor.Process(ctx, obj)
+	}
+	ctx, cancel := context.WithDeadline(ctx, b.Status.StartTime.Add(timeout))
+	defer cancel()
+	res, err := w.Processor.Process(ctx, obj)
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) && b.Status.Phase != pmbackupv1alpha1.PhaseCompleted {
+		return timedOut(b, timeout)
+	}
+	return res, err
 }
 
 // fail ends the backup. It is not retried.
@@ -147,12 +182,8 @@ func (s *Start) Process(_ context.Context, obj ctrlruntimeclient.Object) (subrou
 		b.Status.StartTime = &now
 		b.Status.Message = "backup started"
 	}
-	timeout := s.timeout
-	if b.Spec.Timeout != nil {
-		timeout = b.Spec.Timeout.Duration
-	}
-	if timeout > 0 && b.Status.StartTime != nil && time.Since(b.Status.StartTime.Time) > timeout {
-		return fail(b, fmt.Sprintf("backup timed out after %s: %s", timeout, b.Status.Message))
+	if timeout := timeoutOf(b, s.timeout); timeout > 0 && b.Status.StartTime != nil && time.Since(b.Status.StartTime.Time) > timeout {
+		return timedOut(b, timeout)
 	}
 	return subroutines.OK(), nil
 }

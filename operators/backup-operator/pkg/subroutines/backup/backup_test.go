@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -313,6 +314,34 @@ func TestBackupTimesOut(t *testing.T) {
 	assert.Contains(t, b.Status.Message, "backup timed out after 1h0m0s")
 	assert.NotNil(t, b.Status.CompletionTime)
 	assert.Empty(t, stores.Bucket(testfixtures.BackupBkt).Keys(), "a failed backup has no archive")
+}
+
+// hangingStore never finishes an upload, like a stuck connection to S3.
+type hangingStore struct{ storage.Store }
+
+func (hangingStore) Put(ctx context.Context, _ string, _ io.Reader, _ int64) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestBackupTimeoutCancelsUpload(t *testing.T) {
+	ctx := context.Background()
+	cl := testfixtures.Cluster(t)
+	stores := &storage.MemoryFactory{}
+	target := &subbackup.Target{Store: hangingStore{stores.Bucket("cli")}, Prefix: "manual", Key: testfixtures.Key}
+	subs := subbackup.New(cl, stores, &subbackup.Destination{Fixed: target}, time.Hour)
+	b := &pmbackupv1alpha1.Backup{ObjectMeta: metav1.ObjectMeta{Name: "cli", Namespace: testfixtures.Namespace}}
+	testfixtures.Run(ctx, t, subs, b)
+	testfixtures.SimulateDruid(ctx, t, cl, stores, 100)
+
+	b.Status.StartTime = &metav1.Time{Time: time.Now().Add(-time.Hour + 500*time.Millisecond)}
+	start := time.Now()
+	res, stoppedAt := testfixtures.Run(ctx, t, subs, b)
+	assert.True(t, res.IsStop())
+	assert.Equal(t, "Archive", stoppedAt)
+	assert.Equal(t, pmbackupv1alpha1.PhaseFailed, b.Status.Phase)
+	assert.Contains(t, b.Status.Message, "backup timed out after 1h0m0s")
+	assert.Less(t, time.Since(start), 10*time.Second, "the upload is cancelled at the deadline")
 }
 
 func TestBackupSpecTimeout(t *testing.T) {
