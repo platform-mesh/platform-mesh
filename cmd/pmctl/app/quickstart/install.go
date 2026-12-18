@@ -172,6 +172,10 @@ func (o *Options) operatorValues(src *source, gatewayClusterIP string) operatorV
 				AllowUnverifiedEmails: o.AllowUnverifiedEmails,
 				SetDefaultPassword:    o.SetDefaultPassword,
 			}}},
+			"provider-operator": {Values: providerOperatorValues{
+				// Local agent servers are on private addresses.
+				Connection: connectionValues{Enabled: true, AllowPrivateAddresses: true},
+			}},
 		},
 		Image: src.image,
 	}

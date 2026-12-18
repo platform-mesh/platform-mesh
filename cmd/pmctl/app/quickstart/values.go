@@ -278,6 +278,15 @@ type keycloakIDPValues struct {
 	SetDefaultPassword    bool `json:"setDefaultPassword"`
 }
 
+type providerOperatorValues struct {
+	Connection connectionValues `json:"connection"`
+}
+
+type connectionValues struct {
+	Enabled               bool `json:"enabled"`
+	AllowPrivateAddresses bool `json:"allowPrivateAddresses"`
+}
+
 // helmValues converts typed values to the map helm takes.
 func helmValues(values any) (map[string]any, error) {
 	data, err := json.Marshal(values)

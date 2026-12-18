@@ -1,0 +1,7 @@
+## Installation
+
+Install remote-providers-agent-server and remote-providers-agent-operator in
+the same namespace, one of their own: they share the registration token and
+kubeconfig Secrets there, and both can read and write every Secret in it.
+
+Install the remote-providers-agent-crds chart once, before them.

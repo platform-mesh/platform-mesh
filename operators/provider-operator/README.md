@@ -53,6 +53,17 @@ don't know, and kcp's owner binding in new workspaces names the plain ServiceAcc
   `Pending` before the workspace is reconciled, `ProvisioningWorkspace`,
   `ProvisioningKubeconfig`, `Ready`, and `Deleting`.
 
+- **Connection** - a connection to a remote provider's cluster, in a Provider Workspace
+  in kcp, served by its own APIExport, `connections.providers.platform-mesh.io`.
+  The operator watches it through that APIExport's endpoint slice
+  (`--connection-apiexport-endpointslice-name`). The reconciler delivers a kubeconfig for
+  the referenced ServiceAccount to the provider's remote-providers-agent-server. The kcp URL
+  in that kubeconfig is `--connection-kcp-external-url`, by default
+  `--provider-kubeconfig-server-url`. The provider renews the token itself, so the
+  ServiceAccount needs `create` on `serviceaccounts/token` for its own name. The
+  `TokenRenewalAllowed` condition shows whether it has it.
+  Off by default; `--controllers-connection-enabled` turns it on.
+
 ## Status
 
 - `ManagedProvider` is not reconciled here, and the API is going away. platform-mesh-operator

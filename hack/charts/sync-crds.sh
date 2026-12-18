@@ -25,7 +25,8 @@
 #
 # Usage: sync-crds.sh            (from the repository root)
 #
-# Only CRDs installed on the management cluster by a chart are listed here.
+# Only CRDs installed by a chart (on the management cluster, or on a remote
+# provider's cluster) are listed here.
 # APIExports/APIResourceSchemas (apis/static-assets) are applied
 # by the operators themselves and are not chart content.
 
@@ -97,6 +98,13 @@ sync operators/platform-mesh-operator/config/crd/providers.platform-mesh.io_mana
 sync services/kubernetes-graphql-gateway/config/crd/gateway.platform-mesh.io_clusteraccesses.yaml \
      charts/kubernetes-graphql-gateway-crds/templates/cluster-access.yaml \
      conversion
+
+# remote-providers-agent-operator: Tenant and TenantConnection, installed on the
+# remote provider's cluster.
+sync operators/remote-providers-agent-operator/config/crd/remote.providers.platform-mesh.io_tenants.yaml \
+     charts/remote-providers-agent-crds/templates/remote.providers.platform-mesh.io_tenants.yaml
+sync operators/remote-providers-agent-operator/config/crd/remote.providers.platform-mesh.io_tenantconnections.yaml \
+     charts/remote-providers-agent-crds/templates/remote.providers.platform-mesh.io_tenantconnections.yaml
 
 # extension-manager-operator: ContentConfiguration, scope chosen by values.
 sync operators/extension-manager-operator/config/crd/bases/ui.platform-mesh.io_contentconfigurations.yaml \

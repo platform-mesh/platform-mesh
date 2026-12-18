@@ -20,10 +20,26 @@ load("../../contrib/tilt/lib/component.Tiltfile", "component", "go_service")
 COMPONENT = component(
     name="provider-operator",
     label="core",
-    needs=["platform-mesh-operator"],
+    needs=["platform-mesh-operator", "domain-certificate"],
     alongside=["platformmesh"],
     runtime=go_service(
         path="operators/provider-operator",
-        overrides={"log": {"level": "debug"}},
+        overrides={
+            "log": {"level": "debug"},
+            # remote-providers-agent-server is an in-cluster Service, so allow
+            # private addresses.
+            "connection": {"enabled": True, "allowPrivateAddresses": True},
+            # Trust the local CA that signs remote-providers-agent-server's
+            # certificate. Only ca.crt is mounted, not the CA's key.
+            "extraArgs": ["--connection-server-ca-dir=/server-ca"],
+            "extraVolumes": [{
+                "name": "server-ca",
+                "secret": {
+                    "secretName": "domain-certificate-ca",
+                    "items": [{"key": "ca.crt", "path": "ca.crt"}],
+                },
+            }],
+            "extraVolumeMounts": [{"name": "server-ca", "mountPath": "/server-ca", "readOnly": True}],
+        },
     ),
 )

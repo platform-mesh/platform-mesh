@@ -1,0 +1,12 @@
+suite: crds
+templates:
+  - remote.providers.platform-mesh.io_tenants.yaml
+  - remote.providers.platform-mesh.io_tenantconnections.yaml
+values:
+  - ../test-values.yaml
+chart:
+  appVersion: 0.0.0
+tests:
+  - it: crds match the snapshot
+    asserts:
+      - matchSnapshot: {}
