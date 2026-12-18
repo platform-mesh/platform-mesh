@@ -12,15 +12,20 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# The APIBindings of root:providers come from the APIBindingRules of
+# root:platform-mesh-system, not from defaultAPIBindings. The workspace is
+# created before the controller that applies the rules runs, so the type does
+# not extend bindings: the APIBinding in 03-providers enrols it.
 apiVersion: tenancy.kcp.io/v1alpha1
 kind: WorkspaceType
 metadata:
   name: providers
 spec:
-  defaultAPIBindings:
-      - export: tenancy.kcp.io
-        path: root
-      - export: topology.kcp.io
+  # universal gives root:providers the workspace and topology APIs of kcp at
+  # creation: the installer creates the system workspace in it right away.
+  extend:
+    with:
+      - name: universal
         path: root
   limitAllowedChildren:
     types:

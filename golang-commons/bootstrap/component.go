@@ -64,12 +64,14 @@ func (c Component) Wiring() Component {
 
 // WorkspaceTypePatch is what a component adds to a WorkspaceType that another
 // tree defines. Everything is appended; what the type has already is kept.
+//
+// There is no patch for spec.defaultAPIBindings: which workspaces bind which
+// APIExports is said by APIBindingRule objects, which a component brings in
+// its Manifests.
 type WorkspaceTypePatch struct {
 	// Extend are types added to spec.extend.with: the workspaces of the
 	// type get their initializers and terminators.
 	Extend []TypeReference
-	// DefaultAPIBindings are exports added to spec.defaultAPIBindings.
-	DefaultAPIBindings []ExportReference
 	// AuthenticationConfigurations are names added to
 	// spec.authenticationConfigurations.
 	AuthenticationConfigurations []string
@@ -78,11 +80,6 @@ type WorkspaceTypePatch struct {
 // TypeReference names a WorkspaceType.
 type TypeReference struct {
 	Name, Path string
-}
-
-// ExportReference names an APIExport.
-type ExportReference struct {
-	Export, Path string
 }
 
 // SystemWorkspace is the workspace that holds the APIExports of the
@@ -202,15 +199,6 @@ func (p WorkspaceTypePatch) apply(wst *unstructured.Unstructured) error {
 			refs = append(refs, map[string]any{"name": ref.Name, "path": ref.Path})
 		}
 		if err := appendMissing(wst, refs, "spec", "extend", "with"); err != nil {
-			return err
-		}
-	}
-	if len(p.DefaultAPIBindings) > 0 {
-		refs := make([]map[string]any, 0, len(p.DefaultAPIBindings))
-		for _, ref := range p.DefaultAPIBindings {
-			refs = append(refs, map[string]any{"export": ref.Export, "path": ref.Path})
-		}
-		if err := appendMissing(wst, refs, "spec", "defaultAPIBindings"); err != nil {
 			return err
 		}
 	}

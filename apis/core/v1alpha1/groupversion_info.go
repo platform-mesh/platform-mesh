@@ -45,6 +45,8 @@ func addKnownTypes(scheme *runtime.Scheme) error {
 		&AccountList{},
 		&AccountInfo{},
 		&AccountInfoList{},
+		&APIBindingRule{},
+		&APIBindingRuleList{},
 		&APIExportPolicy{},
 		&APIExportPolicyList{},
 		&AuthorizationModel{},

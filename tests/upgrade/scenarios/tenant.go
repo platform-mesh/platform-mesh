@@ -107,13 +107,16 @@ func Tenant() Scenario {
 			{Name: "invited user in the realm", Run: validateUserExists(tenantOrg, tenantColleague)},
 			{Name: "account", Run: validateAccount(org, tenantAccount)},
 			{Name: "nested account", Run: validateAccount(account, tenantNested)},
-			// After the workspaces: each binds the APIs of its type as
-			// the installation lists them now. On the checkout that
-			// asks the workspaces the release created for what the
-			// checkout's types add, which the upgrade has to retrofit.
-			{Name: "default bindings of the organization", Run: validateDefaultBindings(org)},
-			{Name: "default bindings of the account", Run: validateDefaultBindings(account)},
-			{Name: "default bindings of the nested account", Run: validateDefaultBindings(nested)},
+			// After the workspaces: each binds what the installation asks
+			// of a workspace of its type, by the default bindings of the
+			// WorkspaceTypes on a release that has them, by the
+			// APIBindingRules from then on. On the checkout that asks the
+			// workspaces the release created for what the rules ask, each
+			// export bound once and under its own name, which the upgrade
+			// has to retrofit.
+			{Name: "bindings of the organization", Run: validateBindings(org)},
+			{Name: "bindings of the account", Run: validateBindings(account)},
+			{Name: "bindings of the nested account", Run: validateBindings(nested)},
 			{Name: "data in the account", Run: validateData(account)},
 			{Name: "data in the nested account", Run: validateData(nested)},
 			// After the steps above, which have shown that everything

@@ -57,3 +57,7 @@ func (r *KcpsetupSubroutine) UnstructuredFromFile(fsys fs.FS, path string, templ
 func (r *KcpsetupSubroutine) ApplyExtraWorkspaces(ctx context.Context, config *rest.Config, inst *pmcorev1alpha1.PlatformMesh) error {
 	return r.applyExtraWorkspaces(ctx, config, inst)
 }
+
+func (r *KcpsetupSubroutine) ApplyExtraBindingRules(ctx context.Context, config *rest.Config, inst *pmcorev1alpha1.PlatformMesh) error {
+	return r.applyExtraBindingRules(ctx, config, inst)
+}

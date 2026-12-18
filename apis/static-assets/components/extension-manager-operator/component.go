@@ -23,7 +23,7 @@ import (
 	pmbootstrap "go.platform-mesh.io/golang-commons/bootstrap"
 )
 
-//go:embed init
+//go:embed manifests init
 var files embed.FS
 
 // Name is the name of the component.
@@ -31,10 +31,12 @@ const Name = "extension-manager-operator"
 
 // Component is the extension-manager-operator: the ui.platform-mesh.io
 // APIExport with the ContentConfiguration and ProviderMetadata schemas, bound
-// in :root:platform-mesh-system.
+// in :root:platform-mesh-system, and the APIBindingRule ui, which makes
+// organizations, accounts and providers bind the export.
 var Component = pmbootstrap.Component{
-	Name: Name,
-	Init: pmbootstrap.MustSub(files, "init"),
+	Name:      Name,
+	Manifests: pmbootstrap.MustSub(files, "manifests"),
+	Init:      pmbootstrap.MustSub(files, "init"),
 }
 
 // Export is the name of the APIExport of the component.

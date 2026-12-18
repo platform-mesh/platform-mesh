@@ -78,6 +78,14 @@ func ComponentInit(ctx context.Context) (*kcptc.Instance, error) {
 	return shared(ctx, "component-init")
 }
 
+// Bindings returns the instance of the bindings suite, which runs the
+// bindings controller with options of its own and creates APIBindingRules
+// that keep workspaces from initializing; a test process can run that
+// controller only once, and the rules are shared by every suite on a kcp.
+func Bindings(ctx context.Context) (*kcptc.Instance, error) {
+	return shared(ctx, "bindings")
+}
+
 var (
 	instancesMu sync.Mutex
 	instances   = map[string]*kcptc.Instance{}

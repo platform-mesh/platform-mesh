@@ -96,7 +96,9 @@ func (s *IntegrationSuite) SetupSuite() {
 		fixtures.WithBindings(coreExport, providersExport, providerOpenfgaExport),
 		// Orgs hold their Store; in production the security-operator's org
 		// initializer (not run here) binds fga.platform-mesh.io for them.
-		fixtures.WithDefaultBindings("org", openfgaExport),
+		// Here an APIBindingRule does, required: an org is Ready once it
+		// can hold its Store.
+		fixtures.WithBindingRule("org", openfgaExport),
 		fixtures.WithOrgs(),
 	)
 	s.systemClient = s.platform.SystemClient
@@ -163,7 +165,9 @@ func (s *IntegrationSuite) createTestStore(t *testing.T, cl ctrlruntimeclient.Cl
 // under (not its path) - must match wherever createTestStore created the
 // Store.
 // workspace creates the workspace name of type root:<typeName> under parent
-// and returns its path and cluster name.
+// and returns its path and cluster name. The types extend root:bindings, so
+// the workspace is Ready once the bindings controller of the fixtures has
+// bound what the APIBindingRules require of it.
 func (s *IntegrationSuite) workspace(t *testing.T, parent logicalcluster.Path, name, typeName string) (logicalcluster.Path, string) {
 	t.Helper()
 	path, err := s.env.CreateWorkspace(t.Context(), parent.Join(name).String(),

@@ -15,8 +15,9 @@ limitations under the License.
 */
 
 // Package bootstrap installs the Platform Mesh workspace tree into a kcp:
-// :root:platform-mesh-system with the APIExports, the org/orgs/account and
-// providers/provider WorkspaceTypes, :root:orgs and :root:providers.
+// :root:platform-mesh-system with the APIExports and the APIBindingRules, the
+// bindings, org/orgs/account and providers/provider WorkspaceTypes, :root:orgs
+// and :root:providers.
 //
 // It is the single-binary counterpart of the platform-mesh-operator's
 // KcpSetup subroutine, applying the same embedded manifests with Keycloak
@@ -38,6 +39,7 @@ import (
 	"text/template"
 	"time"
 
+	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	kcpmanifests "go.platform-mesh.io/apis/static-assets/kcp"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -73,8 +75,31 @@ const (
 	tick      = 250 * time.Millisecond
 )
 
-// workspaceTypeFiles are the WorkspaceTypes of :root, in creation order.
+// systemExport serves the APIBindingRules in :root:platform-mesh-system.
+const systemExport = "system.platform-mesh.io"
+
+// bindingsFiles are what manages the APIBindings of workspaces, whatever
+// components run: the bindings.core.platform-mesh.io export that enrols a
+// workspace, and the
+// system.platform-mesh.io export with every schema it serves, the
+// APIBindingRules among them.
+var bindingsFiles = []string{
+	"01-platform-mesh-system/apiresourceschema-apibindingrules.core.platform-mesh.io.yaml",
+	"01-platform-mesh-system/apiresourceschema-apiexportpolicies.core.platform-mesh.io.yaml",
+	"01-platform-mesh-system/apiresourceschema-identityproviderconfigurations.core.platform-mesh.io.yaml",
+	"01-platform-mesh-system/apiexport-bindings.core.platform-mesh.io.yaml",
+	"01-platform-mesh-system/apiexportendpointslice-bindings.core.platform-mesh.io.yaml",
+	"01-platform-mesh-system/apiexport-system.platform-mesh.io.yaml",
+}
+
+// ruleFiles are the APIBindingRules of the manifests, of the platform and of
+// every component; installRules picks the ones that can be met.
+const ruleFiles = "05-platform-mesh-system/apibindingrule-*.yaml"
+
+// workspaceTypeFiles are the WorkspaceTypes of :root, in creation order:
+// bindings before the types that extend it.
 var workspaceTypeFiles = []string{
+	"02-root/00-workspace-type-bindings.yaml",
 	"02-root/workspace-type-org.yaml",
 	"02-root/01-workspace-type-orgs.yaml",
 	"02-root/workspace-type-account.yaml",
@@ -181,7 +206,7 @@ func Install(ctx context.Context, cfg *rest.Config, o Options) (*Platform, error
 	}
 	root := core.RootCluster.Path()
 	p := &Platform{Root: root, System: root.Join(SystemWorkspace), Orgs: root.Join(OrgsWorkspace), Providers: root.Join(ProvidersWorkspace)}
-	rootClient, systemClient, orgsClient := cluster.Cluster(p.Root), cluster.Cluster(p.System), cluster.Cluster(p.Orgs)
+	rootClient, systemClient, orgsClient, providersClient := cluster.Cluster(p.Root), cluster.Cluster(p.System), cluster.Cluster(p.Orgs), cluster.Cluster(p.Providers)
 
 	log.Info("creating workspace", "path", p.System)
 	if err := createWorkspace(ctx, rootClient, SystemWorkspace, nil); err != nil {
@@ -198,7 +223,7 @@ func Install(ctx context.Context, cfg *rest.Config, o Options) (*Platform, error
 	data["apiExportRootTenancyKcpIoIdentityHash"] = ids["workspaces.tenancy.kcp.io"]
 
 	var resources, manifests []*unstructured.Unstructured
-	for _, file := range o.Manifests {
+	for _, file := range slices.Concat(bindingsFiles, o.Manifests) {
 		objs, err := renderFile(data, file, nil)
 		if err != nil {
 			return nil, err
@@ -221,6 +246,15 @@ func Install(ctx context.Context, cfg *rest.Config, o Options) (*Platform, error
 		}
 		resources = append(resources, objs...)
 	}
+	// An export of a component may serve the same resources: a workspace
+	// that binds both would never get the second binding Bound.
+	owners, err := bindingsExports(data)
+	if err != nil {
+		return nil, err
+	}
+	for export, dropped := range dropServed(resources, owners) {
+		log.Info("not serving resources from export, the platform exports serve them", "export", export, "resources", dropped)
+	}
 	for _, obj := range resources {
 		ids.patch(obj)
 	}
@@ -229,6 +263,10 @@ func Install(ctx context.Context, cfg *rest.Config, o Options) (*Platform, error
 		return nil, err
 	}
 
+	// The APIBindingRule API, for the rules below.
+	if err := bind(ctx, systemClient, systemClient, p.System, systemExport); err != nil {
+		return nil, err
+	}
 	served := map[string]bool{}
 	for _, name := range o.Bindings {
 		if err := bind(ctx, systemClient, systemClient, p.System, name); err != nil {
@@ -238,6 +276,13 @@ func Install(ctx context.Context, cfg *rest.Config, o Options) (*Platform, error
 	}
 
 	if err := create(ctx, systemClient, manifests...); err != nil {
+		return nil, err
+	}
+
+	log.Info("applying binding rules", "path", p.System)
+	if err := installRules(ctx, systemClient, data, func(ref exportRef) (bool, error) {
+		return exists(ctx, cluster.Cluster(logicalcluster.NewPath(ref.Path)), &kcpapisv1alpha2.APIExport{}, ref.Name)
+	}); err != nil {
 		return nil, err
 	}
 
@@ -270,7 +315,7 @@ func Install(ctx context.Context, cfg *rest.Config, o Options) (*Platform, error
 			return nil, err
 		}
 	}
-	if err := installWorkspaceTypes(ctx, rootClient, systemClient, data, p); err != nil {
+	if err := installWorkspaceTypes(ctx, rootClient, data); err != nil {
 		return nil, err
 	}
 
@@ -283,21 +328,37 @@ func Install(ctx context.Context, cfg *rest.Config, o Options) (*Platform, error
 	if err := createWorkspace(ctx, rootClient, OrgsWorkspace, &kcptenancyv1alpha1.WorkspaceTypeReference{Name: "orgs", Path: root.String()}); err != nil {
 		return nil, err
 	}
-	names, err := orgsBindings(data)
-	if err != nil {
-		return nil, err
-	}
-	for _, name := range names {
-		if ok, err := exists(ctx, systemClient, &kcpapisv1alpha2.APIExport{}, name); err != nil {
+
+	// The bindings of the manifests, bindings.core.platform-mesh.io among
+	// them: neither type extends bindings, that binding is what makes the
+	// rules apply to the two workspaces.
+	for _, ws := range []struct {
+		dir    string
+		path   logicalcluster.Path
+		client ctrlruntimeclient.Client
+	}{
+		{"03-providers", p.Providers, providersClient},
+		{"03-orgs", p.Orgs, orgsClient},
+	} {
+		names, err := workspaceBindings(data, ws.dir)
+		if err != nil {
 			return nil, err
-		} else if !ok {
-			log.V(2).Info("not binding export, not installed", "path", p.Orgs, "export", name)
-			continue
 		}
-		if err := bind(ctx, systemClient, orgsClient, p.System, name); err != nil {
-			return nil, err
+		if !slices.Contains(names, pmcorev1alpha1.BindingsExportName) {
+			return nil, fmt.Errorf("the manifests do not bind %s in %s", pmcorev1alpha1.BindingsExportName, ws.path)
 		}
-		served[name] = true
+		for _, name := range names {
+			if ok, err := exists(ctx, systemClient, &kcpapisv1alpha2.APIExport{}, name); err != nil {
+				return nil, err
+			} else if !ok {
+				log.V(2).Info("not binding export, not installed", "path", ws.path, "export", name)
+				continue
+			}
+			if err := bind(ctx, systemClient, ws.client, p.System, name); err != nil {
+				return nil, err
+			}
+			served[name] = true
+		}
 	}
 
 	for _, file := range o.OrgsManifests {
@@ -498,35 +559,16 @@ func apply(ctx context.Context, cl ctrlruntimeclient.Client, obj *unstructured.U
 	})
 }
 
-// installWorkspaceTypes creates workspaceTypeFiles in :root, dropping default
-// bindings and extends that refer to things that are not installed: their
-// workspaces would never initialise.
-func installWorkspaceTypes(ctx context.Context, rootClient, systemClient ctrlruntimeclient.Client, data map[string]any, p *Platform) error {
+// installWorkspaceTypes creates workspaceTypeFiles in :root, dropping the
+// extends of types that are not installed: their workspaces would never
+// initialise. The bindings of the workspaces come from the APIBindingRules.
+func installWorkspaceTypes(ctx context.Context, rootClient ctrlruntimeclient.Client, data map[string]any) error {
 	for _, file := range workspaceTypeFiles {
 		objs, err := renderFile(data, file, nil)
 		if err != nil {
 			return err
 		}
 		for _, wst := range objs {
-			bindings, _, _ := unstructured.NestedSlice(wst.Object, "spec", "defaultAPIBindings")
-			kept := make([]any, 0, len(bindings))
-			for _, b := range bindings {
-				ref, _ := b.(map[string]any)
-				if ref["path"] == p.System.String() {
-					ok, err := exists(ctx, systemClient, &kcpapisv1alpha2.APIExport{}, fmt.Sprint(ref["export"]))
-					if err != nil {
-						return err
-					}
-					if !ok {
-						continue
-					}
-				}
-				kept = append(kept, b)
-			}
-			if err := unstructured.SetNestedSlice(wst.Object, kept, "spec", "defaultAPIBindings"); err != nil {
-				return err
-			}
-
 			extends, _, _ := unstructured.NestedSlice(wst.Object, "spec", "extend", "with")
 			keptExtends := make([]any, 0, len(extends))
 			for _, e := range extends {
@@ -563,10 +605,171 @@ func installWorkspaceTypes(ctx context.Context, rootClient, systemClient ctrlrun
 	return nil
 }
 
-// orgsBindings returns the platform-mesh-system exports the manifests bind
-// in :root:orgs.
-func orgsBindings(data map[string]any) ([]string, error) {
-	files, err := fs.Glob(kcpmanifests.Resources, "03-orgs/apibinding-*.yaml")
+// bindingsExports returns the APIExports of bindingsFiles.
+func bindingsExports(data map[string]any) ([]*unstructured.Unstructured, error) {
+	var exports []*unstructured.Unstructured
+	for _, file := range bindingsFiles {
+		objs, err := renderFile(data, file, nil)
+		if err != nil {
+			return nil, err
+		}
+		for _, obj := range objs {
+			if obj.GroupVersionKind().Group == apisGroup && obj.GetKind() == "APIExport" {
+				exports = append(exports, obj)
+			}
+		}
+	}
+	return exports, nil
+}
+
+// dropServed removes from the APIExports in objs, other than owners
+// themselves, the resources the owners serve, and returns what it removed by
+// the name of the export. kcp binds a resource of a workspace to one export:
+// two exports serving apibindingrules, say, cannot both be bound.
+func dropServed(objs, owners []*unstructured.Unstructured) map[string][]string {
+	key := func(r any) string {
+		res, _ := r.(map[string]any)
+		return fmt.Sprintf("%v.%v", res["name"], res["group"])
+	}
+	served, names := map[string]bool{}, map[string]bool{}
+	for _, owner := range owners {
+		names[owner.GetName()] = true
+		resources, _, _ := unstructured.NestedSlice(owner.Object, "spec", "resources")
+		for _, r := range resources {
+			served[key(r)] = true
+		}
+	}
+	dropped := map[string][]string{}
+	for _, obj := range objs {
+		if obj.GroupVersionKind().Group != apisGroup || obj.GetKind() != "APIExport" || names[obj.GetName()] {
+			continue
+		}
+		resources, _, _ := unstructured.NestedSlice(obj.Object, "spec", "resources")
+		kept := make([]any, 0, len(resources))
+		for _, r := range resources {
+			if served[key(r)] {
+				dropped[obj.GetName()] = append(dropped[obj.GetName()], key(r))
+				continue
+			}
+			kept = append(kept, r)
+		}
+		if len(kept) != len(resources) {
+			_ = unstructured.SetNestedSlice(obj.Object, kept, "spec", "resources")
+		}
+	}
+	return dropped
+}
+
+// exportRef names an APIExport by the path of its workspace and its name.
+type exportRef struct {
+	Path, Name string
+}
+
+func (r exportRef) String() string { return r.Path + ":" + r.Name }
+
+// ruleExports returns the APIExports an APIBindingRule makes workspaces bind.
+func ruleExports(rule *unstructured.Unstructured) ([]exportRef, error) {
+	bindings, _, err := unstructured.NestedSlice(rule.Object, "spec", "bindings")
+	if err != nil {
+		return nil, fmt.Errorf("APIBindingRule %s: %w", rule.GetName(), err)
+	}
+	if len(bindings) == 0 {
+		return nil, fmt.Errorf("APIBindingRule %s: no bindings", rule.GetName())
+	}
+	refs := make([]exportRef, 0, len(bindings))
+	for i, b := range bindings {
+		binding, _ := b.(map[string]any)
+		ref := exportRef{}
+		ref.Path, _, _ = unstructured.NestedString(binding, "export", "path")
+		ref.Name, _, _ = unstructured.NestedString(binding, "export", "name")
+		if ref.Path == "" || ref.Name == "" {
+			return nil, fmt.Errorf("APIBindingRule %s: bindings[%d] names no export", rule.GetName(), i)
+		}
+		refs = append(refs, ref)
+	}
+	return refs, nil
+}
+
+// selectRules returns the rules whose every APIExport exists and, by the name
+// of each other rule, the exports it misses. A rule that names an export
+// nothing installed would hold every new workspace it selects in
+// Initializing for good.
+func selectRules(rules []*unstructured.Unstructured, exists func(exportRef) (bool, error)) (install []*unstructured.Unstructured, skipped map[string][]exportRef, err error) {
+	skipped = map[string][]exportRef{}
+	for _, rule := range rules {
+		refs, err := ruleExports(rule)
+		if err != nil {
+			return nil, nil, err
+		}
+		var missing []exportRef
+		for _, ref := range refs {
+			ok, err := exists(ref)
+			if err != nil {
+				return nil, nil, fmt.Errorf("APIBindingRule %s: looking for APIExport %s: %w", rule.GetName(), ref, err)
+			}
+			if !ok {
+				missing = append(missing, ref)
+			}
+		}
+		if len(missing) > 0 {
+			skipped[rule.GetName()] = missing
+			continue
+		}
+		install = append(install, rule)
+	}
+	return install, skipped, nil
+}
+
+// manifestRules returns the APIBindingRules of the manifests.
+func manifestRules(data map[string]any) ([]*unstructured.Unstructured, error) {
+	files, err := fs.Glob(kcpmanifests.Resources, ruleFiles)
+	if err != nil {
+		return nil, err
+	}
+	var rules []*unstructured.Unstructured
+	for _, file := range files {
+		objs, err := renderFile(data, file, nil)
+		if err != nil {
+			return nil, err
+		}
+		for _, obj := range objs {
+			if obj.GetKind() != "APIBindingRule" {
+				return nil, fmt.Errorf("%s: %s is not an APIBindingRule", file, obj.GetKind())
+			}
+			rules = append(rules, obj)
+		}
+	}
+	return rules, nil
+}
+
+// installRules applies the APIBindingRules of the manifests that selectRules
+// keeps: only some of the components the manifests know run here.
+func installRules(ctx context.Context, systemClient ctrlruntimeclient.Client, data map[string]any, exists func(exportRef) (bool, error)) error {
+	log := klog.FromContext(ctx).WithName("bootstrap")
+	rules, err := manifestRules(data)
+	if err != nil {
+		return err
+	}
+	install, skipped, err := selectRules(rules, exists)
+	if err != nil {
+		return err
+	}
+	for _, name := range slices.Sorted(maps.Keys(skipped)) {
+		log.Info("skipping binding rule, its exports are not installed", "rule", name, "missing", fmt.Sprint(skipped[name]))
+	}
+	for _, rule := range install {
+		log.Info("applying binding rule", "rule", rule.GetName())
+		if err := apply(ctx, systemClient, rule); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// workspaceBindings returns the platform-mesh-system exports the manifests
+// bind in the workspace of dir, such as 03-orgs.
+func workspaceBindings(data map[string]any, dir string) ([]string, error) {
+	files, err := fs.Glob(kcpmanifests.Resources, dir+"/apibinding-*.yaml")
 	if err != nil {
 		return nil, err
 	}

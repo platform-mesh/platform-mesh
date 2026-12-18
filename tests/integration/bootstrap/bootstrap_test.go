@@ -32,6 +32,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	accountoperator "go.platform-mesh.io/apis/static-assets/components/account-operator"
 	pmkeycloakoperator "go.platform-mesh.io/apis/static-assets/components/pm-keycloak-operator"
 	pmopenfgaoperator "go.platform-mesh.io/apis/static-assets/components/pm-openfga-operator"
@@ -41,7 +42,9 @@ import (
 	"go.platform-mesh.io/platform-mesh/tests/framework/kcp"
 
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	kcpapisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
@@ -71,17 +74,39 @@ func selfSignedCA(t *testing.T) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
-func refs(t *testing.T, wst *kcptenancyv1alpha1.WorkspaceType) (extends, bindings []string) {
+// extends returns the names of the WorkspaceTypes wst extends. The type says
+// nothing else about what its workspaces get: spec.defaultAPIBindings is
+// gone, APIBindingRules say what a workspace binds.
+func extends(t *testing.T, wst *kcptenancyv1alpha1.WorkspaceType) []string {
 	t.Helper()
-	if wst.Spec.Extend.With != nil {
-		for _, ref := range wst.Spec.Extend.With {
-			extends = append(extends, string(ref.Name))
+	require.Empty(t, wst.Spec.DefaultAPIBindings, "WorkspaceType %s: APIBindingRules say what a workspace binds", wst.Name)
+	out := make([]string, 0, len(wst.Spec.Extend.With))
+	for _, ref := range wst.Spec.Extend.With {
+		out = append(out, string(ref.Name))
+	}
+	return out
+}
+
+// ruleExports returns the names of the APIExports the APIBindingRule name
+// in :root:platform-mesh-system makes workspaces bind, and the names of the
+// WorkspaceTypes it selects.
+func ruleExports(t *testing.T, system ctrlruntimeclient.Client, name string) (exports, types []string) {
+	t.Helper()
+	obj := &unstructured.Unstructured{}
+	obj.SetGroupVersionKind(pmcorev1alpha1.SchemeGroupVersion.WithKind("APIBindingRule"))
+	require.NoError(t, system.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: name}, obj), "APIBindingRule %s", name)
+	rule := &pmcorev1alpha1.APIBindingRule{}
+	require.NoError(t, runtime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, rule))
+	for _, b := range rule.Spec.Bindings {
+		require.Equal(t, pmbootstrap.SystemWorkspace, b.Export.Path, "rule %s", name)
+		exports = append(exports, b.Export.Name)
+	}
+	for _, term := range rule.Spec.Selector {
+		for _, ref := range term.WorkspaceTypes {
+			types = append(types, ref.Name)
 		}
 	}
-	for _, ref := range wst.Spec.DefaultAPIBindings {
-		bindings = append(bindings, ref.Export)
-	}
-	return extends, bindings
+	return exports, types
 }
 
 // TestInstall installs the platform with its mandatory components in one
@@ -137,9 +162,26 @@ func TestInstall(t *testing.T) {
 
 	org := &kcptenancyv1alpha1.WorkspaceType{}
 	require.NoError(t, root.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "org"}, org))
-	extends, bindings := refs(t, org)
-	require.Empty(t, extends, "no optional component, so organizations wait for no operator")
-	require.NotContains(t, bindings, "terminal.platform-mesh.io")
+	require.Equal(t, []string{"bindings"}, extends(t, org), "no optional component, so organizations wait for the bindings initializer only")
+
+	// What an organization binds is said by the rules the components
+	// brought.
+	exports, types := ruleExports(t, system, "core")
+	require.Equal(t, []string{accountoperator.Export}, exports)
+	require.ElementsMatch(t, []string{"org", "account", "provider"}, types)
+	terminalRule := &unstructured.Unstructured{}
+	terminalRule.SetGroupVersionKind(pmcorev1alpha1.SchemeGroupVersion.WithKind("APIBindingRule"))
+	require.True(t, apierrors.IsNotFound(system.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "terminal"}, terminalRule)), "the terminal is off, so no rule binds its export")
+
+	// :root:orgs and :root:providers are of types that do not extend
+	// bindings; a binding enrols them.
+	for _, ws := range []string{"root:orgs", "root:providers"} {
+		cl, err := clientFor(ws)
+		require.NoError(t, err)
+		enrolment := &kcpapisv1alpha2.APIBinding{}
+		require.NoError(t, cl.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: pmcorev1alpha1.BindingsExportName}, enrolment), ws)
+		require.Equal(t, kcpapisv1alpha2.APIBindingPhaseBound, enrolment.Status.Phase, ws)
+	}
 
 	// A second pass changes nothing and does not fail.
 	require.NoError(t, pmbootstrap.Install(t.Context(), cfg, tree, pmbootstrap.InstallOptions{Data: data}))
@@ -153,14 +195,18 @@ func TestInstall(t *testing.T) {
 	require.NoError(t, system.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "openfga.platform-mesh.io"}, export))
 
 	require.NoError(t, root.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "org"}, org))
-	extends, bindings = refs(t, org)
-	require.Equal(t, []string{"openfga"}, extends)
-	require.Contains(t, bindings, "terminal.platform-mesh.io", "what the terminal added survives OpenFGA installing itself")
-	require.Contains(t, bindings, accountoperator.Export, "what the platform set survives")
+	require.Equal(t, []string{"bindings", "openfga"}, extends(t, org), "what the platform set survives OpenFGA patching the type")
+	exports, types = ruleExports(t, system, "terminal")
+	require.Equal(t, []string{"terminal.platform-mesh.io"}, exports, "the terminal brought a rule instead of patching the types")
+	require.ElementsMatch(t, []string{"org", "account"}, types)
+	exports, _ = ruleExports(t, system, "core")
+	require.Equal(t, []string{accountoperator.Export}, exports, "the rules of the platform survive")
 
 	// Installing a component again adds nothing twice.
+	require.NoError(t, pmbootstrap.InstallComponent(t.Context(), cfg, pmopenfgaoperator.Component, pmbootstrap.InstallOptions{Retry: retry}))
 	require.NoError(t, pmbootstrap.InstallComponent(t.Context(), cfg, terminalcontrollermanager.Component, pmbootstrap.InstallOptions{Retry: retry}))
 	require.NoError(t, root.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "org"}, org))
-	_, again := refs(t, org)
-	require.Equal(t, bindings, again)
+	require.Equal(t, []string{"bindings", "openfga"}, extends(t, org))
+	exports, _ = ruleExports(t, system, "terminal")
+	require.Equal(t, []string{"terminal.platform-mesh.io"}, exports)
 }

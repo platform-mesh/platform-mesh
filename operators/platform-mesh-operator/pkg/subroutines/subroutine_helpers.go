@@ -481,14 +481,12 @@ func WaitForWorkspace(
 }
 
 // applyOptions are the pmbootstrap.ApplyOptions of this operator: it applies
-// as "platform-mesh-operator", leaves out what the PlatformMesh or the
-// configuration switch off, and adds the PlatformMesh's extra default
-// bindings to the WorkspaceTypes.
+// as "platform-mesh-operator" and leaves out what the PlatformMesh or the
+// configuration switch off.
 func applyOptions(
 	ctx context.Context,
 	config *rest.Config,
 	templateData map[string]any,
-	inst *pmcorev1alpha1.PlatformMesh,
 	kcpHelper KcpHelper,
 	ignoredResources []config.IgnoredResource,
 ) pmbootstrap.ApplyOptions {
@@ -512,11 +510,6 @@ func applyOptions(
 					return false, nil
 				}
 			}
-			if obj.GetKind() == "WorkspaceType" && obj.GetAPIVersion() == "tenancy.kcp.io/v1alpha1" {
-				if err := addExtraDefaultAPIBindings(obj, wsPath, inst); err != nil {
-					return false, err
-				}
-			}
 			return true, nil
 		},
 		Tolerate: func(obj *unstructured.Unstructured, err error) bool {
@@ -530,32 +523,6 @@ func applyOptions(
 	}
 }
 
-// addExtraDefaultAPIBindings appends the PlatformMesh's extra default
-// bindings of the WorkspaceType obj in wsPath to its defaultAPIBindings.
-func addExtraDefaultAPIBindings(obj *unstructured.Unstructured, wsPath string, inst *pmcorev1alpha1.PlatformMesh) error {
-	extraDefaultApiBindings := getExtraDefaultApiBindings(*obj, wsPath, inst)
-	currentDefAPiBindings, found, err := unstructured.NestedSlice(obj.Object, "spec", "defaultAPIBindings")
-	if err != nil || !found {
-		currentDefAPiBindings = []any{}
-	}
-	for _, v := range extraDefaultApiBindings {
-		newExport := kcptenancyv1alpha1.APIExportReference{Path: v.Path, Export: v.Export}
-		var m map[string]any
-		b, marshalErr := yaml.Marshal(newExport)
-		if marshalErr != nil {
-			return errors.Wrap(marshalErr, "Failed to marshal APIExportReference")
-		}
-		if unmarshalErr := yaml.Unmarshal(b, &m); unmarshalErr != nil {
-			return errors.Wrap(unmarshalErr, "Failed to unmarshal APIExportReference")
-		}
-		currentDefAPiBindings = append(currentDefAPiBindings, m)
-	}
-	if err := unstructured.SetNestedSlice(obj.Object, currentDefAPiBindings, "spec", "defaultAPIBindings"); err != nil {
-		return errors.Wrap(err, "Failed to set defaultAPIBindings")
-	}
-	return nil
-}
-
 // ApplyManifestFromFile renders the manifest at path in fsys with templateData
 // and server-side applies it to the wsPath workspace through k8sClient.
 func ApplyManifestFromFile(
@@ -563,7 +530,7 @@ func ApplyManifestFromFile(
 	fsys fs.FS, path string, k8sClient ctrlruntimeclient.Client, templateData map[string]any, wsPath string, inst *pmcorev1alpha1.PlatformMesh,
 	ignoredResources []config.IgnoredResource,
 ) error {
-	err := pmbootstrap.ApplyFile(ctx, fsys, path, wsPath, k8sClient, applyOptions(ctx, nil, templateData, inst, nil, ignoredResources))
+	err := pmbootstrap.ApplyFile(ctx, fsys, path, wsPath, k8sClient, applyOptions(ctx, nil, templateData, nil, ignoredResources))
 	if err != nil {
 		return errors.Wrap(err, "Failed to apply manifest file: %s", path)
 	}
@@ -585,7 +552,7 @@ func ApplyDirStructure(
 	kcpHelper KcpHelper,
 	ignoredResources []config.IgnoredResource,
 ) error {
-	return pmbootstrap.ApplyTree(ctx, fsys, dir, kcpPath, applyOptions(ctx, config, templateData, inst, kcpHelper, ignoredResources))
+	return pmbootstrap.ApplyTree(ctx, fsys, dir, kcpPath, applyOptions(ctx, config, templateData, kcpHelper, ignoredResources))
 }
 
 func matchesConditionWithStatus(resource *unstructured.Unstructured, conditionType string, conditionStatus string) bool {

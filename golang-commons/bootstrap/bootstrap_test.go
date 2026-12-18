@@ -31,9 +31,10 @@ kind: WorkspaceType
 metadata:
   name: org
 spec:
-  defaultAPIBindings:
-  - export: core.platform-mesh.io
-    path: root:platform-mesh-system
+  extend:
+    with:
+    - name: bindings
+      path: root
 `
 
 func file(content string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(content)} }
@@ -112,8 +113,7 @@ func components() []Component {
 			Base:      fstest.MapFS{"01-platform-mesh-system/optional-api.yaml": file(configMap("optional-api"))},
 			Manifests: fstest.MapFS{"03-orgs/optional.yaml": file(configMap("optional"))},
 			WorkspaceTypes: map[string]WorkspaceTypePatch{"org": {
-				Extend:                       []TypeReference{{Name: "optional", Path: "root"}},
-				DefaultAPIBindings:           []ExportReference{{Export: "optional.platform-mesh.io", Path: SystemWorkspace}, {Export: "core.platform-mesh.io", Path: SystemWorkspace}},
+				Extend:                       []TypeReference{{Name: "optional", Path: "root"}, {Name: "bindings", Path: "root"}},
 				AuthenticationConfigurations: []string{"optional-authentication"},
 			}},
 		},
@@ -142,11 +142,11 @@ func TestComposeEnabled(t *testing.T) {
 	require.Contains(t, got, "root:orgs 03-orgs/optional.yaml optional")
 
 	spec := orgOf(t, tree)
-	require.Equal(t, map[string]any{"with": []any{map[string]any{"name": "optional", "path": "root"}}}, spec["extend"])
-	require.Equal(t, []any{
-		map[string]any{"export": "core.platform-mesh.io", "path": "root:platform-mesh-system"},
-		map[string]any{"export": "optional.platform-mesh.io", "path": "root:platform-mesh-system"},
-	}, spec["defaultAPIBindings"], "appended after what the type has, nothing twice")
+	require.Equal(t, map[string]any{"with": []any{
+		map[string]any{"name": "bindings", "path": "root"},
+		map[string]any{"name": "optional", "path": "root"},
+	}}, spec["extend"], "appended after what the type has, nothing twice")
+	require.NotContains(t, spec, "defaultAPIBindings")
 	require.Equal(t, []any{map[string]any{"name": "optional-authentication"}}, spec["authenticationConfigurations"])
 }
 
@@ -159,9 +159,8 @@ func TestComposeDisabled(t *testing.T) {
 	require.NotContains(t, got, "root:orgs 03-orgs/optional.yaml optional")
 
 	spec := orgOf(t, tree)
-	require.NotContains(t, spec, "extend", "absent, not empty: kcp rejects a null extend.with")
-	require.NotContains(t, spec, "authenticationConfigurations")
-	require.Len(t, spec["defaultAPIBindings"], 1)
+	require.Equal(t, map[string]any{"with": []any{map[string]any{"name": "bindings", "path": "root"}}}, spec["extend"], "what the type has stays")
+	require.NotContains(t, spec, "authenticationConfigurations", "absent, not empty: kcp rejects a null list")
 }
 
 func TestComposeUnknownWorkspaceType(t *testing.T) {

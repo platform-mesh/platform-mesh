@@ -281,6 +281,8 @@ func (a *AuthorizationModelGenerationSubroutine) Process(ctx context.Context, ob
 		"connections.providers.platform-mesh.io", "ui.platform-mesh.io", "fga.platform-mesh.io", "provider-fga.platform-mesh.io",
 		"keycloak.platform-mesh.io", "openfga.platform-mesh.io", "provider-openfga.platform-mesh.io",
 		"gateway.platform-mesh.io",
+		// What enrols a workspace with the APIBindingRules of the platform.
+		"bindings.core.platform-mesh.io",
 	}
 
 	if slices.Contains(internalAPIBindings, binding.Spec.Reference.Export.Name) || strings.HasSuffix(binding.Spec.Reference.Export.Name, "kcp.io") {

@@ -20,6 +20,8 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"path"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/mock"
@@ -547,6 +549,8 @@ users:
 	// The fga split migration lists APIBindings in root:orgs first; an
 	// empty list means nothing to migrate.
 	mockKcpClient.EXPECT().List(mock.Anything, mock.Anything).Return(nil).Maybe()
+	// The APIBindingRules of extraDefaultAPIBindings are listed by label.
+	mockKcpClient.EXPECT().List(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
 	s.helperMock.EXPECT().
 		NewKcpClient(mock.Anything, "root").
@@ -1392,14 +1396,36 @@ func (s *KcpsetupTestSuite) Test_OpenFGAManifests_FeatureDisableOpenFGA() {
 		s.Assert().NotContains(names(withoutTree, file, "spec", "extend", "with"), "openfga", file)
 		s.Assert().Contains(names(withTree, file, "spec", "extend", "with"), "openfga", file)
 	}
-	for _, export := range []string{"provider-fga.platform-mesh.io", "provider-openfga.platform-mesh.io"} {
-		s.Assert().NotContains(names(withoutTree, "02-root/workspace-type-provider.yaml", "spec", "defaultAPIBindings"), export)
-		s.Assert().Contains(names(withTree, "02-root/workspace-type-provider.yaml", "spec", "defaultAPIBindings"), export)
-	}
+	// The provider workspaces bind the OpenFGA exports through an
+	// APIBindingRule of the pm-openfga-operator, not through the
+	// defaultAPIBindings of the provider WorkspaceType.
+	s.Assert().NotContains(s.apiBindingRules(withoutTree, without), "openfga-providers")
+	s.Assert().Contains(s.apiBindingRules(withTree, with), "openfga-providers")
 }
 
-// Test_OrgWorkspaceType_NoExtensions locks in that `org` comes without an
-// empty extend.with (kcp rejects null) when both Keycloak and OpenFGA are off.
+// apiBindingRules returns the names of the APIBindingRules in the
+// apibindingrule-*.yaml files of a manifest tree.
+func (s *KcpsetupTestSuite) apiBindingRules(tree fs.FS, files []string) []string {
+	var out []string
+	for _, file := range files {
+		if !strings.HasPrefix(path.Base(file), "apibindingrule-") {
+			continue
+		}
+		raw, err := fs.ReadFile(tree, file)
+		s.Require().NoError(err, file)
+		var obj unstructured.Unstructured
+		s.Require().NoError(yaml.Unmarshal(raw, &obj.Object), "%s is invalid YAML:\n%s", file, raw)
+		s.Assert().Equal("APIBindingRule", obj.GetKind(), file)
+		s.Assert().Equal(pmcorev1alpha1.SchemeGroupVersion.String(), obj.GetAPIVersion(), file)
+		out = append(out, obj.GetName())
+	}
+	return out
+}
+
+// Test_OrgWorkspaceType_NoExtensions locks in that `org` comes without a
+// null or empty extend.with (kcp rejects null) when both Keycloak and OpenFGA
+// are off: what is left is the `bindings` type every Platform Mesh type
+// extends, which enrols the workspace with the APIBindingRules.
 func (s *KcpsetupTestSuite) Test_OrgWorkspaceType_NoExtensions() {
 	tree, _ := s.manifestTree(FeatureDisableOpenFGA, FeatureDisableKeycloak)
 	out, err := fs.ReadFile(tree, "02-root/workspace-type-org.yaml")
@@ -1407,6 +1433,10 @@ func (s *KcpsetupTestSuite) Test_OrgWorkspaceType_NoExtensions() {
 
 	var obj map[string]any
 	s.Require().NoError(yaml.Unmarshal(out, &obj))
-	_, found, _ := unstructured.NestedFieldNoCopy(obj, "spec", "extend")
-	s.Assert().False(found, "extend must be absent, not null")
+	with, found, err := unstructured.NestedSlice(obj, "spec", "extend", "with")
+	s.Require().NoError(err)
+	s.Require().True(found, "extend.with must be a list, not null:\n%s", out)
+	s.Assert().Equal([]any{
+		map[string]any{"name": pmcorev1alpha1.BindingsWorkspaceTypeName, "path": "root"},
+	}, with)
 }

@@ -1,0 +1,38 @@
+# Copyright The Platform Mesh Authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# A workspace that binds this export has its APIBindings managed by the
+# APIBindingRules of root:platform-mesh-system. The claims are what the
+# controller needs in such a workspace: its APIBindings, and its
+# LogicalCluster to read the workspace's type and path. The export serves no
+# resources of its own.
+apiVersion: apis.kcp.io/v1alpha2
+kind: APIExport
+metadata:
+  name: bindings.core.platform-mesh.io
+spec:
+  permissionClaims:
+    - resource: apibindings
+      group: apis.kcp.io
+      identityHash: ""
+      verbs:
+      - '*'
+    - resource: logicalclusters
+      group: core.kcp.io
+      identityHash: ""
+      verbs:
+      - get
+      - list
+      - watch
+status: {}

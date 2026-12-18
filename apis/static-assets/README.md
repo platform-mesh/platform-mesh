@@ -26,9 +26,19 @@ components and their tests embed from here instead of keeping copies.
   - `base/`: what the installer applies whether the component is switched on
     or not (the APIs other components are built against).
 
-  What a component adds to the platform's WorkspaceTypes (an initializer, a
-  default binding) is in its `component.go`, not in the type's manifest, so
-  there are no "is component X on" conditions in the manifests.
+  What a component adds to the platform's WorkspaceTypes (an initializer, an
+  authentication configuration) is in its `component.go`, not in the type's
+  manifest, so there are no "is component X on" conditions in the manifests.
+
+  The WorkspaceTypes have no `defaultAPIBindings`. Which workspaces bind
+  which APIExports is said by `APIBindingRule` objects in
+  `root:platform-mesh-system`, which the account-operator applies to new and
+  to existing workspaces. A component that wants its export bound brings a
+  rule in `manifests/05-platform-mesh-system/apibindingrule-<name>.yaml`
+  (in `manifests/`, so a component that is switched off brings none); the
+  rules no component owns are in `kcp/05-platform-mesh-system/`. `05-` is a
+  second visit of that workspace, late enough for the APIBindingRule API to
+  be bound there.
 - `features/<feature>/`: the kcp manifests applied when that feature toggle is
   enabled, laid out like `kcp/`.
 - `k8s/`: Kubernetes manifests the operator applies to the runtime cluster.
