@@ -27,7 +27,6 @@ spec:
     with:
       - name: universal
         path: root
-  limitAllowedChildren:
-    types:
-      - name: org
-        path: root
+  # No limitAllowedChildren: organizations are of their own flat type
+  # (<org>-workspace in root:orgs), which extends nothing. The Account webhook
+  # keeps everything but organizations out.

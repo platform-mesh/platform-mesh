@@ -33,6 +33,12 @@ func GetWorkspaceTypeName(accountName string, accountType pmcorev1alpha1.Account
 	return fmt.Sprintf("%s-%s", accountName, accountType)
 }
 
+// FlatWorkspaceTypeName is the name of the WorkspaceType of every workspace
+// of the organization created from now on.
+func FlatWorkspaceTypeName(orgName string) string {
+	return orgName + "-workspace"
+}
+
 const OrgsWorkspacePath = "root:orgs"
 
 var ErrOutsideOrgsWorkspace = errors.New("org Account is outside its supported workspace")

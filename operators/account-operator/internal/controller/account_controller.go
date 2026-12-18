@@ -22,11 +22,13 @@ import (
 
 	"go.platform-mesh.io/account-operator/internal/metrics"
 	"go.platform-mesh.io/account-operator/pkg/config"
+	"go.platform-mesh.io/account-operator/pkg/subroutines/apibindings"
 	"go.platform-mesh.io/account-operator/pkg/subroutines/manageaccountinfo"
 	"go.platform-mesh.io/account-operator/pkg/subroutines/workspace"
 	"go.platform-mesh.io/account-operator/pkg/subroutines/workspaceready"
 	"go.platform-mesh.io/account-operator/pkg/subroutines/workspacetype"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+	"go.platform-mesh.io/apis/static-assets/accountkinds"
 	platformmeshconfig "go.platform-mesh.io/golang-commons/config"
 	"go.platform-mesh.io/golang-commons/controller/filter"
 	"go.platform-mesh.io/golang-commons/controller/lifecycle/ratelimiter"
@@ -96,6 +98,16 @@ func NewAccountReconciler(log *logger.Logger, mgr mcmanager.Manager, cfg config.
 			return nil, fmt.Errorf("creating WorkspaceReady subroutine: %w", err)
 		}
 		subs = append(subs, wsReadySub)
+	}
+
+	// Last: the Account is Ready once its workspace has every binding of
+	// its kind.
+	if cfg.Subroutines.APIBindings.Enabled {
+		bindingsSub, err := apibindings.New(mgr, accountkinds.All())
+		if err != nil {
+			return nil, fmt.Errorf("creating APIBindings subroutine: %w", err)
+		}
+		subs = append(subs, bindingsSub)
 	}
 
 	rl, err := ratelimiter.NewStaticThenExponentialRateLimiter[mcreconcile.Request](ratelimiter.NewConfig())

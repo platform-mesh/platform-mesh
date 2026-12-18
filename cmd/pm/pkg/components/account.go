@@ -57,7 +57,7 @@ func AccountOperator() Component {
 				cfg.Webhooks.CertDir = env.AccountWebhookCertDir
 				// As the chart: accounts in an organization, besides
 				// organizations.
-				cfg.Webhooks.AdditionalAccountTypes = []string{"account"}
+				cfg.Webhooks.AdditionalAccountTypes = []string{"account", "provider"}
 			}
 			if env.OIDC != nil {
 				// Published in every AccountInfo, for the kubeconfigs clients

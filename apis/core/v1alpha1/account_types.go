@@ -26,6 +26,9 @@ type AccountType string
 const (
 	AccountTypeOrg     AccountType = "org"
 	AccountTypeAccount AccountType = "account"
+	// AccountTypeProvider is an Account whose workspace exports APIs to the
+	// other Accounts. It holds no Accounts.
+	AccountTypeProvider AccountType = "provider"
 )
 
 // AccountSpec defines the desired state of Account

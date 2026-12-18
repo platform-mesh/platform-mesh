@@ -53,6 +53,10 @@ type Component struct {
 	// WorkspaceTypes is what the component adds to WorkspaceTypes of the
 	// platform when it is switched on, by the name of the type.
 	WorkspaceTypes map[string]WorkspaceTypePatch
+	// AccountKinds are the exports the component adds to kinds of Accounts,
+	// by the kind ("org", "account", "provider"): the account-operator binds
+	// them in the workspace of every Account of the kind.
+	AccountKinds map[string][]ExportReference
 }
 
 // Wiring returns c without what it installs itself. Compose it instead of c
