@@ -29,8 +29,10 @@ import (
 	"strings"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"golang.org/x/sync/errgroup"
 
 	"go.platform-mesh.io/account-operator/internal/controller"
+	"go.platform-mesh.io/account-operator/pkg/bindings"
 	"go.platform-mesh.io/account-operator/pkg/config"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	platformmeshconfig "go.platform-mesh.io/golang-commons/config"
@@ -250,9 +252,29 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg config.OperatorConfig, de
 		return fmt.Errorf("setting up ready check: %w", err)
 	}
 
-	log.Info().Msg("starting manager")
-	if err := mgr.Start(ctx); err != nil {
-		return fmt.Errorf("running manager: %w", err)
+	g, ctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		log.Info().Msg("starting manager")
+		if err := mgr.Start(ctx); err != nil {
+			return fmt.Errorf("running manager: %w", err)
+		}
+		return nil
+	})
+	if cfg.Bindings.Enabled {
+		// The APIBindings of the workspaces, from APIBindingRules. It has
+		// managers of its own: its workspaces are not the ones of the
+		// core.platform-mesh.io APIExport.
+		g.Go(func() error {
+			return bindings.Run(ctx, kcpCfg, bindings.Options{
+				SystemWorkspace:         cfg.Bindings.SystemWorkspace,
+				TypeWorkspace:           cfg.Bindings.TypeWorkspace,
+				NormalizeNames:          cfg.Bindings.NormalizeNames,
+				Resync:                  cfg.Bindings.Resync,
+				MaxConcurrentReconciles: common.MaxConcurrentReconciles,
+				LeaderElection:          common.LeaderElectionEnabled,
+				LeaderElectionConfig:    leaderCfg,
+			})
+		})
 	}
-	return nil
+	return g.Wait()
 }

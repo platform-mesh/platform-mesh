@@ -76,6 +76,9 @@ func New() *Runner {
 		orgsDefaultBindings{},
 		keycloakAPIGroupSplit{},
 		openfgaAPIGroupSplit{},
+		// Last: it hands the workspaces over to the APIBindingRule controller
+		// once the steps above have brought their bindings in shape.
+		bindingsEnrolment{},
 	}}
 }
 

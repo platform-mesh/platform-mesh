@@ -30,8 +30,10 @@ var files embed.FS
 const Name = "provider-operator"
 
 // Component is the provider-operator: the providers.platform-mesh.io
-// APIExport with the Provider and ProviderPermission schemas, and the
-// connections.providers.platform-mesh.io APIExport with the Connection schema.
+// APIExport with the Provider and ProviderPermission schemas, the
+// connections.providers.platform-mesh.io APIExport with the Connection schema,
+// and the APIBindingRule providers, which makes provider workspaces bind the
+// providers.platform-mesh.io export.
 var Component = pmbootstrap.Component{
 	Name:      Name,
 	Manifests: pmbootstrap.MustSub(files, "manifests"),

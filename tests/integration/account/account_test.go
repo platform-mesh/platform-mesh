@@ -50,6 +50,7 @@ import (
 	kcptc "github.com/kcp-dev/kcp-testcontainers"
 	"github.com/kcp-dev/multicluster-provider/apiexport"
 	pathaware "github.com/kcp-dev/multicluster-provider/path-aware"
+	kcpapisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	"github.com/kcp-dev/sdk/apis/core"
 	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
@@ -74,6 +75,9 @@ var defaultOrgYAML []byte
 // the default org.
 type env struct {
 	orgs, defaultOrg ctrlruntimeclient.Client
+	// account returns the client of the workspace of an account of the
+	// default org.
+	account func(name string) ctrlruntimeclient.Client
 }
 
 func TestAccount(t *testing.T) {
@@ -88,7 +92,8 @@ func TestAccount(t *testing.T) {
 // setup builds the platform-mesh-system tree, runs the account-operator
 // against it the way cmd/ does (path-aware provider on
 // :root:platform-mesh-system, app.SetupControllers) and creates the default
-// org.
+// org. The other half of app.Run, the bindings controller that initializes
+// the workspaces the operator creates, is run by the fixtures.
 func setup(t *testing.T) *env {
 	t.Helper()
 	kcpEnv, err := kcp.Default(t.Context())
@@ -124,14 +129,43 @@ func setup(t *testing.T) *env {
 	acc := &pmcorev1alpha1.Account{}
 	require.NoError(t, yaml.Unmarshal(defaultOrgYAML, acc))
 	require.NoError(t, p.OrgsClient.Create(t.Context(), acc))
-	// The account controller creates the org's workspace.
+	// The account controller creates the org's workspace, of a
+	// WorkspaceType of the org that extends root:org and with it
+	// root:bindings; the bindings controller initializes it.
 	wait.WorkspaceReady(t, p.OrgsClient, defaultOrg)
 
 	defaultOrgClient, err := kcpEnv.Client(p.Orgs.Join(defaultOrg).String(), ctrlruntimeclient.Options{Scheme: s})
 	require.NoError(t, err)
+	requireRuleBindings(t, defaultOrgClient)
 	return &env{
 		orgs:       p.OrgsClient,
 		defaultOrg: defaultOrgClient,
+		account: func(name string) ctrlruntimeclient.Client {
+			return p.Cluster.Cluster(p.Orgs.Join(defaultOrg).Join(name))
+		},
+	}
+}
+
+// requireRuleBindings checks what the APIBindingRules give the workspace of
+// an org or an account: the binding that enrols it, the core export and the
+// tenancy APIs of kcp, each in a managed APIBinding named after its export,
+// Bound, that names the rules asking for it.
+func requireRuleBindings(t *testing.T, cl ctrlruntimeclient.Client) {
+	t.Helper()
+	bindings := wait.BindingsSynced(t, cl, coreExport, "tenancy.kcp.io", "topology.kcp.io")
+	assert.Equal(t, "core", bindings[coreExport].Annotations[pmcorev1alpha1.BindingRulesAnnotation])
+	assert.Equal(t, "kcp-tenancy", bindings["tenancy.kcp.io"].Annotations[pmcorev1alpha1.BindingRulesAnnotation])
+	assert.NotContains(t, bindings[pmcorev1alpha1.BindingsExportName].Annotations, pmcorev1alpha1.BindingRulesAnnotation)
+	for name, b := range bindings {
+		assert.NotContains(t, b.Annotations, pmcorev1alpha1.StaleBindingAnnotation, "APIBinding %s", name)
+	}
+
+	// No second binding of an export, as the default bindings of a
+	// WorkspaceType used to leave next to the ones named after it.
+	list := &kcpapisv1alpha2.APIBindingList{}
+	require.NoError(t, cl.List(t.Context(), list))
+	for _, b := range list.Items {
+		assert.Equal(t, b.Spec.Reference.Export.Name, b.Name, "APIBinding %s is named after its export", b.Name)
 	}
 }
 
@@ -206,6 +240,9 @@ func testWorkspaceCreation(t *testing.T, e *env) {
 	assert.Equal(t, accountName, ws.Name)
 	require.NotNil(t, ws.Spec.Type)
 	assert.Equal(t, kcptenancyv1alpha1.WorkspaceTypeName(fmt.Sprintf("%s-%s", defaultOrg, pmcorev1alpha1.AccountTypeAccount)), ws.Spec.Type.Name)
+
+	// The type of the account extends root:account, which the rules select.
+	requireRuleBindings(t, e.account(accountName))
 
 	assert.True(t, meta.IsStatusConditionPresentAndEqual(updated.Status.Conditions, workspace.WorkspaceSubroutineName, metav1.ConditionTrue))
 	cond := meta.FindStatusCondition(updated.Status.Conditions, workspace.WorkspaceSubroutineName)

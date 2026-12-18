@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/pflag"
 
@@ -68,6 +69,25 @@ type AccountInfoControllerConfig struct {
 
 type ControllersConfig struct {
 	AccountInfo AccountInfoControllerConfig
+}
+
+// BindingsConfig configures the controllers that manage the APIBindings of
+// the workspaces of the platform from APIBindingRules.
+type BindingsConfig struct {
+	// Enabled runs the initializer of the bindings WorkspaceType and the
+	// controller of the workspaces that bind bindings.core.platform-mesh.io.
+	Enabled bool
+	// SystemWorkspace is the workspace of the APIBindingRules and of the
+	// bindings.core.platform-mesh.io APIExport.
+	SystemWorkspace string
+	// TypeWorkspace is the workspace of the bindings WorkspaceType.
+	TypeWorkspace string
+	// NormalizeNames renames managed APIBindings to the name of their
+	// APIExport; kcp hands their objects over to the renamed binding.
+	NormalizeNames bool
+	// Resync is how often a workspace is synced when nothing in it changes,
+	// which is how a changed rule reaches it.
+	Resync time.Duration
 }
 
 type KcpConfig struct {
@@ -181,6 +201,7 @@ type OperatorConfig struct {
 	Subroutines SubroutinesConfig
 	Controllers ControllersConfig
 	Kcp         KcpConfig
+	Bindings    BindingsConfig
 	OIDC        OIDCConfig
 }
 
@@ -218,6 +239,13 @@ func NewOperatorConfig() OperatorConfig {
 			ApiExportEndpointSliceName: "core.platform-mesh.io",
 			ProviderWorkspace:          "root",
 		},
+		Bindings: BindingsConfig{
+			Enabled:         true,
+			SystemWorkspace: "root:platform-mesh-system",
+			TypeWorkspace:   "root",
+			NormalizeNames:  true,
+			Resync:          30 * time.Second,
+		},
 	}
 }
 
@@ -239,6 +267,12 @@ func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.Kcp.Workspace, "kcp-workspace", c.Kcp.Workspace, "Workspace the component runs against in kcp, replacing the path of the kubeconfig; empty keeps the workspace the kubeconfig points at")
 	fs.StringVar(&c.Kcp.ApiExportEndpointSliceName, "kcp-api-export-endpoint-slice-name", c.Kcp.ApiExportEndpointSliceName, "Set APIExportEndpointSlice name")
 	fs.StringVar(&c.Kcp.ProviderWorkspace, "kcp-provider-workspace", c.Kcp.ProviderWorkspace, "Set provider workspace")
+
+	fs.BoolVar(&c.Bindings.Enabled, "bindings-enabled", c.Bindings.Enabled, "Manage the APIBindings of workspaces from APIBindingRules: serve the initializer of the bindings WorkspaceType and keep the workspaces that bind bindings.core.platform-mesh.io at what the rules ask for")
+	fs.StringVar(&c.Bindings.SystemWorkspace, "bindings-system-workspace", c.Bindings.SystemWorkspace, "Workspace of the APIBindingRules and of the bindings.core.platform-mesh.io APIExport")
+	fs.StringVar(&c.Bindings.TypeWorkspace, "bindings-type-workspace", c.Bindings.TypeWorkspace, "Workspace of the bindings WorkspaceType")
+	fs.BoolVar(&c.Bindings.NormalizeNames, "bindings-normalize-names", c.Bindings.NormalizeNames, "Rename managed APIBindings to the name of their APIExport, as in core.platform-mesh.io instead of core.platform-mesh.io-apyj6; kcp hands the objects over before the old binding goes")
+	fs.DurationVar(&c.Bindings.Resync, "bindings-resync", c.Bindings.Resync, "How often a workspace is synced when nothing in it changes, which is how a changed APIBindingRule reaches it")
 
 	fs.StringVar(&c.OIDC.IssuerURL, "oidc-issuer-url", c.OIDC.IssuerURL, "External OIDC issuer to publish in every AccountInfo; leave empty with Keycloak, whose operator publishes the realm of each organization")
 	fs.StringToStringVar(&c.OIDC.Clients, "oidc-clients", c.OIDC.Clients, "Clients of --oidc-issuer-url as name=clientID pairs, e.g. kubectl=platform-mesh")

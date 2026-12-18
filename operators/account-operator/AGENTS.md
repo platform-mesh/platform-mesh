@@ -14,6 +14,7 @@
 - `pkg/config`: runtime configuration (`OperatorConfig`, flags) and tests.
 - `pkg/app`: public wiring (scheme, `SetupControllers`, `SetupWebhooks`, `Run`). `cmd/` and the integration tests both go through it.
 - `pkg/subroutines`: reusable reconciliation subroutines and mocks.
+- `pkg/bindings`: the APIBindings of the workspaces of the platform, from `APIBindingRule`s (see the README). It has two managers of its own, started by `app.Run` next to the operator's: one on the initializer of the `root:bindings` WorkspaceType, one on the virtual workspace of the `bindings.core.platform-mesh.io` APIExport. It does not use the subroutine lifecycle. `Engine.Sync` is the one place that writes APIBindings; it must only write on a real difference and must never delete a binding without a successor.
 - `config/crd`: generated CRDs.
 - `apis/static-assets/resources/account-operator`: generated API resources applied at runtime.
 - `cmd` and `main.go`: CLI and process entrypoints.

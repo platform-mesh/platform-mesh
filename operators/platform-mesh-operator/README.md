@@ -116,16 +116,39 @@ spec:
 
 #### Default API Bindings
 
-Configure additional default API bindings for workspaces:
+Make the workspaces of a WorkspaceType bind additional APIExports:
 
 ```yaml
 spec:
   kcp:
     extraDefaultAPIBindings:
-    - workspaceTypePath: root:types
+    - workspaceTypePath: root:account   # <workspace of the WorkspaceType>:<its name>
       export: services
       path: root:exports
 ```
+
+Every entry becomes an `APIBindingRule` in `root:platform-mesh-system`, named `extra-<workspaceTypePath>-<export>` (lower case, `-` for every other character) and labelled `core.platform-mesh.io/extra-default-binding: "true"`:
+
+```yaml
+apiVersion: core.platform-mesh.io/v1alpha1
+kind: APIBindingRule
+metadata:
+  name: extra-root-account-services
+  labels:
+    core.platform-mesh.io/extra-default-binding: "true"
+spec:
+  required: true
+  selector:
+  - workspaceTypes:
+    - name: account
+      path: root
+  bindings:
+  - export:
+      name: services
+      path: root:exports
+```
+
+The rule applies to the workspaces of that type, and of the types that extend it, that bind `bindings.core.platform-mesh.io`: new workspaces, which stay in `Initializing` until the export is bound, and the workspaces that exist already. The WorkspaceType itself is not changed; it no longer gets a `defaultAPIBindings` entry. Removing an entry deletes its rule and leaves the APIBindings the rule asked for in place. An entry whose `workspaceTypePath` has no colon is logged and skipped.
 
 ### OCM Configuration
 
@@ -672,7 +695,8 @@ The KcpSetup subroutine handles initialization of the KCP environment:
 - Creates workspaces based on paths in `providerConnections`
 - Applies KCP manifests (APIExports, APIResourceSchemas, ContentConfigurations, etc.) from `apis/static-assets/kcp/` and, for every component the installation runs with, `apis/static-assets/components/<component>/` (all embedded into the binary; `kcpmanifests.Tree` composes them)
 - With `--subroutines-kcp-setup-components-init` (chart value `componentsInit`), leaves the `init/` part of every component to the component: the operator applies the workspaces and the wiring only, and writes each component's `<component>-kubeconfig` Secret for a ServiceAccount `<component>-operator` that is admin of the component's workspace (`root:platform-mesh-system`) and of nothing else, instead of handing out kcp admin. The component charts run their `init` command in an init container with that kubeconfig when `init.enabled` is set. The operator is then the only holder of kcp admin
-- Sets up API bindings as specified in `extraDefaultAPIBindings`
+- Applies one `APIBindingRule` per entry of `extraDefaultAPIBindings` to `root:platform-mesh-system` and deletes the rules of removed entries; the rules reach the workspaces that exist as well as new ones
+- Enrols the organization, account and provider workspaces from before the `APIBindingRule` controller with it, by binding `bindings.core.platform-mesh.io` into each of them once (migration `bindings-enrolment`)
 - Creates extra workspaces specified in `spec.kcp.extraWorkspaces`
 
 ### ProviderSecret

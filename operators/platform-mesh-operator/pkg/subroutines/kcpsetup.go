@@ -170,6 +170,13 @@ func (r *KcpsetupSubroutine) Process(ctx context.Context, runtimeObj ctrlruntime
 		return subroutines.OK(), gcerrors.Wrap(err, "Failed to create kcp workspaces")
 	}
 
+	// After the tree, which serves the APIBindingRule API, and before the
+	// migrations enrol the existing workspaces with the rules.
+	if err = r.applyExtraBindingRules(ctx, cfg, inst); err != nil {
+		log.Error().Err(err).Msg("Failed to apply the APIBindingRules of extraDefaultAPIBindings")
+		return subroutines.OK(), gcerrors.Wrap(err, "Failed to apply the APIBindingRules of extraDefaultAPIBindings")
+	}
+
 	// Relies on this reconciler only running on the leader (manager-level LeaderElection
 	// in cmd/operator.go), no separate guard needed here. See pkg/migrations for what
 	// each step does and when it's safe to remove.
@@ -482,22 +489,6 @@ func (r *KcpsetupSubroutine) applyExtraWorkspaces(ctx context.Context, config *r
 		log.Info().Str("workspace", wsDecl.Path).Msg("Applied extra workspace")
 	}
 	return nil
-}
-
-func getExtraDefaultApiBindings(obj unstructured.Unstructured, workspacePath string, inst *pmcorev1alpha1.PlatformMesh) []pmcorev1alpha1.DefaultAPIBindingConfiguration {
-	if inst.Spec.Kcp.ExtraDefaultAPIBindings == nil {
-		return nil
-	}
-	res := []pmcorev1alpha1.DefaultAPIBindingConfiguration{}
-	for _, binding := range inst.Spec.Kcp.ExtraDefaultAPIBindings {
-		workspaceTypePath := fmt.Sprintf("%s:%s", workspacePath, obj.GetName())
-		if binding.WorkspaceTypePath == workspaceTypePath {
-			found := binding
-			res = append(res, found)
-		}
-	}
-
-	return res
 }
 
 // idpWebhookDisabled reports whether the IdentityProviderConfiguration

@@ -31,8 +31,10 @@ import (
 
 // Platform holds the manifests no component owns: the workspaces
 // :root:platform-mesh-system, :root:orgs and :root:providers, the
-// WorkspaceTypes of organizations, accounts and providers, and the
-// system.platform-mesh.io APIExport. The files in this directory target the
+// WorkspaceTypes of organizations, accounts and providers, the
+// system.platform-mesh.io APIExport, and what manages the APIBindings of
+// workspaces: the bindings.core.platform-mesh.io APIExport, the WorkspaceType
+// bindings and the APIBindingRules no component owns. The files in this directory target the
 // root workspace, each NN-<name> subdirectory targets the workspace <name>
 // and is applied in NN order (see pmbootstrap.ApplyTree).
 //

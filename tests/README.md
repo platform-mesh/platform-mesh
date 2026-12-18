@@ -62,7 +62,7 @@ runs them.
 
 | Scenario | What the release has | What After does with it |
 |---|---|---|
-| `tenant` | An organization with its owner, an invited user, an account, an account nested in it, and data in both. Validate also pins that they are the same objects (UIDs, logical clusters, authorization store, OIDC client), and that the owner gets in logged in: kcp, IAM service, gateway. | Changes the data, invites a user, adds and deletes accounts. |
+| `tenant` | An organization with its owner, an invited user, an account, an account nested in it, and data in both. Validate also pins that they are the same objects (UIDs, logical clusters, authorization store, OIDC client), that the owner gets in logged in (kcp, IAM service, gateway), and that each workspace binds what the installation asks of its type: the default bindings of the WorkspaceTypes on a release that has them, the APIBindingRules from then on, where every export has to be bound once, under its own name, by an APIBinding that is labelled as managed and names the rules that ask for it. | Changes the data, invites a user, adds and deletes accounts. |
 | `roles` | A member role on an account, granted through the IAM service, and a guest without one. Both log in; kcp has to agree with what the IAM service reports. | Takes the role from the member, gives it to the guest, and back. |
 | `isolation` | Two organizations. Neither owner gets into the other one, by role or by token. | |
 | `offboarding` | An organization like any other. | Deletes its account and then the organization; the realm has to go too. |
@@ -133,11 +133,13 @@ The `framework/` directory holds what the suites share:
 
 - `framework/kcp` hands out the kcp. The default instance is shared by all
   suites; a suite whose setup clashes with the others gets an instance of
-  its own (today only the security suite).
+  its own (the security, bindings and bootstrap suites).
 - `framework/fixtures` applies manifests and builds the
   `platform-mesh-system` workspace tree the operators expect: the
   operator's API exports and schemas, the bindings to them, the workspace
-  types, and optionally the `orgs` workspace.
+  types with what manages the APIBindings of their workspaces (see
+  [Workspace types and APIBindingRules](#workspace-types-and-apibindingrules)),
+  and optionally the `orgs` workspace.
 - `framework/pm` is the deployed Platform Mesh a test runs against. For the
   e2e tests it builds it from the environment: the runtime cluster from
   `KUBECONFIG`, kcp from `ADMIN_KUBECONFIG`, the Keycloak admin client from
@@ -166,7 +168,9 @@ The `framework/` directory holds what the suites share:
   scenarios are written with it.
 - `framework/manager` builds the multicluster managers the operators run on.
 - `framework/wait` and `framework/scheme` are the waits and the scheme
-  every suite needs.
+  every suite needs. `wait.BindingsSynced` is the one for "this workspace
+  binds what the APIBindingRules ask for": it takes the names of the
+  exports the caller expects.
 
 The helpers come in two forms. The base form takes a context, does one
 pass and returns an error: `wait.CheckWorkspaceReady`, `tenant.ApplyAccount`,
@@ -225,6 +229,12 @@ splits the stores and authorization models out of the core export into
 separate exports, as deployed, while the account and framework suites
 install the core export whole. So the security suite runs on its own kcp.
 
+The APIBindingRules are shared in the same way: a rule one suite installs
+selects the workspaces of every suite on that kcp. The fixtures only install
+rules for exports that exist, so a rule never holds a workspace of another
+suite back, but a suite that creates rules of its own to see what they do
+(the bindings suite) gets its own kcp.
+
 ### Where the fixtures come from
 
 Suites keep no copies of exports, schemas, bindings or workspace types.
@@ -235,9 +245,66 @@ Suites keep no copies of exports, schemas, bindings or workspace types.
   written by hand survive `task generate`.
 - Bindings are derived from the export they bind.
 - Workspace types come from the deployed kcp manifests under
-  `apis/static-assets/kcp`, composed without the optional components. References to exports and types a suite did not
-  install are dropped, and a suite can add the default bindings it needs on
-  top.
+  `apis/static-assets/kcp`, composed without the optional components.
+  References to types a suite did not install are dropped.
+- APIBindingRules come from the same tree, each cut down to the exports the
+  suite installed.
+
+### Workspace types and APIBindingRules
+
+The WorkspaceTypes of Platform Mesh no longer list default bindings. `org`,
+`account` and `provider` extend `root:bindings`, a type with an initializer,
+and `APIBindingRule` objects in `root:platform-mesh-system` say which
+workspaces bind which exports. The bindings controller of the
+account-operator (`operators/account-operator/pkg/bindings`) serves the
+initializer: a new workspace stays in `Initializing` until it binds
+`bindings.core.platform-mesh.io` and everything a matching rule marks
+`required`. After that it keeps the bindings at what the rules ask for, each
+named after its export. There is no report object: the APIBindings say it.
+A binding of the controller carries the label
+`bindings.core.platform-mesh.io/managed: "true"` and the annotation
+`bindings.core.platform-mesh.io/rules` with the names of the rules that ask
+for it (none on the binding of `bindings.core.platform-mesh.io` itself). One
+that no rule asks for any more is left in place and annotated
+`bindings.core.platform-mesh.io/stale: "true"`. A rule whose export does not
+exist says so in its `ExportsFound` condition, which the controller brings up
+to date every 30s. The labels a rule's `labelSelector` selects on are those
+of the workspace's APIBinding of `bindings.core.platform-mesh.io`.
+
+For a suite that means:
+
+- `fixtures.WithWorkspaceTypes()` (and `WithOrgs()`, which implies it)
+  installs the types, the `bindings.core.platform-mesh.io` and
+  `system.platform-mesh.io` exports, the rules of the manifests, and runs
+  the bindings controller in the test process. Without it no workspace of
+  type `org`, `account` or `provider` becomes Ready. An operator set up with
+  `app.SetupControllers` does not bring it; `app.Run` of the
+  account-operator does.
+- The controller runs once per test process and until the process ends:
+  `bindings.Run` names its controllers, and controller-runtime refuses a
+  second controller of a name in a process. So a test binary gets it on one
+  kcp. `fixtures.WithoutBindingsController()` leaves it out for a suite that
+  calls `bindings.Run` itself.
+- A suite that needs the workspaces of a type to bind another export adds a
+  rule: `fixtures.WithBindingRule("org", "openfga.platform-mesh.io")`. The
+  rule is required, so the workspace is Ready once the export is bound.
+- A rule only for an export the suite installed. A required rule whose
+  export is missing keeps every new workspace it selects in `Initializing`;
+  the fixtures drop such bindings from the rules of the manifests and say so
+  in the test log.
+- Required bindings are Bound when the workspace becomes Ready. The others,
+  and the renaming of bindings kcp created under generated names (the
+  defaults of `universal` in `root:orgs` and in accounts), follow: wait
+  with `wait.BindingsSynced(t, client, exports...)` before relying on them,
+  and look a binding up by the name of its export. It waits until the
+  binding that enrols the workspace and the binding of each named export is
+  managed, Bound and named after its export, no export is bound twice and
+  no binding is on its way out, and returns the bindings by name.
+- The fixtures take out of every other export what the platform's own
+  exports serve (the generated `core.platform-mesh.io` export also serves
+  APIExportPolicies and IdentityProviderConfigurations, which
+  `system.platform-mesh.io` serves): two exports of one resource cannot be
+  bound in one workspace.
 
 ## Logs
 
@@ -263,7 +330,9 @@ rm -rf tests/.test                      # all logs
 | Package | What it covers |
 |---|---|
 | `integration/framework` | Smoke test of the framework itself: the kcp starts, fixtures land in workspaces, the platform-mesh-system tree installs, advertised virtual workspace URLs answer from the host. |
-| `integration/account` | account-operator: Accounts reconciled into Workspaces and AccountInfos. |
+| `integration/account` | account-operator: Accounts reconciled into Workspaces and AccountInfos, the workspaces bound by the APIBindingRules. |
+| `integration/bindings` | The bindings controller of the account-operator: new workspaces held until their required bindings are bound, rules added and removed, bindings recreated and renamed, selectors, no writes on a resync. On its own kcp. |
+| `integration/bootstrap` | golang-commons/bootstrap: the manifest tree installed into a kcp at once and component by component; WorkspaceTypes and APIBindingRules as installed. |
 | `integration/extensionmanager` | extension-manager-operator: the ContentConfiguration controller. |
 | `integration/graphqlgateway` | kubernetes-graphql-gateway: the listener controllers and the gateway serving GraphQL from kcp workspaces. |
 | `integration/krocomposition` | kro-composition-operator: compositions, schema changes, type conflicts, pruning, consumers. |

@@ -1,0 +1,44 @@
+# Copyright The Platform Mesh Authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Enrols root:providers with the APIBindingRules of root:platform-mesh-system. The
+# workspace is created before the controller that serves the initializer of
+# the bindings WorkspaceType runs, so its type does not extend bindings and
+# this binding is applied instead.
+apiVersion: apis.kcp.io/v1alpha2
+kind: APIBinding
+metadata:
+  name: bindings.core.platform-mesh.io
+spec:
+  permissionClaims:
+  - resource: apibindings
+    group: apis.kcp.io
+    selector:
+      matchAll: true
+    verbs:
+      - '*'
+    state: Accepted
+  - resource: logicalclusters
+    group: core.kcp.io
+    selector:
+      matchAll: true
+    verbs:
+      - get
+      - list
+      - watch
+    state: Accepted
+  reference:
+    export:
+      name: bindings.core.platform-mesh.io
+      path: root:platform-mesh-system

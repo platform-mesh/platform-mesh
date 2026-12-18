@@ -23,6 +23,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	accountresources "go.platform-mesh.io/apis/static-assets/resources/account-operator"
 	"go.platform-mesh.io/platform-mesh/tests/framework/fixtures"
 	"go.platform-mesh.io/platform-mesh/tests/framework/kcp"
@@ -40,7 +41,10 @@ import (
 	"github.com/kcp-dev/sdk/apis/core"
 	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
+	kcptesting "github.com/kcp-dev/sdk/testing"
 )
+
+const coreExport = "core.platform-mesh.io"
 
 const widgetCRD = `
 apiVersion: apiextensions.k8s.io/v1
@@ -133,34 +137,102 @@ func TestCRDRoundTrip(t *testing.T) {
 func TestInstallPlatform(t *testing.T) {
 	instance, err := kcp.Default(t.Context())
 	require.NoError(t, err)
+	s := scheme.New(t, pmcorev1alpha1.AddToScheme)
 	p := fixtures.Install(t, instance,
+		fixtures.WithScheme(s),
 		fixtures.WithResources(accountresources.Resources, "*.yaml"),
-		fixtures.WithBindings("core.platform-mesh.io"),
+		fixtures.WithBindings(coreExport),
 		fixtures.WithOrgs(),
 	)
 	require.Equal(t, core.RootCluster.Path().Join(fixtures.SystemWorkspace), p.System)
 	require.Equal(t, core.RootCluster.Path().Join(fixtures.OrgsWorkspace), p.Orgs)
 
-	binding := &kcpapisv1alpha2.APIBinding{}
-	require.NoError(t, p.SystemClient.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "core.platform-mesh.io"}, binding))
-	require.Equal(t, kcpapisv1alpha2.APIBindingPhaseBound, binding.Status.Phase)
+	for _, name := range []string{coreExport, fixtures.SystemExport} {
+		binding := &kcpapisv1alpha2.APIBinding{}
+		require.NoError(t, p.SystemClient.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: name}, binding))
+		require.Equal(t, kcpapisv1alpha2.APIBindingPhaseBound, binding.Status.Phase, name)
+	}
 
-	for _, name := range []string{"org", "orgs", "account"} {
+	// The WorkspaceTypes say nothing about APIBindings: the types of
+	// managed workspaces extend root:bindings, and APIBindingRules say what
+	// they bind.
+	extendsBindings := map[string]bool{}
+	for _, name := range []string{"bindings", "org", "orgs", "account", "provider", "providers"} {
 		wst := &kcptenancyv1alpha1.WorkspaceType{}
 		require.NoError(t, p.RootClient.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: name}, wst), "WorkspaceType %s", name)
+		require.Empty(t, wst.Spec.DefaultAPIBindings, "WorkspaceType %s", name)
+		for _, ext := range wst.Spec.Extend.With {
+			if ext.Path == core.RootCluster.String() && ext.Name == pmcorev1alpha1.BindingsWorkspaceTypeName {
+				extendsBindings[name] = true
+			}
+		}
 	}
+	require.Equal(t, map[string]bool{"org": true, "account": true, "provider": true}, extendsBindings)
+
+	// Of the rules of the manifests, the ones whose exports are installed.
+	rule := &pmcorev1alpha1.APIBindingRule{}
+	require.NoError(t, p.SystemClient.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "core"}, rule))
+	require.True(t, rule.Spec.Required)
+	require.Equal(t, []pmcorev1alpha1.RuleBinding{{Export: pmcorev1alpha1.ExportReference{Name: coreExport, Path: p.System.String()}}}, rule.Spec.Bindings)
+	require.NoError(t, p.SystemClient.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: "kcp-tenancy"}, rule))
 
 	orgs := &kcptenancyv1alpha1.Workspace{}
 	require.NoError(t, p.RootClient.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: fixtures.OrgsWorkspace}, orgs))
 	require.Equal(t, kcpcorev1alpha1.LogicalClusterPhaseReady, orgs.Status.Phase)
+	// :root:orgs is enrolled by a binding; Install waited for its bindings.
+	_, err = wait.CheckBindingsSynced(t.Context(), p.OrgsClient, "tenancy.kcp.io", "topology.kcp.io")
+	require.NoError(t, err)
 
-	// Install is idempotent: a second call reuses the tree.
+	// Install is idempotent: a second call reuses the tree, and the
+	// bindings controller of the first.
 	again := fixtures.Install(t, instance,
+		fixtures.WithScheme(s),
 		fixtures.WithResources(accountresources.Resources, "*.yaml"),
-		fixtures.WithBindings("core.platform-mesh.io"),
+		fixtures.WithBindings(coreExport),
 		fixtures.WithOrgs(),
 	)
 	require.Equal(t, p.Orgs, again.Orgs)
+}
+
+// A workspace of a type extending root:bindings becomes Ready through the
+// bindings controller the fixtures run, bound to what the rules ask for.
+func TestOrganizationBindings(t *testing.T) {
+	instance, err := kcp.Default(t.Context())
+	require.NoError(t, err)
+	p := fixtures.Install(t, instance,
+		fixtures.WithScheme(scheme.New(t, pmcorev1alpha1.AddToScheme)),
+		fixtures.WithResources(accountresources.Resources, "*.yaml"),
+		fixtures.WithBindings(coreExport),
+		fixtures.WithOrgs(),
+	)
+
+	path, err := instance.CreateWorkspace(t.Context(), p.Orgs.Join("framework-").String(),
+		kcptc.With(kcptesting.WithType(core.RootCluster.Path(), "org")), kcptc.WaitForReachable())
+	require.NoError(t, err, "an org workspace is initialized by the bindings controller")
+	org := p.Cluster.Cluster(path)
+
+	// Required bindings are Bound the moment the workspace is Ready.
+	want := []string{pmcorev1alpha1.BindingsExportName, coreExport, "tenancy.kcp.io", "topology.kcp.io"}
+	list := &kcpapisv1alpha2.APIBindingList{}
+	require.NoError(t, org.List(t.Context(), list))
+	names := make([]string, 0, len(list.Items))
+	for _, b := range list.Items {
+		names = append(names, b.Name)
+		require.Equal(t, kcpapisv1alpha2.APIBindingPhaseBound, b.Status.Phase, "APIBinding %s", b.Name)
+		require.Equal(t, b.Name, b.Spec.Reference.Export.Name, "an APIBinding is named after its export")
+		require.Equal(t, "true", b.Labels[pmcorev1alpha1.ManagedBindingLabel], "APIBinding %s", b.Name)
+	}
+	require.Subset(t, names, want)
+
+	// And each names the rules that ask for it; nobody asks for the one that
+	// enrols the workspace.
+	bindings := wait.BindingsSynced(t, org, want[1:]...)
+	require.Equal(t, "core", bindings[coreExport].Annotations[pmcorev1alpha1.BindingRulesAnnotation])
+	require.Equal(t, "kcp-tenancy", bindings["tenancy.kcp.io"].Annotations[pmcorev1alpha1.BindingRulesAnnotation])
+	require.NotContains(t, bindings[pmcorev1alpha1.BindingsExportName].Annotations, pmcorev1alpha1.BindingRulesAnnotation)
+	for name, b := range bindings {
+		require.NotContains(t, b.Annotations, pmcorev1alpha1.StaleBindingAnnotation, "APIBinding %s", name)
+	}
 }
 
 // Every virtual workspace URL kcp advertises must answer from the host.

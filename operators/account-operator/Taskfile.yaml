@@ -40,6 +40,11 @@ tasks:
         vars:
           PATH: /core/...
       - "{{.APIGEN}} --input-dir {{.CRD_DIRECTORY}} --output-dir {{.TOPLEVEL}}/apis/static-assets/resources/account-operator --header-file {{.HACK}}/boilerplate/boilerplate.yaml.txt"
+      # APIBindingRules are served by system.platform-mesh.io
+      # (static-assets/kcp); a workspace that binds that and core could bind
+      # neither if core served them too. The schema stays: the platform tree
+      # copies it.
+      - '{{.YQ}} -i ''del(.spec.resources[] | select(.name == "apibindingrules"))'' {{.TOPLEVEL}}/apis/static-assets/resources/account-operator/apiexport-core.platform-mesh.io.yaml'
       # The deployed export's permission claims and identity, copied so the
       # generated export matches what the platform-mesh-operator installs.
       - YQ={{.YQ}} {{.HACK}}/sync-export-claims.sh {{.TOPLEVEL}}/apis/static-assets/resources/account-operator/apiexport-core.platform-mesh.io.yaml {{.TOPLEVEL}}/apis/static-assets/components/account-operator/init/01-platform-mesh-system/apiexport-core.platform-mesh.io.yaml

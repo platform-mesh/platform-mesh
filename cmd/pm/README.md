@@ -23,8 +23,8 @@ Open http://localhost:3000, onboard an organization and switch to it.
 | kcp | `github.com/kcp-dev/kcp` v0.34.1 | one shard, embedded etcd, `https://localhost:6443`; every `kcp start` flag works |
 | mock OIDC issuer | `github.com/oauth2-proxy/mockoidc` | in place of Keycloak, see below |
 | OpenFGA | `github.com/openfga/openfga` v1.22.1 | SQLite file in the state directory, gRPC on `--openfga-port` (8081) |
-| bootstrap | `pkg/bootstrap` | workspaces, APIExports, WorkspaceTypes, webhook configurations, content |
-| account-operator | `operators/account-operator` | controllers and admission webhooks (`--account-webhook-port`, 9443) |
+| bootstrap | `pkg/bootstrap` | workspaces, APIExports, WorkspaceTypes, APIBindingRules, webhook configurations, content |
+| account-operator | `operators/account-operator` | controllers, admission webhooks (`--account-webhook-port`, 9443) and the bindings controllers that apply the APIBindingRules |
 | provider-operator | `operators/provider-operator` | Provider kubeconfigs, pointing at kcp directly; providers live in `:root:providers` |
 | pm-openfga-operator | `operators/pm-openfga-operator` | all five roles |
 | pm-openfga-authz-webhook | `services/pm-openfga-authz-webhook` | kcp's authorization webhook (`--authz-webhook-port`, 9444) |
@@ -39,8 +39,27 @@ Open http://localhost:3000, onboard an organization and switch to it.
 (replaced by the issuer), the terminal feature (it needs a cluster to run
 pods in), kro-composition-operator and resource-broker (no installation
 profile deploys them). The selection is baked into the state directory: the
-WorkspaceTypes bind what was installed on the first start and are not
+WorkspaceTypes extend what was installed on the first start and are not
 updated. To change `--components`, start with a fresh `.pm`.
+
+## Bindings
+
+The WorkspaceTypes have no `defaultAPIBindings`. What a workspace binds comes
+from the APIBindingRules in `:root:platform-mesh-system`
+(`kubectl get apibindingrules`): the `org`, `account` and `provider` types
+extend the `bindings` type, whose initializer the account-operator serves,
+and `:root:orgs` and `:root:providers` bind `bindings.core.platform-mesh.io`
+themselves. A managed APIBinding is named after its APIExport and names the
+rules that ask for it in the annotation
+`bindings.core.platform-mesh.io/rules`.
+
+A required rule holds a new workspace in `Initializing` until its exports are
+bound, so the bootstrap only installs the rules whose every APIExport exists
+after the installation. The others are skipped and logged (`skipping binding
+rule`): `keycloak` always, and `openfga-providers` because the
+`provider-fga.platform-mesh.io` export is not installed here. Without the
+account-operator nothing serves the initializer: new organizations, accounts
+and providers then stay in `Initializing`.
 
 ## Logging in
 

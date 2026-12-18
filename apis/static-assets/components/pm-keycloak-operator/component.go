@@ -37,7 +37,8 @@ const Name = "pm-keycloak-operator"
 // endpoint slice and binding, and the WorkspaceType keycloak, whose
 // initializer and terminator the operator serves.
 //
-// When switched on: organizations that wait for the operator and bind its
+// When switched on: organizations that wait for the operator, the
+// APIBindingRule keycloak, which makes organizations and accounts bind its
 // export, the welcome IdentityProviderConfiguration, the
 // WorkspaceAuthenticationConfiguration that makes :root:orgs trust the
 // welcome realm, and the admission webhook of IdentityProviderConfigurations.
@@ -54,13 +55,7 @@ var Component = pmbootstrap.Component{
 	Manifests: pmbootstrap.MustSub(files, "manifests"),
 	Init:      pmbootstrap.MustSub(files, "init"),
 	WorkspaceTypes: map[string]pmbootstrap.WorkspaceTypePatch{
-		"org": {
-			Extend:             []pmbootstrap.TypeReference{{Name: "keycloak", Path: pmbootstrap.RootWorkspace}},
-			DefaultAPIBindings: []pmbootstrap.ExportReference{{Export: "keycloak.platform-mesh.io", Path: pmbootstrap.SystemWorkspace}},
-		},
-		"account": {
-			DefaultAPIBindings: []pmbootstrap.ExportReference{{Export: "keycloak.platform-mesh.io", Path: pmbootstrap.SystemWorkspace}},
-		},
+		"org":  {Extend: []pmbootstrap.TypeReference{{Name: "keycloak", Path: pmbootstrap.RootWorkspace}}},
 		"orgs": {AuthenticationConfigurations: []string{"orgs-authentication"}},
 	},
 }

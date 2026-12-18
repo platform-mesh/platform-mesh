@@ -63,7 +63,7 @@ func TestInit(t *testing.T) {
 	require.NoError(t, err)
 
 	// The admin's first pass creates the workspaces. It cannot finish:
-	// the WorkspaceTypes bind exports no component has installed yet.
+	// the wiring binds exports no component has installed yet.
 	_ = pmbootstrap.Install(ctx, admin, wiring, pmbootstrap.InstallOptions{})
 
 	clientFor, err := pmbootstrap.ClientFor(admin)
@@ -131,8 +131,12 @@ func TestInit(t *testing.T) {
 
 	org := &kcptenancyv1alpha1.WorkspaceType{}
 	require.NoError(t, root.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "org"}, org))
-	extends, _ := refs(t, org)
-	require.Equal(t, []string{"openfga"}, extends)
+	require.Equal(t, []string{"bindings", "openfga"}, extends(t, org))
+	// The rules came with the wiring, each for the export of a component.
+	for rule, export := range map[string]string{"core": accountoperator.Export, "ui": extensionmanageroperator.Export} {
+		exports, _ := ruleExports(t, system, rule)
+		require.Equal(t, []string{export}, exports, "APIBindingRule %s", rule)
+	}
 
 	// An operator identity is admin of its workspace and of nothing else.
 	asAccountOperator, err := pmbootstrap.ClientFor(pmbootstrap.OperatorConfig(admin, tokens[accountoperator.Name]))

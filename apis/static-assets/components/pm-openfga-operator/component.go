@@ -43,8 +43,10 @@ const Name = "pm-openfga-operator"
 //
 // When switched on: the fga, openfga, provider-fga and provider-openfga
 // APIExports with their endpoint slices and bindings, the Store of
-// :root:orgs, and organizations and accounts that wait for the operator
-// because their types extend openfga.
+// :root:orgs, organizations and accounts that wait for the operator
+// because their types extend openfga, and the APIBindingRule
+// openfga-providers, which makes provider workspaces bind the two provider
+// exports.
 //
 // The permission claims need "apiExportRootTenancyKcpIoIdentityHash".
 var Component = pmbootstrap.Component{
@@ -55,9 +57,5 @@ var Component = pmbootstrap.Component{
 	WorkspaceTypes: map[string]pmbootstrap.WorkspaceTypePatch{
 		"org":     {Extend: []pmbootstrap.TypeReference{{Name: "openfga", Path: pmbootstrap.RootWorkspace}}},
 		"account": {Extend: []pmbootstrap.TypeReference{{Name: "openfga", Path: pmbootstrap.RootWorkspace}}},
-		"provider": {DefaultAPIBindings: []pmbootstrap.ExportReference{
-			{Export: "provider-fga.platform-mesh.io", Path: pmbootstrap.SystemWorkspace},
-			{Export: "provider-openfga.platform-mesh.io", Path: pmbootstrap.SystemWorkspace},
-		}},
 	},
 }

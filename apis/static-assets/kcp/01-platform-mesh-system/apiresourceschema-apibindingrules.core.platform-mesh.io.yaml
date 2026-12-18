@@ -1,0 +1,336 @@
+# Copyright The Platform Mesh Authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+apiVersion: apis.kcp.io/v1alpha1
+kind: APIResourceSchema
+metadata:
+  name: v261218-903e4506.apibindingrules.core.platform-mesh.io
+spec:
+  group: core.platform-mesh.io
+  names:
+    kind: APIBindingRule
+    listKind: APIBindingRuleList
+    plural: apibindingrules
+    singular: apibindingrule
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.required
+      name: Required
+      type: boolean
+    - jsonPath: .status.conditions[?(@.type=='Valid')].status
+      name: Valid
+      type: string
+    - jsonPath: .status.conditions[?(@.type=='ExportsFound')].status
+      name: ExportsFound
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      description: |-
+        APIBindingRule makes the workspaces it selects bind APIExports. Rules are
+        read from root:platform-mesh-system and apply to every workspace that
+        binds bindings.core.platform-mesh.io, the ones that exist as well as new
+        ones.
+      properties:
+        apiVersion:
+          description: |-
+            APIVersion defines the versioned schema of this representation of an object.
+            Servers should convert recognized schemas to the latest internal value, and
+            may reject unrecognized values.
+            More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+          type: string
+        kind:
+          description: |-
+            Kind is a string value representing the REST resource this object represents.
+            Servers may infer this from the endpoint the client submits requests to.
+            Cannot be updated.
+            In CamelCase.
+            More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+          type: string
+        metadata:
+          type: object
+        spec:
+          description: APIBindingRuleSpec says which workspaces bind which APIExports.
+          properties:
+            bindings:
+              description: bindings are the APIExports every selected workspace binds.
+              items:
+                description: RuleBinding is one APIExport the selected workspaces
+                  bind.
+                properties:
+                  export:
+                    description: export is the APIExport to bind.
+                    properties:
+                      name:
+                        description: name is the name of the APIExport.
+                        minLength: 1
+                        type: string
+                      path:
+                        description: |-
+                          path is the path of the workspace of the APIExport, such as
+                          "root:platform-mesh-system".
+                        minLength: 1
+                        type: string
+                    required:
+                    - name
+                    - path
+                    type: object
+                  permissionClaims:
+                    description: |-
+                      permissionClaims says which permission claims of the export the
+                      APIBinding accepts. Default: all of them.
+                    properties:
+                      claims:
+                        description: claims are the accepted claims of policy Listed.
+                        items:
+                          description: |-
+                            PermissionClaim is a permission claim of an APIExport that a managed
+                            APIBinding accepts, for all objects of the resource.
+                          properties:
+                            group:
+                              description: |-
+                                group is the API group of the claimed resource; empty for the core
+                                group.
+                              type: string
+                            identityHash:
+                              description: |-
+                                identityHash is the identity of the APIExport that serves the claimed
+                                resource; empty for resources built into kcp. When it is empty and the
+                                claim of the APIExport has one, the claim of the export is used.
+                              type: string
+                            resource:
+                              description: resource is the claimed resource, such
+                                as "apibindings".
+                              minLength: 1
+                              type: string
+                            verbs:
+                              description: |-
+                                verbs are the accepted verbs. Empty accepts the verbs the APIExport
+                                claims.
+                              items:
+                                type: string
+                              type: array
+                          required:
+                          - resource
+                          type: object
+                        type: array
+                      policy:
+                        default: AcceptAll
+                        description: policy is AcceptAll or Listed.
+                        enum:
+                        - AcceptAll
+                        - Listed
+                        type: string
+                    type: object
+                    x-kubernetes-validations:
+                    - message: claims may only be set with policy Listed
+                      rule: self.policy == 'Listed' || !has(self.claims) || size(self.claims)
+                        == 0
+                  replaces:
+                    description: |-
+                      replaces names APIExports whose APIBindings this one succeeds. Once
+                      the APIBinding of export is there, the APIBindings of the replaced
+                      exports are deleted with deletionPolicy WaitForSuccessor, so that kcp
+                      hands their objects over before it lets them go.
+                    items:
+                      description: |-
+                        ExportReference names an APIExport by the path of its workspace and its
+                        name.
+                      properties:
+                        name:
+                          description: name is the name of the APIExport.
+                          minLength: 1
+                          type: string
+                        path:
+                          description: |-
+                            path is the path of the workspace of the APIExport, such as
+                            "root:platform-mesh-system".
+                          minLength: 1
+                          type: string
+                      required:
+                      - name
+                      - path
+                      type: object
+                    type: array
+                required:
+                - export
+                type: object
+              minItems: 1
+              type: array
+            required:
+              description: |-
+                required holds a new workspace in Initializing until the bindings are
+                bound.
+              type: boolean
+            selector:
+              description: |-
+                selector selects the workspaces of the rule. The terms are ORed; a
+                rule without terms selects nothing. Only workspaces that bind
+                bindings.core.platform-mesh.io are considered.
+              items:
+                description: |-
+                  WorkspaceSelectorTerm selects workspaces. The fields that are set are
+                  ANDed; a term with no field set selects nothing.
+                properties:
+                  labelSelector:
+                    description: |-
+                      labelSelector selects workspaces by the labels of their APIBinding of
+                      bindings.core.platform-mesh.io. Whoever can write APIBindings in a
+                      workspace can set them: do not select by label for an APIExport the
+                      users of the workspace must not be able to bind.
+                    properties:
+                      matchExpressions:
+                        description: matchExpressions is a list of label selector
+                          requirements. The requirements are ANDed.
+                        items:
+                          description: |-
+                            A label selector requirement is a selector that contains values, a key, and an operator that
+                            relates the key and values.
+                          properties:
+                            key:
+                              description: key is the label key that the selector
+                                applies to.
+                              type: string
+                            operator:
+                              description: |-
+                                operator represents a key's relationship to a set of values.
+                                Valid operators are In, NotIn, Exists and DoesNotExist.
+                              type: string
+                            values:
+                              description: |-
+                                values is an array of string values. If the operator is In or NotIn,
+                                the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                the values array must be empty. This array is replaced during a strategic
+                                merge patch.
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          required:
+                          - key
+                          - operator
+                          type: object
+                        type: array
+                        x-kubernetes-list-type: atomic
+                      matchLabels:
+                        additionalProperties:
+                          type: string
+                        description: |-
+                          matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                          map is equivalent to an element of matchExpressions, whose key field is "key", the
+                          operator is "In", and the values array contains only "value". The requirements are ANDed.
+                        type: object
+                    type: object
+                    x-kubernetes-map-type: atomic
+                  paths:
+                    description: |-
+                      paths selects workspaces by their path. "root:orgs" is that workspace,
+                      "root:providers:*" its direct children and "root:providers:**" every
+                      workspace below it.
+                    items:
+                      type: string
+                    type: array
+                  workspaceTypes:
+                    description: |-
+                      workspaceTypes selects workspaces of one of these types, or of a type
+                      that extends one of them, transitively.
+                    items:
+                      properties:
+                        name:
+                          type: string
+                        path:
+                          type: string
+                      required:
+                      - name
+                      - path
+                      type: object
+                    type: array
+                type: object
+              minItems: 1
+              type: array
+          required:
+          - bindings
+          - selector
+          type: object
+        status:
+          description: APIBindingRuleStatus is the observed state of an APIBindingRule.
+          properties:
+            conditions:
+              description: |-
+                conditions of the rule. Valid says whether the rule can be applied,
+                ExportsFound whether the APIExports it names exist.
+              items:
+                description: Condition contains details for one aspect of the current
+                  state of this API Resource.
+                properties:
+                  lastTransitionTime:
+                    description: |-
+                      lastTransitionTime is the last time the condition transitioned from one status to another.
+                      This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                    format: date-time
+                    type: string
+                  message:
+                    description: |-
+                      message is a human readable message indicating details about the transition.
+                      This may be an empty string.
+                    maxLength: 32768
+                    type: string
+                  observedGeneration:
+                    description: |-
+                      observedGeneration represents the .metadata.generation that the condition was set based upon.
+                      For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                      with respect to the current state of the instance.
+                    format: int64
+                    minimum: 0
+                    type: integer
+                  reason:
+                    description: |-
+                      reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                      Producers of specific condition types may define expected values and meanings for this field,
+                      and whether the values are considered a guaranteed API.
+                      The value should be a CamelCase string.
+                      This field may not be empty.
+                    maxLength: 1024
+                    minLength: 1
+                    pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                    type: string
+                  status:
+                    description: status of the condition, one of True, False, Unknown.
+                    enum:
+                    - "True"
+                    - "False"
+                    - Unknown
+                    type: string
+                  type:
+                    description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                    maxLength: 316
+                    pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                    type: string
+                required:
+                - lastTransitionTime
+                - message
+                - reason
+                - status
+                - type
+                type: object
+              type: array
+          type: object
+      type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

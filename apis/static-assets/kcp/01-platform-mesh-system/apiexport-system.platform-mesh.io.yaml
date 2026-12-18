@@ -29,6 +29,11 @@ spec:
     schema: v261110-1e4f8d47.apiexportpolicies.core.platform-mesh.io
     storage:
       crd: {}
+  - group: core.platform-mesh.io
+    name: apibindingrules
+    schema: v261218-903e4506.apibindingrules.core.platform-mesh.io
+    storage:
+      crd: {}
   permissionClaims:
     - group: tenancy.kcp.io
       identityHash: {{ .apiExportRootTenancyKcpIoIdentityHash }}

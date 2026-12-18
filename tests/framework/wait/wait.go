@@ -26,11 +26,14 @@ import (
 	"testing"
 	"time"
 
+	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
 	kcpapisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
+	kcpapisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 )
 
 const (
@@ -138,6 +141,29 @@ func APIBindingBound(t testing.TB, cl ctrlruntimeclient.Client, name string) {
 		}
 		return true, ""
 	}, Timeout, Tick, "APIBinding %s should be Bound", name)
+}
+
+// BindingsSynced waits until cl's workspace binds what the APIBindingRules
+// ask of it, with nothing in flight (see CheckBindingsSynced): the binding
+// that enrols it and the binding of each of exports, names of APIExports, is
+// named after its export, managed and Bound, and no APIBinding is on its way
+// out. It returns the APIBindings of the workspace by name. A test that
+// relies on the APIBindings of a workspace waits for this: the required ones
+// are bound when the workspace becomes Ready, the others and the names
+// follow.
+func BindingsSynced(t testing.TB, cl ctrlruntimeclient.Client, exports ...string) map[string]*kcpapisv1alpha2.APIBinding {
+	t.Helper()
+	var bindings map[string]*kcpapisv1alpha2.APIBinding
+	Eventually(t, func() (bool, string) {
+		var err error
+		// Any error is waited out: the front-proxy learns about a new
+		// workspace a moment after it is Ready.
+		if bindings, err = CheckBindingsSynced(t.Context(), cl, exports...); err != nil {
+			return false, err.Error()
+		}
+		return true, ""
+	}, Timeout, Tick, "the workspace should bind %v", append([]string{pmcorev1alpha1.BindingsExportName}, exports...))
+	return bindings
 }
 
 // CRDEstablished waits until the CustomResourceDefinition name in cl's

@@ -12,14 +12,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# The APIBindings of root:orgs come from the APIBindingRules of
+# root:platform-mesh-system, not from defaultAPIBindings. The workspace is
+# created before the controller that applies the rules runs, so the type does
+# not extend bindings: the APIBinding in 03-orgs enrols it.
 apiVersion: tenancy.kcp.io/v1alpha1
 kind: WorkspaceType
 metadata:
   name: orgs
 spec:
-  defaultAPIBindings:
-    - export: system.platform-mesh.io
-      path: root:platform-mesh-system
   defaultChildWorkspaceType:
     name: org
     path: root

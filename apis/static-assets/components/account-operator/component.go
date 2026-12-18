@@ -32,8 +32,9 @@ const Name = "account-operator"
 
 // Component is the account-operator: the core.platform-mesh.io APIExport with
 // its schemas, its bindings in :root:platform-mesh-system and :root:orgs,
-// and the admission webhooks of Accounts. Its manifests are rendered with
-// Options.Data.
+// the admission webhooks of Accounts, and the APIBindingRule core, which
+// makes organizations, accounts and providers bind the export. Its manifests
+// are rendered with Options.Data.
 var Component = pmbootstrap.Component{
 	Name:      Name,
 	Manifests: pmbootstrap.MustSub(files, "manifests"),
