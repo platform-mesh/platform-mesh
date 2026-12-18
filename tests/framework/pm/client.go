@@ -76,6 +76,21 @@ func NewClient(cfg *rest.Config) (ctrlruntimeclient.Client, error) {
 	return kept.(ctrlruntimeclient.Client), nil
 }
 
+// NewWatchClient is a client for cfg like the one of NewClient that can
+// also watch, for wait.Record. It is not kept: a watch belongs to the test
+// that started it.
+func NewWatchClient(cfg *rest.Config) (ctrlruntimeclient.WithWatch, error) {
+	cfg = rest.CopyConfig(cfg)
+	if cfg.WarningHandler == nil && cfg.WarningHandlerWithContext == nil {
+		cfg.WarningHandlerWithContext = rest.NoWarnings{}
+	}
+	cl, err := ctrlruntimeclient.NewWithWatch(cfg, ctrlruntimeclient.Options{Scheme: scheme.Platform()})
+	if err != nil {
+		return nil, fmt.Errorf("creating watch client for %s: %w", cfg.Host, err)
+	}
+	return cl, nil
+}
+
 // Workspace is the config kcp scoped to the workspace at path. kcp is a
 // config without a workspace path, like the one of Installation.KCP.
 func Workspace(kcp *rest.Config, path string) *rest.Config {

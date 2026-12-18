@@ -105,7 +105,7 @@ func NewAccountReconciler(log *logger.Logger, mgr mcmanager.Manager, cfg config.
 	for _, s := range subs {
 		names = append(names, s.GetName())
 	}
-	subs = append(subs, componentsready.New(names))
+	subs = append(subs, componentsready.New(names, cfg.Subroutines.ComponentsReady.Conditions, cfg.Subroutines.ComponentsReady.OrgConditions))
 
 	rl, err := ratelimiter.NewStaticThenExponentialRateLimiter[mcreconcile.Request](ratelimiter.NewConfig())
 	if err != nil {

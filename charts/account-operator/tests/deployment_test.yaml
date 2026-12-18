@@ -237,3 +237,24 @@ tests:
           content:
             name: oidc-ca
           any: true
+  - it: waits for the components that work for an Account by default
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --subroutines-components-ready-conditions=AuthorizationReady
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --subroutines-components-ready-org-conditions=IdentityReady
+  - it: does not wait for a component that is not deployed
+    template: deployment.yaml
+    set:
+      componentsReady.authorization.enabled: false
+      componentsReady.identity.enabled: false
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --subroutines-components-ready-conditions=AuthorizationReady
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --subroutines-components-ready-org-conditions=IdentityReady

@@ -166,7 +166,11 @@ The `framework/` directory holds what the suites share:
   scenarios are written with it.
 - `framework/manager` builds the multicluster managers the operators run on.
 - `framework/wait` and `framework/scheme` are the waits and the scheme
-  every suite needs.
+  every suite needs. Besides waiting for something (`wait.Eventually`),
+  `wait` checks that something does not happen while it is held back
+  (`wait.Never`), and keeps every state an object went through
+  (`wait.Record`), which tells whether it was Ready too early even for a
+  moment (`History.CheckHandover`).
 
 The helpers come in two forms. The base form takes a context, does one
 pass and returns an error: `wait.CheckWorkspaceReady`, `tenant.ApplyAccount`,
@@ -263,7 +267,7 @@ rm -rf tests/.test                      # all logs
 | Package | What it covers |
 |---|---|
 | `integration/framework` | Smoke test of the framework itself: the kcp starts, fixtures land in workspaces, the platform-mesh-system tree installs, advertised virtual workspace URLs answer from the host. |
-| `integration/account` | account-operator: Accounts reconciled into Workspaces and AccountInfos. |
+| `integration/account` | account-operator: Accounts reconciled into Workspaces and AccountInfos, and when an Account is handed over: Ready waits for the components working for it (slow, failing, not running), and deletion for their cleanup. |
 | `integration/extensionmanager` | extension-manager-operator: the ContentConfiguration controller. |
 | `integration/graphqlgateway` | kubernetes-graphql-gateway: the listener controllers and the gateway serving GraphQL from kcp workspaces. |
 | `integration/krocomposition` | kro-composition-operator: compositions, schema changes, type conflicts, pruning, consumers. |

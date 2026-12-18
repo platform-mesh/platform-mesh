@@ -227,6 +227,11 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, deps Deps
 	if err := mgr.Add(clusterCache); err != nil {
 		return fmt.Errorf("unable to register cluster cache: %w", err)
 	}
+	// A new organization is resolved when the pm-openfga-operator reports on
+	// its Account, not whenever the cache next retries.
+	if err := clusterCache.WatchAccounts(mgr); err != nil {
+		return fmt.Errorf("unable to watch Accounts: %w", err)
+	}
 
 	klog.Info("starting manager")
 	if err := mgr.Start(ctx); err != nil {

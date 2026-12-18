@@ -34,11 +34,14 @@ import (
 	"k8s.io/client-go/rest"
 	toolscache "k8s.io/client-go/tools/cache"
 	"k8s.io/klog/v2"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 	"sigs.k8s.io/controller-runtime/pkg/cluster"
+	mcbuilder "sigs.k8s.io/multicluster-runtime/pkg/builder"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
+	mcreconcile "sigs.k8s.io/multicluster-runtime/pkg/reconcile"
 
 	"github.com/kcp-dev/logicalcluster/v3"
 	kcpapisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
@@ -79,6 +82,19 @@ func (m managerClusters) Get(ctx context.Context, clusterName multicluster.Clust
 type resolver struct {
 	cl     cluster.Cluster
 	cancel context.CancelFunc
+	// wake ends the wait before the next attempt: AccountChanged sends on it
+	// when the Account of the workspace changed.
+	wake chan struct{}
+	// account is the Account of the workspace, once the resolver has read
+	// which one it is. Guarded by resolversLock.
+	account *accountKey
+}
+
+// accountKey names an Account: the logical cluster of the workspace that
+// holds it, and its name.
+type accountKey struct {
+	cluster multicluster.ClusterName
+	name    string
 }
 
 type clusterCache struct {
@@ -91,6 +107,8 @@ type clusterCache struct {
 
 	resolversLock sync.Mutex
 	resolvers     map[multicluster.ClusterName]*resolver
+	// accounts finds the workspace a resolver is at work on by its Account.
+	accounts map[accountKey]multicluster.ClusterName
 
 	// bindingWatches holds, per cluster, the APIBinding event handler that
 	// resets the cached RESTMapper. A newer resolve replaces the older handler.
@@ -126,6 +144,7 @@ func New(mgr mcmanager.Manager, opts ...Option) (*clusterCache, error) {
 		clustersByPath: make(map[string]multicluster.ClusterName),
 		mapperOwners:   make(map[multicluster.ClusterName]*mapperOwner),
 		resolvers:      make(map[multicluster.ClusterName]*resolver),
+		accounts:       make(map[accountKey]multicluster.ClusterName),
 		bindingWatches: make(map[multicluster.ClusterName]*bindingWatch),
 		mgr:            mgr,
 		backoff:        defaultBackoff,
@@ -164,11 +183,11 @@ func (c *clusterCache) Engage(ctx context.Context, name multicluster.ClusterName
 			return nil
 		}
 		old.cancel()
-		delete(c.resolvers, name)
+		c.forget(name, old)
 	}
 
 	resolveCtx, cancel := context.WithCancel(ctx)
-	r := &resolver{cl: cl, cancel: cancel}
+	r := &resolver{cl: cl, cancel: cancel, wake: make(chan struct{}, 1)}
 	c.resolvers[name] = r
 
 	// Handle cluster discovery asynchronously in order to not block Engage() calls on
@@ -177,27 +196,79 @@ func (c *clusterCache) Engage(ctx context.Context, name multicluster.ClusterName
 	// Always return nil: Clusters.Add removes the cluster if Engage errors, and
 	// nothing re-drives it afterwards. Resolve in the background instead.
 	go func() {
-		c.resolve(resolveCtx, name, cl)
+		c.resolve(resolveCtx, name, r)
 
 		c.resolversLock.Lock()
 		defer c.resolversLock.Unlock()
 
 		// cleanup if we're still active and have not been replaced by another Engage() call
 		if c.resolvers[name] == r {
-			delete(c.resolvers, name)
+			c.forget(name, r)
 		}
 	}()
 
 	return nil
 }
 
+// forget drops the resolver r of the workspace name. The caller holds
+// resolversLock.
+func (c *clusterCache) forget(name multicluster.ClusterName, r *resolver) {
+	delete(c.resolvers, name)
+	if r.account != nil && c.accounts[*r.account] == name {
+		delete(c.accounts, *r.account)
+	}
+}
+
+// await records which Account the workspace name belongs to, so that
+// AccountChanged finds the resolver r at work on it.
+func (c *clusterCache) await(name multicluster.ClusterName, r *resolver, account accountKey) {
+	c.resolversLock.Lock()
+	defer c.resolversLock.Unlock()
+	if c.resolvers[name] != r {
+		return
+	}
+	r.account = &account
+	c.accounts[account] = name
+}
+
+// AccountChanged tells the cache that the Account name in the workspace with
+// the logical cluster changed. If the workspace of that Account is still to
+// be resolved, it is looked at again at once.
+//
+// This is how a new organization gets known here in time. Its workspace
+// shows up before the pm-openfga-operator has given it a Store, so the first
+// attempts to resolve it fail, further and further apart. The operator then
+// reports on the Account (the AuthorizationReady condition) once the Store is
+// there, and that change of the Account is the moment to look again, rather
+// than whenever the backoff next allows: until the workspace is resolved,
+// requests in it are denied, and kcp remembers a denial.
+func (c *clusterCache) AccountChanged(cluster multicluster.ClusterName, name string) {
+	c.resolversLock.Lock()
+	defer c.resolversLock.Unlock()
+	workspace, ok := c.accounts[accountKey{cluster: cluster, name: name}]
+	if !ok {
+		return
+	}
+	if r, ok := c.resolvers[workspace]; ok {
+		select {
+		case r.wake <- struct{}{}:
+		default:
+			// A wake-up is pending already.
+		}
+	}
+}
+
 // resolve retries until it succeeds or ctx is cancelled. It loops by hand rather
 // than via wait.ExponentialBackoffWithContext, which stops after Backoff.Steps;
 // DelayFunc caps at Backoff.Cap and keeps returning it.
-func (c *clusterCache) resolve(ctx context.Context, name multicluster.ClusterName, cl cluster.Cluster) {
+//
+// Between attempts it waits out the backoff, or less: a change of the
+// workspace's Account (AccountChanged) starts the next attempt at once, and
+// the backoff over.
+func (c *clusterCache) resolve(ctx context.Context, name multicluster.ClusterName, r *resolver) {
 	delay := c.backoff.DelayFunc()
 	for {
-		done, err := c.tryResolve(ctx, name, cl)
+		done, err := c.tryResolve(ctx, name, r)
 		if done {
 			return
 		}
@@ -208,6 +279,8 @@ func (c *clusterCache) resolve(ctx context.Context, name multicluster.ClusterNam
 		select {
 		case <-ctx.Done():
 			return
+		case <-r.wake:
+			delay = c.backoff.DelayFunc()
 		case <-time.After(delay()):
 		}
 	}
@@ -215,7 +288,8 @@ func (c *clusterCache) resolve(ctx context.Context, name multicluster.ClusterNam
 
 // tryResolve returns done=true when the cluster was cached or intentionally
 // skipped, and (false, err) when it should be retried.
-func (c *clusterCache) tryResolve(ctx context.Context, name multicluster.ClusterName, cl cluster.Cluster) (bool, error) {
+func (c *clusterCache) tryResolve(ctx context.Context, name multicluster.ClusterName, r *resolver) (bool, error) {
+	cl := r.cl
 	lc := unstructured.Unstructured{}
 	lc.SetGroupVersionKind(schema.GroupVersionKind{
 		Group:   "core.kcp.io",
@@ -245,6 +319,9 @@ func (c *clusterCache) tryResolve(ctx context.Context, name multicluster.Cluster
 	if !found {
 		return false, errors.New("owner.cluster not found in LogicalCluster spec")
 	}
+	// From here on a change of the workspace's Account is a reason to try
+	// again; before the Store is read, so that no change is missed.
+	c.await(name, r, accountKey{cluster: multicluster.ClusterName(parentClusterID), name: accountName})
 
 	store := unstructured.Unstructured{}
 	store.SetGroupVersionKind(schema.GroupVersionKind{
@@ -264,7 +341,7 @@ func (c *clusterCache) tryResolve(ctx context.Context, name multicluster.Cluster
 	if err != nil {
 		return false, err
 	}
-	if !found {
+	if !found || storeID == "" {
 		return false, errors.New("storeId not found in Store status")
 	}
 
@@ -455,3 +532,22 @@ func (c *clusterCache) Start(_ context.Context) error { // coverage-ignore
 }
 
 var _ Provider = &clusterCache{}
+
+// accountGVK is the Account of core.platform-mesh.io, which the manager's
+// export serves.
+var accountGVK = schema.GroupVersionKind{Group: "core.platform-mesh.io", Version: "v1alpha1", Kind: "Account"}
+
+// WatchAccounts makes every change of an Account reach AccountChanged. The
+// Accounts are read through mgr, whose provider must serve
+// core.platform-mesh.io.
+func (c *clusterCache) WatchAccounts(mgr mcmanager.Manager) error {
+	account := &unstructured.Unstructured{}
+	account.SetGroupVersionKind(accountGVK)
+	return mcbuilder.ControllerManagedBy(mgr).
+		Named("AccountWatch").
+		For(account).
+		Complete(mcreconcile.Func(func(_ context.Context, req mcreconcile.Request) (ctrl.Result, error) {
+			c.AccountChanged(req.ClusterName, req.Name)
+			return ctrl.Result{}, nil
+		}))
+}

@@ -19,6 +19,7 @@ package config
 import (
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/pflag"
 
@@ -113,6 +114,10 @@ type Config struct {
 	Initializer                      InitializerConfig
 	Webhooks                         WebhooksConfig
 	AdditionalAudiences              []string
+	// WorkspaceAuthSettle is how long kcp is given to load the
+	// WorkspaceAuthenticationConfiguration of an organization, after it was
+	// written, before the organization counts as set up. Zero does not wait.
+	WorkspaceAuthSettle time.Duration
 }
 
 func NewConfig() Config {
@@ -132,6 +137,7 @@ func NewConfig() Config {
 		WorkspacePath:            "root",
 		WorkspaceTypeName:        "keycloak",
 		HttpClientTimeoutSeconds: 30,
+		WorkspaceAuthSettle:      5 * time.Second,
 		IDP: IDPConfig{
 			// The flags override these, but a Secret can deliver them as environment
 			// variables, so the password is not in the process arguments.
@@ -194,6 +200,7 @@ func (c *Config) AddFlags(fs *pflag.FlagSet) {
 	fs.BoolVar(&c.Initializer.IDPEnabled, "initializer-idp-enabled", c.Initializer.IDPEnabled, "Enable IDP initialization")
 	fs.BoolVar(&c.Initializer.InviteEnabled, "initializer-invite-enabled", c.Initializer.InviteEnabled, "Enable invite initialization")
 	fs.BoolVar(&c.Initializer.WorkspaceAuthEnabled, "initializer-workspace-auth-enabled", c.Initializer.WorkspaceAuthEnabled, "Enable workspace auth initialization")
+	fs.DurationVar(&c.WorkspaceAuthSettle, "workspace-auth-settle", c.WorkspaceAuthSettle, "How long kcp is given to load the authentication configuration of an organization before the organization counts as set up; kcp answers its tokens with 401 until then. 0 does not wait")
 	fs.StringSliceVar(&c.AdditionalAudiences, "additional-audiences", c.AdditionalAudiences, "Additional audiences to trust in workspace JWT authentication configurations")
 	fs.BoolVar(&c.Webhooks.Enabled, "webhooks-enabled", c.Webhooks.Enabled, "Enable validating webhooks")
 	fs.IntVar(&c.Webhooks.Port, "webhooks-port", c.Webhooks.Port, "Set webhook server port")

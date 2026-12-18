@@ -155,3 +155,35 @@ func injectInfraFeatureOverrides(services map[string]any, overrides infraFeature
 	}
 	return merge.MergeMaps(services, serviceOverrides, log)
 }
+
+// componentsReadyServices are the operators that work for Accounts besides
+// the account-operator, by the switch of the account-operator chart
+// (componentsReady.<switch>.enabled) that makes it wait for them.
+var componentsReadyServices = map[string]string{
+	"pm-openfga-operator":  "authorization",
+	"pm-keycloak-operator": "identity",
+}
+
+// injectComponentsReady tells the account-operator which of the operators
+// that work for Accounts are not deployed. It waits for the condition each
+// of them sets before an Account is Ready, also while the operator has not
+// reported yet, so it must not wait for one that never will. For an operator
+// that is deployed the chart default applies.
+func injectComponentsReady(services map[string]any, log *logger.Logger) (map[string]any, error) {
+	if _, ok := services["account-operator"].(map[string]any); !ok {
+		return services, nil
+	}
+	switches := map[string]any{}
+	for service, name := range componentsReadyServices {
+		config, _ := services[service].(map[string]any)
+		if config == nil || isZeroValue(config["enabled"]) {
+			switches[name] = map[string]any{"enabled": false}
+		}
+	}
+	if len(switches) == 0 {
+		return services, nil
+	}
+	return merge.MergeMaps(services, map[string]any{
+		"account-operator": map[string]any{"values": map[string]any{"componentsReady": switches}},
+	}, log)
+}

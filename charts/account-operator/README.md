@@ -14,6 +14,8 @@ A Helm chart to deploy platform-mesh Account-Operator
 |-----|------|---------|-------------|
 | clusterScopedName.prefix | string | `""` | Prefix for the names of cluster-scoped resources (ClusterRoles, ClusterRoleBindings, webhook configurations), so several installations can share a cluster. A global.clusterScopedName value takes precedence over this one |
 | clusterScopedName.suffix | string | `""` | Suffix for the names of cluster-scoped resources |
+| componentsReady.authorization.enabled | bool | `true` | Wait for the pm-openfga-operator (condition AuthorizationReady) before an Account is Ready. Switch off where the pm-openfga-operator is not deployed: nothing would set the condition, and no Account would become Ready |
+| componentsReady.identity.enabled | bool | `true` | Wait for the pm-keycloak-operator (condition IdentityReady) before an organization is Ready. Switch off where the pm-keycloak-operator is not deployed: nothing would set the condition, and no organization would become Ready |
 | controllers.accountInfo.enabled | bool | `true` | Enable AccountInfo controller |
 | deployment.affinity | object | `{}` | Pod affinity of the Deployment pods. |
 | deployment.podDisruptionBudget.enabled | bool | `false` | Render a PodDisruptionBudget for the pods. It is rendered only when deployment.replicas is 2 or more. |

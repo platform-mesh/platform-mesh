@@ -15,5 +15,7 @@ limitations under the License.
 */
 
 // Package account runs the account-operator in-process against a sharded kcp
-// and checks how it reconciles Accounts into Workspaces and AccountInfos.
+// and checks how it reconciles Accounts into Workspaces and AccountInfos, and
+// that an Account is not handed over (Ready, or gone) before the components
+// that work for it are done.
 package account

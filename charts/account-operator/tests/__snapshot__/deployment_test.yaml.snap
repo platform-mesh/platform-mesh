@@ -42,6 +42,8 @@ deployment with tracing:
                 - --subroutines-workspace-enabled=true
                 - --subroutines-workspace-ready-enabled=true
                 - --subroutines-account-info-enabled=true
+                - --subroutines-components-ready-conditions=AuthorizationReady
+                - --subroutines-components-ready-org-conditions=IdentityReady
                 - --controllers-account-info-enabled=true
                 - --kcp-api-export-endpoint-slice-name=core.platform-mesh.io
                 - --webhooks-enabled
@@ -222,6 +224,8 @@ disable istio:
                 - --subroutines-workspace-enabled=true
                 - --subroutines-workspace-ready-enabled=true
                 - --subroutines-account-info-enabled=true
+                - --subroutines-components-ready-conditions=AuthorizationReady
+                - --subroutines-components-ready-org-conditions=IdentityReady
                 - --controllers-account-info-enabled=true
                 - --kcp-api-export-endpoint-slice-name=core.platform-mesh.io
                 - --webhooks-enabled
@@ -479,6 +483,8 @@ operator match the snapshot:
                 - --subroutines-workspace-enabled=true
                 - --subroutines-workspace-ready-enabled=true
                 - --subroutines-account-info-enabled=true
+                - --subroutines-components-ready-conditions=AuthorizationReady
+                - --subroutines-components-ready-org-conditions=IdentityReady
                 - --controllers-account-info-enabled=true
                 - --kcp-api-export-endpoint-slice-name=core.platform-mesh.io
                 - --webhooks-enabled
@@ -737,6 +743,8 @@ operator match the snapshot (with kubeconfigSecret):
                 - --subroutines-workspace-enabled=true
                 - --subroutines-workspace-ready-enabled=true
                 - --subroutines-account-info-enabled=true
+                - --subroutines-components-ready-conditions=AuthorizationReady
+                - --subroutines-components-ready-org-conditions=IdentityReady
                 - --controllers-account-info-enabled=true
                 - --kcp-api-export-endpoint-slice-name=core.platform-mesh.io
                 - --webhooks-enabled
@@ -994,6 +1002,8 @@ operator match the snapshot with webhook enabled:
                 - --subroutines-workspace-enabled=true
                 - --subroutines-workspace-ready-enabled=true
                 - --subroutines-account-info-enabled=true
+                - --subroutines-components-ready-conditions=AuthorizationReady
+                - --subroutines-components-ready-org-conditions=IdentityReady
                 - --controllers-account-info-enabled=true
                 - --kcp-api-export-endpoint-slice-name=core.platform-mesh.io
                 - --webhooks-enabled

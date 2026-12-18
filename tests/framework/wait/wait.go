@@ -91,6 +91,31 @@ func Until(t testing.TB, cond func() bool, timeout, tick time.Duration, msg stri
 	Eventually(t, func() (bool, string) { return cond(), "" }, timeout, tick, msg, args...)
 }
 
+// Never fails t when cond returns true at any point within the duration,
+// polling every tick: what must not happen for as long as something else is
+// held back. The reason cond returns says what did happen. Like Eventually,
+// cond runs in the calling goroutine.
+func Never(t testing.TB, cond func() (bool, string), duration, tick time.Duration, msg string, args ...any) {
+	t.Helper()
+	ctx := t.Context()
+	deadline := time.Now().Add(duration)
+	ticker := time.NewTicker(tick)
+	defer ticker.Stop()
+	for {
+		if ok, reason := cond(); ok {
+			t.Fatalf("%s: %s", fmt.Sprintf(msg, args...), reason)
+		}
+		if time.Now().After(deadline) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			runtime.Goexit()
+		case <-ticker.C:
+		}
+	}
+}
+
 // For calls get until it returns no error, and returns what it got. It is
 // for a get made of checks: an error wrapping ErrNotReady is waited out,
 // any other error fails t at once.

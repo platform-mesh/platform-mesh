@@ -20,9 +20,11 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	"go.platform-mesh.io/pm-keycloak-operator/internal/subroutine/mocks"
@@ -835,4 +837,60 @@ func TestWorkspaceAuthSubroutine_Initialize(t *testing.T) {
 func TestWorkspaceAuthConfigurationSubroutine_GetName(t *testing.T) {
 	sub := NewWorkspaceAuthConfigurationSubroutine(nil, nil, nil, config.Config{})
 	assert.Equal(t, "workspaceAuthConfiguration", sub.GetName())
+}
+
+func TestSettleRemaining(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	const settle = 5 * time.Second
+	for _, tc := range []struct {
+		name    string
+		settle  time.Duration
+		created time.Time
+		changed bool
+		want    time.Duration
+	}{
+		{name: "just written", settle: settle, created: now, changed: true, want: settle},
+		{name: "changed long after it was created", settle: settle, created: now.Add(-time.Hour), changed: true, want: settle},
+		{name: "created a moment ago by an earlier pass", settle: settle, created: now.Add(-2 * time.Second), want: 3 * time.Second},
+		{name: "created long ago", settle: settle, created: now.Add(-time.Hour)},
+		{name: "exactly settled", settle: settle, created: now.Add(-settle)},
+		{name: "a clock ahead of ours does not wait longer than the settle time", settle: settle, created: now.Add(time.Minute), want: settle},
+		{name: "switched off", created: now, changed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, settleRemaining(tc.settle, tc.created, tc.changed, now))
+		})
+	}
+}
+
+// An organization whose authentication configuration was just written is not
+// done yet: kcp has to load it first.
+func TestWorkspaceAuthSubroutine_WaitsForKcpAfterWriting(t *testing.T) {
+	orgsClient := mocks.NewMockClient(t)
+	workspaceClient := mocks.NewMockClient(t)
+	workspaceClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "account"}, mock.AnythingOfType("*v1alpha1.AccountInfo"), mock.Anything).
+		RunAndReturn(func(_ context.Context, _ ctrlruntimeclient.ObjectKey, obj ctrlruntimeclient.Object, _ ...ctrlruntimeclient.GetOption) error {
+			obj.(*pmcorev1alpha1.AccountInfo).Spec.OIDC = &pmcorev1alpha1.OIDCInfo{Clients: map[string]pmcorev1alpha1.ClientInfo{"kubectl": {ClientID: "kubectl-client"}}}
+			return nil
+		}).Once()
+	orgsClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "acme"}, mock.AnythingOfType("*v1alpha1.WorkspaceAuthenticationConfiguration"), mock.Anything).
+		Return(apierrors.NewNotFound(kcptenancyv1alpha1.Resource("workspaceauthenticationconfigurations"), "acme")).Once()
+	orgsClient.EXPECT().Create(mock.Anything, mock.AnythingOfType("*v1alpha1.WorkspaceAuthenticationConfiguration"), mock.Anything).Return(nil).Once()
+	orgsClient.EXPECT().List(mock.Anything, mock.AnythingOfType("*v1alpha1.WorkspaceTypeList"), mock.Anything).Return(nil).Once()
+
+	mgr := mocks.NewMockManager(t)
+	cluster := mocks.NewMockCluster(t)
+	mgr.EXPECT().ClusterFromContext(mock.Anything).Return(cluster, nil)
+	cluster.EXPECT().GetClient().Return(workspaceClient)
+	getter := mocks.NewMockKCPClientGetter(t)
+	getter.EXPECT().NewClientForLogicalCluster(mock.Anything, "root:orgs").Return(orgsClient, nil)
+
+	cfg := config.Config{BaseDomain: "test.domain", GroupClaim: "groups", UserClaim: "email", WorkspaceAuthSettle: 5 * time.Second}
+	sub := NewWorkspaceAuthConfigurationSubroutine(orgsClient, mgr, getter, cfg)
+	lc := &kcpcorev1alpha1.LogicalCluster{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{"kcp.io/path": "root:orgs:acme"}}}
+
+	res, err := sub.Process(context.Background(), lc)
+	require.NoError(t, err)
+	assert.True(t, res.IsStopWithRequeue())
+	assert.Equal(t, 5*time.Second, res.Requeue())
 }

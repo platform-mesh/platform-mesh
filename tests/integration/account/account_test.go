@@ -18,6 +18,7 @@ package account
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -74,8 +75,15 @@ var defaultOrgYAML []byte
 // the default org.
 type env struct {
 	orgs, defaultOrg ctrlruntimeclient.Client
+	// orgsWatch and defaultOrgWatch watch what orgs and defaultOrg read.
+	orgsWatch, defaultOrgWatch ctrlruntimeclient.WithWatch
+	// workspace returns a client for the workspace at a path under orgs,
+	// such as "default:team".
+	workspace func(t *testing.T, path string) ctrlruntimeclient.Client
 	// component records what the test component did.
 	component *recorder
+	// gate says what the handover component does for an Account.
+	gate *gate
 }
 
 func TestAccount(t *testing.T) {
@@ -86,6 +94,7 @@ func TestAccount(t *testing.T) {
 	t.Run("AccountInfoCreationForOrganization", func(t *testing.T) { testAccountInfoCreationForOrganization(t, e) })
 	t.Run("WorkspaceFinalizerRemovesWorkspace", func(t *testing.T) { testWorkspaceFinalizerRemovesWorkspace(t, e) })
 	t.Run("ComponentWorksForAccount", func(t *testing.T) { testComponentWorksForAccount(t, e) })
+	t.Run("Handover", func(t *testing.T) { testHandover(t, e) })
 }
 
 // setup builds the platform-mesh-system tree, runs the account-operator
@@ -120,9 +129,12 @@ func setup(t *testing.T) *env {
 	cfg.Subroutines.Workspace.Enabled = true
 	cfg.Subroutines.AccountInfo.Enabled = true
 	cfg.Subroutines.WorkspaceType.Enabled = true
+	// The handover component works for every Account of this suite.
+	cfg.Subroutines.ComponentsReady.Conditions = []string{handoverCondition}
 	cfg.Kcp.ProviderWorkspace = core.RootCluster.Path().String()
 	require.NoError(t, app.SetupControllers(mgr, cfg, app.Deps{Log: log, Common: &platformmeshconfig.CommonServiceConfig{}}))
 	rec := setupTestComponent(t, mgr)
+	g := setupHandoverComponent(t, mgr)
 	manager.Start(t, mgr)
 
 	acc := &pmcorev1alpha1.Account{}
@@ -133,10 +145,23 @@ func setup(t *testing.T) *env {
 
 	defaultOrgClient, err := kcpEnv.Client(p.Orgs.Join(defaultOrg).String(), ctrlruntimeclient.Options{Scheme: s})
 	require.NoError(t, err)
+	orgsWatch, err := ctrlruntimeclient.NewWithWatch(kcpEnv.RESTConfig(p.Orgs.String()), ctrlruntimeclient.Options{Scheme: s})
+	require.NoError(t, err)
+	defaultOrgWatch, err := ctrlruntimeclient.NewWithWatch(kcpEnv.RESTConfig(p.Orgs.Join(defaultOrg).String()), ctrlruntimeclient.Options{Scheme: s})
+	require.NoError(t, err)
 	return &env{
 		orgs:       p.OrgsClient,
 		defaultOrg: defaultOrgClient,
-		component:  rec,
+		orgsWatch:  orgsWatch,
+		workspace: func(t *testing.T, path string) ctrlruntimeclient.Client {
+			t.Helper()
+			cl, err := kcpEnv.Client(p.Orgs.String()+":"+path, ctrlruntimeclient.Options{Scheme: s})
+			require.NoError(t, err)
+			return cl
+		},
+		defaultOrgWatch: defaultOrgWatch,
+		component:       rec,
+		gate:            g,
 	}
 }
 
@@ -173,12 +198,19 @@ func testAddingFinalizer(t *testing.T, e *env) {
 	require.NoError(t, e.orgs.Create(ctx, account))
 
 	created := &pmcorev1alpha1.Account{}
-	wait.Until(t, func() bool {
-		err := e.orgs.Get(ctx, ctrlruntimeclient.ObjectKey{Name: accountName}, created)
-		return err == nil && len(created.Finalizers) == 2
-	}, defaultTestTimeout*2, defaultTickInterval, "condition not met")
-
-	assert.ElementsMatch(t, []string{"workspacetype.core.platform-mesh.io/finalizer", "account.core.platform-mesh.io/finalizer"}, created.Finalizers)
+	// Its own two; the components of the suite add theirs.
+	want := []string{"workspacetype.core.platform-mesh.io/finalizer", "account.core.platform-mesh.io/finalizer"}
+	wait.Eventually(t, func() (bool, string) {
+		if err := e.orgs.Get(ctx, ctrlruntimeclient.ObjectKey{Name: accountName}, created); err != nil {
+			return false, err.Error()
+		}
+		for _, finalizer := range want {
+			if !slices.Contains(created.Finalizers, finalizer) {
+				return false, fmt.Sprintf("finalizers %v", created.Finalizers)
+			}
+		}
+		return true, ""
+	}, defaultTestTimeout*2, defaultTickInterval, "Account %s should have the finalizers of the account-operator", accountName)
 }
 
 func testWorkspaceCreation(t *testing.T, e *env) {

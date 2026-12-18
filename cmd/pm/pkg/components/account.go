@@ -48,6 +48,9 @@ func AccountOperator() Component {
 			cfg.Kcp.Workspace = env.Platform.System.String()
 			cfg.Kcp.ApiExportEndpointSliceName = coreExport
 			cfg.Kcp.ProviderWorkspace = env.Platform.Root.String()
+			// The pm-openfga-operator runs beside it (OpenFGAOperator) and
+			// reports in this condition; Keycloak does not run here.
+			cfg.Subroutines.ComponentsReady.Conditions = []string{"AuthorizationReady"}
 			if env.AccountWebhookPort != 0 {
 				// The bootstrap registered this server in
 				// :root:platform-mesh-system.

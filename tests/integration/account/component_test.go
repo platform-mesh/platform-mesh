@@ -112,6 +112,17 @@ func (s *recordingSubroutine) Terminate(_ context.Context, obj ctrlruntimeclient
 	return subroutines.OK(), nil
 }
 
+// accountTarget is the Target of a component of this suite: the workspace of
+// the Account, as the pm-openfga-operator and the pm-keycloak-operator find
+// theirs.
+func accountTarget(ctx context.Context, cl ctrlruntimeclient.Client, cluster multicluster.ClusterName, obj component.Object) (component.Target, error) {
+	ws, err := accountworkspace.Get(ctx, cl, logicalcluster.Name(cluster), obj.GetName())
+	if err != nil {
+		return component.Target{}, err
+	}
+	return component.Target{Object: ws.LogicalCluster, Cluster: multicluster.ClusterName(ws.Cluster), Ready: ws.Ready, Reason: "workspace not Ready"}, nil
+}
+
 func setupTestComponent(t *testing.T, mgr mcmanager.Manager) *recorder {
 	t.Helper()
 	rec := &recorder{}
@@ -120,14 +131,8 @@ func setupTestComponent(t *testing.T, mgr mcmanager.Manager) *recorder {
 		ConditionType: testComponentCondition,
 		NewObject:     func() component.Object { return &pmcorev1alpha1.Account{} },
 		Applies:       func(obj component.Object) bool { return strings.HasPrefix(obj.GetName(), testComponentPrefix) },
-		Target: func(ctx context.Context, cl ctrlruntimeclient.Client, cluster multicluster.ClusterName, obj component.Object) (component.Target, error) {
-			ws, err := accountworkspace.Get(ctx, cl, logicalcluster.Name(cluster), obj.GetName())
-			if err != nil {
-				return component.Target{}, err
-			}
-			return component.Target{Object: ws.LogicalCluster, Cluster: multicluster.ClusterName(ws.Cluster), Ready: ws.Ready, Reason: "workspace not Ready"}, nil
-		},
-		Subroutines: []subroutines.Subroutine{&recordingSubroutine{mgr: mgr, rec: rec}},
+		Target:        accountTarget,
+		Subroutines:   []subroutines.Subroutine{&recordingSubroutine{mgr: mgr, rec: rec}},
 	})
 	require.NoError(t, mcbuilder.ControllerManagedBy(mgr).Named("TestComponent").For(&pmcorev1alpha1.Account{}).Complete(r))
 	return rec

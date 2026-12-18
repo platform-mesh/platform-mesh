@@ -34,13 +34,42 @@ func TestProcess(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name       string
+		typ        pmcorev1alpha1.AccountType
 		conditions []metav1.Condition
 		wantWait   string
 	}{
-		{name: "no components"},
+		{name: "an expected component has not reported", wantWait: "waiting for AuthorizationReady (not reported yet)"},
+		{
+			name:     "an organization waits for its own components besides",
+			typ:      pmcorev1alpha1.AccountTypeOrg,
+			wantWait: "waiting for AuthorizationReady (not reported yet), IdentityReady (not reported yet)",
+		},
+		{
+			name:       "an organization with one component done",
+			typ:        pmcorev1alpha1.AccountTypeOrg,
+			conditions: []metav1.Condition{cond("AuthorizationReady", metav1.ConditionTrue, "")},
+			wantWait:   "waiting for IdentityReady (not reported yet)",
+		},
+		{
+			name: "an organization with its components done",
+			typ:  pmcorev1alpha1.AccountTypeOrg,
+			conditions: []metav1.Condition{
+				cond("AuthorizationReady", metav1.ConditionTrue, ""),
+				cond("IdentityReady", metav1.ConditionTrue, ""),
+			},
+		},
+		{
+			name: "a component nobody expects is waited for once it reported",
+			conditions: []metav1.Condition{
+				cond("AuthorizationReady", metav1.ConditionTrue, ""),
+				cond("OtherReady", metav1.ConditionFalse, "busy"),
+			},
+			wantWait: "waiting for OtherReady (busy)",
+		},
 		{
 			name: "own conditions do not count",
 			conditions: []metav1.Condition{
+				cond("AuthorizationReady", metav1.ConditionTrue, ""),
 				cond("WorkspaceSubroutine", metav1.ConditionFalse, ""),
 				cond("Ready", metav1.ConditionFalse, ""),
 				cond(componentsready.Name, metav1.ConditionUnknown, ""),
@@ -52,6 +81,7 @@ func TestProcess(t *testing.T) {
 		},
 		{
 			name: "waits for every component that is not done",
+			typ:  pmcorev1alpha1.AccountTypeOrg,
 			conditions: []metav1.Condition{
 				cond("IdentityReady", metav1.ConditionUnknown, ""),
 				cond("AuthorizationReady", metav1.ConditionFalse, "store id is empty"),
@@ -60,8 +90,15 @@ func TestProcess(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := componentsready.New([]string{"WorkspaceSubroutine"})
-			acc := &pmcorev1alpha1.Account{Status: pmcorev1alpha1.AccountStatus{Conditions: tc.conditions}}
+			s := componentsready.New([]string{"WorkspaceSubroutine"}, []string{"AuthorizationReady"}, []string{"IdentityReady"})
+			typ := tc.typ
+			if typ == "" {
+				typ = pmcorev1alpha1.AccountTypeAccount
+			}
+			acc := &pmcorev1alpha1.Account{
+				Spec:   pmcorev1alpha1.AccountSpec{Type: typ},
+				Status: pmcorev1alpha1.AccountStatus{Conditions: tc.conditions},
+			}
 			res, err := s.Process(t.Context(), acc)
 			require.NoError(t, err)
 			if tc.wantWait == "" {
@@ -72,4 +109,13 @@ func TestProcess(t *testing.T) {
 			assert.Equal(t, tc.wantWait, res.Message())
 		})
 	}
+}
+
+// TestProcessWithoutComponents: without anything configured, an Account
+// waits for nothing it does not carry.
+func TestProcessWithoutComponents(t *testing.T) {
+	s := componentsready.New(nil, nil, nil)
+	res, err := s.Process(t.Context(), &pmcorev1alpha1.Account{Spec: pmcorev1alpha1.AccountSpec{Type: pmcorev1alpha1.AccountTypeOrg}})
+	require.NoError(t, err)
+	assert.True(t, res.IsContinue())
 }

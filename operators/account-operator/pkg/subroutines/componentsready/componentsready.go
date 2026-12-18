@@ -38,7 +38,9 @@ limitations under the License.
 //     on.
 //
 // So Ready means "the Account can be used", and this subroutine is the one
-// place that knows what that takes beyond the account-operator.
+// place that knows what that takes beyond the account-operator: which
+// conditions to expect is its configuration
+// (config.ComponentsReadySubroutineConfig).
 package componentsready
 
 import (
@@ -53,6 +55,7 @@ import (
 	"go.platform-mesh.io/subroutines"
 	"go.platform-mesh.io/subroutines/conditions"
 
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -65,22 +68,32 @@ const Name = "ComponentsReadySubroutine"
 // reconcile of the Account anyway.
 const requeue = 30 * time.Second
 
-// Subroutine waits until every condition on the Account that the
-// account-operator does not set itself is True. Components (the
-// pm-openfga-operator, the pm-keycloak-operator) set one condition each,
-// such as AuthorizationReady, for the work they do for the Account; a
-// component that is switched off sets none, and nothing waits for it.
+// Subroutine waits until the components that work for the Account
+// (the pm-openfga-operator, the pm-keycloak-operator) are done with it. Each
+// sets one condition, such as AuthorizationReady.
+//
+// The conditions that are expected are configured, because the Account
+// itself does not tell which components are deployed: one that is down, or
+// has not seen the Account yet, has set nothing, and the Account would be
+// Ready without it. Any other condition on the Account that the
+// account-operator does not set itself is waited for as well, so a component
+// nobody configured still holds the Account back once it has reported.
 type Subroutine struct {
 	// own are the conditions the account-operator sets: those of its
 	// subroutines and Ready.
 	own []string
+	// expected are waited for on every Account, expectedOrg on organizations
+	// besides.
+	expected, expectedOrg []string
 }
 
 // New returns the Subroutine; subroutineNames are the names of the other
-// subroutines of the Account controller.
-func New(subroutineNames []string) *Subroutine {
+// subroutines of the Account controller. The conditions expected are waited
+// for on every Account and expectedOrg on organizations besides, also while
+// they are not set.
+func New(subroutineNames, expected, expectedOrg []string) *Subroutine {
 	own := append(slices.Clone(subroutineNames), Name, conditions.ReadyCondition)
-	return &Subroutine{own: own}
+	return &Subroutine{own: own, expected: slices.Clone(expected), expectedOrg: slices.Clone(expectedOrg)}
 }
 
 func (s *Subroutine) GetName() string { return Name }
@@ -98,9 +111,18 @@ func (s *Subroutine) Process(_ context.Context, obj ctrlruntimeclient.Object) (s
 		}
 		waiting = append(waiting, msg)
 	}
+	expected := s.expected
+	if account.Spec.Type == pmcorev1alpha1.AccountTypeOrg {
+		expected = slices.Concat(expected, s.expectedOrg)
+	}
+	for _, typ := range expected {
+		if meta.FindStatusCondition(account.Status.Conditions, typ) == nil {
+			waiting = append(waiting, typ+" (not reported yet)")
+		}
+	}
 	if len(waiting) > 0 {
 		sort.Strings(waiting)
-		return subroutines.StopWithRequeue(requeue, "waiting for "+strings.Join(waiting, ", ")), nil
+		return subroutines.StopWithRequeue(requeue, "waiting for "+strings.Join(slices.Compact(waiting), ", ")), nil
 	}
 	return subroutines.OK(), nil
 }

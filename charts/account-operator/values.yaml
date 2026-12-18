@@ -63,6 +63,17 @@ subroutines:
     # -- Enable workspace ready subroutine
     enabled: true
 
+# The operators that work for an Account besides this one. Each reports in a
+# condition on the Account, and the account-operator waits for it before the
+# Account is Ready, also while the operator is down and has not reported yet.
+componentsReady:
+  authorization:
+    # -- Wait for the pm-openfga-operator (condition AuthorizationReady) before an Account is Ready. Switch off where the pm-openfga-operator is not deployed: nothing would set the condition, and no Account would become Ready
+    enabled: true
+  identity:
+    # -- Wait for the pm-keycloak-operator (condition IdentityReady) before an organization is Ready. Switch off where the pm-keycloak-operator is not deployed: nothing would set the condition, and no organization would become Ready
+    enabled: true
+
 log:
   # -- Log level
   level: info
