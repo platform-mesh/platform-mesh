@@ -298,9 +298,6 @@ func TestRolloutGatePrepare(t *testing.T) {
 		assert.Equal(t, "platform-mesh/iam-service", repository)
 		replicas, _, _ := unstructured.NestedInt64(hr.Object, "spec", "values", "replicas")
 		assert.EqualValues(t, 1, replicas, "rendered values are kept")
-		suspend, found, _ := unstructured.NestedBool(hr.Object, "spec", "suspend")
-		assert.True(t, found)
-		assert.False(t, suspend)
 		assert.Equal(t, newRelease, hr.GetAnnotations()[ReleaseAnnotation])
 		assert.Equal(t, pinned, gate.pinned[helmReleaseKey(testNamespace, "iam-service")])
 		assert.Empty(t, gate.pending)
@@ -424,6 +421,20 @@ func TestRolloutGatePrepare(t *testing.T) {
 		suspend, _, _ := unstructured.NestedBool(hr.Object, "spec", "suspend")
 		assert.True(t, suspend)
 		assert.Empty(t, gate.warnings)
+	})
+
+	// The apply forces ownership, so writing suspend: false would resume a
+	// release someone suspended by hand (flux suspend).
+	t.Run("no suspend is written when the template renders none", func(t *testing.T) {
+		t.Parallel()
+		gate := newGate(t, newRelease, chartResource("iam-service", newRelease, newRelease), imageResource("iam-service", "v2.0.0", newRelease))
+		hr := renderedHelmRelease("iam-service")
+
+		apply, err := gate.prepare(hr)
+		require.NoError(t, err)
+		require.True(t, apply)
+		_, found, _ := unstructured.NestedFieldNoCopy(hr.Object, "spec", "suspend")
+		assert.False(t, found)
 	})
 
 	t.Run("helm repository charts get their version", func(t *testing.T) {
