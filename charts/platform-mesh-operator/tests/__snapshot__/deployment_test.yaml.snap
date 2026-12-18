@@ -642,6 +642,14 @@ operator match the snapshot:
           - update
           - patch
       - apiGroups:
+          - ""
+        resources:
+          - persistentvolumeclaims
+        verbs:
+          - list
+          - watch
+          - patch
+      - apiGroups:
           - delivery.ocm.software
         resources:
           - '*'
