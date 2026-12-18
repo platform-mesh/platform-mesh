@@ -22,6 +22,7 @@ import (
 	"go.platform-mesh.io/kubernetes-graphql-gateway/gateway/gateway/authn"
 	"go.platform-mesh.io/kubernetes-graphql-gateway/gateway/gateway/cluster"
 	"go.platform-mesh.io/kubernetes-graphql-gateway/gateway/gateway/metrics"
+	"go.platform-mesh.io/kubernetes-graphql-gateway/internal/grpctls"
 )
 
 // Gateway holds the complete gateway service configuration.
@@ -37,6 +38,13 @@ type Gateway struct {
 
 	// GRPCMaxRecvMsgSize is the maximum gRPC message size in bytes the gateway will accept.
 	GRPCMaxRecvMsgSize int
+
+	// GRPCTLS enables mutual TLS for the schema stream when set.
+	GRPCTLS grpctls.Files
+
+	// GRPCDisconnectReadyGrace is how long the gateway stays ready with its
+	// current schemas after the schema stream dropped.
+	GRPCDisconnectReadyGrace time.Duration
 
 	// GraphQL contains GraphQL-specific configuration
 	GraphQL GraphQL

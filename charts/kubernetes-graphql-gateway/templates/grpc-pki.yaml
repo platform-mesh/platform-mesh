@@ -1,0 +1,90 @@
+{{- if and (include "kggw.grpcTLS.enabled" .) .Values.listener.grpcTLS.certManager.enabled }}
+{{- $name := include "common.entity.name" . }}
+{{- $tls := .Values.listener.grpcTLS.certManager }}
+# PKI of the gRPC schema stream: a CA of this release signs the listener's
+# server certificate and the gateway's client certificate. Both secrets carry
+# the CA as ca.crt, which each side uses to verify the other.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ $name }}-grpc-selfsigned
+  namespace: {{ .Release.Namespace }}
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $name }}-grpc-ca
+  namespace: {{ .Release.Namespace }}
+spec:
+  isCA: true
+  commonName: {{ $name }}-grpc-ca
+  secretName: {{ $name }}-grpc-ca
+  duration: {{ $tls.caDuration }}
+  renewBefore: {{ $tls.caRenewBefore }}
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    kind: Issuer
+    name: {{ $name }}-grpc-selfsigned
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ $name }}-grpc-ca
+  namespace: {{ .Release.Namespace }}
+spec:
+  ca:
+    secretName: {{ $name }}-grpc-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $name }}-grpc-server
+  namespace: {{ .Release.Namespace }}
+spec:
+  secretName: {{ $name }}-grpc-server-tls
+  commonName: {{ $name }}-listener
+  dnsNames:
+    # The gateway role in the same pod dials localhost.
+    - localhost
+    - {{ $name }}-listener
+    - {{ $name }}-listener.{{ .Release.Namespace }}
+    - {{ $name }}-listener.{{ .Release.Namespace }}.svc
+    - {{ $name }}-listener.{{ .Release.Namespace }}.svc.cluster.local
+  usages:
+    - digital signature
+    - server auth
+  duration: {{ $tls.certDuration }}
+  renewBefore: {{ $tls.certRenewBefore }}
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    kind: Issuer
+    name: {{ $name }}-grpc-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $name }}-grpc-client
+  namespace: {{ .Release.Namespace }}
+spec:
+  secretName: {{ $name }}-grpc-client-tls
+  commonName: {{ $name }}-gateway
+  usages:
+    - digital signature
+    - client auth
+  duration: {{ $tls.certDuration }}
+  renewBefore: {{ $tls.certRenewBefore }}
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    kind: Issuer
+    name: {{ $name }}-grpc-ca
+{{- end }}

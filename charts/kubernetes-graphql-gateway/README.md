@@ -67,11 +67,19 @@ kubeConfig:
 | listener.extraArgs | list | `[]` |  |
 | listener.grpcMaxSendMsgSize | int | `4194304` |  |
 | listener.grpcPort | int | `50051` |  |
+| listener.grpcTLS.certManager.caDuration | string | `"87600h"` | Lifetime of the CA. Certificates signed by a replaced CA are only trusted again once they are renewed, so keep it long. |
+| listener.grpcTLS.certManager.caRenewBefore | string | `"720h"` |  |
+| listener.grpcTLS.certManager.certDuration | string | `"2160h"` | Lifetime of the listener and gateway certificates; they are reloaded without a restart. |
+| listener.grpcTLS.certManager.certRenewBefore | string | `"360h"` |  |
+| listener.grpcTLS.certManager.enabled | bool | `true` | Issue the certificates with cert-manager from a CA created by this chart. |
+| listener.grpcTLS.enabled | bool | `true` | Mutual TLS for the gRPC schema stream (schemaHandler.type=grpc): the listener requires a client certificate from the gateway and the gateway verifies the listener's server certificate. The stream carries cluster credentials. |
+| listener.grpcTLS.existingSecrets.client | string | `""` | kubernetes.io/tls secret (tls.crt, tls.key, ca.crt) with the gateway's client certificate, when certManager.enabled is false. ca.crt must sign the listener's server certificate. |
+| listener.grpcTLS.existingSecrets.server | string | `""` | kubernetes.io/tls secret (tls.crt, tls.key, ca.crt) with the listener's server certificate, when certManager.enabled is false. ca.crt must sign the gateway's client certificate. The certificate must be valid for the listener Service name and for localhost. |
 | listener.healthCheck.enabled | bool | `false` |  |
 | listener.healthCheck.port | int | `3390` |  |
 | listener.metricsPort | int | `8091` |  |
-| listener.networkPolicy.additionalGrpcFrom | list | `[]` | Additional NetworkPolicy peers (podSelector/namespaceSelector/ipBlock entries) allowed to reach the listener's gRPC port, e.g. an externally deployed gateway. |
-| listener.networkPolicy.enabled | bool | `true` | Create a NetworkPolicy that only allows the gateway pods of this release to reach the listener's gRPC schema port (schemaHandler.type=grpc). The schema stream is unauthenticated and carries cluster credentials. Other listener ports stay open. Requires a CNI that enforces NetworkPolicy. |
+| listener.networkPolicy.additionalGrpcFrom | list | `[]` | Additional NetworkPolicy peers (podSelector/namespaceSelector/ipBlock entries) allowed to reach the listener's gRPC port, e.g. an externally deployed gateway. With listener.grpcTLS, such a gateway also needs a client certificate signed by the listener's CA. |
+| listener.networkPolicy.enabled | bool | `true` | Create a NetworkPolicy that only allows the gateway pods of this release to reach the listener's gRPC schema port (schemaHandler.type=grpc). The schema stream carries cluster credentials. Other listener ports stay open. Requires a CNI that enforces NetworkPolicy. |
 | listener.port | int | `8090` |  |
 | listener.provider | string | `"multi"` | Multicluster runtime provider: "single", "kcp", or "multi" (default). "single" watches only the local cluster. "kcp" watches only kcp workspaces. "multi" composes both kcp + single providers. |
 | listener.reconcilerGvr | string | `"apibindings.v1alpha2.apis.kcp.io"` | GroupVersionResource for the reconciler to watch |

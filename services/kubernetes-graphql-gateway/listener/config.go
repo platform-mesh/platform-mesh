@@ -28,6 +28,7 @@ import (
 	"google.golang.org/grpc/reflection"
 
 	pmgatewayv1alpha1 "go.platform-mesh.io/apis/gateway/v1alpha1"
+	"go.platform-mesh.io/kubernetes-graphql-gateway/internal/grpctls"
 	"go.platform-mesh.io/kubernetes-graphql-gateway/listener/options"
 	"go.platform-mesh.io/kubernetes-graphql-gateway/listener/pkg/schemahandler"
 	kcpprovider "go.platform-mesh.io/kubernetes-graphql-gateway/providers/kcp"
@@ -176,6 +177,8 @@ func NewConfig(options *options.CompletedOptions) (*Config, error) {
 		}
 
 		config.Provider = provider
+		// CA source for --workspace-schema-host-override.
+		options.ProviderKcp.ListenerRestConfig = kcpClientCfg
 		config.ResourceReconcilerClusterMetadataFunc = options.ProviderKcp.GetClusterMetadataOverrideFunc()
 
 	case "multi":
@@ -195,6 +198,8 @@ func NewConfig(options *options.CompletedOptions) (*Config, error) {
 		if err != nil {
 			return nil, fmt.Errorf("error setting up kcp provider: %w", err)
 		}
+		// CA source for --workspace-schema-host-override.
+		options.ProviderKcp.ListenerRestConfig = kcpClientCfg
 		config.ResourceReconcilerClusterMetadataFunc = options.ProviderKcp.GetClusterMetadataOverrideFunc()
 
 		// Create single provider from --single-kubeconfig
@@ -295,9 +300,15 @@ func NewConfig(options *options.CompletedOptions) (*Config, error) {
 
 		handler := schemahandler.NewGRPCHandler()
 
-		srv := grpc.NewServer(grpc.MaxSendMsgSize(options.GRPCMaxSendMsgSize))
-		sdk.RegisterSchemaHandlerServer(srv, handler)
-		reflection.Register(srv)
+		srv, certWatcher, err := newGRPCServer(options.GRPCMaxSendMsgSize, options.GRPCTLSFiles(), handler)
+		if err != nil {
+			return nil, err
+		}
+		if certWatcher != nil {
+			if err := manager.GetLocalManager().Add(certWatcher); err != nil {
+				return nil, fmt.Errorf("error adding gRPC certificate watcher: %w", err)
+			}
+		}
 
 		config.SchemaHandler = handler
 		config.grpcServer = srv
@@ -357,4 +368,27 @@ func buildControllerForOptions(names string, defaultNames string) []mcbuilder.Fo
 			return slices.Contains(allowed, prefix)
 		}),
 	}
+}
+
+// newGRPCServer creates the schema stream server. With TLS files it serves
+// mutual TLS only and returns a watcher that reloads rotated certificates;
+// without, it serves plaintext and the watcher is nil.
+func newGRPCServer(maxSendMsgSize int, tlsFiles grpctls.Files, handler sdk.SchemaHandlerServer) (*grpc.Server, grpctls.Runnable, error) {
+	opts := []grpc.ServerOption{grpc.MaxSendMsgSize(maxSendMsgSize)}
+	var certWatcher grpctls.Runnable
+	if tlsFiles.Enabled() {
+		creds, cw, err := grpctls.ServerCredentials(tlsFiles)
+		if err != nil {
+			return nil, nil, err
+		}
+		opts = append(opts, grpc.Creds(creds))
+		certWatcher = cw
+	} else {
+		log.Warn().Msg("gRPC schema stream runs without TLS; set --grpc-server-tls-cert-file, --grpc-server-tls-key-file and --grpc-server-tls-client-ca-file")
+	}
+
+	srv := grpc.NewServer(opts...)
+	sdk.RegisterSchemaHandlerServer(srv, handler)
+	reflection.Register(srv)
+	return srv, certWatcher, nil
 }

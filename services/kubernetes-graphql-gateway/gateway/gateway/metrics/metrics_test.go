@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -81,6 +82,19 @@ func TestNewEndpointMetrics(t *testing.T) {
 	assert.Contains(t, names, "kubernetes_graphql_gateway_graphql_requests_total")
 	assert.Contains(t, names, "kubernetes_graphql_gateway_graphql_request_duration_seconds")
 	assert.Equal(t, 2.0, counterVecValue(t, m.RequestsTotal, "prod", "query", "success"))
+}
+
+func TestBackendTLSInsecureGauge(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	m := NewEndpointMetrics(reg)
+
+	m.SetBackendTLSInsecure("verified", false)
+	m.SetBackendTLSInsecure("insecure", true)
+	assert.Equal(t, 0.0, testutil.ToFloat64(m.BackendTLSInsecure.WithLabelValues("verified")))
+	assert.Equal(t, 1.0, testutil.ToFloat64(m.BackendTLSInsecure.WithLabelValues("insecure")))
+
+	m.DeleteCluster("insecure")
+	assert.Equal(t, 1, testutil.CollectAndCount(m.BackendTLSInsecure, "kubernetes_graphql_gateway_backend_tls_insecure"))
 }
 
 func TestNewResolverMetrics(t *testing.T) {

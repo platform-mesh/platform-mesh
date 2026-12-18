@@ -17,6 +17,7 @@ limitations under the License.
 package options
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net/url"
 	"os"
@@ -26,6 +27,7 @@ import (
 	"github.com/spf13/pflag"
 
 	pmgatewayv1alpha1 "go.platform-mesh.io/apis/gateway/v1alpha1"
+	"go.platform-mesh.io/kubernetes-graphql-gateway/internal/kubetls"
 
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
@@ -52,6 +54,10 @@ type ExtraOptions struct {
 	WorkspaceSchemaKubeconfigOverride string
 	// WorkspaceSchemaKubeconfigRestConfig is the rest config built from WorkspaceSchemaKubeconfigOverride
 	WorkspaceSchemaKubeconfigRestConfig *rest.Config
+	// ListenerRestConfig is the listener's own kcp rest config, set by the
+	// listener. Its CA is passed on for --workspace-schema-host-override
+	// when the override addresses the same server.
+	ListenerRestConfig *rest.Config
 }
 
 type completedOptions struct {
@@ -145,9 +151,23 @@ func (options *CompletedOptions) GetClusterMetadataOverrideFunc() pmgatewayv1alp
 			return metadata, nil
 		}
 
-		metadata := &pmgatewayv1alpha1.ClusterMetadata{}
-		if options.WorkspaceSchemaHostOverride != "" {
-			metadata.Host = options.WorkspaceSchemaHostOverride
+		// Only reached without --workspace-schema-kubeconfig-override. The
+		// host override is verified against the listener's own kcp CA when it
+		// addresses the same server, and against the system roots otherwise.
+		if options.WorkspaceSchemaHostOverride == "" {
+			return &pmgatewayv1alpha1.ClusterMetadata{}, nil
+		}
+		caData, err := kubetls.CADataFor(options.ListenerRestConfig, options.WorkspaceSchemaHostOverride)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read CA for the workspace schema host override: %w", err)
+		}
+		verify := false
+		metadata := &pmgatewayv1alpha1.ClusterMetadata{
+			Host:                  options.WorkspaceSchemaHostOverride,
+			InsecureSkipTLSVerify: &verify,
+		}
+		if caData != nil {
+			metadata.CA = &pmgatewayv1alpha1.CAMetadata{Data: base64.StdEncoding.EncodeToString(caData)}
 		}
 		return metadata, nil
 	}

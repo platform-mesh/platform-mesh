@@ -15,7 +15,7 @@
 apiVersion: apis.kcp.io/v1alpha1
 kind: APIResourceSchema
 metadata:
-  name: v260915-2a8ec17b.clusteraccesses.gateway.platform-mesh.io
+  name: v261218-64b739ad.clusteraccesses.gateway.platform-mesh.io
 spec:
   group: gateway.platform-mesh.io
   names:
@@ -129,7 +129,11 @@ spec:
                   ? 1 : 0) + (has(self.clientCertificateRef) ? 1 : 0) + (has(self.serviceAccountRef)
                   ? 1 : 0) <= 1'
             ca:
-              description: CA configuration for the cluster
+              description: |-
+                CA configuration for the cluster. When omitted, the server certificate is
+                verified against the CA of a kubeconfig used for auth, against the
+                listener's own CA if Host is the listener's own API server, or else
+                against the system root CAs.
               properties:
                 secretRef:
                   description: SecretRef points to a secret containing CA data
@@ -153,6 +157,12 @@ spec:
               description: Host is the URL for the cluster. If not set and kubeconfig
                 auth is used, the host from the kubeconfig is used.
               type: string
+            insecureSkipTLSVerify:
+              description: |-
+                InsecureSkipTLSVerify disables verification of the cluster's serving
+                certificate. Requests, including callers' bearer tokens, are then sent
+                to whichever server answers at Host. Only for development setups.
+              type: boolean
             introspectionPath:
               description: |-
                 IntrospectionPath is an optional path suffix appended to Host when the listener
@@ -209,6 +219,11 @@ spec:
               required:
               - include
               type: object
+            tlsServerName:
+              description: |-
+                TLSServerName overrides the server name used to verify the cluster's
+                serving certificate, e.g. when Host is an IP address.
+              type: string
           type: object
           x-kubernetes-validations:
           - message: host is required unless kubeconfigSecretRef auth is used
