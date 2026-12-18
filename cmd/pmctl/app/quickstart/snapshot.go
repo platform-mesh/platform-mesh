@@ -56,10 +56,13 @@ import (
 //	export PM_VERSION=${next#v}.0-snapshot.$(date +%s).g$(git rev-parse --short=7 HEAD)
 //	export COMMIT=$(git rev-parse HEAD)
 //
-//	# 2. A plain-HTTP registry next to the kind node (registry.go).
+//	# 2. A plain-HTTP registry next to the kind node (registry.go), and an
+//	#    HTTP proxy on this machine that sends requests for the registry's
+//	#    name to its port on 127.0.0.1.
 //	docker run -d --name <cluster>-registry --network kind \
-//	  -v <cluster>-registry-data:/var/lib/registry -p 127.0.0.1::5000 registry:2.8.3
-//	export OCM_REPO=http://<registry IP>:5000/platform-mesh
+//	  -v <cluster>-registry-data:/var/lib/registry -p 127.0.0.1::5000 registry:3
+//	export OCM_REPO=http://<cluster>-registry:5000/platform-mesh
+//	export HTTP_PROXY=http://127.0.0.1:<proxy port>    # for steps 4 and 5
 //
 //	# 3. The image of every component in ocm/components.yaml, several at a time,
 //	#    but those of --skip-components; for those, step 5 runs with
@@ -131,6 +134,9 @@ type snapshot struct {
 	version  string
 	commit   string
 	registry localRegistry
+	// registryProxyURL is the URL of the registryProxy the release tools
+	// reach the registry through.
+	registryProxyURL string
 }
 
 // component is an entry of ocm/components.yaml.
@@ -181,6 +187,9 @@ func (o *Options) buildSnapshot(ctx context.Context) (*source, error) {
 
 	err = o.step("Starting registry", func() error {
 		if s.registry, err = s.ensureRegistry(ctx); err != nil {
+			return err
+		}
+		if s.registryProxyURL, err = registryProxy(ctx, s.registry); err != nil {
 			return err
 		}
 		return o.configureNodes(s.registry)
@@ -692,10 +701,16 @@ func readYAML(path string, into any) error {
 // of $HOME/.docker/config.json for every registry it resolves a digest from,
 // and on macOS the keychain helper then prompts. Credentials come from the
 // ocm configuration only.
+//
+// Plain-HTTP requests go through the registry proxy, because the
+// registry's name does not resolve on this machine. The registry is the
+// only plain-HTTP server the tools talk to; HTTPS does not use the proxy.
 func (s *snapshot) runTool(ctx context.Context, name string, args ...string) error {
 	env := []string{
 		"PATH=" + s.bin() + string(os.PathListSeparator) + os.Getenv("PATH"),
 		"HOME=" + filepath.Join(s.state, "home"),
+		"HTTP_PROXY=" + s.registryProxyURL,
+		"http_proxy=" + s.registryProxyURL,
 		"OCM_CONFIG=" + s.ocmConfig(),
 		"PM_VERSION=" + s.version,
 		"OCM_REPO=" + s.ocmRepo(),
