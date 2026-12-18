@@ -12,29 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-version: '3'
+load("../../contrib/tilt/lib/component.Tiltfile", "component", "go_service")
 
-includes:
-  # Shared go-installable tooling (golangci-lint), installed once into the
-  # root bin/ and reused by every component.
-  tools:
-    taskfile: ../../../tools/Taskfile.yaml
-    dir: .
-
-tasks:
-  generate:
-    desc: Nothing is generated in this module.
-    cmds: []
-  fmt:
-    cmds:
-      - go fmt ./...
-  lint:
-    cmds:
-      - task: fmt
-      - task: tools:lint
-  build:
-    cmds:
-      - go build ./...
-  test:
-    cmds:
-      - go test ./... {{.ADDITIONAL_COMMAND_ARGS}}
+# Part of the api group, next to the marketplace virtual workspace. It needs
+# platform-mesh-operator for its kubeconfig Secret (marketplace-controller-kubeconfig).
+COMPONENT = component(
+    name="marketplace-operator",
+    label="api",
+    needs=["platform-mesh-operator"],
+    alongside=["platformmesh"],
+    runtime=go_service(path="operators/marketplace-operator"),
+)

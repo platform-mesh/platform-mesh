@@ -22,7 +22,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"go.platform-mesh.io/marketplace/controller/app"
+	"go.platform-mesh.io/marketplace-operator/app"
 
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"

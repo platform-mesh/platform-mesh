@@ -19,12 +19,6 @@ deployment:
   # -- APIExportEndpointSlice through which ProviderMetadata and APIExports of all providers are read.
   resourceSchemaExportName: ui.platform-mesh.io
 
-controller:
-  # -- Run the controller that writes the RBAC for the marketplace Policies into the provider workspaces.
-  enabled: false
-  # -- Secret with the kubeconfig for the workspace that holds the marketplace APIExports.
-  kubeconfigSecretName: marketplace-controller-kubeconfig
-
 hostAliases:
   enabled: false
 

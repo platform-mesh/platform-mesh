@@ -1,17 +1,17 @@
-{{- if .Values.controller.enabled }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "common.entity.name" . }}-controller
+  name: {{ include "common.entity.name" . }}
+  namespace: {{ .Release.Namespace }}
 spec:
   revisionHistoryLimit: {{ include "common.getKeyValue" (dict "Values" .Values "key" "deployment.revisionHistoryLimit") }}
   selector:
     matchLabels:
-      app: {{ include "common.entity.name" . }}-controller
+      {{- include "common.labelMatcher" . | indent 6 }}
   template:
     metadata:
       labels:
-        app: {{ include "common.entity.name" . }}-controller
+        {{- include "common.labelMatcher" . | indent 8 }}
     spec:
       {{- include "common.imagePullSecret" . | indent 6 }}
       {{- include "common.pod.securityContext" . | indent 6 }}
@@ -36,5 +36,4 @@ spec:
         {{- include "common.extraVolumes" . | nindent 8 }}
         - name: kubeconfig
           secret:
-            secretName: {{ .Values.controller.kubeconfigSecretName }}
-{{- end }}
+            secretName: {{ required "kubeconfigSecret is required" .Values.kubeconfigSecret }}

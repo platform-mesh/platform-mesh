@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	pmmarketplacev1alpha1 "go.platform-mesh.io/apis/marketplace/v1alpha1"
-	"go.platform-mesh.io/marketplace/controller/app"
+	"go.platform-mesh.io/marketplace-operator/app"
 	"go.platform-mesh.io/platform-mesh/tests/framework/fixtures"
 	"go.platform-mesh.io/platform-mesh/tests/framework/manager"
 	"go.platform-mesh.io/platform-mesh/tests/framework/scheme"

@@ -12,7 +12,6 @@ replace (
 	go.platform-mesh.io/iam-service => ../../services/iam-service
 	go.platform-mesh.io/kubernetes-graphql-gateway => ../../services/kubernetes-graphql-gateway
 	go.platform-mesh.io/marketplace => ../../services/marketplace
-	go.platform-mesh.io/marketplace/controller => ../../services/marketplace/controller
 	go.platform-mesh.io/pm-openfga-authz-webhook => ../../services/pm-openfga-authz-webhook
 	go.platform-mesh.io/pm-openfga-operator => ../../operators/pm-openfga-operator
 	go.platform-mesh.io/provider-operator => ../../operators/provider-operator

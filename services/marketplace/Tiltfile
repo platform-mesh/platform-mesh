@@ -20,9 +20,5 @@ COMPONENT = component(
     # The chart ships a ClusterAccess.
     needs=["platform-mesh-operator", "kubernetes-graphql-gateway-crds"],
     alongside=["platformmesh"],
-    runtime=go_service(
-        path="services/marketplace",
-        workloads=["marketplace", "marketplace-controller"],
-        overrides={"controller": {"enabled": True}},
-    ),
+    runtime=go_service(path="services/marketplace"),
 )

@@ -60,7 +60,6 @@ vars:
     - subroutines
     - golang-commons
     - virtual-workspaces
-    - marketplace-controller
 
     # operators
     - account-operator
@@ -69,6 +68,7 @@ vars:
     - extension-manager-operator
     - extension-manager-virtual-workspace
     - kro-composition-operator
+    - marketplace-operator
     - platform-mesh-operator
     - pm-keycloak-operator
     - pm-openfga-operator
@@ -88,7 +88,6 @@ vars:
     - subroutines
     - golang-commons
     - virtual-workspaces
-    - marketplace-controller
 
   # Renovate CLI image. Cannot be placed in tools/ as vars from other
   # taskfile are not visible.
@@ -186,7 +185,7 @@ tasks:
           core    kcp + platform-mesh-operator, PlatformMesh, account-operator
           authz   core + OpenFGA, pm-openfga-operator, pm-openfga-authz-webhook
           iam     authz + Keycloak, pm-keycloak-operator, iam-service, iam-ui
-          api     core + kubernetes-graphql-gateway, marketplace, extension-manager-virtual-workspace, access-virtual-workspace
+          api     core + kubernetes-graphql-gateway, marketplace, marketplace-operator, extension-manager-virtual-workspace, access-virtual-workspace
           ui      api + iam + portal, marketplace-ui, extension-manager-operator
           vw      kcp MCP virtual workspace on top of the access one (charts kcp-mcp-vw, access-virtual-workspace)
           e2e     HTTPBin provider fixture and a second kcp shard
