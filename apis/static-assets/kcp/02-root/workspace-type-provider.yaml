@@ -24,7 +24,6 @@ spec:
       path: root:platform-mesh-system
     - export: ui.platform-mesh.io
       path: root:platform-mesh-system
-  limitAllowedParents:
-    types:
-      - name: providers
-        path: root
+# The type of the workspaces in root:providers, and the one the provider
+# Accounts of the organizations (<org>-provider in root:orgs) extend. No
+# limitAllowedParents: kcp applies it to every type that extends this one.

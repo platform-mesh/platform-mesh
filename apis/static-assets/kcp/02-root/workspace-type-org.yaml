@@ -36,6 +36,8 @@ spec:
     types:
       - name: account
         path: root
+      - name: provider
+        path: root
   limitAllowedParents:
     types:
       - name: orgs

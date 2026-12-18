@@ -12,11 +12,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# The workspaces of the providers of the platform (root:provider) live here.
+# Earlier installations created it with the type root:providers,
+# which is gone; Workspaces are only created, never updated (see
+# pmbootstrap.ApplyFile), so theirs keeps it.
 apiVersion: tenancy.kcp.io/v1alpha1
 kind: Workspace
 metadata:
   name: providers
 spec:
   type:
-    name: providers
+    name: universal
     path: root

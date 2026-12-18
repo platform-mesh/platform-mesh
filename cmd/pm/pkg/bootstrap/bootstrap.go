@@ -16,7 +16,7 @@ limitations under the License.
 
 // Package bootstrap installs the Platform Mesh workspace tree into a kcp:
 // :root:platform-mesh-system with the APIExports, the org/orgs/account and
-// providers/provider WorkspaceTypes, :root:orgs and :root:providers.
+// provider WorkspaceTypes, :root:orgs and :root:providers.
 //
 // It is the single-binary counterpart of the platform-mesh-operator's
 // KcpSetup subroutine, applying the same embedded manifests with Keycloak
@@ -39,6 +39,7 @@ import (
 	"time"
 
 	kcpmanifests "go.platform-mesh.io/apis/static-assets/kcp"
+	pmbootstrap "go.platform-mesh.io/golang-commons/bootstrap"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -78,7 +79,6 @@ var workspaceTypeFiles = []string{
 	"02-root/workspace-type-org.yaml",
 	"02-root/01-workspace-type-orgs.yaml",
 	"02-root/workspace-type-account.yaml",
-	"workspace-type-providers.yaml",
 	"02-root/workspace-type-provider.yaml",
 }
 
@@ -275,7 +275,22 @@ func Install(ctx context.Context, cfg *rest.Config, o Options) (*Platform, error
 	}
 
 	log.Info("creating workspace", "path", p.Providers)
-	if err := createWorkspace(ctx, rootClient, ProvidersWorkspace, &kcptenancyv1alpha1.WorkspaceTypeReference{Name: "providers", Path: root.String()}); err != nil {
+	if err := createWorkspace(ctx, rootClient, ProvidersWorkspace, &kcptenancyv1alpha1.WorkspaceTypeReference{Name: "universal", Path: root.String()}); err != nil {
+		return nil, err
+	}
+
+	// What earlier releases created and the tree no longer holds, for data
+	// directories of an earlier pm.
+	removeOpts := pmbootstrap.ApplyOptions{
+		ClientFor: func(wsPath string) (ctrlruntimeclient.Client, error) {
+			return cluster.Cluster(logicalcluster.NewPath(wsPath)), nil
+		},
+		Log: log,
+	}
+	if err := pmbootstrap.Remove(ctx, kcpmanifests.Removed, removeOpts); err != nil {
+		return nil, err
+	}
+	if err := pmbootstrap.RemoveSupersededSchemas(ctx, kcpmanifests.SupersededSchemas, removeOpts); err != nil {
 		return nil, err
 	}
 

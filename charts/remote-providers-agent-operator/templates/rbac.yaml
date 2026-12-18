@@ -1,0 +1,71 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "common.entity.name" . }}
+rules:
+  - apiGroups: ["remote.providers.platform-mesh.io"]
+    resources: ["tenants"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["remote.providers.platform-mesh.io"]
+    resources: ["tenants/status"]
+    verbs: ["get", "update", "patch"]
+  # Registration token Secrets carry a controller owner reference to their
+  # Tenant (blockOwnerDeletion), which OwnerReferencesPermissionEnforcement
+  # admits only with update on the owner's finalizers.
+  - apiGroups: ["remote.providers.platform-mesh.io"]
+    resources: ["tenants/finalizers"]
+    verbs: ["update"]
+  # TenantConnections are created from, and deleted after, the kubeconfig
+  # Secrets remote-providers-agent-server writes.
+  - apiGroups: ["remote.providers.platform-mesh.io"]
+    resources: ["tenantconnections"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["remote.providers.platform-mesh.io"]
+    resources: ["tenantconnections/status"]
+    verbs: ["get", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "common.entity.name" . }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "common.entity.name" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "common.entity.name" . }}
+    namespace: {{ .Release.Namespace }}
+---
+# Registration token and kubeconfig Secrets, and the leader election lease,
+# live in the release namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "common.entity.name" . }}
+  namespace: {{ .Release.Namespace }}
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["", "events.k8s.io"]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "common.entity.name" . }}
+  namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "common.entity.name" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "common.entity.name" . }}
+    namespace: {{ .Release.Namespace }}

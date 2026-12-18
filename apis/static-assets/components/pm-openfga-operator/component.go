@@ -55,7 +55,10 @@ var Component = pmbootstrap.Component{
 	WorkspaceTypes: map[string]pmbootstrap.WorkspaceTypePatch{
 		"org":     {Extend: []pmbootstrap.TypeReference{{Name: "openfga", Path: pmbootstrap.RootWorkspace}}},
 		"account": {Extend: []pmbootstrap.TypeReference{{Name: "openfga", Path: pmbootstrap.RootWorkspace}}},
-		"provider": {DefaultAPIBindings: []pmbootstrap.ExportReference{
+		// The provider Accounts of the organizations get the tuples of their
+		// owner like accounts; the workspaces in root:providers pass the
+		// initializer without tuples.
+		"provider": {Extend: []pmbootstrap.TypeReference{{Name: "openfga", Path: pmbootstrap.RootWorkspace}}, DefaultAPIBindings: []pmbootstrap.ExportReference{
 			{Export: "provider-fga.platform-mesh.io", Path: pmbootstrap.SystemWorkspace},
 			{Export: "provider-openfga.platform-mesh.io", Path: pmbootstrap.SystemWorkspace},
 		}},

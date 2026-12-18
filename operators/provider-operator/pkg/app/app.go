@@ -14,10 +14,10 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package app wires the provider-operator: the scheme, the Provider
-// controller and the manager. cmd/ goes through it, and so does "pm start",
-// which runs the operator inside its own process. The controller stays in
-// internal/.
+// Package app wires the provider-operator: the scheme, the Provider and
+// Connection controllers and the manager. cmd/ goes through it, and so does
+// "pm start", which runs the operator inside its own process. The controllers
+// stay in internal/.
 package app
 
 import (
@@ -34,6 +34,7 @@ import (
 	pmconfig "go.platform-mesh.io/golang-commons/config"
 	"go.platform-mesh.io/golang-commons/kcpconfig"
 	"go.platform-mesh.io/golang-commons/logger"
+	"go.platform-mesh.io/provider-operator/internal/controller/connection"
 	"go.platform-mesh.io/provider-operator/internal/controller/provider"
 	"go.platform-mesh.io/provider-operator/pkg/config"
 
@@ -46,6 +47,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
+	mcmulti "sigs.k8s.io/multicluster-runtime/providers/multi"
 
 	mcapiexportprovider "github.com/kcp-dev/multicluster-provider/apiexport"
 	mcclient "github.com/kcp-dev/multicluster-provider/client"
@@ -106,8 +108,11 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg config.OperatorConfig, de
 	if deps.Log == nil {
 		return errors.New("app.Deps.Log is required")
 	}
-	if err := cfg.Providers.Validate(); err != nil {
+	if err := errors.Join(cfg.Providers.Validate(), cfg.Connection.Validate()); err != nil {
 		return err
+	}
+	if cfg.Connection.KCPExternalURL == "" {
+		cfg.Connection.KCPExternalURL = cfg.Providers.KubeconfigServerURL
 	}
 	log := deps.Log
 	common := deps.common()
@@ -155,23 +160,36 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg config.OperatorConfig, de
 		}
 	}
 
-	sliceName := cfg.Providers.APIExportEndpointSliceName
-	var apiExportProvider *mcapiexportprovider.Provider
-	err = wait.PollUntilContextCancel(ctx, apiExportProviderRetryPeriod, true, func(context.Context) (bool, error) {
-		var err error
-		apiExportProvider, err = mcapiexportprovider.New(rest.CopyConfig(kcpCfg), sliceName, mcapiexportprovider.Options{
-			Scheme: scheme,
+	// One apiexport provider per APIExport the operator serves, behind a
+	// multi-provider. The controllers filter the clusters by provider name.
+	multiProvider := mcmulti.New(mcmulti.Options{Separator: config.ProviderSeparator})
+	apiExportSlices := map[string]string{
+		config.ProvidersProviderName: cfg.Providers.APIExportEndpointSliceName,
+	}
+	if cfg.Connection.Enabled {
+		apiExportSlices[config.ConnectionsProviderName] = cfg.Connection.APIExportEndpointSliceName
+	}
+	for providerName, sliceName := range apiExportSlices {
+		var apiExportProvider *mcapiexportprovider.Provider
+		err = wait.PollUntilContextCancel(ctx, apiExportProviderRetryPeriod, true, func(context.Context) (bool, error) {
+			var err error
+			apiExportProvider, err = mcapiexportprovider.New(rest.CopyConfig(kcpCfg), sliceName, mcapiexportprovider.Options{
+				Scheme: scheme,
+			})
+			if err != nil {
+				log.Error().Err(err).Str("endpointslice", sliceName).Msg("failed to create apiexport provider, retrying")
+			}
+			return err == nil, nil
 		})
 		if err != nil {
-			log.Error().Err(err).Str("endpointslice", sliceName).Msg("failed to create apiexport provider, retrying")
+			return fmt.Errorf("creating apiexport provider for %s: %w", sliceName, err)
 		}
-		return err == nil, nil
-	})
-	if err != nil {
-		return fmt.Errorf("creating apiexport provider: %w", err)
+		if err := multiProvider.AddProvider(providerName, apiExportProvider); err != nil {
+			return fmt.Errorf("adding apiexport provider %s: %w", providerName, err)
+		}
 	}
 
-	mgr, err := mcmanager.New(kcpCfg, apiExportProvider, mcmanager.Options{
+	mgr, err := mcmanager.New(kcpCfg, multiProvider, mcmanager.Options{
 		Scheme: scheme,
 		Metrics: metricsserver.Options{
 			BindAddress:   common.Metrics.BindAddress,
@@ -200,6 +218,16 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg config.OperatorConfig, de
 	}
 	if err := providerController.SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("setting up controller %s: %w", provider.ControllerName, err)
+	}
+
+	if cfg.Connection.Enabled {
+		connectionController, err := connection.NewController(mgr, &cfg.Connection)
+		if err != nil {
+			return fmt.Errorf("creating Connection controller: %w", err)
+		}
+		if err := connectionController.SetupWithManager(mgr, common); err != nil {
+			return fmt.Errorf("setting up controller %s: %w", connection.ControllerName, err)
+		}
 	}
 
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {

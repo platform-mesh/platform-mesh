@@ -40,7 +40,7 @@ Both controllers delegate `Reconcile` to `lifecycle.Lifecycle.Reconcile` from `g
 - Rate limiting uses `ratelimiter.NewStaticThenExponentialRateLimiter` from `platform-mesh/golang-commons`, not controller-runtime's default.
 
 ### Domain model
-- `Account` is cluster-scoped and lives in the parent workspace. `Spec.Type` ∈ `{org, account}`; additional types can be allow-listed via `--webhooks-additional-account-types`.
+- `Account` is cluster-scoped and lives in the parent workspace. `Spec.Type` ∈ `{org, account, provider}`; which types the webhook admits besides `org` is set with `--webhooks-additional-account-types` (the chart allows `account` and `provider`). Every organization gets three WorkspaceTypes in `root:orgs`: `<org>-org`, `<org>-account` and `<org>-provider`. `<org>-provider` extends `root:provider` only (the provider bindings plus the initializers components add to it, no account bindings), can sit under the organization or any account, and has no children.
 - `Spec.Extensions` is a list of go-template'd arbitrary resources the operator instantiates in the account workspace; each has an optional `ReadyConditionType` to gate readiness.
 - `AccountInfo` is cluster-scoped and lives **inside the account's own workspace**. It stores derived metadata: account/parent/org `AccountLocation` (`path`/`url`/`generatedClusterId`/`originClusterId`/`type`), FGA store id, cluster CA, and OIDC clients.
 - The validating webhook denies names on `--webhooks-deny-list`, validates `Type` against the allow-list, and enforces immutability of fields that must not change after creation. There is no mutating webhook.

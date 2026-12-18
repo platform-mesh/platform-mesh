@@ -417,3 +417,21 @@ func TestAccountTuplesSubroutine_Terminate(t *testing.T) {
 		})
 	}
 }
+
+// The workspaces in root:providers carry the initializer and terminator of
+// root:provider, which the provider Accounts of the organizations extend;
+// they pass both without tuples.
+func TestAccountTuplesSubroutine_SkipsWorkspacesOutsideOrgs(t *testing.T) {
+	lc := &kcpcorev1alpha1.LogicalCluster{
+		ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{"kcp.io/path": "root:providers:my-provider"}},
+	}
+	// No expectations: the mocks fail the test on any call.
+	sub := subroutine.NewAccountTuplesSubroutine(nil, mocks.NewMockOpenFGAServiceClient(t), mocks.NewMockStoreIDGetter(t), "creator", "parent", "account", mocks.NewMockKCPClientGetter(t))
+
+	_, err := sub.Initialize(context.Background(), lc)
+	assert.NoError(t, err)
+	_, err = sub.Process(context.Background(), lc)
+	assert.NoError(t, err)
+	_, err = sub.Terminate(context.Background(), lc)
+	assert.NoError(t, err)
+}

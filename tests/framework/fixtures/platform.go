@@ -65,6 +65,8 @@ var workspaceTypeFiles = []string{
 	"02-root/workspace-type-org.yaml",
 	"02-root/01-workspace-type-orgs.yaml",
 	"02-root/workspace-type-account.yaml",
+	// Extended by the provider Accounts of the orgs.
+	"02-root/workspace-type-provider.yaml",
 }
 
 // kcpTree is the kcp manifest tree of an installation with none of the

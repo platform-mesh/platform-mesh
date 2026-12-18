@@ -51,6 +51,7 @@ A Helm chart to deploy platform-mesh Account-Operator
 | tracing.collector.endpoint | string | `"observability-opentelemetry-collector.observability.svc.cluster.local:4317"` | OpenTelemetry collector endpoint |
 | tracing.enabled | bool | `false` | Toggle to enable/disable OpenTelemetry tracing |
 | webhooks.additionalAccountTypes[0] | string | `"account"` |  |
+| webhooks.additionalAccountTypes[1] | string | `"provider"` |  |
 | webhooks.caDuration | string | `"2160h"` | CA certificate duration (default: 3 months) |
 | webhooks.caRenewBefore | string | `"720h"` | CA certificate renewal time before expiration (default: 30 days) |
 | webhooks.certDir | string | `"/certs"` | The directory for webhook certificates |
