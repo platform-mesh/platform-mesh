@@ -67,9 +67,23 @@ type ClusterAccessSpec struct {
 	// +optional
 	RequestPathTemplate string `json:"requestPathTemplate,omitempty"`
 
-	// CA configuration for the cluster
+	// CA configuration for the cluster. When omitted, the server certificate is
+	// verified against the CA of a kubeconfig used for auth, against the
+	// listener's own CA if Host is the listener's own API server, or else
+	// against the system root CAs.
 	// +optional
 	CA *CAConfig `json:"ca,omitempty"`
+
+	// TLSServerName overrides the server name used to verify the cluster's
+	// serving certificate, e.g. when Host is an IP address.
+	// +optional
+	TLSServerName string `json:"tlsServerName,omitempty"`
+
+	// InsecureSkipTLSVerify disables verification of the cluster's serving
+	// certificate. Requests, including callers' bearer tokens, are then sent
+	// to whichever server answers at Host. Only for development setups.
+	// +optional
+	InsecureSkipTLSVerify bool `json:"insecureSkipTLSVerify,omitempty"`
 
 	// Auth configuration for the cluster
 	// +optional

@@ -176,6 +176,8 @@ func NewConfig(options *options.CompletedOptions) (*Config, error) {
 		}
 
 		config.Provider = provider
+		// CA source for --workspace-schema-host-override.
+		options.ProviderKcp.ListenerRestConfig = kcpClientCfg
 		config.ResourceReconcilerClusterMetadataFunc = options.ProviderKcp.GetClusterMetadataOverrideFunc()
 
 	case "multi":
@@ -195,6 +197,8 @@ func NewConfig(options *options.CompletedOptions) (*Config, error) {
 		if err != nil {
 			return nil, fmt.Errorf("error setting up kcp provider: %w", err)
 		}
+		// CA source for --workspace-schema-host-override.
+		options.ProviderKcp.ListenerRestConfig = kcpClientCfg
 		config.ResourceReconcilerClusterMetadataFunc = options.ProviderKcp.GetClusterMetadataOverrideFunc()
 
 		// Create single provider from --single-kubeconfig
