@@ -39,10 +39,6 @@ roles:
   system: shared
   # -- Generates AuthorizationModels from the APIBindings of an organization
   generator: shared
-  # -- Initializes organization and account workspaces
-  initializer: shared
-  # -- Cleans up after organization and account workspaces in deletion
-  terminator: shared
 
 # -- The kubeconfig secret of the roles that have none of their own
 kubeconfigSecret: "pm-openfga-operator-kubeconfig"
@@ -50,18 +46,11 @@ kubeconfigSecret: "pm-openfga-operator-kubeconfig"
 # -- Name of the secret containing the CA certificate for outbound TLS trust (key: tls.crt or ca.crt)
 caSecret: "domain-certificate"
 
-initializer:
-  # -- The kubeconfig secret for the initializer role, mounted into whichever Deployment runs it. Empty uses kubeconfigSecret, whose credentials must then reach the workspace of the WorkspaceType
-  kubeconfigSecret: "openfga-initializer-kubeconfig"
-  extraArgs: []
-  subroutines:
-    # -- Enable WorkspaceInitializer subroutine (FGA Store + AccountInfo setup)
-    workspaceEnabled: true
-
-terminator:
-  # -- The kubeconfig secret for the terminator role, mounted into whichever Deployment runs it. Empty uses kubeconfigSecret, whose credentials must then reach the workspace of the WorkspaceType
-  kubeconfigSecret: "openfga-terminator-kubeconfig"
-  extraArgs: []
+# What the controller role does for Accounts (it used to be a workspace
+# initializer).
+subroutines:
+  # -- Enable the Store of an organization (FGA Store + tuples of its creator)
+  workspaceEnabled: true
 
 generator:
   # -- Extra arguments passed to the generator binary

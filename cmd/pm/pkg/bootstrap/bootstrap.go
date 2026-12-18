@@ -39,6 +39,7 @@ import (
 	"time"
 
 	kcpmanifests "go.platform-mesh.io/apis/static-assets/kcp"
+	pmbootstrap "go.platform-mesh.io/golang-commons/bootstrap"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -276,6 +277,21 @@ func Install(ctx context.Context, cfg *rest.Config, o Options) (*Platform, error
 
 	log.Info("creating workspace", "path", p.Providers)
 	if err := createWorkspace(ctx, rootClient, ProvidersWorkspace, &kcptenancyv1alpha1.WorkspaceTypeReference{Name: "providers", Path: root.String()}); err != nil {
+		return nil, err
+	}
+
+	// What earlier releases created and the tree no longer holds, for data
+	// directories of an earlier pm.
+	removeOpts := pmbootstrap.ApplyOptions{
+		ClientFor: func(wsPath string) (ctrlruntimeclient.Client, error) {
+			return cluster.Cluster(logicalcluster.NewPath(wsPath)), nil
+		},
+		Log: log,
+	}
+	if err := pmbootstrap.Remove(ctx, kcpmanifests.Removed, removeOpts); err != nil {
+		return nil, err
+	}
+	if err := pmbootstrap.RemoveSupersededSchemas(ctx, kcpmanifests.SupersededSchemas, removeOpts); err != nil {
 		return nil, err
 	}
 

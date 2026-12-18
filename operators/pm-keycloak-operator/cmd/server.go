@@ -44,17 +44,13 @@ var serverCmd = &cobra.Command{
 The operator is made of roles, each a manager of its own:
 
   controller   reconciles IdentityProviderConfigurations, Invites and the
-               identity setup of organizations against Keycloak
-  initializer  sets up the identity of new organization workspaces
-  terminator   cleans up after organization workspaces in deletion
+               identity setup of organizations against Keycloak, kept on the
+               organization's Account with a finalizer and the IdentityReady
+               condition
 
-By default all of them run in this process, on one kcp kubeconfig: it points
-at the workspace of the APIExports, and its credentials must also reach the
-workspace of the WorkspaceType (--workspace-path). When they do not, give the
-initializer and the terminator kubeconfigs of their own with
---initializer-kcp-kubeconfig and --terminator-kcp-kubeconfig. To run a role in a
-Deployment of its own, name it in --roles there and leave it out everywhere
-else.`,
+It runs on one kcp kubeconfig: it points at the workspace of the APIExports,
+and its credentials must also reach, as admin, root:orgs and the workspaces
+of the organizations.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runRoles(rolesFlag.Roles...)
 	},
@@ -113,10 +109,7 @@ func runRoles(roles ...app.Role) error {
 // own. --kcp-kubeconfig is only read when a role needs it, so a process that
 // runs none of them does not have to mount it.
 func kcpConfigs(roles []app.Role) (*rest.Config, map[app.Role]*rest.Config, error) {
-	paths := map[app.Role]string{
-		app.RoleInitializer: operatorCfg.KCP.InitializerKubeconfig,
-		app.RoleTerminator:  operatorCfg.KCP.TerminatorKubeconfig,
-	}
+	paths := map[app.Role]string{}
 	own := map[app.Role]*rest.Config{}
 	var shared, last *rest.Config
 	for _, role := range roles {

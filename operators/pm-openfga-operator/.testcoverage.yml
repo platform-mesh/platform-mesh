@@ -28,5 +28,4 @@ exclude:
     - authorization_model_controller\.go$
     - internal/subroutine/workspace_initializer.go$
     - ^internal/client # requires a live kcp API server
-    - ^internal/terminatingworkspaces # requires a live kcp API server
     - ^internal/initializingworkspaces # requires a live kcp API server

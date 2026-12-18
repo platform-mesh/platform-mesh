@@ -42,6 +42,8 @@ func TestNewOperatorConfigDefaults(t *testing.T) {
 	require.True(t, cfg.Subroutines.Workspace.Enabled)
 	require.True(t, cfg.Subroutines.WorkspaceReady.Enabled)
 	require.True(t, cfg.Subroutines.AccountInfo.Enabled)
+	require.Empty(t, cfg.Subroutines.ComponentsReady.Conditions, "without components deployed, an Account waits for none")
+	require.Empty(t, cfg.Subroutines.ComponentsReady.OrgConditions)
 
 	require.True(t, cfg.Controllers.AccountInfo.Enabled)
 
@@ -66,6 +68,8 @@ func TestOperatorConfigAddFlagsParsesValues(t *testing.T) {
 		"--subroutines-workspace-enabled=false",
 		"--subroutines-workspace-ready-enabled=false",
 		"--subroutines-account-info-enabled=false",
+		"--subroutines-components-ready-conditions=AuthorizationReady",
+		"--subroutines-components-ready-org-conditions=IdentityReady,OtherReady",
 		"--controllers-account-info-enabled=false",
 		"--kcp-api-export-endpoint-slice-name=custom.endpoint.slice",
 		"--kcp-provider-workspace=root:orgs",
@@ -82,6 +86,8 @@ func TestOperatorConfigAddFlagsParsesValues(t *testing.T) {
 	require.False(t, cfg.Subroutines.Workspace.Enabled)
 	require.False(t, cfg.Subroutines.WorkspaceReady.Enabled)
 	require.False(t, cfg.Subroutines.AccountInfo.Enabled)
+	require.Equal(t, []string{"AuthorizationReady"}, cfg.Subroutines.ComponentsReady.Conditions)
+	require.Equal(t, []string{"IdentityReady", "OtherReady"}, cfg.Subroutines.ComponentsReady.OrgConditions)
 
 	require.False(t, cfg.Controllers.AccountInfo.Enabled)
 

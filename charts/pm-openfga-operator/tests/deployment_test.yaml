@@ -6,13 +6,10 @@ tests:
   - it: operator match the snapshot
     set:
       kubeconfigSecret: kcp-kubeconfig
-      initializer:
+      operator:
         extraArgs:
           - --test=myval
           - --test2=myval
-        kubeconfigSecret: kcp-initializer-kubeconfig
-      terminator:
-        kubeconfigSecret: kcp-terminator-kubeconfig
     asserts:
       - matchSnapshot: {}
   - it: operator match the snapshot w. sentry
@@ -50,15 +47,11 @@ tests:
     set:
       roles.controller: standalone
       roles.system: standalone
-      roles.initializer: standalone
-      roles.terminator: standalone
       featureGates:
         OpenFGA: false
     templates:
       - deployment-controller.yaml
       - deployment-system.yaml
-      - deployment-initializer.yaml
-      - deployment-terminator.yaml
     asserts:
       - contains:
           path: spec.template.spec.containers[0].args

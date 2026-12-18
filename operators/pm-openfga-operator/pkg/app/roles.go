@@ -41,15 +41,11 @@ const (
 	RoleSystem Role = "system"
 	// RoleModelGenerator is the model-generator role, see RunModelGenerator.
 	RoleModelGenerator Role = "generator"
-	// RoleInitializer is the initializer role, see RunInitializer.
-	RoleInitializer Role = "initializer"
-	// RoleTerminator is the terminator role, see RunTerminator.
-	RoleTerminator Role = "terminator"
 )
 
 // AllRoles returns every role of the operator, in the order Run starts them.
 func AllRoles() []Role {
-	return []Role{RoleController, RoleSystem, RoleModelGenerator, RoleInitializer, RoleTerminator}
+	return []Role{RoleController, RoleSystem, RoleModelGenerator}
 }
 
 type runFunc func(context.Context, *rest.Config, *config.Config, Deps) error
@@ -62,10 +58,6 @@ func (r Role) runFunc() runFunc {
 		return RunSystem
 	case RoleModelGenerator:
 		return RunModelGenerator
-	case RoleInitializer:
-		return RunInitializer
-	case RoleTerminator:
-		return RunTerminator
 	}
 	return nil
 }
@@ -102,9 +94,6 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, deps Deps
 	g, ctx := errgroup.WithContext(ctx)
 	for i, role := range roles {
 		roleCfg := *cfg
-		if role == RoleInitializer || role == RoleTerminator {
-			roleCfg.KCP.Workspace = cfg.WorkspacePath
-		}
 		roleDeps := deps
 		if i > 0 {
 			commonCfg := *deps.CommonConfig

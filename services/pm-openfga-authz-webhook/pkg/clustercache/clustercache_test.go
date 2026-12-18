@@ -25,6 +25,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 
 	"go.platform-mesh.io/pm-openfga-authz-webhook/pkg/clustercache"
 	"go.platform-mesh.io/pm-openfga-authz-webhook/pkg/handler/mocks"
@@ -57,6 +58,16 @@ func waitStopped(t *testing.T, gets *atomic.Int32) {
 
 type fixture struct {
 	cc clustercache.Provider
+	// storeGets counts the reads of the orgs Store.
+	storeGets *atomic.Int32
+}
+
+// accountChanged tells the cache that the Account name in the workspace
+// with the logical cluster changed.
+func (f fixture) accountChanged(cluster, name string) {
+	f.cc.(interface {
+		AccountChanged(multicluster.ClusterName, string)
+	}).AccountChanged(multicluster.ClusterName(cluster), name)
 }
 
 type storeClusters map[multicluster.ClusterName]cluster.Cluster
@@ -76,6 +87,7 @@ type spec struct {
 	withStore  bool         // wire the orgs Store lookup
 	storeVia   bool         // serve the orgs Store via WithStoreClusters instead of the manager
 	failFirstN int32        // fail the LogicalCluster Get this many times first
+	storeLate  int32        // the Store has no storeId for this many Gets first
 	lcGetErr   error        // permanent LogicalCluster Get error (never resolves)
 	backoff    wait.Backoff // resolver cadence; zero value => fastBackoff
 }
@@ -116,6 +128,7 @@ func newFixture(t *testing.T, s spec) fixture {
 		})
 
 	var opts []clustercache.Option
+	var storeGets atomic.Int32
 	if s.withStore {
 		orgsCluster := mocks.NewCluster(t)
 		orgsClient := mocks.NewClient(t)
@@ -128,7 +141,7 @@ func newFixture(t *testing.T, s spec) fixture {
 		orgsClient.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 			RunAndReturn(func(_ context.Context, _ ctrlruntimeclient.ObjectKey, obj ctrlruntimeclient.Object, _ ...ctrlruntimeclient.GetOption) error {
 				status := map[string]any{}
-				if s.storeID != "" {
+				if s.storeID != "" && storeGets.Add(1) > s.storeLate {
 					status["storeId"] = s.storeID
 				}
 				obj.(*unstructured.Unstructured).Object = map[string]any{"status": status}
@@ -147,7 +160,7 @@ func newFixture(t *testing.T, s spec) fixture {
 	t.Cleanup(func() { cancel(); waitStopped(t, &gets) })
 	assert.NoError(t, cc.Engage(ctx, testCluster, cl))
 
-	return fixture{cc: cc}
+	return fixture{cc: cc, storeGets: &storeGets}
 }
 
 func (f fixture) cachedEventually(t *testing.T) (clustercache.ClusterInfo, bool) {
@@ -282,4 +295,62 @@ func TestClusterCache_Engage_ContextCancellationStopsResolver(t *testing.T) {
 	assert.Eventually(t, func() bool { return gets.Load() >= 1 }, time.Second, time.Millisecond)
 	cancel()
 	waitStopped(t, gets)
+}
+
+// neverAgain is a backoff under which a failed attempt is not repeated
+// within a test.
+var neverAgain = wait.Backoff{Duration: time.Hour, Factor: 1.0, Steps: 1, Cap: time.Hour}
+
+// TestClusterCache_AccountChangeResolvesAtOnce: an organization in the
+// making has no Store with an ID when its workspace shows up, so the first
+// attempt fails. It is resolved when its Account changes, which is what the
+// pm-openfga-operator reporting on it looks like from here, and not whenever
+// the backoff next allows.
+func TestClusterCache_AccountChangeResolvesAtOnce(t *testing.T) {
+	f := newFixture(t, spec{path: "root:orgs:myorg", owner: "orgs-cluster-id", storeID: "myorg-store-id", withStore: true, storeLate: 2, backoff: neverAgain})
+
+	// The first attempt found no Store ID and is waiting.
+	require.Eventually(t, func() bool { return f.storeGets.Load() == 1 }, 3*time.Second, time.Millisecond)
+	_, ok := f.cc.Get(testCluster)
+	require.False(t, ok)
+
+	// Another Account, and an Account of the same name elsewhere, are not a
+	// reason to look again.
+	f.accountChanged("orgs-cluster-id", "other")
+	f.accountChanged("other-cluster-id", "myorg")
+	assert.Never(t, func() bool { return f.storeGets.Load() > 1 }, 50*time.Millisecond, 5*time.Millisecond, "only the Account of the workspace wakes its resolver")
+
+	// The Account changes while the Store still has no ID: looked at, not resolved.
+	f.accountChanged("orgs-cluster-id", "myorg")
+	require.Eventually(t, func() bool { return f.storeGets.Load() == 2 }, 3*time.Second, time.Millisecond)
+	_, ok = f.cc.Get(testCluster)
+	require.False(t, ok)
+
+	// It changes again, the Store has its ID now.
+	f.accountChanged("orgs-cluster-id", "myorg")
+	info, ok := f.cachedEventually(t)
+	require.True(t, ok)
+	assert.Equal(t, "myorg-store-id", info.StoreID)
+	assert.Equal(t, "myorg", info.AccountName)
+
+	// Resolved, the workspace waits for nothing any more.
+	f.accountChanged("orgs-cluster-id", "myorg")
+	assert.Never(t, func() bool { return f.storeGets.Load() > 3 }, 50*time.Millisecond, 5*time.Millisecond)
+}
+
+// TestClusterCache_AccountChangesAreNotLost: a change of the Account
+// that arrives while an attempt is under way is not lost; the attempt is
+// repeated right after.
+func TestClusterCache_AccountChangesAreNotLost(t *testing.T) {
+	f := newFixture(t, spec{path: "root:orgs:myorg:team", owner: "myorg-cluster-id", storeID: "myorg-store-id", withStore: true, storeLate: 1, backoff: neverAgain})
+	require.Eventually(t, func() bool { return f.storeGets.Load() == 1 }, 3*time.Second, time.Millisecond)
+
+	// Several changes in a row count as one more look.
+	for range 5 {
+		f.accountChanged("myorg-cluster-id", "team")
+	}
+	info, ok := f.cachedEventually(t)
+	require.True(t, ok)
+	assert.Equal(t, "team", info.AccountName)
+	assert.Equal(t, "myorg-cluster-id", info.ParentClusterID)
 }

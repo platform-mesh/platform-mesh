@@ -34,7 +34,7 @@ This is not a standard controller-runtime operator. Read this before touching re
 ### Reconciliation: subroutine chain
 Both controllers delegate `Reconcile` to `lifecycle.Lifecycle.Reconcile` from `go.platform-mesh.io/subroutines`, which runs an ordered list of `subroutines.Subroutine` implementations.
 
-- `AccountReconciler` runs: `workspacetype` → `workspace` → `manageaccountinfo` → `workspaceready`, each gated by a flag in `config.SubroutinesConfig`.
+- `AccountReconciler` runs: `workspacetype` → `workspace` → `manageaccountinfo` → `workspaceready`, each gated by a flag in `config.SubroutinesConfig`. `componentsready` always runs last: it holds Ready back until the conditions other operators set on the Account are True (`AuthorizationReady` of the pm-openfga-operator, `IdentityReady` of the pm-keycloak-operator). Which conditions to expect is configured (`--subroutines-components-ready-conditions`, `--subroutines-components-ready-org-conditions`), so an Account also waits for an operator that is down and has not reported yet; list only operators that are deployed.
 - `AccountInfoReconciler` runs only `finalizeaccountinfo`, gated by `--controllers-account-info-enabled`.
 - Status conditions on `Account` are managed by `conditions.NewManager()` wired into the lifecycle. Do not set conditions manually inside subroutines.
 - Rate limiting uses `ratelimiter.NewStaticThenExponentialRateLimiter` from `platform-mesh/golang-commons`, not controller-runtime's default.

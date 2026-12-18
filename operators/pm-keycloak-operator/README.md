@@ -23,9 +23,7 @@ deprecated `core.platform-mesh.io` kinds of the same shape while the
 
 | Command | Purpose |
 | --- | --- |
-| `operator` | IdentityProviderConfiguration and Invite reconcilers (engaged through the `keycloak.platform-mesh.io` APIExport), the organization LogicalCluster reconciler and the IdentityProviderConfiguration validating webhook. With `LegacyAPIs=true` also the deprecated core kinds through the `system`/`core` exports. |
-| `initializer` | Initializer `root:keycloak` for organization workspaces: creates the IdentityProviderConfiguration, the creator's Invite and the organization's WorkspaceAuthenticationConfiguration. |
-| `terminator` | Terminator `root:keycloak`: removes what the initializer created. |
+| `operator` | IdentityProviderConfiguration and Invite reconcilers (engaged through the `keycloak.platform-mesh.io` APIExport), the IdentityProviderConfiguration validating webhook, and the organization reconciler: for every organization Account it creates the IdentityProviderConfiguration, the creator's Invite and the organization's WorkspaceAuthenticationConfiguration, reports them in the Account's `IdentityReady` condition (after giving kcp `--workspace-auth-settle`, 5s by default, to load the authentication configuration: kcp gives no sign of it and answers the organization's tokens with 401 until then), and removes them when the Account is deleted (finalizer `keycloak.platform-mesh.io/org`). With `LegacyAPIs=true` also the deprecated core kinds through the `system`/`core` exports. |
 | `init-container` | Bootstraps the Keycloak service-account clients in the `master` realm. |
 
 ## Feature gates

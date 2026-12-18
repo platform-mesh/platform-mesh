@@ -22,6 +22,7 @@ import (
 
 	"go.platform-mesh.io/account-operator/internal/metrics"
 	"go.platform-mesh.io/account-operator/pkg/config"
+	"go.platform-mesh.io/account-operator/pkg/subroutines/componentsready"
 	"go.platform-mesh.io/account-operator/pkg/subroutines/manageaccountinfo"
 	"go.platform-mesh.io/account-operator/pkg/subroutines/workspace"
 	"go.platform-mesh.io/account-operator/pkg/subroutines/workspaceready"
@@ -98,6 +99,14 @@ func NewAccountReconciler(log *logger.Logger, mgr mcmanager.Manager, cfg config.
 		subs = append(subs, wsReadySub)
 	}
 
+	// Last: the Account is Ready once the components that work for it
+	// (OpenFGA, Keycloak) are done as well.
+	names := make([]string, 0, len(subs))
+	for _, s := range subs {
+		names = append(names, s.GetName())
+	}
+	subs = append(subs, componentsready.New(names, cfg.Subroutines.ComponentsReady.Conditions, cfg.Subroutines.ComponentsReady.OrgConditions))
+
 	rl, err := ratelimiter.NewStaticThenExponentialRateLimiter[mcreconcile.Request](ratelimiter.NewConfig())
 	if err != nil {
 		return nil, fmt.Errorf("creating RateLimiter: %w", err)
@@ -105,7 +114,10 @@ func NewAccountReconciler(log *logger.Logger, mgr mcmanager.Manager, cfg config.
 
 	lc := lifecycle.New(mgr, accountReconcilerName, func() ctrlruntimeclient.Object {
 		return &pmcorev1alpha1.Account{}
-	}, subs...).WithConditions(conditions.NewManager())
+	}, subs...).WithConditions(conditions.NewManager()).
+		// Other operators (OpenFGA, Keycloak) keep a finalizer and a
+		// condition on the Account; patches must not drop theirs.
+		WithOptimisticLock()
 
 	return &AccountReconciler{
 		cfg:         cfg,

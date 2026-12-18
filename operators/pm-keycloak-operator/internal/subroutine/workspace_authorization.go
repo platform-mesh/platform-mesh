@@ -19,6 +19,7 @@ package subroutine
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -153,7 +154,7 @@ func (r *workspaceAuthSubroutine) reconcile(ctx context.Context, obj ctrlruntime
 	}
 
 	authConfig := &kcptenancyv1alpha1.WorkspaceAuthenticationConfiguration{ObjectMeta: metav1.ObjectMeta{Name: workspaceName}}
-	_, err = controllerutil.CreateOrUpdate(ctx, orgsClient, authConfig, func() error {
+	op, err := controllerutil.CreateOrUpdate(ctx, orgsClient, authConfig, func() error {
 		authConfig.Spec = kcptenancyv1alpha1.WorkspaceAuthenticationConfigurationSpec{
 			JWT: []kcptenancyv1alpha1.JWTAuthenticator{
 				jwtAuthenticationConfiguration,
@@ -170,12 +171,40 @@ func (r *workspaceAuthSubroutine) reconcile(ctx context.Context, obj ctrlruntime
 		return subroutines.OK(), fmt.Errorf("failed to create WorkspaceAuthConfiguration resource: %w", err)
 	}
 
-	err = r.patchWorkspaceTypes(ctx, orgsClient, workspaceName)
+	patched, err := r.patchWorkspaceTypes(ctx, orgsClient, workspaceName)
 	if err != nil {
 		return subroutines.OK(), fmt.Errorf("failed to patch workspace types: %w", err)
 	}
 
+	changed := op != controllerutil.OperationResultNone || patched
+	if wait := settleRemaining(r.cfg.WorkspaceAuthSettle, authConfig.CreationTimestamp.Time, changed, time.Now()); wait > 0 {
+		return subroutines.StopWithRequeue(wait, "waiting for kcp to load the authentication configuration"), nil
+	}
+
 	return subroutines.OK(), nil
+}
+
+// settleRemaining is how much longer to wait before the authentication
+// configuration counts as in effect: settle after it was created, and settle
+// after a pass that changed it or the workspace types pointing at it.
+//
+// kcp gives no sign of having loaded a WorkspaceAuthenticationConfiguration:
+// it builds the authenticator of the workspace type when it sees the object,
+// and until then answers a token of the organization with 401, like any
+// token it does not know. Observed, that takes about a second. So the wait
+// is the only way not to report an organization done whose members cannot
+// log in to kcp yet; zero switches it off.
+func settleRemaining(settle time.Duration, created time.Time, changed bool, now time.Time) time.Duration {
+	if settle <= 0 {
+		return 0
+	}
+	if changed {
+		return settle
+	}
+	if age := now.Sub(created); age < settle {
+		return settle - max(age, 0)
+	}
+	return 0
 }
 
 // Terminate deletes the WorkspaceAuthenticationConfiguration created during org init.
@@ -200,15 +229,19 @@ func (r *workspaceAuthSubroutine) Terminate(ctx context.Context, obj ctrlruntime
 	return subroutines.OK(), nil
 }
 
-func (r *workspaceAuthSubroutine) patchWorkspaceTypes(ctx context.Context, cl ctrlruntimeclient.Client, workspaceName string) error {
+// patchWorkspaceTypes points the workspace types of the organization at its
+// authentication configuration, and reports whether it had to change one.
+func (r *workspaceAuthSubroutine) patchWorkspaceTypes(ctx context.Context, cl ctrlruntimeclient.Client, workspaceName string) (bool, error) {
 	wsTypeList := &kcptenancyv1alpha1.WorkspaceTypeList{}
 	if err := cl.List(ctx, wsTypeList, ctrlruntimeclient.MatchingLabels{"core.platform-mesh.io/org": workspaceName}); err != nil {
-		return fmt.Errorf("failed to list WorkspaceTypes: %w", err)
+		return false, fmt.Errorf("failed to list WorkspaceTypes: %w", err)
 	}
 
 	desiredAuthConfig := []kcptenancyv1alpha1.AuthenticationConfigurationReference{
 		{Name: workspaceName},
 	}
+
+	patched := false
 
 	for _, wsType := range wsTypeList.Items {
 		if equality.Semantic.DeepEqual(wsType.Spec.AuthenticationConfigurations, desiredAuthConfig) {
@@ -220,10 +253,11 @@ func (r *workspaceAuthSubroutine) patchWorkspaceTypes(ctx context.Context, cl ct
 		wsType.Spec.AuthenticationConfigurations = desiredAuthConfig
 
 		if err := cl.Patch(ctx, &wsType, ctrlruntimeclient.MergeFrom(original)); err != nil {
-			return fmt.Errorf("failed to patch WorkspaceType %s: %w", wsType.Name, err)
+			return patched, fmt.Errorf("failed to patch WorkspaceType %s: %w", wsType.Name, err)
 		}
+		patched = true
 		log.Debug().Msg(fmt.Sprintf("patched workspaceType %s with authentication configuration", wsType.Name))
 	}
 
-	return nil
+	return patched, nil
 }

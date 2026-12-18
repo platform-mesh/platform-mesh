@@ -9,8 +9,7 @@ This is not a standard controller-runtime operator. Read this before touching re
 The manager is an `mcmanager.Manager` from `sigs.k8s.io/multicluster-runtime`, which uses kcp's providers from `kcp-dev/multicluster-provider` for clusters engagement.
 Providers:
 - `apiexport` uses `ApiExportEndpointSlice` name for virtual workspace url discovery and engages clusters where `apibinding` is created for `apiexport` with the same name as `ApiExportEndpointSlice`.
-- `initializing` uses `workspaceType` for fetching `initializing` virtual workspace url and engages clusters in `initializing` phase
-- `terminating` - custom proviser which uses`workspaceType` for fetching `terminating` virtual workspace url and engages clusters in `termination` phase
+- There are no workspace initializers or terminators: what the operator does for organizations and accounts runs on their Account objects (`internal/controller/account_authorization.go`, on `go.platform-mesh.io/subroutines/component`), with a finalizer and the `AuthorizationReady` condition on the Account.
 
 ### Cluster clients
 - for client creation use `mgr.GetCluster().GetClient()` with `ClusterName` for `mgr.GetCluster()` call. If the cluster have no apibinding for provider's apiexport, provider's cache will not have this cluster and `mgr.GetCluster()` will fail
@@ -46,7 +45,6 @@ Providers:
 - `internal/platformmesh/`: platform mesh utilities
 - `internal/predicates/`: controller predicates
 - `internal/subroutine/`: package with all subroutines
-- `internal/terminatingworkspaces/`: workspace termination provider
 - `internal/webhook/`: validating webhook
 - `pkg/app/`: public controller wiring used by `cmd/` and the integration tests in `tests/integration/security` (repo root)
 - `pkg/clientreg/`: HTTP client configuration for OAuth dynamic client registration
@@ -66,7 +64,7 @@ Providers:
 - `AGENTS.md`
 
 ## kcp structure
-- root (workspace types, used by initializer, terminator)
+- root (workspace types)
     - orgs (store, IDP, account `orgA`)
         - orgA (invite, accountInfo for account `orgA`, account `accB`)
             - accB (accountInfo for account `accB`)

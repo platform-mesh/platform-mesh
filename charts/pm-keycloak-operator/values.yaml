@@ -120,27 +120,16 @@ keycloak:
 roles:
   # -- Reconciles IdentityProviderConfigurations, Invites and the identity setup of organizations against Keycloak; runs the init containers and the webhook
   controller: shared
-  # -- Sets up the identity of new organization workspaces
-  initializer: shared
-  # -- Cleans up after organization workspaces in deletion
-  terminator: shared
 
-initializer:
-  # -- The kubeconfig secret for the initializer role, mounted into whichever Deployment runs it. Empty uses kubeconfigSecret, whose credentials must then reach the workspace of the WorkspaceType
-  kubeconfigSecret: "keycloak-initializer-kubeconfig"
-  extraArgs: []
-  subroutines:
-    # -- Enable IDPSubroutine (Keycloak identity provider configuration)
-    idpEnabled: true
-    # -- Enable InviteSubroutine (creates Invite resources for org creator)
-    inviteEnabled: true
-    # -- Enable WorkspaceAuthConfigurationSubroutine (JWT authentication setup)
-    workspaceAuthEnabled: true
-
-terminator:
-  # -- The kubeconfig secret for the terminator role, mounted into whichever Deployment runs it. Empty uses kubeconfigSecret, whose credentials must then reach the workspace of the WorkspaceType
-  kubeconfigSecret: "keycloak-terminator-kubeconfig"
-  extraArgs: []
+# What the controller role does for organization Accounts (it used to be a
+# workspace initializer).
+subroutines:
+  # -- Enable IDPSubroutine (Keycloak identity provider configuration)
+  idpEnabled: true
+  # -- Enable InviteSubroutine (creates Invite resources for org creator)
+  inviteEnabled: true
+  # -- Enable WorkspaceAuthConfigurationSubroutine (JWT authentication setup)
+  workspaceAuthEnabled: true
 
 # -- Init container configuration for bootstrapping Keycloak service account clients
 initContainer:

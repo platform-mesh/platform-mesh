@@ -25,4 +25,3 @@ exclude:
     - ^pkg/app # controller wiring, exercised by cmd/
     - ^internal/controller # skip covering controller directory (for now)
     - ^internal/client # requires a live kcp API server
-    - ^internal/terminatingworkspaces # requires a live kcp API server

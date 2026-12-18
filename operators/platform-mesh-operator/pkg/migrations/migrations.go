@@ -76,6 +76,9 @@ func New() *Runner {
 		orgsDefaultBindings{},
 		keycloakAPIGroupSplit{},
 		openfgaAPIGroupSplit{},
+		// After openfgaAPIGroupSplit, which hands root:security over to
+		// root:openfga.
+		componentsOffWorkspaces{},
 	}}
 }
 

@@ -58,6 +58,12 @@ spec:
           - --subroutines-workspace-enabled={{ .Values.subroutines.workspace.enabled }}
           - --subroutines-workspace-ready-enabled={{ .Values.subroutines.workspaceReady.enabled }}
           - --subroutines-account-info-enabled={{ .Values.subroutines.accountInfo.enabled }}
+          {{- if .Values.componentsReady.authorization.enabled }}
+          - --subroutines-components-ready-conditions=AuthorizationReady
+          {{- end }}
+          {{- if .Values.componentsReady.identity.enabled }}
+          - --subroutines-components-ready-org-conditions=IdentityReady
+          {{- end }}
           - --controllers-account-info-enabled={{ .Values.controllers.accountInfo.enabled }}
           - --kcp-api-export-endpoint-slice-name={{ .Values.kcp.apiExportEndpointSliceName }}
           {{- with .Values.oidc }}

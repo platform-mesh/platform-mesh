@@ -41,6 +41,12 @@ spec:
           {{- if .Values.kubeconfigSecret }}
           - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
           {{- end }}
+          {{- if not .Values.subroutines.workspaceEnabled }}
+          - --initializer-workspace-enabled=false
+          {{- end }}
+          {{- with .Values.openfga.storeIDCacheTTL }}
+          - --fga-store-id-cache-ttl={{ . }}
+          {{- end }}
           {{- with .Values.operator.extraArgs }}
           {{ toYaml . | nindent 10}}
           {{- end }}

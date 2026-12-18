@@ -118,3 +118,35 @@ func TestEventuallyStopsWhenTestEnds(t *testing.T) {
 	require.Empty(t, r.failed)
 	require.Empty(t, r.logs, "reasons are only logged after a fifth of the timeout")
 }
+
+// runNever calls Never in its own goroutine, like run.
+func runNever(r *recorder, cond func() (bool, string), duration time.Duration) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		Never(r, cond, duration, 5*time.Millisecond, "thing %s", "x")
+	}()
+	<-done
+}
+
+func TestNeverHolds(t *testing.T) {
+	r := &recorder{TB: t, ctx: t.Context()}
+	calls := 0
+	runNever(r, func() (bool, string) {
+		calls++
+		return false, ""
+	}, 50*time.Millisecond)
+	require.Empty(t, r.failed)
+	require.Greater(t, calls, 1, "the condition is checked for the whole duration")
+}
+
+func TestNeverFailsWithWhatHappened(t *testing.T) {
+	r := &recorder{TB: t, ctx: t.Context()}
+	calls := 0
+	runNever(r, func() (bool, string) {
+		calls++
+		return calls == 3, "Ready too early"
+	}, time.Minute)
+	require.Equal(t, "thing x: Ready too early", r.failed)
+	require.Equal(t, 3, calls)
+}

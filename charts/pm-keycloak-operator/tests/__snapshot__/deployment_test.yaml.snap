@@ -85,17 +85,13 @@ operator matches the snapshot:
             - args:
                 - server
                 - --roles=controller
-                - --roles=initializer
-                - --roles=terminator
                 - --keycloak-base-url=https://example.com/keycloak
                 - --base-domain=example.com
                 - --user-claim=email
                 - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
-                - --initializer-kcp-kubeconfig=/initializer-kubeconfig/kubeconfig
+                - --domain-ca-lookup
                 - --test=myval
                 - --test2=myval
-                - --terminator-kcp-kubeconfig=/terminator-kubeconfig/kubeconfig
-                - --domain-ca-lookup
                 - --webhooks-enabled=true
                 - --webhooks-port=9443
                 - --webhooks-cert-dir=/certs
@@ -162,10 +158,6 @@ operator matches the snapshot:
               volumeMounts:
                 - mountPath: /api-kubeconfig
                   name: external-api-server
-                - mountPath: /initializer-kubeconfig
-                  name: initializer-kubeconfig
-                - mountPath: /terminator-kubeconfig
-                  name: terminator-kubeconfig
                 - mountPath: /keycloak-credentials
                   name: keycloak-credentials
                   readOnly: true
@@ -218,12 +210,6 @@ operator matches the snapshot:
             - name: external-api-server
               secret:
                 secretName: kcp-kubeconfig
-            - name: initializer-kubeconfig
-              secret:
-                secretName: kcp-initializer-kubeconfig
-            - name: terminator-kubeconfig
-              secret:
-                secretName: kcp-terminator-kubeconfig
             - name: keycloak-credentials
               secret:
                 secretName: keycloak-admin
@@ -420,14 +406,10 @@ operator matches the snapshot w. sentry:
             - args:
                 - server
                 - --roles=controller
-                - --roles=initializer
-                - --roles=terminator
                 - --keycloak-base-url=https://example.com/keycloak
                 - --base-domain=example.com
                 - --user-claim=email
                 - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
-                - --initializer-kcp-kubeconfig=/initializer-kubeconfig/kubeconfig
-                - --terminator-kcp-kubeconfig=/terminator-kubeconfig/kubeconfig
                 - --domain-ca-lookup
                 - --webhooks-enabled=true
                 - --webhooks-port=9443
@@ -502,10 +484,6 @@ operator matches the snapshot w. sentry:
               volumeMounts:
                 - mountPath: /api-kubeconfig
                   name: external-api-server
-                - mountPath: /initializer-kubeconfig
-                  name: initializer-kubeconfig
-                - mountPath: /terminator-kubeconfig
-                  name: terminator-kubeconfig
                 - mountPath: /keycloak-credentials
                   name: keycloak-credentials
                   readOnly: true
@@ -561,12 +539,6 @@ operator matches the snapshot w. sentry:
             - name: external-api-server
               secret:
                 secretName: pm-keycloak-operator-kubeconfig
-            - name: initializer-kubeconfig
-              secret:
-                secretName: keycloak-initializer-kubeconfig
-            - name: terminator-kubeconfig
-              secret:
-                secretName: keycloak-terminator-kubeconfig
             - name: keycloak-credentials
               secret:
                 secretName: keycloak-admin

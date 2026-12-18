@@ -55,11 +55,25 @@ type AccountInfoSubroutineConfig struct {
 	Enabled bool
 }
 
+// ComponentsReadySubroutineConfig names the conditions the components that
+// work for Accounts (the pm-openfga-operator, the pm-keycloak-operator) set
+// on them. An Account is not Ready before each of them is True, also when
+// the component has not reported at all yet, such as while it is down.
+// A component that is not deployed must not be listed: nothing would ever
+// set its condition.
+type ComponentsReadySubroutineConfig struct {
+	// Conditions are waited for on every Account.
+	Conditions []string
+	// OrgConditions are waited for on organizations, besides Conditions.
+	OrgConditions []string
+}
+
 type SubroutinesConfig struct {
-	WorkspaceType  WorkspaceTypeSubroutineConfig
-	Workspace      WorkspaceSubroutineConfig
-	WorkspaceReady WorkspaceReadySubroutineConfig
-	AccountInfo    AccountInfoSubroutineConfig
+	WorkspaceType   WorkspaceTypeSubroutineConfig
+	Workspace       WorkspaceSubroutineConfig
+	WorkspaceReady  WorkspaceReadySubroutineConfig
+	AccountInfo     AccountInfoSubroutineConfig
+	ComponentsReady ComponentsReadySubroutineConfig
 }
 
 type AccountInfoControllerConfig struct {
@@ -233,6 +247,8 @@ func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.BoolVar(&c.Subroutines.Workspace.Enabled, "subroutines-workspace-enabled", c.Subroutines.Workspace.Enabled, "Enable workspace subroutine")
 	fs.BoolVar(&c.Subroutines.WorkspaceReady.Enabled, "subroutines-workspace-ready-enabled", c.Subroutines.WorkspaceReady.Enabled, "Enable workspace ready subroutine")
 	fs.BoolVar(&c.Subroutines.AccountInfo.Enabled, "subroutines-account-info-enabled", c.Subroutines.AccountInfo.Enabled, "Enable account info subroutine")
+	fs.StringSliceVar(&c.Subroutines.ComponentsReady.Conditions, "subroutines-components-ready-conditions", c.Subroutines.ComponentsReady.Conditions, "Conditions other operators set on every Account, e.g. AuthorizationReady of the pm-openfga-operator; an Account is not Ready before each is True. List only what is deployed")
+	fs.StringSliceVar(&c.Subroutines.ComponentsReady.OrgConditions, "subroutines-components-ready-org-conditions", c.Subroutines.ComponentsReady.OrgConditions, "Conditions other operators set on organizations only, e.g. IdentityReady of the pm-keycloak-operator; waited for besides --subroutines-components-ready-conditions")
 
 	fs.BoolVar(&c.Controllers.AccountInfo.Enabled, "controllers-account-info-enabled", c.Controllers.AccountInfo.Enabled, "Enable account info controller")
 

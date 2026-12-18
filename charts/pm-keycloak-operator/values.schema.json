@@ -7,28 +7,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "controller",
-        "initializer",
-        "terminator"
+        "controller"
       ],
       "properties": {
         "controller": {
-          "type": "string",
-          "enum": [
-            "shared",
-            "standalone",
-            "disabled"
-          ]
-        },
-        "initializer": {
-          "type": "string",
-          "enum": [
-            "shared",
-            "standalone",
-            "disabled"
-          ]
-        },
-        "terminator": {
           "type": "string",
           "enum": [
             "shared",

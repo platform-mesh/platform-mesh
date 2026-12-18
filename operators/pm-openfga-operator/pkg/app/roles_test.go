@@ -49,5 +49,5 @@ func TestRunValidatesRoles(t *testing.T) {
 	}
 	require.ErrorContains(t, run(), "at least one role")
 	require.ErrorContains(t, run(RoleController, "nope"), `unknown role "nope"`)
-	require.ErrorContains(t, run(RoleTerminator, RoleTerminator), "set twice")
+	require.ErrorContains(t, run(RoleSystem, RoleSystem), "set twice")
 }

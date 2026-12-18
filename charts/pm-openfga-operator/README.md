@@ -25,9 +25,6 @@ Manages OpenFGA authorization of a Platform Mesh installation (openfga.platform-
 | image.registry | string | `"ghcr.io"` | The image registry |
 | image.repository | string | `"platform-mesh/platform-mesh/pm-openfga-operator"` | The image repository path (without registry) |
 | init.enabled | bool | `false` | Install what the component owns in kcp (its APIExports, schemas, bindings and webhooks in root:platform-mesh-system) in an init container running the image's `init` command, with the component's own kcp kubeconfig. Needs the platform-mesh-operator to run with `componentsInit`, which then leaves these objects to the component and makes that kubeconfig admin of the component's workspace only |
-| initializer.extraArgs | list | `[]` |  |
-| initializer.kubeconfigSecret | string | `"openfga-initializer-kubeconfig"` | The kubeconfig secret for the initializer role, mounted into whichever Deployment runs it. Empty uses kubeconfigSecret, whose credentials must then reach the workspace of the WorkspaceType |
-| initializer.subroutines.workspaceEnabled | bool | `true` | Enable WorkspaceInitializer subroutine (FGA Store + AccountInfo setup) |
 | kubeconfigSecret | string | `"pm-openfga-operator-kubeconfig"` | The kubeconfig secret of the roles that have none of their own |
 | log.level | string | `"info"` | Log level |
 | log.noJson | bool | `true` | Disable JSON log formatting |
@@ -39,16 +36,13 @@ Manages OpenFGA authorization of a Platform Mesh installation (openfga.platform-
 | operator.maxConcurrentReconciles | int | `10` |  |
 | operator.shutdownTimeout | string | `"1m"` |  |
 | region | string | `""` | region indicator, used for logging and observability |
-| roles | object | `{"controller":"shared","generator":"shared","initializer":"shared","system":"shared","terminator":"shared"}` | Where each role of the operator runs: `shared` in the shared Deployment together with every other shared role, `standalone` in a Deployment of its own, `disabled` not at all |
+| roles | object | `{"controller":"shared","generator":"shared","system":"shared"}` | Where each role of the operator runs: `shared` in the shared Deployment together with every other shared role, `standalone` in a Deployment of its own, `disabled` not at all |
 | roles.controller | string | `"shared"` | Writes Stores, AuthorizationModels and account tuples to OpenFGA |
 | roles.generator | string | `"shared"` | Generates AuthorizationModels from the APIBindings of an organization |
-| roles.initializer | string | `"shared"` | Initializes organization and account workspaces |
 | roles.system | string | `"shared"` | Writes the bind tuples of APIExportPolicies to OpenFGA |
-| roles.terminator | string | `"shared"` | Cleans up after organization and account workspaces in deletion |
+| subroutines.workspaceEnabled | bool | `true` | Enable the Store of an organization (FGA Store + tuples of its creator) |
 | system.extraArgs | list | `[]` | Extra arguments passed to the system binary |
 | system.kubeconfigSecret | string | `""` | The kubeconfig secret for the system role, mounted into whichever Deployment runs it. Empty uses kubeconfigSecret |
-| terminator.extraArgs | list | `[]` |  |
-| terminator.kubeconfigSecret | string | `"openfga-terminator-kubeconfig"` | The kubeconfig secret for the terminator role, mounted into whichever Deployment runs it. Empty uses kubeconfigSecret, whose credentials must then reach the workspace of the WorkspaceType |
 | tracing.collector.endpoint | string | `"observability-opentelemetry-collector.platform-mesh-observability.svc.cluster.local:4317"` |  |
 
 ## Overriding Values

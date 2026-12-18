@@ -92,21 +92,31 @@ func CheckReadyAt(conds []metav1.Condition, generation int64) error {
 // CheckObjectReady is CheckReady for an object of any kind, typed or
 // unstructured, that keeps conditions in status.conditions.
 func CheckObjectReady(obj ctrlruntimeclient.Object) error {
-	content, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
+	conds, err := conditionsOf(obj)
 	if err != nil {
 		return err
+	}
+	if err := CheckReady(conds); err != nil {
+		return fmt.Errorf("%s: %w", obj.GetName(), err)
+	}
+	return nil
+}
+
+// conditionsOf returns status.conditions of an object of any kind, typed or
+// unstructured.
+func conditionsOf(obj ctrlruntimeclient.Object) ([]metav1.Condition, error) {
+	content, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
+	if err != nil {
+		return nil, err
 	}
 	var status struct {
 		Conditions []metav1.Condition `json:"conditions"`
 	}
 	raw, _, _ := unstructured.NestedMap(content, "status")
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(raw, &status); err != nil {
-		return fmt.Errorf("the conditions of %s: %w", obj.GetName(), err)
+		return nil, fmt.Errorf("the conditions of %s: %w", obj.GetName(), err)
 	}
-	if err := CheckReady(status.Conditions); err != nil {
-		return fmt.Errorf("%s: %w", obj.GetName(), err)
-	}
-	return nil
+	return status.Conditions, nil
 }
 
 // CheckGone turns the result of a Get into a check for the object to be

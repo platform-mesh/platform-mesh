@@ -204,3 +204,56 @@ services:
 		})
 	}
 }
+
+func Test_injectComponentsReady(t *testing.T) {
+	enabled := map[string]any{"enabled": true}
+	for _, tc := range []struct {
+		name     string
+		services map[string]any
+		// want is componentsReady.<switch>.enabled where it is injected.
+		want map[string]bool
+	}{
+		{
+			name:     "both operators deployed: the chart default applies",
+			services: map[string]any{"account-operator": enabled, "pm-openfga-operator": enabled, "pm-keycloak-operator": enabled},
+		},
+		{
+			name:     "without Keycloak",
+			services: map[string]any{"account-operator": enabled, "pm-openfga-operator": enabled, "pm-keycloak-operator": map[string]any{"enabled": false}},
+			want:     map[string]bool{"identity": false},
+		},
+		{
+			name:     "without OpenFGA",
+			services: map[string]any{"account-operator": enabled, "pm-keycloak-operator": enabled},
+			want:     map[string]bool{"authorization": false},
+		},
+		{
+			name:     "an operator without the switch is not deployed",
+			services: map[string]any{"account-operator": enabled, "pm-openfga-operator": map[string]any{}, "pm-keycloak-operator": nil},
+			want:     map[string]bool{"authorization": false, "identity": false},
+		},
+		{
+			name:     "no account-operator: nothing to tell",
+			services: map[string]any{"pm-openfga-operator": enabled},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := runtime.DeepCopyJSON(tc.services)
+			resolved, err := injectComponentsReady(tc.services, testLogger(t))
+			require.NoError(t, err)
+			assert.Equal(t, before, tc.services, "injection must not mutate its input")
+			if len(tc.want) == 0 {
+				assert.Equal(t, before, resolved)
+				return
+			}
+			for _, name := range []string{"authorization", "identity"} {
+				value, found, err := unstructured.NestedBool(resolved, "account-operator", "values", "componentsReady", name, "enabled")
+				require.NoError(t, err)
+				want, injected := tc.want[name]
+				assert.Equal(t, injected, found, name)
+				assert.Equal(t, want, value, name)
+			}
+			assert.Equal(t, true, resolved["account-operator"].(map[string]any)["enabled"], "the account-operator stays as configured")
+		})
+	}
+}
