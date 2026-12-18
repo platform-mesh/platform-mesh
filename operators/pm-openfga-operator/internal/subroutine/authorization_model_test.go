@@ -144,6 +144,15 @@ func TestAuthorizationModelProcess(t *testing.T) {
 									},
 								},
 							},
+							{
+								Spec: pmopenfgav1alpha1.AuthorizationModelSpec{
+									Model: extensionModel,
+									StoreRef: pmopenfgav1alpha1.WorkspaceStoreRef{
+										Name:    "store",
+										Cluster: "path",
+									},
+								},
+							},
 						}
 						return nil
 					},
