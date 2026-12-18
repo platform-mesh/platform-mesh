@@ -37,4 +37,6 @@ Like the other e2e suites, the tests find Platform Mesh with `KUBECONFIG`, `KIND
 
 `TestBackupTimeout` stops etcd-druid, so the snapshot tasks are never picked up. A `Backup` with `spec.timeout: 30s` and the backup command with `--timeout 30s` must fail. Run only this test with `task tests:e2e:backup ADDITIONAL_COMMAND_ARGS='-run TestBackupTimeout'`.
 
+`TestBackupSchedule` creates a `BackupSchedule` that runs every minute and keeps one Backup. A Backup must complete within 2 minutes. After the next run only the newest Backup is left, and the archive of the old one is deleted. Run only this test with `task tests:e2e:backup ADDITIONAL_COMMAND_ARGS='-run TestBackupSchedule'`.
+
 A restore into a new cluster is not tested here yet. [local-kind.md](../../../operators/backup-operator/docs/development/local-kind.md) shows it by hand.

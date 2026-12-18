@@ -44,6 +44,8 @@ func addKnownTypes(scheme *runtime.Scheme) error {
 		&BackupStorageList{},
 		&Backup{},
 		&BackupList{},
+		&BackupSchedule{},
+		&BackupScheduleList{},
 	)
 
 	metav1.AddToGroupVersion(scheme, SchemeGroupVersion)
