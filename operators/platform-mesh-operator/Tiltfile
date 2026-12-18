@@ -14,7 +14,7 @@
 
 load("../../contrib/tilt/lib/component.Tiltfile", "component")
 load("../../contrib/tilt/lib/helpers.py", "IMAGE_PREFIX", "KIND_VALUES", "chart", "component_binary", "select_objects", "writable_rootfs", "write_values")
-load("../../contrib/tilt/lib/settings.Tiltfile", "GO_DEPS", "KCP_FRONT_PROXY_URL", "NAMESPACE", "PORT")
+load("../../contrib/tilt/lib/settings.Tiltfile", "FRONTEND_CORS", "GO_DEPS", "KCP_FRONT_PROXY_URL", "LOCAL_PORTAL_HOST", "NAMESPACE", "PORT")
 
 
 def _deploy(c, ctx):
@@ -60,7 +60,15 @@ def _deploy(c, ctx):
                     ]
                     # provider-operator reconciles Providers; without it, the legacy controller
                     # does. ManagedProviders stay with platform-mesh-operator either way.
-                    + ([] if ctx.selected("provider-operator") else ["--controllers-provider-enabled=true"]),
+                    + ([] if ctx.selected("provider-operator") else ["--controllers-provider-enabled=true"])
+                    + (
+                        [
+                            "--idp-welcome-additional-redirect-uris=http://{}/callback*".format(LOCAL_PORTAL_HOST),
+                            "--idp-welcome-additional-post-logout-redirect-uris=http://{}/logout*".format(LOCAL_PORTAL_HOST),
+                        ]
+                        if FRONTEND_CORS
+                        else []
+                    ),
                     "extraEnvs": [{"name": "SSL_CERT_FILE", "value": "/etc/platform-mesh-ca/ca.crt"}],
                     "extraVolumeMounts": [
                         {"name": "platform-mesh-ca", "mountPath": "/etc/platform-mesh-ca", "readOnly": True}

@@ -53,6 +53,9 @@ spec:
           {{- with .Values.idp.additionalRedirectUrls }}
           - --idp-additional-redirect-urls={{ join "," . }}
           {{- end }}
+          {{- with .Values.idp.additionalPostLogoutRedirectUrls }}
+          - --idp-additional-post-logout-redirect-urls={{ join "," . }}
+          {{- end }}
           {{- if .Values.idp.registrationAllowed }}
           - --idp-registration-allowed
           {{- end }}

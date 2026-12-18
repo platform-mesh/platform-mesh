@@ -124,6 +124,9 @@ spec:
           {{- with .Values.idp.additionalRedirectUrls }}
           - --idp-additional-redirect-urls={{ join "," . }}
           {{- end }}
+          {{- with .Values.idp.additionalPostLogoutRedirectUrls }}
+          - --idp-additional-post-logout-redirect-urls={{ join "," . }}
+          {{- end }}
           {{- with .Values.idp.smtp.server }}
           - --idp-smtp-server={{ . }}
           {{- end }}

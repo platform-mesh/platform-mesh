@@ -149,7 +149,8 @@ tasks:
           task tilt:up -- core                 only a group and what it needs; several can be given,
                                                and component names work too (task tilt:up -- core iam-service)
           task tilt:up -- --frontend-cors      allow browser calls from a frontend
-                                               run outside the cluster (localhost, *.portal.localhost)
+                                               run outside the cluster (localhost, *.portal.localhost),
+                                               and logins of the portal at http://portal.localhost:4300
           task tilt:ci                         start everything (the "full" group) and wait until it is ready
           task tilt:ci -- -- core              same for a group (the second `--` ends the tilt flags)
           task tilt:up -- --without=keycloak   leave Keycloak (and iam-service, iam-ui, pm-keycloak-operator) out
@@ -204,8 +205,8 @@ tasks:
         EOF
       - contrib/tilt/hack/print-urls.sh
       - |
-        echo "Running the portal outside the cluster: start Tilt with --frontend-cors, then"
-        echo "use this environment (save it as .env, or source it):"
+        echo "Running the portal outside the cluster (pnpm dev in platform-mesh/ui): start Tilt"
+        echo "with --frontend-cors, then use this environment (save it as apps/portal/backend/.env):"
         echo
         contrib/tilt/hack/print-frontend-env.sh || echo "(not available until Tilt has deployed the portal)"
 

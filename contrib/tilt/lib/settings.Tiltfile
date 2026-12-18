@@ -27,7 +27,7 @@ config.define_string(
 config.define_string("cluster-id", usage="dashed IP in the hostnames (default 127-0-0-1, the host loopback)")
 config.define_bool(
     "frontend-cors",
-    usage="allow browser calls from a frontend run outside the cluster (see installation/frontend-dev-cors-values.yaml)",
+    usage="allow browser calls from a frontend run outside the cluster (see installation/frontend-dev-cors-values.yaml) and logins of the portal at http://portal.localhost:4300",
 )
 
 config.define_string_list(
@@ -158,6 +158,8 @@ KCP_URL = "https://kcp.api." + BASE_DOMAIN_PORT
 # In-cluster front proxy URL. kcp-operator gives the Service the FrontProxy's
 # external port, so it is the NodePort here (the kind install has 8443 twice).
 KCP_FRONT_PROXY_URL = "https://frontproxy-front-proxy.{}:{}".format(NAMESPACE, PORT)
+
+LOCAL_PORTAL_HOST = "portal.localhost:4300"
 
 # Runtime inputs for the shared chart contract and the remaining static-asset
 # templates. Tilt disables the kind values' host aliases.

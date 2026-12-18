@@ -19,8 +19,9 @@
 #
 # The values are read from the running portal Deployment, so they always
 # match what Tilt deployed. In-cluster file paths are swapped for their local
-# copies under contrib/tilt/.secret, and in-cluster-only URLs are commented
-# out. The browser calls the APIs cross-origin, so start Tilt with
+# copies under contrib/tilt/.secret, in-cluster-only URLs are commented out,
+# and the portal is served from http://portal.localhost:4300 instead of the
+# gateway. The browser calls the APIs cross-origin, so start Tilt with
 # --frontend-cors (see installation/frontend-dev-cors-values.yaml).
 #
 # KIND_CLUSTER_NAME selects the cluster (default platform-mesh).
@@ -31,18 +32,22 @@ ctx="kind-${KIND_CLUSTER_NAME:-platform-mesh}"
 ns="platform-mesh-system"
 secret="$(git rev-parse --show-toplevel)/contrib/tilt/.secret"
 tab="$(printf '\t')"
+local_base_domain="portal.localhost"
 
 env="$(kubectl --context "$ctx" -n "$ns" get deployment portal \
     -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}{"\t"}{.value}{"\n"}{end}' 2>/dev/null)" \
     || die "reading the portal Deployment in $ctx failed; is Tilt up?"
 test -n "$env" || die "the portal Deployment in $ctx has no environment"
+value_of() { echo "$env" | sed -n "s/^$1$tab//p"; }
 
 echo "# Portal environment for a local run against $ctx."
 echo "# Generated from the portal Deployment by contrib/tilt/hack/print-frontend-env.sh."
+printf "KCP_URL='https://kcp.api.%s:%s'\n" "$(value_of BASE_DOMAINS_DEFAULT)" "$(value_of FRONTEND_PORT)"
 echo "$env" | while IFS="$tab" read -r name value; do
     case "$name" in
         # Describe the in-cluster container, not a local run.
-        PORT | IMAGE_TAG | IMAGE_NAME | KUBECONFIG) continue ;;
+        PORT | IMAGE_TAG | IMAGE_NAME | KUBECONFIG | FRONTEND_PORT | COOKIE_DOMAIN) continue ;;
+        BASE_DOMAINS_DEFAULT) value="$local_base_domain" ;;
         NODE_EXTRA_CA_CERTS) value="$secret/ca.crt" ;;
         KUBECONFIG_KCP) value="$secret/kcp-admin.kubeconfig" ;;
     esac

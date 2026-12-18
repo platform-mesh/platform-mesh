@@ -161,3 +161,22 @@ tests:
         any: true
         content:
           name: IDP_SMTP_PASSWORD
+  - it: passes the additional redirect and post-logout URLs to every deployment that configures the identity provider
+    set:
+      roles.controller: standalone
+      roles.initializer: standalone
+      idp.additionalRedirectUrls:
+        - http://${org-name}.portal.localhost:4300/*
+      idp.additionalPostLogoutRedirectUrls:
+        - http://${org-name}.portal.localhost:4300/logout*
+    templates:
+      - deployment-server.yaml
+      - deployment-controller.yaml
+      - deployment-initializer.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --idp-additional-redirect-urls=http://${org-name}.portal.localhost:4300/*
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --idp-additional-post-logout-redirect-urls=http://${org-name}.portal.localhost:4300/logout*
