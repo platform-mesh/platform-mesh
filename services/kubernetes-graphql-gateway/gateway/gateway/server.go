@@ -19,14 +19,17 @@ package gateway
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"sync"
-	"sync/atomic"
+
+	"google.golang.org/grpc/credentials"
 
 	"go.platform-mesh.io/kubernetes-graphql-gateway/gateway/gateway/config"
 	"go.platform-mesh.io/kubernetes-graphql-gateway/gateway/gateway/registry"
 	"go.platform-mesh.io/kubernetes-graphql-gateway/gateway/gateway/watcher"
 	utilscontext "go.platform-mesh.io/kubernetes-graphql-gateway/gateway/utils/context"
+	"go.platform-mesh.io/kubernetes-graphql-gateway/internal/grpctls"
 
 	"sigs.k8s.io/controller-runtime/pkg/log"
 )
@@ -38,7 +41,7 @@ type Service struct {
 	started   bool
 	ready     chan struct{}
 	readyOnce sync.Once
-	connected atomic.Bool
+	stream    watcher.StreamState
 }
 
 // New creates a new Gateway service.
@@ -66,14 +69,19 @@ func (s *Service) Run(ctx context.Context) error {
 		return fw.Run(ctx, s.config.SchemaDirectory)
 
 	case "grpc":
-		logger.Info("Starting gRPC watcher", "address", s.config.GRPCAddress)
+		logger.Info("Starting gRPC watcher", "address", s.config.GRPCAddress, "tls", s.config.GRPCTLS.Enabled())
+		creds, err := s.grpcCredentials(ctx)
+		if err != nil {
+			return err
+		}
 		gw, err := watcher.NewGRPCWatcher(
 			watcher.GRPCWatcherConfig{
-				Address:        s.config.GRPCAddress,
-				MaxRecvMsgSize: s.config.GRPCMaxRecvMsgSize,
+				Address:              s.config.GRPCAddress,
+				MaxRecvMsgSize:       s.config.GRPCMaxRecvMsgSize,
+				TransportCredentials: creds,
 			},
 			s.registry,
-			&s.connected,
+			&s.stream,
 		)
 		if err != nil {
 			return fmt.Errorf("failed to create gRPC watcher: %w", err)
@@ -146,8 +154,31 @@ func (s *Service) IsReady(_ *http.Request) error {
 	default:
 		return fmt.Errorf("gateway not ready")
 	}
-	if s.config.SchemaHandler == "grpc" && !s.connected.Load() {
-		return fmt.Errorf("gRPC stream not connected")
+	if s.config.SchemaHandler == "grpc" {
+		return s.stream.Ready(s.config.GRPCDisconnectReadyGrace)
 	}
 	return nil
+}
+
+// grpcCredentials returns mutual TLS credentials for the schema stream, or
+// nil for plaintext when no TLS files are configured. The certificate is
+// reloaded on rotation until ctx is done.
+func (s *Service) grpcCredentials(ctx context.Context) (credentials.TransportCredentials, error) {
+	if !s.config.GRPCTLS.Enabled() {
+		return nil, nil
+	}
+	serverName, _, err := net.SplitHostPort(s.config.GRPCAddress)
+	if err != nil {
+		return nil, fmt.Errorf("failed to derive TLS server name from gRPC address %q: %w", s.config.GRPCAddress, err)
+	}
+	creds, certWatcher, err := grpctls.ClientCredentials(s.config.GRPCTLS, serverName)
+	if err != nil {
+		return nil, err
+	}
+	go func() {
+		if err := certWatcher.Start(ctx); err != nil {
+			log.FromContext(ctx).Error(err, "gRPC client certificate watcher stopped")
+		}
+	}()
+	return creds, nil
 }

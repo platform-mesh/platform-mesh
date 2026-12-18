@@ -367,6 +367,12 @@ match the Snapshot:
                 - --grpc-listen-addr=:50051
                 - --grpc-max-send-msg-size=4194304
                 - --grpc-max-recv-msg-size=4194304
+                - --grpc-server-tls-cert-file=/app/grpc-tls/server/tls.crt
+                - --grpc-server-tls-key-file=/app/grpc-tls/server/tls.key
+                - --grpc-server-tls-client-ca-file=/app/grpc-tls/server/ca.crt
+                - --grpc-client-tls-cert-file=/app/grpc-tls/client/tls.crt
+                - --grpc-client-tls-key-file=/app/grpc-tls/client/tls.key
+                - --grpc-client-tls-ca-file=/app/grpc-tls/client/ca.crt
                 - --multicluster-runtime-provider=multi
                 - --kubeconfig=/app/kubeconfig/kubeconfig
                 - --apiexport-endpoint-slice-name=core.platform-mesh.io
@@ -436,6 +442,12 @@ match the Snapshot:
                   name: kubeconfig-volume
                 - mountPath: /app/single-kubeconfig
                   name: single-kubeconfig-volume
+                - mountPath: /app/grpc-tls/server
+                  name: grpc-server-tls
+                  readOnly: true
+                - mountPath: /app/grpc-tls/client
+                  name: grpc-client-tls
+                  readOnly: true
           serviceAccountName: platform-mesh-kubernetes-graphql-gateway
           volumes:
             - name: kubeconfig-volume
@@ -444,7 +456,96 @@ match the Snapshot:
             - name: single-kubeconfig-volume
               secret:
                 secretName: single-kubeconfig
+            - name: grpc-server-tls
+              secret:
+                secretName: platform-mesh-kubernetes-graphql-gateway-grpc-server-tls
+            - name: grpc-client-tls
+              secret:
+                secretName: platform-mesh-kubernetes-graphql-gateway-grpc-client-tls
   5: |
+    apiVersion: cert-manager.io/v1
+    kind: Issuer
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-selfsigned
+      namespace: platform-mesh-system
+    spec:
+      selfSigned: {}
+  6: |
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      namespace: platform-mesh-system
+    spec:
+      commonName: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      duration: 87600h
+      isCA: true
+      issuerRef:
+        kind: Issuer
+        name: platform-mesh-kubernetes-graphql-gateway-grpc-selfsigned
+      privateKey:
+        algorithm: ECDSA
+        size: 256
+      renewBefore: 720h
+      secretName: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+  7: |
+    apiVersion: cert-manager.io/v1
+    kind: Issuer
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      namespace: platform-mesh-system
+    spec:
+      ca:
+        secretName: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+  8: |
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-server
+      namespace: platform-mesh-system
+    spec:
+      commonName: platform-mesh-kubernetes-graphql-gateway-listener
+      dnsNames:
+        - localhost
+        - platform-mesh-kubernetes-graphql-gateway-listener
+        - platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system
+        - platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system.svc
+        - platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system.svc.cluster.local
+      duration: 2160h
+      issuerRef:
+        kind: Issuer
+        name: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      privateKey:
+        algorithm: ECDSA
+        rotationPolicy: Always
+        size: 256
+      renewBefore: 360h
+      secretName: platform-mesh-kubernetes-graphql-gateway-grpc-server-tls
+      usages:
+        - digital signature
+        - server auth
+  9: |
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-client
+      namespace: platform-mesh-system
+    spec:
+      commonName: platform-mesh-kubernetes-graphql-gateway-gateway
+      duration: 2160h
+      issuerRef:
+        kind: Issuer
+        name: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      privateKey:
+        algorithm: ECDSA
+        rotationPolicy: Always
+        size: 256
+      renewBefore: 360h
+      secretName: platform-mesh-kubernetes-graphql-gateway-grpc-client-tls
+      usages:
+        - digital signature
+        - client auth
+  10: |
     apiVersion: gateway.networking.k8s.io/v1
     kind: HTTPRoute
     metadata:
@@ -471,7 +572,7 @@ match the Snapshot:
             - path:
                 type: PathPrefix
                 value: /gateway/api/clusters/
-  6: |
+  11: |
     apiVersion: networking.k8s.io/v1
     kind: NetworkPolicy
     metadata:
@@ -504,20 +605,20 @@ match the Snapshot:
           role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
       policyTypes:
         - Ingress
-  7: |
+  12: |
     apiVersion: v1
     kind: ServiceAccount
     metadata:
       name: platform-mesh-kubernetes-graphql-gateway
       namespace: platform-mesh-system
-  8: |
+  13: |
     apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
     metadata:
       name: platform-mesh-kubernetes-graphql-gateway-gateway
       namespace: platform-mesh-system
-  9: |
+  14: |
     apiVersion: v1
     kind: Service
     metadata:
@@ -540,7 +641,7 @@ match the Snapshot:
       selector:
         role.platform-mesh.io/gateway: platform-mesh-kubernetes-graphql-gateway
       type: ClusterIP
-  10: |
+  15: |
     apiVersion: v1
     kind: Service
     metadata:
@@ -563,7 +664,7 @@ match the Snapshot:
       selector:
         role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
       type: ClusterIP
-  11: |
+  16: |
     apiVersion: v1
     kind: Secret
     metadata:
@@ -958,6 +1059,12 @@ match the Snapshot with crds:
                 - --grpc-listen-addr=:50051
                 - --grpc-max-send-msg-size=4194304
                 - --grpc-max-recv-msg-size=4194304
+                - --grpc-server-tls-cert-file=/app/grpc-tls/server/tls.crt
+                - --grpc-server-tls-key-file=/app/grpc-tls/server/tls.key
+                - --grpc-server-tls-client-ca-file=/app/grpc-tls/server/ca.crt
+                - --grpc-client-tls-cert-file=/app/grpc-tls/client/tls.crt
+                - --grpc-client-tls-key-file=/app/grpc-tls/client/tls.key
+                - --grpc-client-tls-ca-file=/app/grpc-tls/client/ca.crt
                 - --multicluster-runtime-provider=multi
                 - --kubeconfig=/app/kubeconfig/kubeconfig
                 - --apiexport-endpoint-slice-name=core.platform-mesh.io
@@ -1027,6 +1134,12 @@ match the Snapshot with crds:
                   name: kubeconfig-volume
                 - mountPath: /app/single-kubeconfig
                   name: single-kubeconfig-volume
+                - mountPath: /app/grpc-tls/server
+                  name: grpc-server-tls
+                  readOnly: true
+                - mountPath: /app/grpc-tls/client
+                  name: grpc-client-tls
+                  readOnly: true
           serviceAccountName: platform-mesh-kubernetes-graphql-gateway
           volumes:
             - name: kubeconfig-volume
@@ -1035,7 +1148,96 @@ match the Snapshot with crds:
             - name: single-kubeconfig-volume
               secret:
                 secretName: single-kubeconfig
+            - name: grpc-server-tls
+              secret:
+                secretName: platform-mesh-kubernetes-graphql-gateway-grpc-server-tls
+            - name: grpc-client-tls
+              secret:
+                secretName: platform-mesh-kubernetes-graphql-gateway-grpc-client-tls
   5: |
+    apiVersion: cert-manager.io/v1
+    kind: Issuer
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-selfsigned
+      namespace: platform-mesh-system
+    spec:
+      selfSigned: {}
+  6: |
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      namespace: platform-mesh-system
+    spec:
+      commonName: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      duration: 87600h
+      isCA: true
+      issuerRef:
+        kind: Issuer
+        name: platform-mesh-kubernetes-graphql-gateway-grpc-selfsigned
+      privateKey:
+        algorithm: ECDSA
+        size: 256
+      renewBefore: 720h
+      secretName: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+  7: |
+    apiVersion: cert-manager.io/v1
+    kind: Issuer
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      namespace: platform-mesh-system
+    spec:
+      ca:
+        secretName: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+  8: |
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-server
+      namespace: platform-mesh-system
+    spec:
+      commonName: platform-mesh-kubernetes-graphql-gateway-listener
+      dnsNames:
+        - localhost
+        - platform-mesh-kubernetes-graphql-gateway-listener
+        - platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system
+        - platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system.svc
+        - platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system.svc.cluster.local
+      duration: 2160h
+      issuerRef:
+        kind: Issuer
+        name: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      privateKey:
+        algorithm: ECDSA
+        rotationPolicy: Always
+        size: 256
+      renewBefore: 360h
+      secretName: platform-mesh-kubernetes-graphql-gateway-grpc-server-tls
+      usages:
+        - digital signature
+        - server auth
+  9: |
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-client
+      namespace: platform-mesh-system
+    spec:
+      commonName: platform-mesh-kubernetes-graphql-gateway-gateway
+      duration: 2160h
+      issuerRef:
+        kind: Issuer
+        name: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      privateKey:
+        algorithm: ECDSA
+        rotationPolicy: Always
+        size: 256
+      renewBefore: 360h
+      secretName: platform-mesh-kubernetes-graphql-gateway-grpc-client-tls
+      usages:
+        - digital signature
+        - client auth
+  10: |
     apiVersion: gateway.networking.k8s.io/v1
     kind: HTTPRoute
     metadata:
@@ -1062,7 +1264,7 @@ match the Snapshot with crds:
             - path:
                 type: PathPrefix
                 value: /gateway/api/clusters/
-  6: |
+  11: |
     apiVersion: networking.k8s.io/v1
     kind: NetworkPolicy
     metadata:
@@ -1095,20 +1297,20 @@ match the Snapshot with crds:
           role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
       policyTypes:
         - Ingress
-  7: |
+  12: |
     apiVersion: v1
     kind: ServiceAccount
     metadata:
       name: platform-mesh-kubernetes-graphql-gateway
       namespace: platform-mesh-system
-  8: |
+  13: |
     apiVersion: v1
     automountServiceAccountToken: false
     kind: ServiceAccount
     metadata:
       name: platform-mesh-kubernetes-graphql-gateway-gateway
       namespace: platform-mesh-system
-  9: |
+  14: |
     apiVersion: v1
     kind: Service
     metadata:
@@ -1131,7 +1333,7 @@ match the Snapshot with crds:
       selector:
         role.platform-mesh.io/gateway: platform-mesh-kubernetes-graphql-gateway
       type: ClusterIP
-  10: |
+  15: |
     apiVersion: v1
     kind: Service
     metadata:
@@ -1154,7 +1356,7 @@ match the Snapshot with crds:
       selector:
         role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
       type: ClusterIP
-  11: |
+  16: |
     apiVersion: v1
     kind: Secret
     metadata:

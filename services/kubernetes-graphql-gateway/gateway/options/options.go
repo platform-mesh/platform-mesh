@@ -23,6 +23,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"go.platform-mesh.io/kubernetes-graphql-gateway/defaults"
+	"go.platform-mesh.io/kubernetes-graphql-gateway/internal/grpctls"
 
 	"k8s.io/component-base/logs"
 	logsv1 "k8s.io/component-base/logs/api/v1"
@@ -43,6 +44,15 @@ type ExtraOptions struct {
 	GRPCListenerAddress string
 	// GRPCMaxRecvMsgSize is the maximum gRPC message size in bytes the gateway will accept.
 	GRPCMaxRecvMsgSize int
+	// GRPCTLSCertFile, GRPCTLSKeyFile and GRPCTLSCAFile enable mutual TLS
+	// for the schema stream: the gateway's client certificate and key, and
+	// the CA that signs the listener's server certificate.
+	GRPCTLSCertFile string
+	GRPCTLSKeyFile  string
+	GRPCTLSCAFile   string
+	// GRPCDisconnectReadyGrace is how long the gateway stays ready with its
+	// current schemas after the schema stream dropped.
+	GRPCDisconnectReadyGrace time.Duration
 	// ServerBindAddress is the address for the GraphQL gateway server.
 	ServerBindAddress string
 	// ServerBindPort is the port for the GraphQL gateway server.
@@ -109,6 +119,7 @@ func NewOptions() *Options {
 			SchemaHandler:              "file",
 			GRPCListenerAddress:        "localhost:50051",
 			GRPCMaxRecvMsgSize:         defaults.DefaultGRPCMaxMsgSize,
+			GRPCDisconnectReadyGrace:   10 * time.Minute,
 			ServerBindAddress:          "0.0.0.0",
 			ServerBindPort:             8080,
 			PlaygroundEnabled:          false,
@@ -139,6 +150,10 @@ func (options *Options) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&options.SchemaHandler, "schema-handler", options.SchemaHandler, "how to receive schema updates: 'file' or 'grpc'")
 	fs.StringVar(&options.GRPCListenerAddress, "grpc-listener-address", options.GRPCListenerAddress, "address of the gRPC listener (used with --schema-handler=grpc)")
 	fs.IntVar(&options.GRPCMaxRecvMsgSize, "grpc-max-recv-msg-size", options.GRPCMaxRecvMsgSize, "maximum gRPC receive message size in bytes (used with --schema-handler=grpc)")
+	fs.StringVar(&options.GRPCTLSCertFile, "grpc-client-tls-cert-file", options.GRPCTLSCertFile, "client certificate for mutual TLS to the gRPC listener (requires --grpc-client-tls-key-file and --grpc-client-tls-ca-file)")
+	fs.StringVar(&options.GRPCTLSKeyFile, "grpc-client-tls-key-file", options.GRPCTLSKeyFile, "client key for mutual TLS to the gRPC listener")
+	fs.StringVar(&options.GRPCTLSCAFile, "grpc-client-tls-ca-file", options.GRPCTLSCAFile, "CA that signs the gRPC listener's server certificate")
+	fs.DurationVar(&options.GRPCDisconnectReadyGrace, "grpc-disconnect-ready-grace", options.GRPCDisconnectReadyGrace, "how long the gateway stays ready with its current schemas after the gRPC schema stream dropped (0 to become unready immediately)")
 	fs.IntVar(&options.ServerBindPort, "gateway-port", options.ServerBindPort, "port for the GraphQL gateway server")
 	fs.StringVar(&options.ServerBindAddress, "gateway-address", options.ServerBindAddress, "address for the GraphQL gateway server")
 	fs.BoolVar(&options.PlaygroundEnabled, "enable-playground", options.PlaygroundEnabled, "enable the GraphQL playground (allows unauthenticated GET requests to serve the playground UI)")
@@ -175,6 +190,14 @@ func (options *Options) Complete() (*CompletedOptions, error) {
 func (options *CompletedOptions) Validate() error {
 	if options.SchemaHandler == "grpc" && options.GRPCListenerAddress == "" {
 		return errors.New("--grpc-listener-address must be set when --schema-handler=grpc")
+	}
+
+	if err := options.GRPCTLSFiles().Validate(); err != nil {
+		return err
+	}
+
+	if options.GRPCDisconnectReadyGrace < 0 {
+		return errors.New("--grpc-disconnect-ready-grace must not be negative")
 	}
 
 	if options.SchemaHandler == "grpc" && options.GRPCMaxRecvMsgSize <= 0 {
@@ -238,4 +261,9 @@ func (options *CompletedOptions) Validate() error {
 	}
 
 	return nil
+}
+
+// GRPCTLSFiles returns the configured mutual TLS files for the schema stream.
+func (options *ExtraOptions) GRPCTLSFiles() grpctls.Files {
+	return grpctls.Files{CertFile: options.GRPCTLSCertFile, KeyFile: options.GRPCTLSKeyFile, CAFile: options.GRPCTLSCAFile}
 }

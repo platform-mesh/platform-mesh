@@ -35,6 +35,12 @@ match the Snapshot:
                 - --grpc-listen-addr=:50051
                 - --grpc-max-send-msg-size=4194304
                 - --grpc-max-recv-msg-size=4194304
+                - --grpc-server-tls-cert-file=/app/grpc-tls/server/tls.crt
+                - --grpc-server-tls-key-file=/app/grpc-tls/server/tls.key
+                - --grpc-server-tls-client-ca-file=/app/grpc-tls/server/ca.crt
+                - --grpc-client-tls-cert-file=/app/grpc-tls/client/tls.crt
+                - --grpc-client-tls-key-file=/app/grpc-tls/client/tls.key
+                - --grpc-client-tls-ca-file=/app/grpc-tls/client/ca.crt
                 - --multicluster-runtime-provider=multi
                 - --kubeconfig=/app/kubeconfig/kubeconfig
                 - --apiexport-endpoint-slice-name=core.platform-mesh.io
@@ -101,6 +107,12 @@ match the Snapshot:
                   name: kubeconfig-volume
                 - mountPath: /app/single-kubeconfig
                   name: single-kubeconfig-volume
+                - mountPath: /app/grpc-tls/server
+                  name: grpc-server-tls
+                  readOnly: true
+                - mountPath: /app/grpc-tls/client
+                  name: grpc-client-tls
+                  readOnly: true
           serviceAccountName: platform-mesh-kubernetes-graphql-gateway
           volumes:
             - name: kubeconfig-volume
@@ -109,3 +121,9 @@ match the Snapshot:
             - name: single-kubeconfig-volume
               secret:
                 secretName: single-kubeconfig
+            - name: grpc-server-tls
+              secret:
+                secretName: platform-mesh-kubernetes-graphql-gateway-grpc-server-tls
+            - name: grpc-client-tls
+              secret:
+                secretName: platform-mesh-kubernetes-graphql-gateway-grpc-client-tls
