@@ -187,6 +187,24 @@ The issuer's certificate authority is `kcp.auth.oidc.caFileRef` of the infra cha
 `spec.authentication.oidc` without `feature-disable-keycloak` is refused:
 Keycloak and an external issuer are alternatives.
 
+To retain member and role management without Keycloak, enable `iam-service` and `iam-ui` with `idm.provider: none`:
+
+```yaml
+spec:
+  services:
+    iam-service:
+      enabled: true
+    iam-ui:
+      enabled: true
+  values:
+    iam-service:
+      values:
+        idm:
+          provider: none
+```
+
+Without a user directory, users are identified by email only (matching `kcp.auth.oidc.usernameClaim: email` without a prefix), `knownUsers` only lists existing role assignees and the caller, user names are not enriched, and role assignments do not trigger invitations or user provisioning.
+
 ### Feature Toggles
 
 Certain features can be enabled or disabled using feature toggles in the PlatformMesh resource specification:
@@ -217,7 +235,7 @@ the configured Helm values or chart defaults apply.
 | `feature-disable-contentconfigurations` | Disables loading of all ContentConfiguration manifests during KCP setup |
 | `feature-disable-idp-webhook` | - Disables the IDP validating webhook. This removes important security validation for IdentityProviderConfiguration resources. Production deployments should run with this webhook enabled. With `--subroutines-kcp-setup-components-init` the pm-keycloak-operator registers the webhook itself: set `webhooks.enabled=false` on its chart instead, this toggle then has no effect. |
 | `feature-disable-openfga` | Runs Platform Mesh without OpenFGA: the `openfga`/`provider-openfga` APIExports and bindings, the `orgs` Store, the `openfga` WorkspaceType on organizations and accounts and the ReBAC authorization webhook kubeconfig are not applied. Explicitly enabled `openfga`, `pm-openfga-operator`, `pm-openfga-authz-webhook`, `iam-service`, `iam-ui` or kcp's authorization webhook cause deployment refusal. Omitted chart flags are disabled automatically. Disabling the `openfga` service removes its HelmRelease only, the CNPG `openfga` role and database keep the data. |
-| `feature-disable-keycloak` | Runs Platform Mesh without the Keycloak identity provider: the `welcome` IdentityProviderConfiguration, the `orgs-authentication` WorkspaceAuthenticationConfiguration and the IDP validating webhook are not applied. Platform Mesh then neither configures nor maintains an identity provider, users authenticate through the external IdPs configured on the instance. Explicitly enabled `pm-keycloak-operator`, `iam-service`, `iam-ui` or Keycloak instance cause deployment refusal. Omitted chart flags are disabled automatically. Disabling the instance removes the Keycloak CR only, the CNPG `keycloak` role and database keep the data. |
+| `feature-disable-keycloak` | Runs Platform Mesh without the Keycloak identity provider: the `welcome` IdentityProviderConfiguration, the `orgs-authentication` WorkspaceAuthenticationConfiguration and the IDP validating webhook are not applied. Platform Mesh then neither configures nor maintains an identity provider, users authenticate through the external IdPs configured on the instance. Explicitly enabled `pm-keycloak-operator`, `iam-service` (unless `values.idm.provider` is `none`), `iam-ui` (when `iam-service` is disabled or uses Keycloak) or Keycloak instance cause deployment refusal. Omitted chart flags are disabled automatically. Disabling the instance removes the Keycloak CR only, the CNPG `keycloak` role and database keep the data. |
 
 ### Wait Configuration
 
