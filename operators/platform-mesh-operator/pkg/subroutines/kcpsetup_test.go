@@ -547,6 +547,8 @@ users:
 	// The fga split migration lists APIBindings in root:orgs first; an
 	// empty list means nothing to migrate.
 	mockKcpClient.EXPECT().List(mock.Anything, mock.Anything).Return(nil).Maybe()
+	// The remove-dropped migration deletes what earlier releases applied.
+	mockKcpClient.EXPECT().Delete(mock.Anything, mock.Anything).Return(nil).Maybe()
 
 	s.helperMock.EXPECT().
 		NewKcpClient(mock.Anything, "root").
