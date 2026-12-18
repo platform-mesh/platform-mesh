@@ -349,15 +349,16 @@ func (g *rolloutGate) prepare(obj *unstructured.Unstructured) (bool, error) {
 	// does not apply them until it has the image. An explicit suspend is kept,
 	// except one an image Resource still lifts the deprecated way
 	// (unsuspend: "true"): its image is resolved by now, which is when
-	// ResourceSubroutine used to clear it.
+	// ResourceSubroutine used to clear it. A suspend the template does not
+	// render is left out: the apply forces ownership, so writing it would
+	// resume a release suspended by hand.
 	suspend, _, _ := unstructured.NestedBool(obj.Object, "spec", "suspend")
 	if suspend && slices.ContainsFunc(in.images, func(res *unstructured.Unstructured) bool {
 		return ResourceMetadataValue(res, "unsuspend") == "true"
 	}) {
-		suspend = false
+		_ = unstructured.SetNestedField(obj.Object, false, "spec", "suspend")
 		g.warnings = append(g.warnings, fmt.Sprintf("HelmRelease %s: the unsuspend annotation is deprecated; drop suspend: true from the service configuration, the operator applies a release only once its image is resolved", key))
 	}
-	_ = unstructured.SetNestedField(obj.Object, suspend, "spec", "suspend")
 	annotations := obj.GetAnnotations()
 	if annotations == nil {
 		annotations = map[string]string{}

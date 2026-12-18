@@ -170,6 +170,18 @@ func (s *DeploymentProcessTestSuite) Test_Process_HoldsReleaseUntilInputsResolve
 	chartRef, _, _ := unstructured.NestedString(hr.Object, "spec", "chartRef", "name")
 	s.Equal(pinned, chartRef)
 	s.Equal(newRelease, hr.GetAnnotations()[ReleaseAnnotation])
+
+	// A suspend set by hand (flux suspend) survives the next apply.
+	patch := ctrlruntimeclient.MergeFrom(hr.DeepCopy())
+	s.Require().NoError(unstructured.SetNestedField(hr.Object, true, "spec", "suspend"))
+	s.Require().NoError(cl.Patch(ctx, hr, patch, ctrlruntimeclient.FieldOwner("flux")))
+
+	result, err = sub.Process(ctx, inst)
+	s.NoError(err)
+	s.True(result.IsContinue())
+	s.Require().NoError(cl.Get(ctx, ctrlruntimeclient.ObjectKey{Namespace: ns, Name: "svc"}, hr))
+	suspend, _, _ := unstructured.NestedBool(hr.Object, "spec", "suspend")
+	s.True(suspend, "the operator does not resume a release suspended by hand")
 }
 
 var helmReleaseGVKForTest = schema.GroupVersionKind{Group: "helm.toolkit.fluxcd.io", Version: "v2", Kind: "HelmRelease"}
