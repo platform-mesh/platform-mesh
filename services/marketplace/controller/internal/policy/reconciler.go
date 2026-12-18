@@ -86,8 +86,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ mcreconcile.Request) (reco
 		})
 	}
 	err := Apply(ctx, r.providers, r.providerClient, RBAC(policies.Items, workspaces))
-	// Apply joins what it could not write. Any other error is a list that failed before
-	// anything was written, and then nothing is known about any Policy.
+	// Apply could not list the provider workspaces. Early return so policy status is not
+	// incorrectly set to "Applied".
 	joined, ok := err.(interface{ Unwrap() []error })
 	if err != nil && !ok {
 		return reconcile.Result{}, err
