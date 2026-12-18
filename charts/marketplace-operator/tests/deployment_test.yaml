@@ -1,0 +1,56 @@
+suite: marketplace-operator
+chart:
+  version: 1.0.0
+  appVersion: 1.0.0
+release:
+  name: marketplace-operator
+  namespace: platform-mesh-system
+tests:
+  - it: marketplace-operator matches the snapshot
+    asserts:
+      - matchSnapshot: {}
+  - it: mounts the kubeconfig Secret created by platform-mesh-operator
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --kubeconfig=/kubeconfig/kubeconfig
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: kubeconfig
+              secret:
+                secretName: marketplace-controller-kubeconfig
+  - it: takes the kubeconfig Secret from values
+    template: deployment.yaml
+    set:
+      kubeconfigSecret: my-kubeconfig
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: kubeconfig
+              secret:
+                secretName: my-kubeconfig
+  - it: fails without a kubeconfig Secret
+    template: deployment.yaml
+    set:
+      kubeconfigSecret: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: kubeconfigSecret is required
+  - it: runs with leader election by default
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --leader-elect
+  - it: leader election turned off
+    template: deployment.yaml
+    set:
+      operator:
+        leaderElect: false
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --leader-elect
