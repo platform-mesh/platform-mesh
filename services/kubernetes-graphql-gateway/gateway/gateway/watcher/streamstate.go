@@ -22,11 +22,18 @@ import (
 	"time"
 )
 
+// stableConnection is how long a stream must stay connected to count as
+// working even if it delivered no message, e.g. to a listener without
+// schemas. Streams that are rejected after the TLS 1.3 handshake drop within
+// milliseconds.
+const stableConnection = 10 * time.Second
+
 // StreamState tracks the connection of the gRPC schema stream for the
 // readiness check.
 type StreamState struct {
-	mu        sync.Mutex
-	connected bool
+	mu          sync.Mutex
+	connected   bool
+	connectedAt time.Time
 	// received is true once the current connection delivered a message.
 	received       bool
 	synced         bool
@@ -38,16 +45,19 @@ type StreamState struct {
 func (s *StreamState) SetConnected(connected bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := s.clock()
 	switch {
 	case connected:
 		s.received = false
-	case s.connected && s.received:
-		// Only the end of a stream that worked starts the grace period.
-		// Reconnects that are accepted and dropped before any message (e.g.
-		// a client certificate rejected after the TLS 1.3 handshake) must
-		// not restart it, or a gateway that can no longer get schemas would
-		// stay ready forever.
-		s.disconnectedAt = s.clock()
+		s.connectedAt = now
+	case s.connected && (s.received || now.Sub(s.connectedAt) >= stableConnection):
+		// Only the end of a stream that worked starts the grace period: one
+		// that delivered a message or stayed connected for a while.
+		// Reconnects that are accepted and dropped right away (e.g. a client
+		// certificate rejected after the TLS 1.3 handshake) must not restart
+		// it, or a gateway that can no longer get schemas would stay ready
+		// forever.
+		s.disconnectedAt = now
 	}
 	s.connected = connected
 }

@@ -64,6 +64,28 @@ func TestStreamStateReady(t *testing.T) {
 	assert.Error(t, zero.Ready(0), "zero grace never tolerates a disconnect")
 }
 
+// A long, healthy stream without any message (e.g. to a restarted listener
+// that has no schemas yet) restarts the grace period when it drops, so all
+// replicas do not become unready at once.
+func TestStreamStateQuietStableStreamRestartsGrace(t *testing.T) {
+	now := time.Unix(0, 0)
+	s := &StreamState{now: func() time.Time { return now }}
+	grace := 10 * time.Minute
+
+	s.SetConnected(true)
+	s.MarkSynced()
+	s.SetConnected(false)
+
+	now = now.Add(time.Minute)
+	s.SetConnected(true)
+	now = now.Add(30 * time.Minute) // connected, but no events
+	s.SetConnected(false)
+	assert.NoError(t, s.Ready(grace), "the end of a stable stream starts a new grace period")
+
+	now = now.Add(grace + time.Second)
+	assert.Error(t, s.Ready(grace))
+}
+
 // After a sync, reconnects that are accepted but drop before any message
 // must not restart the grace period.
 func TestStreamStateFailingReconnectsDoNotExtendGrace(t *testing.T) {
