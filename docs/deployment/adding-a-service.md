@@ -223,7 +223,7 @@ Enable the service with `services.my-service.enabled`; this becomes
 | `HelmRepo` | `true` if deployed from an external Helm repository (not OCM) |
 | `TargetNamespace` | Namespace in which the HelmRelease installs the service's workloads |
 | `DependsOn` | Services this service depends on; rendered as Flux dependencies and used to calculate ArgoCD sync waves |
-| `Suspend` | `true` to create the HelmRelease in suspended state (unsuspended by the operator when image resources are processed) |
+| `Suspend` | `true` to keep the HelmRelease suspended. Not needed to wait for images: the operator applies a HelmRelease only once its chart and image resources are resolved |
 
 ### Deployment Ordering
 
@@ -236,7 +236,7 @@ The ordering mechanism depends on the deployment technology:
 - **Wave 3**: Supporting infra (infra chart with Keycloak, CNPG, networking)
 - **Wave 4**: Application services (iam-service, portal, your service)
 
-**FluxCD**: Uses a suspend/unsuspend mechanism. Set `Suspend: true` in the service's defaults to create its HelmRelease in a suspended state. The platform-mesh-operator unsuspends it once the corresponding image resources have been processed.
+**FluxCD**: Uses `DependsOn` for ordering. On install and on every upgrade, the platform-mesh-operator applies a service's HelmRelease only once the chart and image resources of the target release are resolved, and then writes the values, the image coordinates and the chart (a pinned `OCIRepository` per chart version) in one apply. Until then the HelmRelease is not created, or keeps its deployed release. Flux therefore never upgrades a release with the values of one platform version and the chart or image of another.
 
 ### Dependencies
 
