@@ -176,7 +176,7 @@ func (s *Start) Process(_ context.Context, obj ctrlruntimeclient.Object) (subrou
 	if b.Status.Phase.IsFinished() {
 		return subroutines.SkipAll(b.Status.Phase == pmbackupv1alpha1.PhaseCompleted, b.Status.Message), nil
 	}
-	if b.Status.Phase == "" {
+	if b.Status.Phase == "" || b.Status.Phase == pmbackupv1alpha1.PhasePending {
 		now := metav1.Now()
 		b.Status.Phase = pmbackupv1alpha1.PhaseRunning
 		b.Status.StartTime = &now

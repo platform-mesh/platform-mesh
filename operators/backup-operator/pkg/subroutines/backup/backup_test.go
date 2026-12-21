@@ -134,6 +134,44 @@ func TestBackupCompletes(t *testing.T) {
 	assert.True(t, res.Ready())
 }
 
+// A Backup with phase Pending starts like a new one: it gets a start time, keeps it while it runs,
+// and the archive is created at that time.
+func TestBackupStarts(t *testing.T) {
+	for name, phase := range map[string]pmbackupv1alpha1.Phase{
+		"no phase": "",
+		"pending":  pmbackupv1alpha1.PhasePending,
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			cl := testfixtures.Cluster(t)
+			stores := &storage.MemoryFactory{}
+			subs := subbackup.New(cl, stores, subbackup.FromBackupStorage(cl, stores.NewStore), time.Hour)
+			b := newBackup("daily")
+			b.Status.Phase = phase
+
+			res, stoppedAt := testfixtures.Run(ctx, t, subs, b)
+			require.True(t, res.IsStopWithRequeue(), "stopped at %s: %s", stoppedAt, b.Status.Message)
+			assert.Equal(t, "EtcdSnapshot", stoppedAt)
+			assert.Equal(t, pmbackupv1alpha1.PhaseRunning, b.Status.Phase)
+			require.NotNil(t, b.Status.StartTime)
+			assert.False(t, b.Status.StartTime.IsZero())
+			start := *b.Status.StartTime
+
+			// the running backup keeps its start time, the timeout does not start again
+			res, _ = testfixtures.Run(ctx, t, subs, b)
+			require.True(t, res.IsStopWithRequeue(), b.Status.Message)
+			assert.Equal(t, start, *b.Status.StartTime)
+
+			testfixtures.SimulateDruid(ctx, t, cl, stores, 100)
+			res, stoppedAt = testfixtures.Run(ctx, t, subs, b)
+			require.True(t, res.IsContinue(), "stopped at %s: %s", stoppedAt, b.Status.Message)
+			assert.Equal(t, pmbackupv1alpha1.PhaseCompleted, b.Status.Phase)
+			assert.Equal(t, start, *b.Status.StartTime)
+			assert.Equal(t, start.Unix(), extract(t, stores, b.Status.Archive).Manifest.CreatedAt.Unix())
+		})
+	}
+}
+
 func TestBackupPreflightFails(t *testing.T) {
 	tests := map[string]struct {
 		change func(t *testing.T, cl ctrlruntimeclient.Client)
