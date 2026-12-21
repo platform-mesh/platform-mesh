@@ -55,7 +55,12 @@ type AccountInfoSubroutineConfig struct {
 	Enabled bool
 }
 
+type CreatorBindingSubroutineConfig struct {
+	Enabled bool
+}
+
 type SubroutinesConfig struct {
+	CreatorBinding CreatorBindingSubroutineConfig
 	WorkspaceType  WorkspaceTypeSubroutineConfig
 	Workspace      WorkspaceSubroutineConfig
 	WorkspaceReady WorkspaceReadySubroutineConfig
@@ -197,6 +202,7 @@ func NewOperatorConfig() OperatorConfig {
 			Port:    9443,
 		},
 		Subroutines: SubroutinesConfig{
+			CreatorBinding: CreatorBindingSubroutineConfig{Enabled: true},
 			WorkspaceType: WorkspaceTypeSubroutineConfig{
 				Enabled: true,
 			},
@@ -235,6 +241,7 @@ func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.BoolVar(&c.Subroutines.WorkspaceType.Enabled, "subroutines-workspace-type-enabled", c.Subroutines.WorkspaceType.Enabled, "Enable workspace type subroutine")
 	fs.BoolVar(&c.Subroutines.Workspace.Enabled, "subroutines-workspace-enabled", c.Subroutines.Workspace.Enabled, "Enable workspace subroutine")
 	fs.BoolVar(&c.Subroutines.WorkspaceReady.Enabled, "subroutines-workspace-ready-enabled", c.Subroutines.WorkspaceReady.Enabled, "Enable workspace ready subroutine")
+	fs.BoolVar(&c.Subroutines.CreatorBinding.Enabled, "subroutines-creator-binding-enabled", c.Subroutines.CreatorBinding.Enabled, "Publish the Account creator binding")
 	fs.BoolVar(&c.Subroutines.AccountInfo.Enabled, "subroutines-account-info-enabled", c.Subroutines.AccountInfo.Enabled, "Enable account info subroutine")
 
 	fs.BoolVar(&c.Controllers.AccountInfo.Enabled, "controllers-account-info-enabled", c.Controllers.AccountInfo.Enabled, "Enable account info controller")
