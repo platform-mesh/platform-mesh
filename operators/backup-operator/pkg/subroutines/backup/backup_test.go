@@ -167,6 +167,26 @@ func TestBackupPreflightFails(t *testing.T) {
 			},
 			msg: "Shard triton uses etcd https://etcd.example.com:2379, it is not an etcd-druid Etcd in namespace platform-mesh-system",
 		},
+		"shard not running": {
+			change: func(t *testing.T, cl ctrlruntimeclient.Client) {
+				shard := &unstructured.Unstructured{}
+				shard.SetGroupVersionKind(schema.GroupVersionKind{Group: "operator.kcp.io", Version: "v1alpha1", Kind: "Shard"})
+				require.NoError(t, cl.Get(context.Background(), types.NamespacedName{Namespace: testfixtures.Namespace, Name: "triton"}, shard))
+				require.NoError(t, unstructured.SetNestedField(shard.Object, "Provisioning", "status", "phase"))
+				require.NoError(t, cl.Update(context.Background(), shard))
+			},
+			msg: `Shard triton is not running (phase "Provisioning")`,
+		},
+		"shard without phase": {
+			change: func(t *testing.T, cl ctrlruntimeclient.Client) {
+				shard := &unstructured.Unstructured{}
+				shard.SetGroupVersionKind(schema.GroupVersionKind{Group: "operator.kcp.io", Version: "v1alpha1", Kind: "Shard"})
+				require.NoError(t, cl.Get(context.Background(), types.NamespacedName{Namespace: testfixtures.Namespace, Name: "triton"}, shard))
+				unstructured.RemoveNestedField(shard.Object, "status", "phase")
+				require.NoError(t, cl.Update(context.Background(), shard))
+			},
+			msg: `Shard triton is not running (phase "")`,
+		},
 		"store prefixes overlap": {
 			change: func(t *testing.T, cl ctrlruntimeclient.Client) {
 				e := &druidv1alpha1.Etcd{}
