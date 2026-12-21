@@ -63,7 +63,7 @@ func New(clients, inviteClients, coreClients workspace.ClientFactory, idm invite
 // AssignmentName returns the deterministic name of the assignment for a user and role,
 // so that repeated assignments are idempotent.
 func AssignmentName(role, user string) string {
-	return pmauthorization.GrantBindingName(role, user)
+	return pmauthorization.RoleAssignmentBindingName(role, user)
 }
 
 func supported(rctx graph.ResourceContext) error {

@@ -80,6 +80,7 @@ func TestAccountFromInfo(t *testing.T) {
 // recordingOrgStore keeps the tuples of every store in memory and the requests it
 // received.
 type recordingOrgStore struct {
+	scans int
 	fga.OpenFGAServiceClient
 	tuples   map[string]*fga.TupleKey
 	requests []*fga.WriteRequest
@@ -116,6 +117,9 @@ func (m *recordingOrgStore) has(store, user, relation, object string) bool {
 // Read returns one tuple per page to exercise pagination.
 func (m *recordingOrgStore) Read(_ context.Context, req *fga.ReadRequest, _ ...grpc.CallOption) (*fga.ReadResponse, error) {
 	filter := req.GetTupleKey()
+	if filter == nil && req.ContinuationToken == "" {
+		m.scans++
+	}
 	var result []*fga.Tuple
 	for _, id := range slices.Sorted(maps.Keys(m.tuples)) {
 		tuple := m.tuples[id]

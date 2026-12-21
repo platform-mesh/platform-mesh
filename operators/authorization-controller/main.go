@@ -49,14 +49,14 @@ type options struct {
 func (o *options) addFlags(command *cobra.Command) {
 	f := command.Flags()
 	f.StringVar(&o.healthAddr, "health-probe-bind-address", ":8090", "health probe address")
-	f.StringVar(&o.kubeconfig, "kcp-kubeconfig", "", "scoped kcp kubeconfig with content access to the authorization and system APIExports")
+	f.StringVar(&o.kubeconfig, "kcp-kubeconfig", "", "scoped kcp kubeconfig for role bindings and, in kube mode, APIExportPolicies")
 	f.StringVar(&o.readKubeconfig, "kcp-read-kubeconfig", "", "scoped kcp kubeconfig with read-only content access to the core and providers APIExports")
 	f.StringVar(&o.backendName, "authorization-backend", string(pmauthorization.BackendOpenFGA), "account authorization backend (openfga or kube)")
 	f.StringVar(&o.exportWorkspace, "export-workspace", "root:platform-mesh-system", "workspace holding the APIExportEndpointSlices")
 	f.StringVar(&o.endpointSlice, "api-export-endpoint-slice-name", "authorization.platform-mesh.io", "APIExportEndpointSlice claiming labelled RBAC")
 	f.StringVar(&o.fgaAddr, "fga-target", "localhost:8081", "OpenFGA gRPC address, the server pm-openfga-operator manages")
 	f.StringVar(&o.objectType, "fga-object-type", app.DefaultObjectType, "OpenFGA type of an account, as pm-openfga-operator's --fga-object-type")
-	f.StringVar(&o.importWorkspaceFile, "import-legacy-workspace-file", "", "JSON inventory of account workspaces and stores for the legacy grant import")
+	f.StringVar(&o.importWorkspaceFile, "import-legacy-workspace-file", "", "JSON inventory of account workspaces and stores for importing legacy role assignments")
 }
 
 func (o *options) validate() error {
@@ -79,7 +79,7 @@ func (o *options) validate() error {
 
 	o.backend = backend
 	if len(o.importWorkspaces) > 0 && backend != pmauthorization.BackendOpenFGA {
-		return fmt.Errorf("legacy grants can only be imported from OpenFGA")
+		return fmt.Errorf("legacy role assignments can only be imported from OpenFGA")
 	}
 	seen := make(map[string]bool, len(o.importWorkspaces))
 	for _, workspace := range o.importWorkspaces {

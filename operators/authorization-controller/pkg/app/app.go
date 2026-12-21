@@ -237,14 +237,14 @@ func Run(ctx context.Context, cfg, readCfg *rest.Config, o Config, fgaClient fga
 func runImport(ctx context.Context, client fga.OpenFGAServiceClient, workspaces authz.Workspaces, opts Config, serverErrors <-chan error) error {
 	results := make(chan error, 1)
 	go func() {
-		results <- authz.ImportLegacyGrants(ctx, client, opts.ObjectType, workspaces, opts.ImportWorkspaces)
+		results <- authz.ImportLegacyRoleAssignments(ctx, client, opts.ObjectType, workspaces, opts.ImportWorkspaces)
 	}()
 	select {
 	case err := <-results:
 		return err
 	case err := <-serverErrors:
 		if err == nil {
-			return fmt.Errorf("workspace providers stopped before the legacy grant import finished")
+			return fmt.Errorf("workspace providers stopped before the legacy role assignment import finished")
 		}
 		return err
 	case <-ctx.Done():
