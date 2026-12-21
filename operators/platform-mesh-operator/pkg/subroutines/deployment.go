@@ -24,6 +24,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"slices"
 	"strings"
 	"text/template"
 	"time"
@@ -104,12 +105,27 @@ func (r *DeploymentSubroutine) GetName() string {
 	return DeploymentSubroutineName
 }
 
-func (r *DeploymentSubroutine) Finalize(_ context.Context, _ ctrlruntimeclient.Object) (subroutines.Result, error) {
+const accountFenceFinalizer = "authorization.platform-mesh.io/account-migration"
+
+func (r *DeploymentSubroutine) Finalize(ctx context.Context, obj ctrlruntimeclient.Object) (subroutines.Result, error) {
+	instance := obj.(*pmcorev1alpha1.PlatformMesh)
+	status := instance.Status.Authorization
+	if status != nil && status.Existing && status.Phase != pmcorev1alpha1.AuthorizationActive {
+		if err := r.removeAccountFence(ctx, instance); err != nil {
+			return subroutines.OK(), err
+		}
+	}
 	return subroutines.OK(), nil
 }
 
-func (r *DeploymentSubroutine) Finalizers(instance ctrlruntimeclient.Object) []string { // coverage-ignore
-	return []string{}
+func (r *DeploymentSubroutine) Finalizers(obj ctrlruntimeclient.Object) []string {
+	instance := obj.(*pmcorev1alpha1.PlatformMesh)
+	status := instance.Status.Authorization
+	if slices.Contains(instance.Finalizers, accountFenceFinalizer) ||
+		(status != nil && status.Existing && status.Phase != pmcorev1alpha1.AuthorizationActive) {
+		return []string{accountFenceFinalizer}
+	}
+	return nil
 }
 
 func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlruntimeclient.Object) (res subroutines.Result, err error) {

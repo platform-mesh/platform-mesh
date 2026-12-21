@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
@@ -131,10 +132,21 @@ func (r *DeploymentSubroutine) advanceAuthorizationRollout(ctx context.Context, 
 			r.activateAuthorizationBindings(instance)
 			return pending, nil
 		}
-		// Check the inventory while the old account operators still run.
-		if _, err := r.loadAuthorizationInventory(ctx, instance); err != nil {
-			// kcp setup and API migrations may still be preparing the Stores.
+		// Let existing work finish while the old lifecycle writers still run.
+		inventory, err := r.loadAuthorizationInventory(ctx, instance)
+		if err != nil {
 			return subroutines.Pending(DefaultRequeueInterval, err.Error()), nil
+		}
+		system, err := r.accountAdmissionClient(ctx, instance)
+		if err != nil {
+			return pending, err
+		}
+		fenced, err := observeAccountFence(ctx, system, instance, inventory, time.Now())
+		if err != nil {
+			return subroutines.Pending(DefaultRequeueInterval, err.Error()), nil
+		}
+		if !fenced {
+			return subroutines.Pending(DefaultRequeueInterval, "waiting for in-flight Account requests to drain"), nil
 		}
 		status.Phase = pmcorev1alpha1.AuthorizationQuiescing
 
@@ -204,6 +216,11 @@ func (r *DeploymentSubroutine) advanceAuthorizationRollout(ctx context.Context, 
 			return pending, err
 		}
 		if controller.Status.ObservedGeneration >= controller.Generation && controller.Status.AvailableReplicas > 0 {
+			if status.Existing {
+				if err := r.removeAccountFence(ctx, instance); err != nil {
+					return pending, err
+				}
+			}
 			status.Phase = pmcorev1alpha1.AuthorizationActive
 		}
 	default:
@@ -303,6 +320,7 @@ func hasContainerArgument(containers []corev1.Container, argument string) bool {
 
 type migrationAccount struct {
 	parent  ctrlruntimeclient.Client
+	child   ctrlruntimeclient.Client
 	account *pmcorev1alpha1.Account
 	info    pmcorev1alpha1.AccountLocation
 	storeID string
@@ -311,6 +329,7 @@ type migrationAccount struct {
 type authorizationInventory struct {
 	orgs     ctrlruntimeclient.Client
 	accounts []migrationAccount
+	strict   bool
 }
 
 func (r *DeploymentSubroutine) loadAuthorizationInventory(ctx context.Context, instance *pmcorev1alpha1.PlatformMesh) (*authorizationInventory, error) {
@@ -323,7 +342,7 @@ func (r *DeploymentSubroutine) loadAuthorizationInventory(ctx context.Context, i
 	if err != nil {
 		return nil, err
 	}
-	inventory := &authorizationInventory{orgs: orgs}
+	inventory := &authorizationInventory{orgs: orgs, strict: instance.Status.Authorization.Phase == pmcorev1alpha1.AuthorizationPreparing}
 	if err := inventory.collect(ctx, helper, cfg, orgs, instance.Status.Authorization.Backend == pmauthorization.BackendOpenFGA, migrationOrganization{}); err != nil {
 		return nil, err
 	}
@@ -347,7 +366,7 @@ func (i *authorizationInventory) collect(ctx context.Context, helper KcpHelper, 
 		}
 		var workspace kcptenancyv1alpha1.Workspace
 		if err := parent.Get(ctx, ctrlruntimeclient.ObjectKey{Name: account.Name}, &workspace); err != nil {
-			if apierrors.IsNotFound(err) && len(account.Finalizers) == 0 &&
+			if !i.strict && apierrors.IsNotFound(err) && len(account.Finalizers) == 0 &&
 				len(account.Status.Conditions) == 0 && account.Status.ObservedGeneration == 0 {
 				// Requests admitted while lifecycle writers are paused have
 				// no workspace or legacy grants. The account operator can
@@ -397,7 +416,7 @@ func (i *authorizationInventory) collect(ctx context.Context, helper KcpHelper, 
 				}
 			}
 		}
-		i.accounts = append(i.accounts, migrationAccount{parent: parent, account: account, info: info.Spec.Account, storeID: org.storeID})
+		i.accounts = append(i.accounts, migrationAccount{parent: parent, child: child, account: account, info: info.Spec.Account, storeID: org.storeID})
 		if err := i.collect(ctx, helper, cfg, child, requireStore, org); err != nil {
 			return err
 		}

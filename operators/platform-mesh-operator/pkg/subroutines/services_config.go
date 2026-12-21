@@ -136,11 +136,6 @@ func configureAuthorizationRollout(instance *pmcorev1alpha1.PlatformMesh, servic
 				service["enabled"] = false
 			}
 		}
-		if service, ok := services["access-virtual-workspace"].(map[string]any); ok && service != nil {
-			if err := unstructured.SetNestedField(service, "rbac", "values", "provider"); err != nil {
-				return err
-			}
-		}
 	}
 	return nil
 }
@@ -167,8 +162,19 @@ func validateAuthorizationBackend(instance *pmcorev1alpha1.PlatformMesh) error {
 			return fmt.Errorf("spec.services.authorization-controller must stay enabled after authorization rollout starts")
 		}
 	}
-	_, err := pmauthorization.ParseBackend(string(instance.AuthorizationBackend()))
-	return err
+	if _, err := pmauthorization.ParseBackend(string(instance.AuthorizationBackend())); err != nil {
+		return err
+	}
+	if services := instance.Spec.Services; services != nil && !authorizationRolloutRequested(instance) {
+		enabled := func(service *pmcorev1alpha1.ServiceConfiguration) bool {
+			return service != nil && service.Enabled
+		}
+		if enabled(services.AccountOperator) || enabled(services.IAMService) ||
+			(!openFGADisabled(instance) && enabled(services.PMOpenFGAOperator)) {
+			return fmt.Errorf("spec.services.authorization-controller must be enabled when authorization writers are enabled")
+		}
+	}
+	return nil
 }
 
 func authorizationRolloutRequested(instance *pmcorev1alpha1.PlatformMesh) bool {

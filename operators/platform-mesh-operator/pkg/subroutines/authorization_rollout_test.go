@@ -330,3 +330,32 @@ func rolloutScheme(t *testing.T) *runtime.Scheme {
 	require.NoError(t, pmopenfgav1alpha1.AddToScheme(scheme))
 	return scheme
 }
+
+func TestAuthorizationWriterDependencies(t *testing.T) {
+	enabled := &pmcorev1alpha1.ServiceConfiguration{Enabled: true}
+	for _, tc := range []struct {
+		name      string
+		services  pmcorev1alpha1.ServicesConfiguration
+		backend   pmauthorization.Backend
+		wantError bool
+	}{
+		{name: "IAM needs the controller", services: pmcorev1alpha1.ServicesConfiguration{IAMService: enabled}, wantError: true},
+		{name: "account operator needs the controller", services: pmcorev1alpha1.ServicesConfiguration{AccountOperator: enabled}, wantError: true},
+		{name: "OpenFGA writers need the controller", services: pmcorev1alpha1.ServicesConfiguration{PMOpenFGAOperator: enabled}, wantError: true},
+		{name: "kube forces OpenFGA off", services: pmcorev1alpha1.ServicesConfiguration{PMOpenFGAOperator: enabled}, backend: pmauthorization.BackendKube},
+		{name: "writers with controller", services: pmcorev1alpha1.ServicesConfiguration{IAMService: enabled, AuthorizationController: enabled}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			instance := &pmcorev1alpha1.PlatformMesh{Spec: pmcorev1alpha1.PlatformMeshSpec{Services: &tc.services}}
+			if tc.backend != "" {
+				instance.Spec.Authorization = &pmcorev1alpha1.Authorization{Backend: tc.backend}
+			}
+			err := validateAuthorizationBackend(instance)
+			if tc.wantError {
+				require.ErrorContains(t, err, "spec.services.authorization-controller")
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
