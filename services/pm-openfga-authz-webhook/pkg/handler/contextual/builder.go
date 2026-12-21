@@ -22,6 +22,7 @@ import (
 
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	"go.platform-mesh.io/pm-openfga-authz-webhook/pkg/clustercache"
 	"go.platform-mesh.io/pm-openfga-authz-webhook/pkg/util"
 
@@ -47,6 +48,10 @@ func BuildCheckInput(
 	clusterName string,
 	clusterInfo clustercache.ClusterInfo,
 ) (*CheckInput, error) {
+	principal, err := pmauthorization.OpenFGAUser(user)
+	if err != nil {
+		return nil, err
+	}
 	version := attrs.Version
 	if version == "*" {
 		// For some cluster level resources, the version may be set to "*".
@@ -128,7 +133,7 @@ func BuildCheckInput(
 		StoreID:          clusterInfo.StoreID,
 		Object:           object,
 		Relation:         relation,
-		User:             fmt.Sprintf("user:%s", user),
+		User:             principal,
 		ContextualTuples: contextualTuples,
 	}
 

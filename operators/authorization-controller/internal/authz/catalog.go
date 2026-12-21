@@ -44,17 +44,6 @@ const (
 	member = pmauthorization.Member
 )
 
-// internalExports carry no user resources of their own, or resources the core
-// catalog covers. The list is pm-openfga-operator's
-// (internal/subroutine/authorization_model_generation.go), so both backends
-// derive permissions from the same exports.
-var internalExports = []string{
-	"core.platform-mesh.io", "system.platform-mesh.io", "providers.platform-mesh.io",
-	pmauthorization.GroupName, "ui.platform-mesh.io", "fga.platform-mesh.io", "provider-fga.platform-mesh.io",
-	"keycloak.platform-mesh.io", "openfga.platform-mesh.io", "provider-openfga.platform-mesh.io",
-	"gateway.platform-mesh.io", "connections.providers.platform-mesh.io",
-}
-
 // roleCatalog holds the RBAC rules of both roles in one account workspace.
 type roleCatalog struct {
 	Rules          map[string][]rbacv1.PolicyRule
@@ -145,7 +134,7 @@ func buildCatalog(ctx context.Context, workspaces Workspaces, cluster string) (r
 	for i := range bindings.Items {
 		b := &bindings.Items[i]
 		export := b.Spec.Reference.Export
-		if export == nil || slices.Contains(internalExports, export.Name) || strings.HasSuffix(export.Name, "kcp.io") || len(b.Status.BoundResources) == 0 {
+		if export == nil || pmauthorization.IsInternalAPIExport(export.Name) || len(b.Status.BoundResources) == 0 {
 			continue
 		}
 		provider, err := workspaces.Core(b.Status.APIExportClusterName)

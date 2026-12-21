@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	pmauthorization "go.platform-mesh.io/apis/authorization"
+	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmkeycloakv1alpha1 "go.platform-mesh.io/apis/keycloak/v1alpha1"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/iam-service/pkg/graph"
@@ -38,6 +39,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
+
+	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 )
 
 const accountWorkspace = "root:orgs:org-a"
@@ -80,7 +83,7 @@ func setup(t *testing.T, known idm, objects ...ctrlruntimeclient.Object) (contex
 	require.NoError(t, err)
 	ctx := logger.SetLoggerInContext(t.Context(), log)
 	clients := workspaces{accountWorkspace: c}
-	return ctx, roleassignments.New(clients, clients, known, retriever), c
+	return ctx, roleassignments.New(clients, clients, nil, known, retriever), c
 }
 
 func TestAssignCreatesAssignmentInAccountWorkspace(t *testing.T) {
@@ -149,7 +152,7 @@ func TestAssignInvitesUnknownUserThroughKeycloakExport(t *testing.T) {
 	inviteClient := fake.NewClientBuilder().WithScheme(inviteScheme).Build()
 	retriever, err := roles.NewFileBasedRolesRetriever("../../input/roles.yaml")
 	require.NoError(t, err)
-	svc := roleassignments.New(workspaces{accountWorkspace: bindings}, workspaces{accountWorkspace: inviteClient}, idm{}, retriever)
+	svc := roleassignments.New(workspaces{accountWorkspace: bindings}, workspaces{accountWorkspace: inviteClient}, nil, idm{}, retriever)
 
 	const email = "new@example.com"
 	result, err := svc.AssignRolesToUsers(ctx, account(), nil, []*graph.InviteInput{{Email: email, Roles: []string{"member"}}})
@@ -320,7 +323,7 @@ func TestBackendFailuresAreReported(t *testing.T) {
 			require.NoError(t, err)
 			ctx := logger.SetLoggerInContext(t.Context(), log)
 			clients := workspaces{accountWorkspace: c}
-			svc := roleassignments.New(clients, clients, idm{}, retriever)
+			svc := roleassignments.New(clients, clients, nil, idm{}, retriever)
 			success, err := test.run(ctx, svc)
 			require.False(t, success && err == nil, "failure was not reported")
 		})
@@ -399,4 +402,50 @@ func TestNamespaceAssignmentLifecycle(t *testing.T) {
 	require.Equal(t, other, binding.Subjects[0].Name)
 	require.NoError(t, c.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(sibling), sibling))
 	require.NoError(t, c.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(accountGrant), accountGrant))
+}
+
+func TestAssignmentUsernameDependsOnBackend(t *testing.T) {
+	for _, tc := range []struct {
+		name, storeID string
+		want          bool
+	}{
+		{name: "kube preserves colons", want: true},
+		{name: "OpenFGA rejects colons", storeID: "store"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, _, bindings := setup(t, idm{})
+			s := runtime.NewScheme()
+			require.NoError(t, pmcorev1alpha1.AddToScheme(s))
+			require.NoError(t, kcpcorev1alpha1.AddToScheme(s))
+			info := &pmcorev1alpha1.AccountInfo{ObjectMeta: metav1.ObjectMeta{Name: "account"}}
+			info.Spec.Organization.GeneratedClusterId = "org"
+			info.Spec.FGA.Store.Id = tc.storeID
+			cluster := &kcpcorev1alpha1.LogicalCluster{ObjectMeta: metav1.ObjectMeta{Name: "cluster"}}
+			cluster.Status.Phase = kcpcorev1alpha1.LogicalClusterPhaseReady
+			core := fake.NewClientBuilder().WithScheme(s).WithObjects(info, cluster).Build()
+
+			retriever, err := roles.NewFileBasedRolesRetriever("../../input/roles.yaml")
+			require.NoError(t, err)
+			svc := roleassignments.New(workspaces{accountWorkspace: bindings}, nil,
+				workspaces{accountWorkspace: core, "org": core}, idm{}, retriever)
+
+			res, err := svc.AssignRolesToUsers(ctx, account(), []*graph.UserRoleChange{
+				{UserID: "oidc:alice", Roles: []string{pmauthorization.Member}},
+				{UserID: "bob@example.com", Roles: []string{pmauthorization.Member}},
+			}, nil)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, res.Success)
+			bindingsList := &rbacv1.ClusterRoleBindingList{}
+			require.NoError(t, bindings.List(ctx, bindingsList))
+			if tc.want {
+				require.Equal(t, 2, res.AssignedCount)
+				require.Len(t, bindingsList.Items, 2)
+			} else {
+				require.Equal(t, 1, res.AssignedCount)
+				require.Contains(t, res.Errors[0], "cannot be represented as an OpenFGA user")
+				require.Len(t, bindingsList.Items, 1)
+				require.Equal(t, "bob@example.com", bindingsList.Items[0].Subjects[0].Name)
+			}
+		})
+	}
 }

@@ -17,6 +17,7 @@ limitations under the License.
 package authorization
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -103,4 +104,23 @@ func TestNamespaceRoleOf(t *testing.T) {
 			require.Equal(t, tc.want, role)
 		})
 	}
+}
+
+func TestOpenFGAUser(t *testing.T) {
+	for _, id := range []string{"oidc:alice", "team#member", "*", "", "two words", "a	control", strings.Repeat("x", 508)} {
+		_, err := OpenFGAUser(id)
+		require.Error(t, err, "username %q", id)
+	}
+	for _, id := range []string{"alice@example.com", "oidc.alice", "alice%2E", strings.Repeat("x", 507)} {
+		user, err := OpenFGAUser(id)
+		require.NoError(t, err)
+		require.Equal(t, "user:"+id, user)
+	}
+}
+
+func TestIsInternalAPIExport(t *testing.T) {
+	for _, name := range []string{GroupName, PolicyExportName, "gateway.platform-mesh.io", "connections.providers.platform-mesh.io", "tenancy.kcp.io"} {
+		require.True(t, IsInternalAPIExport(name), name)
+	}
+	require.False(t, IsInternalAPIExport("widgets.example.com"))
 }

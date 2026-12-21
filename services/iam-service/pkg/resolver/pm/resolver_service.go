@@ -145,9 +145,9 @@ func (s *Service) Roles(ctx context.Context, context graph.ResourceContext) ([]*
 	return s.access.GetRoles(ctx, context)
 }
 
-func NewResolverService(userDirectory idm.UserDirectory, cfg *config.ServiceConfig, rolesRetriever roles.RolesRetriever, assignments, invites workspace.ClientFactory) *Service {
+func NewResolverService(userDirectory idm.UserDirectory, cfg *config.ServiceConfig, rolesRetriever roles.RolesRetriever, assignments, invites, coreClients workspace.ClientFactory) *Service {
 	return &Service{
-		access:        roleassignments.New(assignments, invites, userDirectory, rolesRetriever),
+		access:        roleassignments.New(assignments, invites, coreClients, userDirectory, rolesRetriever),
 		userDirectory: userDirectory,
 		userSorter:    sorter.NewUserSorterWithConfig(cfg),
 		pager:         pager.NewPager(cfg),

@@ -22,10 +22,12 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"go.opentelemetry.io/otel"
 
 	pmauthorization "go.platform-mesh.io/apis/authorization"
+	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	"go.platform-mesh.io/golang-commons/errors"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/iam-service/pkg/graph"
@@ -38,6 +40,8 @@ import (
 	"k8s.io/client-go/util/retry"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
+
+	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 )
 
 // ErrUnsupportedResource identifies a resource without binding-backed roles.
@@ -46,13 +50,14 @@ var ErrUnsupportedResource = fmt.Errorf("roles can be managed on Platform Mesh A
 // Service manages Account and Namespace roles as labelled RBAC bindings.
 type Service struct {
 	clients        workspace.ClientFactory
+	coreClients    workspace.ClientFactory
 	rolesRetriever roles.RolesRetriever
 	inviter        *invite.Inviter
 }
 
 // New routes role binding and invite writes through their respective exports.
-func New(clients, inviteClients workspace.ClientFactory, idm invite.IDMUserChecker, rolesRetriever roles.RolesRetriever) *Service {
-	return &Service{clients: clients, rolesRetriever: rolesRetriever, inviter: invite.New(inviteClients, idm)}
+func New(clients, inviteClients, coreClients workspace.ClientFactory, idm invite.IDMUserChecker, rolesRetriever roles.RolesRetriever) *Service {
+	return &Service{clients: clients, coreClients: coreClients, rolesRetriever: rolesRetriever, inviter: invite.New(inviteClients, idm)}
 }
 
 // AssignmentName returns the deterministic name of the assignment for a user and role,
@@ -89,6 +94,43 @@ func (s *Service) client(ctx context.Context, rctx graph.ResourceContext) (ctrlr
 		return nil, errors.Wrap(err, "failed to create workspace client for path %s", path)
 	}
 	return c, nil
+}
+
+// organizationUsesOpenFGA looks up the Store published by the organization
+// initializer. A Ready organization without a Store uses native RBAC.
+func (s *Service) organizationUsesOpenFGA(ctx context.Context, rctx graph.ResourceContext) (bool, error) {
+	if s.coreClients == nil {
+		return false, fmt.Errorf("organization authorization is unavailable")
+	}
+	c, err := s.coreClients.New(ctx, multicluster.ClusterName(invite.WorkspacePath(rctx)))
+	if err != nil {
+		return false, err
+	}
+	var info pmcorev1alpha1.AccountInfo
+	accountKey := ctrlruntimeclient.ObjectKey{Name: "account"}
+	if err := c.Get(ctx, accountKey, &info); err != nil {
+		return false, err
+	}
+	org := info.Spec.Organization.GeneratedClusterId
+	if org == "" {
+		return false, fmt.Errorf("the organization has not been published in AccountInfo")
+	}
+	orgClient, err := s.coreClients.New(ctx, multicluster.ClusterName(org))
+	if err != nil {
+		return false, err
+	}
+	var workspace kcpcorev1alpha1.LogicalCluster
+	if err := orgClient.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "cluster"}, &workspace); err != nil {
+		return false, err
+	}
+	if workspace.Status.Phase != kcpcorev1alpha1.LogicalClusterPhaseReady || !workspace.DeletionTimestamp.IsZero() {
+		return false, fmt.Errorf("the organization workspace is not ready")
+	}
+	var organization pmcorev1alpha1.AccountInfo
+	if err := orgClient.Get(ctx, accountKey, &organization); err != nil {
+		return false, err
+	}
+	return organization.Spec.FGA.Store.Id != "", nil
 }
 
 func (s *Service) roleDefinitions(rctx graph.ResourceContext) (map[string]roles.RoleDefinition, []string, error) {
@@ -272,9 +314,33 @@ func (s *Service) AssignRolesToUsers(ctx context.Context, rctx graph.ResourceCon
 	type assignment struct{ user, role string }
 	var wanted []assignment
 	var errs []string
+	organizationUsesOpenFGA := sync.OnceValues(func() (bool, error) {
+		return s.organizationUsesOpenFGA(ctx, rctx)
+	})
+	validUser := func(user string) bool {
+		if strings.TrimSpace(user) == "" {
+			errs = append(errs, "role assignment user is required")
+			return false
+		}
+		if _, err := pmauthorization.OpenFGAUser(user); err != nil {
+			openFGA, lookupErr := organizationUsesOpenFGA()
+			if lookupErr != nil {
+				errs = append(errs, fmt.Sprintf("cannot determine authorization backend for role assignment: %v", lookupErr))
+				return false
+			}
+			if openFGA {
+				errs = append(errs, fmt.Sprintf("cannot assign a role to %q: %v", sanitizeUserID(user), err))
+				return false
+			}
+		}
+		return true
+	}
 	for _, inv := range invites {
 		if strings.TrimSpace(inv.Email) == "" {
 			errs = append(errs, "invite email is required")
+			continue
+		}
+		if len(inv.Roles) > 0 && !validUser(inv.Email) {
 			continue
 		}
 		if err := s.inviter.EnsureInvited(ctx, inv.Email, rctx); err != nil {
@@ -286,6 +352,9 @@ func (s *Service) AssignRolesToUsers(ctx context.Context, rctx graph.ResourceCon
 		}
 	}
 	for _, change := range changes {
+		if len(change.Roles) == 0 || !validUser(change.UserID) {
+			continue
+		}
 		for _, role := range change.Roles {
 			wanted = append(wanted, assignment{change.UserID, role})
 		}

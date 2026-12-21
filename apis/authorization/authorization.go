@@ -20,6 +20,9 @@ package authorization
 import (
 	"crypto/sha256"
 	"fmt"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -44,10 +47,35 @@ func ParseBackend(value string) (Backend, error) {
 	}
 }
 
+// IsInternalAPIExport reports whether the platform already supplies the export's authorization.
+func IsInternalAPIExport(name string) bool {
+	switch name {
+	case GroupName, PolicyExportName, "core.platform-mesh.io", "system.platform-mesh.io",
+		"providers.platform-mesh.io", "connections.providers.platform-mesh.io", "ui.platform-mesh.io",
+		"gateway.platform-mesh.io", "keycloak.platform-mesh.io", "openfga.platform-mesh.io",
+		"provider-openfga.platform-mesh.io", "fga.platform-mesh.io", "provider-fga.platform-mesh.io":
+		return true
+	default:
+		return strings.HasSuffix(name, "kcp.io")
+	}
+}
+
+// OpenFGAUser returns the tuple key for a single authenticated kcp user.
+// Keep the original identity: replacing separators can merge unrelated users.
+func OpenFGAUser(name string) (string, error) {
+	const prefix = "user:"
+	if name == "" || name == "*" || len(prefix)+len(name) > 512 || !utf8.ValidString(name) ||
+		strings.ContainsAny(name, ":# ") || strings.ContainsFunc(name, unicode.IsControl) {
+		return "", fmt.Errorf("username cannot be represented as an OpenFGA user")
+	}
+	return prefix + name, nil
+}
+
 const (
-	GroupName      = "authorization.platform-mesh.io"
-	ManagedLabel   = GroupName + "/managed"
-	InheritedLabel = GroupName + "/inherited"
+	GroupName        = "authorization.platform-mesh.io"
+	PolicyExportName = "authorization-policies.platform-mesh.io"
+	ManagedLabel     = GroupName + "/managed"
+	InheritedLabel   = GroupName + "/inherited"
 	// CreatorLabel marks the creator's owner binding.
 	CreatorLabel = GroupName + "/creator"
 	// CreatorPublishedAnnotation records that the creator binding was published.

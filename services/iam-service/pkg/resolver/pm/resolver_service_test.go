@@ -39,7 +39,7 @@ func createTestResolverService(t *testing.T) *Service {
 	t.Helper()
 	retriever, err := roles.NewFileBasedRolesRetriever(filepath.Join("testdata", "roles.yaml"))
 	assert.NoError(t, err)
-	return NewResolverService(none.NewFromRoleAssignments(nil, nil), config.NewServiceConfig(), retriever, nil, nil)
+	return NewResolverService(none.NewFromRoleAssignments(nil, nil), config.NewServiceConfig(), retriever, nil, nil, nil)
 }
 
 func TestService_applySorting_DefaultLastNameAsc(t *testing.T) {
