@@ -20,7 +20,6 @@ import (
 	pmauthorization "go.platform-mesh.io/apis/authorization"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
-	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -156,14 +155,6 @@ func (i *PlatformMesh) AuthorizationBackend() pmauthorization.Backend {
 		return pmauthorization.BackendOpenFGA
 	}
 	return i.Spec.Authorization.Backend
-}
-
-// AuthorizationBindingsMigrated is the condition recorded after legacy role assignments
-// have been verified in their bindings and the legacy writers have stopped.
-const AuthorizationBindingsMigrated = "AuthorizationBindingsMigrated"
-
-func (i *PlatformMesh) AuthorizationBindingsReady() bool {
-	return meta.IsStatusConditionTrue(i.Status.Conditions, AuthorizationBindingsMigrated)
 }
 
 // OIDCAuthentication names one OIDC issuer with the flag-style settings of kube-apiserver.
@@ -347,21 +338,7 @@ type PlatformMeshStatus struct {
 // AuthorizationStatus records the selected backend before deployment changes.
 type AuthorizationStatus struct {
 	Backend pmauthorization.Backend `json:"backend"`
-	// Existing identifies an installation whose authorization predates bindings.
-	Existing bool                        `json:"existing,omitempty"`
-	Phase    AuthorizationMigrationPhase `json:"phase"`
 }
-
-// AuthorizationMigrationPhase tracks durable cutover milestones.
-type AuthorizationMigrationPhase string
-
-const (
-	AuthorizationPreparing  AuthorizationMigrationPhase = "Preparing"
-	AuthorizationQuiescing  AuthorizationMigrationPhase = "Quiescing"
-	AuthorizationImporting  AuthorizationMigrationPhase = "Importing"
-	AuthorizationActivating AuthorizationMigrationPhase = "Activating"
-	AuthorizationActive     AuthorizationMigrationPhase = "Active"
-)
 
 type KcpWorkspace struct {
 	Name  string `json:"name"`

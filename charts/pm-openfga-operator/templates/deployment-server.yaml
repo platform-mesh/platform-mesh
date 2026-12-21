@@ -6,9 +6,6 @@ metadata:
   name: {{ include "common.entity.name" . }}
   namespace: {{ .Release.Namespace }}
 spec:
-  {{- if .Values.authorizationMigration.pauseWriters }}
-  replicas: 0
-  {{- end }}
   revisionHistoryLimit: {{ .Values.deployment.revisionHistoryLimit }}
   selector:
     matchLabels:

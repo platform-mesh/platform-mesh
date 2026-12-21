@@ -14,28 +14,25 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package authz
+package migrate
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	fga "github.com/openfga/api/proto/openfga/v1"
 
 	pmauthorization "go.platform-mesh.io/apis/authorization"
-	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/apimachinery/pkg/util/validation"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 )
+
+const accountType = "core_platform-mesh_io_account"
 
 type legacyRoleAssignment struct {
 	namespace string
@@ -43,68 +40,28 @@ type legacyRoleAssignment struct {
 	user      string
 }
 
-// ImportLegacyRoleAssignments copies assignments for a frozen workspace inventory.
-// The caller supplies the inventory after quiescing the legacy writers.
-func ImportLegacyRoleAssignments(ctx context.Context, client fga.OpenFGAServiceClient, objectType string, workspaces Workspaces, inventory []pmauthorization.LegacyWorkspace) error {
-	if objectType == "" {
-		objectType = DefaultObjectType
+// Read each organization once, including links and assignees on different pages.
+// Only an assignee reachable through an active role link is an assignment.
+func (i *authorizationInventory) importRoles(ctx context.Context, client fga.OpenFGAServiceClient) error {
+	stores := make(map[string][]migrationAccount)
+	for _, item := range i.accounts {
+		stores[item.storeID] = append(stores[item.storeID], item)
 	}
-	backend := &openFGA{client: client, objectType: objectType}
-	stores := make(map[string][]pmauthorization.LegacyWorkspace)
-	for _, workspace := range inventory {
-		stores[workspace.StoreID] = append(stores[workspace.StoreID], workspace)
-	}
-	for _, store := range slices.Sorted(maps.Keys(stores)) {
-		index, err := backend.indexLegacyStore(ctx, store, stores[store])
+	for store, accounts := range stores {
+		index, err := indexLegacyStore(ctx, client, store, accounts)
 		if err != nil {
-			return err
+			return fmt.Errorf("reading OpenFGA store %s: %w", store, err)
 		}
-		for _, workspace := range stores[store] {
-			err := wait.PollUntilContextTimeout(ctx, time.Second, time.Minute, true, func(ctx context.Context) (bool, error) {
-				err := backend.importWorkspace(ctx, workspaces, workspace, index)
-				if errors.Is(err, multicluster.ErrClusterNotFound) || errors.Is(err, errStorePending) {
-					return false, nil
-				}
-				return err == nil, err
-			})
+		for _, item := range accounts {
+			assignments, err := index.assignments(item)
 			if err != nil {
-				return fmt.Errorf("importing legacy role assignments for workspace %s: %w", workspace.Cluster, err)
+				return err
 			}
-		}
-	}
-	return nil
-}
-
-func (b *openFGA) importWorkspace(ctx context.Context, workspaces Workspaces, workspace pmauthorization.LegacyWorkspace, index legacyStoreIndex) error {
-	core, err := workspaces.Core(workspace.Cluster)
-	if err != nil {
-		return err
-	}
-	target, err := workspaces.Authorization(workspace.Cluster)
-	if err != nil {
-		return err
-	}
-	var info pmcorev1alpha1.AccountInfo
-	if err := core.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "account"}, &info); err != nil {
-		return err
-	}
-	if !info.DeletionTimestamp.IsZero() || info.Spec.Account.GeneratedClusterId != workspace.Cluster ||
-		info.Spec.Account.OriginClusterId != workspace.Origin || info.Spec.Account.Name != workspace.Name {
-		return fmt.Errorf("AccountInfo does not identify the account in the legacy inventory")
-	}
-	if info.Spec.FGA.Store.Id == "" {
-		return errStorePending
-	}
-	if info.Spec.FGA.Store.Id != workspace.StoreID {
-		return fmt.Errorf("AccountInfo refers to a different store than the legacy inventory")
-	}
-	assignments, err := b.legacyRoleAssignments(index, workspace)
-	if err != nil {
-		return err
-	}
-	for _, assignment := range assignments {
-		if err := assignment.ensureBinding(ctx, target); err != nil {
-			return err
+			for _, assignment := range assignments {
+				if err := assignment.ensureBinding(ctx, item.child); err != nil {
+					return fmt.Errorf("importing roles in %s: %w", item.info.Path, err)
+				}
+			}
 		}
 	}
 	return nil
@@ -116,17 +73,17 @@ type legacyStoreIndex struct {
 	assignees      map[string][]*fga.TupleKey
 }
 
-func (b *openFGA) indexLegacyStore(ctx context.Context, store string, workspaces []pmauthorization.LegacyWorkspace) (legacyStoreIndex, error) {
+func indexLegacyStore(ctx context.Context, client fga.OpenFGAServiceClient, store string, workspaces []migrationAccount) (legacyStoreIndex, error) {
 	index := legacyStoreIndex{
 		accountLinks: make(map[string][]*fga.TupleKey), namespaceLinks: make(map[string][]*fga.TupleKey),
 		assignees: make(map[string][]*fga.TupleKey),
 	}
 	accounts, clusters := make(map[string]bool), make(map[string]bool)
 	for _, item := range workspaces {
-		accounts[item.Origin+"/"+item.Name] = true
-		clusters[item.Cluster] = true
+		accounts[item.info.OriginClusterId+"/"+item.info.Name] = true
+		clusters[item.info.GeneratedClusterId] = true
 	}
-	err := b.forEachTuple(ctx, store, nil, func(tuple *fga.TupleKey) {
+	visit := func(tuple *fga.TupleKey) {
 		roleObject := tuple.GetObject()
 		isAssignee := tuple.GetRelation() == "assignee"
 		if !isAssignee {
@@ -137,19 +94,19 @@ func (b *openFGA) indexLegacyStore(ctx context.Context, store string, workspaces
 			}
 		}
 		if strings.HasPrefix(roleObject, "role:core_namespace/") {
-			cluster, role, ok := parseNamespaceRoleObject(roleObject)
+			cluster, namespace, role, ok := parseNamespaceRoleObject(roleObject)
 			if !ok || !clusters[cluster] {
 				return
 			}
 			if isAssignee {
 				index.assignees[roleObject] = append(index.assignees[roleObject], tuple)
-			} else if link := role.link(cluster); link.Relation == tuple.GetRelation() && link.Object == tuple.GetObject() {
+			} else if role == tuple.GetRelation() && "core_namespace:"+cluster+"/"+namespace == tuple.GetObject() {
 				index.namespaceLinks[cluster] = append(index.namespaceLinks[cluster], tuple)
 			}
 			return
 		}
 		pieces := strings.Split(roleObject, "/")
-		if len(pieces) != 4 || !strings.HasPrefix(pieces[0], "role:") || (pieces[3] != owner && pieces[3] != member) {
+		if len(pieces) != 4 || !strings.HasPrefix(pieces[0], "role:") || (pieces[3] != pmauthorization.Owner && pieces[3] != pmauthorization.Member) {
 			return
 		}
 		id := pieces[1] + "/" + pieces[2]
@@ -161,21 +118,32 @@ func (b *openFGA) indexLegacyStore(ctx context.Context, store string, workspaces
 		} else if tuple.GetObject() == strings.TrimPrefix(pieces[0], "role:")+":"+id {
 			index.accountLinks[id] = append(index.accountLinks[id], tuple)
 		}
-	})
-	if err != nil {
-		return legacyStoreIndex{}, fmt.Errorf("reading legacy role assignments for store %s: %w", store, err)
+	}
+	req := &fga.ReadRequest{StoreId: store, Consistency: fga.ConsistencyPreference_HIGHER_CONSISTENCY}
+	for {
+		response, err := client.Read(ctx, req)
+		if err != nil {
+			return legacyStoreIndex{}, err
+		}
+		for _, tuple := range response.GetTuples() {
+			visit(tuple.GetKey())
+		}
+		req.ContinuationToken = response.GetContinuationToken()
+		if req.ContinuationToken == "" {
+			break
+		}
 	}
 	return index, nil
 }
 
-func (b *openFGA) legacyRoleAssignments(index legacyStoreIndex, workspace pmauthorization.LegacyWorkspace) ([]legacyRoleAssignment, error) {
-	id := workspace.Origin + "/" + workspace.Name
+func (index legacyStoreIndex) assignments(workspace migrationAccount) ([]legacyRoleAssignment, error) {
+	id := workspace.info.OriginClusterId + "/" + workspace.info.Name
 	var assignments []legacyRoleAssignment
 	for _, link := range index.accountLinks[id] {
 		roleObject := strings.TrimSuffix(link.GetUser(), "#assignee")
 		role := link.GetRelation()
-		expected := "role:" + b.objectType + "/" + id + "/" + role
-		if roleObject != expected || (role != owner && role != member) {
+		expected := "role:" + accountType + "/" + id + "/" + role
+		if roleObject != expected || (role != pmauthorization.Owner && role != pmauthorization.Member) {
 			return nil, fmt.Errorf("legacy account role link %s uses an unsupported object type or relation", roleObject)
 		}
 		var err error
@@ -184,11 +152,11 @@ func (b *openFGA) legacyRoleAssignments(index legacyStoreIndex, workspace pmauth
 			return nil, err
 		}
 	}
-	for _, link := range index.namespaceLinks[workspace.Cluster] {
+	for _, link := range index.namespaceLinks[workspace.info.GeneratedClusterId] {
 		roleObject := strings.TrimSuffix(link.GetUser(), "#assignee")
-		_, role, _ := parseNamespaceRoleObject(roleObject)
+		_, namespace, _, _ := parseNamespaceRoleObject(roleObject)
 		var err error
-		assignments, err = appendLegacyAssignments(assignments, index.assignees[roleObject], link, role.namespace)
+		assignments, err = appendLegacyAssignments(assignments, index.assignees[roleObject], link, namespace)
 		if err != nil {
 			return nil, err
 		}
@@ -243,4 +211,12 @@ func (assignment legacyRoleAssignment) ensureBinding(ctx context.Context, target
 		return fmt.Errorf("role assignment binding %s does not match the legacy role assignment", key)
 	}
 	return nil
+}
+
+func parseNamespaceRoleObject(object string) (cluster, namespace, role string, ok bool) {
+	parts := strings.Split(object, "/")
+	if len(parts) != 4 || parts[0] != "role:core_namespace" || parts[1] == "" || len(validation.IsDNS1123Label(parts[2])) != 0 || (parts[3] != pmauthorization.Owner && parts[3] != pmauthorization.Member) {
+		return "", "", "", false
+	}
+	return parts[1], parts[2], parts[3], true
 }

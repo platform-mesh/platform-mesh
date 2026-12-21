@@ -87,49 +87,13 @@ func applyServiceEnablement(services map[string]any, servicesConfig *pmcorev1alp
 	return services, nil
 }
 
-// configureAuthorizationRollout keeps reconcilers and writers on the same side
-// of the installation's migration condition.
-func configureAuthorizationRollout(instance *pmcorev1alpha1.PlatformMesh, services map[string]any) error {
-	enabled := instance.AuthorizationBindingsReady()
+func configureAuthorization(instance *pmcorev1alpha1.PlatformMesh, services map[string]any) error {
 	if controller, ok := services[string(pmcorev1alpha1.AuthorizationController)].(map[string]any); ok && controller != nil {
-		if !enabled {
-			controller["enabled"] = false
-		}
 		if err := unstructured.SetNestedField(controller, string(instance.AuthorizationBackend()), "values", "authorization", "backend"); err != nil {
 			return err
 		}
 	}
 
-	if status := instance.Status.Authorization; status != nil {
-		paused := status.Existing && status.Phase != pmcorev1alpha1.AuthorizationActive
-		if iam, ok := services[string(pmcorev1alpha1.IAMService)].(map[string]any); ok && iam != nil {
-			if err := unstructured.SetNestedField(iam, status.Phase != pmcorev1alpha1.AuthorizationActive, "values", "authorizationMigration", "pauseWriters"); err != nil {
-				return err
-			}
-		}
-		for _, name := range []pmcorev1alpha1.ServiceName{pmcorev1alpha1.AccountOperator, pmcorev1alpha1.PMOpenFGAOperator} {
-			config, ok := services[string(name)].(map[string]any)
-			if ok && config != nil {
-				if err := unstructured.SetNestedField(config, paused, "values", "authorizationMigration", "pauseWriters"); err != nil {
-					return err
-				}
-			}
-		}
-		if controller, ok := services[string(pmcorev1alpha1.AuthorizationController)].(map[string]any); ok && controller != nil {
-			if err := unstructured.SetNestedField(controller, "", "values", "migration", "inventory"); err != nil {
-				return err
-			}
-			if status.Phase == pmcorev1alpha1.AuthorizationImporting {
-				controller["enabled"] = true
-				if err := unstructured.SetNestedField(controller, authorizationInventoryName(instance), "values", "migration", "inventory"); err != nil {
-					return err
-				}
-				if err := unstructured.SetNestedField(controller, string(instance.UID), "values", "migration", "owner"); err != nil {
-					return err
-				}
-			}
-		}
-	}
 	if openFGADisabled(instance) {
 		for _, name := range []pmcorev1alpha1.ServiceName{pmcorev1alpha1.OpenFGA, pmcorev1alpha1.PMOpenFGAOperator, pmcorev1alpha1.PMOpenFGAAuthzWebhook} {
 			if service, ok := services[string(name)].(map[string]any); ok && service != nil {
@@ -158,14 +122,19 @@ func validateAuthorizationBackend(instance *pmcorev1alpha1.PlatformMesh) error {
 		if instance.AuthorizationBackend() != status.Backend {
 			return fmt.Errorf("authorization backend is fixed at %s for this installation, requested %s", status.Backend, instance.AuthorizationBackend())
 		}
-		if !authorizationRolloutRequested(instance) {
-			return fmt.Errorf("spec.services.authorization-controller must stay enabled after authorization rollout starts")
+		if !authorizationControllerEnabled(instance) {
+			return fmt.Errorf("spec.services.authorization-controller must stay enabled once authorization is configured")
 		}
 	}
 	if _, err := pmauthorization.ParseBackend(string(instance.AuthorizationBackend())); err != nil {
 		return err
 	}
-	if services := instance.Spec.Services; services != nil && !authorizationRolloutRequested(instance) {
+	if authorizationControllerEnabled(instance) && instance.Status.Authorization == nil && len(instance.Status.KcpWorkspaces) > 0 {
+		if instance.Annotations[pmauthorization.MigratedBackendAnnotation] != string(instance.AuthorizationBackend()) {
+			return fmt.Errorf("run pmctl migrate --phase=before for the installed authorization backend before upgrading")
+		}
+	}
+	if services := instance.Spec.Services; services != nil && !authorizationControllerEnabled(instance) {
 		enabled := func(service *pmcorev1alpha1.ServiceConfiguration) bool {
 			return service != nil && service.Enabled
 		}
@@ -177,7 +146,7 @@ func validateAuthorizationBackend(instance *pmcorev1alpha1.PlatformMesh) error {
 	return nil
 }
 
-func authorizationRolloutRequested(instance *pmcorev1alpha1.PlatformMesh) bool {
+func authorizationControllerEnabled(instance *pmcorev1alpha1.PlatformMesh) bool {
 	services := instance.Spec.Services
 	return services != nil && services.AuthorizationController != nil && services.AuthorizationController.Enabled
 }

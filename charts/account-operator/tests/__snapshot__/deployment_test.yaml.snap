@@ -46,7 +46,6 @@ deployment with tracing:
                 - --controllers-account-info-enabled=true
                 - --kcp-api-export-endpoint-slice-name=core.platform-mesh.io
                 - --webhooks-enabled
-                - --migration-webhooks-only
                 - --webhooks-cert-dir=/certs
                 - --webhooks-deny-list=admin,root,system,www
                 - --webhooks-additional-account-types=account
@@ -228,7 +227,6 @@ disable istio:
                 - --controllers-account-info-enabled=true
                 - --kcp-api-export-endpoint-slice-name=core.platform-mesh.io
                 - --webhooks-enabled
-                - --migration-webhooks-only
                 - --webhooks-cert-dir=/certs
                 - --webhooks-deny-list=admin,root,system,www
                 - --webhooks-additional-account-types=account
@@ -487,7 +485,6 @@ operator match the snapshot:
                 - --controllers-account-info-enabled=true
                 - --kcp-api-export-endpoint-slice-name=core.platform-mesh.io
                 - --webhooks-enabled
-                - --migration-webhooks-only
                 - --webhooks-cert-dir=/certs
                 - --webhooks-deny-list=admin,root,system,www
                 - --webhooks-additional-account-types=my-type,my-other-type
@@ -747,7 +744,6 @@ operator match the snapshot (with kubeconfigSecret):
                 - --controllers-account-info-enabled=true
                 - --kcp-api-export-endpoint-slice-name=core.platform-mesh.io
                 - --webhooks-enabled
-                - --migration-webhooks-only
                 - --webhooks-cert-dir=/certs
                 - --webhooks-deny-list=admin,root,system,www
                 - --webhooks-additional-account-types=account
@@ -1006,7 +1002,6 @@ operator match the snapshot with webhook enabled:
                 - --controllers-account-info-enabled=true
                 - --kcp-api-export-endpoint-slice-name=core.platform-mesh.io
                 - --webhooks-enabled
-                - --migration-webhooks-only
                 - --webhooks-cert-dir=/certs
                 - --webhooks-deny-list=admin,root,system,www
                 - --webhooks-additional-account-types=account

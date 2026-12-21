@@ -21,7 +21,6 @@ COMPONENT = component(
     alongside=["platformmesh"],
     runtime=go_service(
         path="operators/pm-openfga-operator",
-        overrides={"authorizationMigration": {"pauseWriters": False}},
         # One Deployment runs every role, unless the chart's splitRoles
         # moves some to Deployments of their own.
         workloads=["pm-openfga-operator"],

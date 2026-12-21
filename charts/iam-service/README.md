@@ -2,16 +2,9 @@
 
 A Helm chart for Kubernetes
 
-## Authorization rollout
-
-The PlatformMesh operator sets `authorizationMigration.pauseWriters` while
-replacing legacy authorization writers. For a standalone deployment, set it
-to `false` after the matching authorization controller and its permissions
-are ready.
 ## Values
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| authorizationMigration.pauseWriters | bool | `true` | Keep IAM paused until Platform Mesh has activated binding authorization. |
 | caSecret | string | `"domain-certificate"` |  |
 | cors.allowedOrigins | list | `[]` | Origins that may call the service cross-origin, "*" in an entry is a wildcard (http://*.example.com). Empty leaves CORS handling off: behind the gateway the portal pages and the service share an origin. |
 | deployment.affinity | object | `{}` | Pod affinity of the Deployment pods. |

@@ -666,17 +666,8 @@ spec:
                     description: Backend identifies the engine that enforces Platform
                       Mesh authorization.
                     type: string
-                  existing:
-                    description: Existing identifies an installation whose authorization
-                      predates bindings.
-                    type: boolean
-                  phase:
-                    description: AuthorizationMigrationPhase tracks durable cutover
-                      milestones.
-                    type: string
                 required:
                 - backend
-                - phase
                 type: object
               conditions:
                 items:

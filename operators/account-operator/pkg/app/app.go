@@ -238,10 +238,8 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg config.OperatorConfig, de
 		return fmt.Errorf("creating manager: %w", err)
 	}
 
-	if !cfg.MigrationWebhooksOnly {
-		if err := SetupControllers(mgr, cfg, deps); err != nil {
-			return err
-		}
+	if err := SetupControllers(mgr, cfg, deps); err != nil {
+		return err
 	}
 	if err := SetupWebhooks(mgr, cfg, deps); err != nil {
 		return err

@@ -1,4 +1,3 @@
-{{- if not .Values.migration.inventory }}
 {{- $backend := .Values.authorization.backend }}
 {{- if not (has $backend (list "openfga" "kube")) }}
 {{- fail "authorization.backend must be openfga or kube" }}
@@ -63,4 +62,3 @@ spec:
         - name: kcp-ro
           secret:
             secretName: {{ .Values.kcp.readKubeconfig.secret | quote }}
-{{- end }}

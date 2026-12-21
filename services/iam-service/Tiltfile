@@ -15,7 +15,7 @@
 load("../../contrib/tilt/lib/component.Tiltfile", "component", "go_service")
 
 def _deploy(c, ctx):
-    overrides = {"authorizationMigration": {"pauseWriters": False}}
+    overrides = {}
     if not ctx.selected("keycloak"):
         overrides["idm"] = {"provider": "none"}
     return go_service(path="services/iam-service", overrides=overrides)(c, ctx)

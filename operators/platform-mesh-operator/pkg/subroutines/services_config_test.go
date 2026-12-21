@@ -25,23 +25,19 @@ import (
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
-func TestAuthorizationControllerWaitsForMigration(t *testing.T) {
+func TestConfigureAuthorization(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name      string
-		enabled   bool
-		condition metav1.ConditionStatus
-		backend   pmauthorization.Backend
-		want      bool
+		name    string
+		enabled bool
+		backend pmauthorization.Backend
+		want    bool
 	}{
-		{name: "before migration", enabled: true, backend: pmauthorization.BackendOpenFGA},
-		{name: "failed migration", enabled: true, condition: metav1.ConditionFalse, backend: pmauthorization.BackendOpenFGA},
-		{name: "ready for OpenFGA", enabled: true, condition: metav1.ConditionTrue, backend: pmauthorization.BackendOpenFGA, want: true},
-		{name: "ready for kube", enabled: true, condition: metav1.ConditionTrue, backend: pmauthorization.BackendKube, want: true},
-		{name: "explicitly disabled", condition: metav1.ConditionTrue, backend: pmauthorization.BackendKube},
+		{name: "ready for OpenFGA", enabled: true, backend: pmauthorization.BackendOpenFGA, want: true},
+		{name: "ready for kube", enabled: true, backend: pmauthorization.BackendKube, want: true},
+		{name: "explicitly disabled", backend: pmauthorization.BackendKube},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			instance := &pmcorev1alpha1.PlatformMesh{
@@ -51,9 +47,6 @@ func TestAuthorizationControllerWaitsForMigration(t *testing.T) {
 						AuthorizationController: &pmcorev1alpha1.ServiceConfiguration{Enabled: tc.enabled},
 					},
 				},
-			}
-			if tc.condition != "" {
-				instance.Status.Conditions = []metav1.Condition{{Type: pmcorev1alpha1.AuthorizationBindingsMigrated, Status: tc.condition}}
 			}
 			service := map[string]any{"values": map[string]any{"authorization": map[string]any{"backend": "overridden"}, "openfga": map[string]any{"endpoint": "an-openfga-instance"}}}
 			accountOperator := map[string]any{}
@@ -71,7 +64,7 @@ func TestAuthorizationControllerWaitsForMigration(t *testing.T) {
 				string(pmcorev1alpha1.PMOpenFGAAuthzWebhook):   map[string]any{},
 			}, instance.Spec.Services)
 			require.NoError(t, err)
-			require.NoError(t, configureAuthorizationRollout(instance, services))
+			require.NoError(t, configureAuthorization(instance, services))
 			kubeActive := tc.backend == pmauthorization.BackendKube
 			require.Equal(t, kubeActive, openFGADisabled(instance))
 			for _, name := range []pmcorev1alpha1.ServiceName{pmcorev1alpha1.OpenFGA, pmcorev1alpha1.PMOpenFGAOperator, pmcorev1alpha1.PMOpenFGAAuthzWebhook} {
@@ -100,56 +93,49 @@ func TestAuthorizationBackendRejectsLegacyToggle(t *testing.T) {
 	require.True(t, openFGADisabled(instance))
 }
 
-func TestBindingOnlyWorkloadsFollowAuthorizationRollout(t *testing.T) {
-	t.Parallel()
+func TestAuthorizationWriterDependencies(t *testing.T) {
+	enabled := &pmcorev1alpha1.ServiceConfiguration{Enabled: true}
 	for _, tc := range []struct {
-		name          string
-		phase         pmcorev1alpha1.AuthorizationMigrationPhase
-		existing      bool
-		wantIAM       bool
-		wantLifecycle bool
-		wantImport    bool
+		name      string
+		services  pmcorev1alpha1.ServicesConfiguration
+		backend   pmauthorization.Backend
+		wantError bool
 	}{
-		{name: "fresh bootstraps account APIs", phase: pmcorev1alpha1.AuthorizationPreparing, wantLifecycle: true},
-		{name: "upgrade drains writers", phase: pmcorev1alpha1.AuthorizationQuiescing, existing: true},
-		{name: "upgrade runs the import", phase: pmcorev1alpha1.AuthorizationImporting, existing: true, wantImport: true},
-		{name: "upgrade waits for controller", phase: pmcorev1alpha1.AuthorizationActivating, existing: true},
-		{name: "active resumes all writers", phase: pmcorev1alpha1.AuthorizationActive, existing: true, wantIAM: true, wantLifecycle: true},
+		{name: "IAM needs the controller", services: pmcorev1alpha1.ServicesConfiguration{IAMService: enabled}, wantError: true},
+		{name: "account operator needs the controller", services: pmcorev1alpha1.ServicesConfiguration{AccountOperator: enabled}, wantError: true},
+		{name: "OpenFGA writers need the controller", services: pmcorev1alpha1.ServicesConfiguration{PMOpenFGAOperator: enabled}, wantError: true},
+		{name: "kube forces OpenFGA off", services: pmcorev1alpha1.ServicesConfiguration{PMOpenFGAOperator: enabled}, backend: pmauthorization.BackendKube},
+		{name: "writers with controller", services: pmcorev1alpha1.ServicesConfiguration{IAMService: enabled, AuthorizationController: enabled}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			instance := &pmcorev1alpha1.PlatformMesh{
-				ObjectMeta: metav1.ObjectMeta{Name: "mesh", UID: "mesh-uid"},
-				Status: pmcorev1alpha1.PlatformMeshStatus{Authorization: &pmcorev1alpha1.AuthorizationStatus{
-					Backend: pmauthorization.BackendOpenFGA, Phase: tc.phase, Existing: tc.existing,
-				}},
+			instance := &pmcorev1alpha1.PlatformMesh{Spec: pmcorev1alpha1.PlatformMeshSpec{Services: &tc.services}}
+			if tc.backend != "" {
+				instance.Spec.Authorization = &pmcorev1alpha1.Authorization{Backend: tc.backend}
 			}
-			controller := map[string]any{"enabled": true}
-			services := map[string]any{string(pmcorev1alpha1.AuthorizationController): controller}
-			for _, name := range []pmcorev1alpha1.ServiceName{pmcorev1alpha1.IAMService, pmcorev1alpha1.AccountOperator, pmcorev1alpha1.PMOpenFGAOperator} {
-				services[string(name)] = map[string]any{"enabled": true}
-			}
-			require.NoError(t, configureAuthorizationRollout(instance, services))
-			for _, writer := range []struct {
-				name pmcorev1alpha1.ServiceName
-				runs bool
-			}{
-				{pmcorev1alpha1.IAMService, tc.wantIAM},
-				{pmcorev1alpha1.AccountOperator, tc.wantLifecycle},
-				{pmcorev1alpha1.PMOpenFGAOperator, tc.wantLifecycle},
-			} {
-				paused, found, err := unstructured.NestedBool(services, string(writer.name), "values", "authorizationMigration", "pauseWriters")
-				require.NoError(t, err)
-				require.True(t, found)
-				require.Equal(t, !writer.runs, paused)
-			}
-			inventory, _, err := unstructured.NestedString(controller, "values", "migration", "inventory")
-			require.NoError(t, err)
-			if tc.wantImport {
-				require.Equal(t, authorizationInventoryName(instance), inventory)
-				require.Equal(t, true, controller["enabled"])
+			err := validateAuthorizationBackend(instance)
+			if tc.wantError {
+				require.ErrorContains(t, err, "spec.services.authorization-controller")
 			} else {
-				require.Empty(t, inventory)
+				require.NoError(t, err)
 			}
 		})
 	}
+}
+
+func TestAuthorizationUpgradeRequiresMatchingBackend(t *testing.T) {
+	instance := &pmcorev1alpha1.PlatformMesh{
+		ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{}},
+		Spec: pmcorev1alpha1.PlatformMeshSpec{Services: &pmcorev1alpha1.ServicesConfiguration{
+			AuthorizationController: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+		}},
+	}
+	require.NoError(t, validateAuthorizationBackend(instance))
+	instance.Status.KcpWorkspaces = []pmcorev1alpha1.KcpWorkspace{{Name: "root:orgs"}}
+	require.ErrorContains(t, validateAuthorizationBackend(instance), "pmctl migrate")
+	instance.Annotations[pmauthorization.MigratedBackendAnnotation] = "kube"
+	require.ErrorContains(t, validateAuthorizationBackend(instance), "pmctl migrate")
+	instance.Annotations[pmauthorization.MigratedBackendAnnotation] = "openfga"
+	require.NoError(t, validateAuthorizationBackend(instance))
+	instance.Status.Authorization = &pmcorev1alpha1.AuthorizationStatus{Backend: pmauthorization.BackendKube}
+	require.ErrorContains(t, validateAuthorizationBackend(instance), "fixed at kube")
 }

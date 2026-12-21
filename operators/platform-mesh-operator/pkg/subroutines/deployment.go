@@ -24,7 +24,6 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"slices"
 	"strings"
 	"text/template"
 	"time"
@@ -105,29 +104,6 @@ func (r *DeploymentSubroutine) GetName() string {
 	return DeploymentSubroutineName
 }
 
-const accountFenceFinalizer = "authorization.platform-mesh.io/account-migration"
-
-func (r *DeploymentSubroutine) Finalize(ctx context.Context, obj ctrlruntimeclient.Object) (subroutines.Result, error) {
-	instance := obj.(*pmcorev1alpha1.PlatformMesh)
-	status := instance.Status.Authorization
-	if status != nil && status.Existing && status.Phase != pmcorev1alpha1.AuthorizationActive {
-		if err := r.removeAccountFence(ctx, instance); err != nil {
-			return subroutines.OK(), err
-		}
-	}
-	return subroutines.OK(), nil
-}
-
-func (r *DeploymentSubroutine) Finalizers(obj ctrlruntimeclient.Object) []string {
-	instance := obj.(*pmcorev1alpha1.PlatformMesh)
-	status := instance.Status.Authorization
-	if slices.Contains(instance.Finalizers, accountFenceFinalizer) ||
-		(status != nil && status.Existing && status.Phase != pmcorev1alpha1.AuthorizationActive) {
-		return []string{accountFenceFinalizer}
-	}
-	return nil
-}
-
 func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlruntimeclient.Object) (res subroutines.Result, err error) {
 	start := time.Now()
 	defer func() {
@@ -142,17 +118,9 @@ func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlrunti
 	if err = validateAuthorizationBackend(inst); err != nil {
 		return subroutines.OK(), err
 	}
-	if authorizationRolloutRequested(inst) && inst.Status.Authorization == nil {
-		if err = r.recordAuthorizationBackend(ctx, inst); err != nil {
-			return subroutines.OK(), err
-		}
+	if authorizationControllerEnabled(inst) && inst.Status.Authorization == nil {
+		inst.Status.Authorization = &pmcorev1alpha1.AuthorizationStatus{Backend: inst.AuthorizationBackend()}
 		return subroutines.StopWithRequeue(DefaultRequeueInterval, "persisting installation authorization backend"), nil
-	}
-	// Leave the installed releases in place while kcp setup and scoped
-	// credentials finish. Legacy account initializers can finish pending
-	// work before their replacement charts scale to zero.
-	if status := inst.Status.Authorization; status != nil && status.Existing && status.Phase == pmcorev1alpha1.AuthorizationPreparing {
-		return r.advanceAuthorizationRollout(ctx, inst)
 	}
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
@@ -329,9 +297,6 @@ func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlrunti
 	if err != nil || !matchesConditionWithStatus(frontProxy, "Available", "True") {
 		return subroutines.StopWithRequeue(DefaultRequeueInterval, "FrontProxy is not ready"), nil
 	}
-	if result, err := r.advanceAuthorizationRollout(ctx, inst); err != nil || result.Requeue() > 0 {
-		return result, err
-	}
 	return webhookResult, nil
 }
 
@@ -505,7 +470,7 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 		return nil, nil, err
 	}
 
-	if err := configureAuthorizationRollout(inst, mergedServices); err != nil {
+	if err := configureAuthorization(inst, mergedServices); err != nil {
 		return nil, nil, err
 	}
 
