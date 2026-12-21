@@ -19,7 +19,6 @@ package orgs
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 
@@ -89,8 +88,7 @@ func (o *orgsAuthorizer) Handle(ctx context.Context, req authorization.Request) 
 
 	attrs := req.Spec.ResourceAttributes
 
-	relationResource := util.ResourceRelationName(schema.GroupVersionResource{Group: attrs.Group, Version: attrs.Version, Resource: attrs.Resource}, 50)
-	relationResource = strings.ReplaceAll(relationResource, ".", "_")
+	relationResource := util.ResourceRelationName(schema.GroupVersionResource{Group: attrs.Group, Version: attrs.Version, Resource: attrs.Resource})
 
 	res, err := o.fga.Check(ctx, &openfgav1.CheckRequest{
 		StoreId: o.orgsStoreID,

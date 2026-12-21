@@ -52,12 +52,23 @@ func TestResourceRelationName(t *testing.T) {
 		Resource: "beyondtrustworkloadcredentialsdynamicsecrets",
 	}
 
-	got := ResourceRelationName(gvr, 50)
-	if want := "eyondtrustworkloadcredentialsdynamicsecrets"; got != want {
+	got := ResourceRelationName(gvr)
+	if want := "tworkloadcredentialsdynamicsecrets_ef326e0d"; got != want {
 		t.Fatalf("ResourceRelationName() = %q, want %q", got, want)
 	}
-	if len("create_"+got) > 50 {
+	if len("create_"+got) > MaxRelationNameLength {
 		t.Fatalf("relation exceeds OpenFGA limit: %q", "create_"+got)
+	}
+
+	other := ResourceRelationName(schema.GroupVersionResource{
+		Group:    "dont.blame.us",
+		Resource: "beyondtrustworkloadcredentialsdynamicsecrets",
+	})
+	if got == other {
+		t.Fatalf("distinct API groups collided on %q", got)
+	}
+	if len("create_"+other) > MaxRelationNameLength {
+		t.Fatalf("relation exceeds OpenFGA limit: %q", "create_"+other)
 	}
 }
 

@@ -615,8 +615,8 @@ func TestAuthorizationModelSelfSubjectReviewCreateOverride(t *testing.T) {
 	_, err := sub.Process(ctx, store)
 	assert.NoError(t, err)
 
-	assert.Contains(t, dsl, "define create_thorization_k8s_io_selfsubjectaccessreviews: member")
-	assert.Contains(t, dsl, "define create_uthorization_k8s_io_selfsubjectrulesreviews: member")
+	assert.Contains(t, dsl, "define create_on_k8s_io_selfsubjectaccessreviews_bbffa376: member")
+	assert.Contains(t, dsl, "define create_ion_k8s_io_selfsubjectrulesreviews_6bfa51ea: member")
 	// non-overridden cluster-scoped resource keeps the owner-only default
 	assert.Contains(t, dsl, "define create_authorization_k8s_io_subjectaccessreviews: owner")
 }

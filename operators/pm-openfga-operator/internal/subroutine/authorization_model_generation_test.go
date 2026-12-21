@@ -556,7 +556,7 @@ func TestAuthorizationModelGeneration_Process(t *testing.T) {
 				})).RunAndReturn(func(_ context.Context, obj ctrlruntimeclient.Object, _ ...ctrlruntimeclient.UpdateOption) error {
 					model := obj.(*pmopenfgav1alpha1.AuthorizationModel)
 					assert.Contains(t, model.Spec.Model, "\ntype _beyondtrustworkloadcredentialsdynamicsecret\n")
-					assert.Contains(t, model.Spec.Model, "define create_eyondtrustworkloadcredentialsdynamicsecrets:")
+					assert.Contains(t, model.Spec.Model, "define create_tworkloadcredentialsdynamicsecrets_ef326e0d:")
 					return nil
 				}).Once()
 				kcpClient.EXPECT().Update(mock.Anything, mock.MatchedBy(func(obj ctrlruntimeclient.Object) bool {
@@ -1521,8 +1521,8 @@ func TestAuthorizationModelGeneration_LongNameWatchOverride(t *testing.T) {
 	require.NoError(t, client.List(ctx, &list))
 	require.Len(t, list.Items, 1)
 	generated := list.Items[0].Spec.Model
-	assert.Contains(t, generated, "define watch_eyondtrustworkloadcredentialsdynamicsecrets: authenticated_user or member")
-	assert.Contains(t, generated, "define watch: watch_eyondtrustworkloadcredentialsdynamicsecrets from parent")
+	assert.Contains(t, generated, "define watch_tworkloadcredentialsdynamicsecrets_ef326e0d: authenticated_user or member")
+	assert.Contains(t, generated, "define watch: watch_tworkloadcredentialsdynamicsecrets_ef326e0d from parent")
 
 	_, err = language.TransformModuleFilesToModel([]language.ModuleFile{
 		{Name: "core.fga", Contents: collectionPermissionsCoreModule},

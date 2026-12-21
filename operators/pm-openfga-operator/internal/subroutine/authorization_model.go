@@ -40,6 +40,7 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/rest"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
@@ -164,19 +165,19 @@ func getRelatedAuthorizationModels(ctx context.Context, lister iclient.Lister, s
 	}
 
 	var extendingModules pmopenfgav1alpha1.AuthorizationModelList
-	seenModules := map[string]struct{}{}
+	seenModules := sets.New[string]()
 	for _, model := range allAuthorizationModels.Items {
 		if model.Spec.StoreRef.Name != store.Name || model.Spec.StoreRef.Cluster != config.LogicalClusterName(storeClusterKey) {
 			continue
 		}
-		// A wildcard KCP list can expose the same authorization module through
+		// A wildcard kcp list can expose the same authorization module through
 		// more than one registered cluster. The module set is semantic, so keep
 		// identical contents once while preserving conflicting definitions for
 		// the transformer to reject.
-		if _, seen := seenModules[model.Spec.Model]; seen {
+		if seenModules.Has(model.Spec.Model) {
 			continue
 		}
-		seenModules[model.Spec.Model] = struct{}{}
+		seenModules.Insert(model.Spec.Model)
 
 		extendingModules.Items = append(extendingModules.Items, model)
 	}
@@ -291,14 +292,14 @@ func processAPIResourceIntoModel(resource metav1.APIResource, tpl *template.Temp
 
 	group := "core"
 	if resource.Group != "" {
-		group = util.CapGroupToRelationLength(schema.GroupVersionResource{Group: resource.Group, Resource: resource.Name}, 50)
+		group = util.CapGroupToRelationLength(schema.GroupVersionResource{Group: resource.Group, Resource: resource.Name}, util.MaxRelationNameLength)
 	}
 
 	var buffer bytes.Buffer
 	err := tpl.Execute(&buffer, modelInput{
 		Name:           resource.Name,
 		Group:          strings.ReplaceAll(group, ".", "_"), // TODO: group name length capping
-		Relation:       strings.ReplaceAll(util.ResourceRelationName(schema.GroupVersionResource{Group: resource.Group, Resource: resource.Name}, 50), ".", "_"),
+		Relation:       util.ResourceRelationName(schema.GroupVersionResource{Group: resource.Group, Resource: resource.Name}),
 		Singular:       resource.SingularName,
 		Scope:          string(scope),
 		CreateRelation: createRelationOverride(resource.Group, resource.Name),

@@ -351,14 +351,14 @@ func (a *AuthorizationModelGenerationSubroutine) Process(ctx context.Context, ob
 		group := util.CapGroupToRelationLength(schema.GroupVersionResource{
 			Group:    resourceSchema.Spec.Group,
 			Resource: resourceSchema.Spec.Names.Plural,
-		}, 50)
+		}, util.MaxRelationNameLength)
 
 		permissionKey := resourceToPermissionKey(resourceSchema.Spec.Names.Singular, resourceSchema.Spec.Group)
 
 		input := modelInput{
 			Name:     resourceSchema.Spec.Names.Plural,
 			Group:    strings.ReplaceAll(group, ".", "_"),
-			Relation: strings.ReplaceAll(util.ResourceRelationName(schema.GroupVersionResource{Group: resourceSchema.Spec.Group, Resource: resourceSchema.Spec.Names.Plural}, 50), ".", "_"),
+			Relation: util.ResourceRelationName(schema.GroupVersionResource{Group: resourceSchema.Spec.Group, Resource: resourceSchema.Spec.Names.Plural}),
 			Singular: resourceSchema.Spec.Names.Singular,
 			Scope:    string(resourceSchema.Spec.Scope),
 		}

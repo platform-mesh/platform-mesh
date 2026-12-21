@@ -91,7 +91,7 @@ func BuildCheckInput(
 	accountObject := fmt.Sprintf("core_platform-mesh_io_account:%s/%s", clusterInfo.ParentClusterID, clusterInfo.AccountName)
 
 	if hasParent {
-		relation = fmt.Sprintf("%s_%s", relation, strings.ReplaceAll(util.ResourceRelationName(gvr, maxRelationLength), ".", "_"))
+		relation = fmt.Sprintf("%s_%s", relation, util.ResourceRelationName(gvr))
 		object = accountObject
 	}
 
@@ -154,7 +154,7 @@ func renderObject(objectType, clusterName, namespace, name string) string {
 // BuildObjectType builds the FGA object type string from GVR and singular resource name.
 // Returns the sanitized group name and the full object type.
 func BuildObjectType(gvr schema.GroupVersionResource, singular string) (string, string) {
-	group := util.CapGroupToRelationLength(gvr, maxRelationLength)
+	group := util.CapGroupToRelationLength(gvr, util.MaxRelationNameLength)
 	group = strings.ReplaceAll(group, ".", "_")
 
 	objectType := fmt.Sprintf("%s_%s", group, singular)
