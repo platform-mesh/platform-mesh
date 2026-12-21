@@ -198,7 +198,7 @@ func (f *policyFixture) removeAccount(name string) {
 func (f *policyFixture) reconcile() error {
 	f.t.Helper()
 	for range 6 {
-		if _, err := f.r.Reconcile(f.t.Context(), policyRequest("system/orgs", f.policy.Name)); err != nil {
+		if _, err := f.r.Reconcile(f.t.Context(), policyRequest("policies/orgs", f.policy.Name)); err != nil {
 			return err
 		}
 	}
@@ -377,7 +377,7 @@ func TestPolicyReportsReconciliationFailures(t *testing.T) {
 				}
 				return nil, tc.providerError
 			}
-			request := policyRequest("system/orgs", f.policy.Name)
+			request := policyRequest("policies/orgs", f.policy.Name)
 			// Persist the reference before evaluating the policy and add the
 			// finalizer before attempting RBAC writes.
 			_, err := f.r.Reconcile(t.Context(), request)
@@ -491,7 +491,7 @@ func TestAccountInfoEventEnqueuesPoliciesInTheirWorkspaces(t *testing.T) {
 		System:        reach(map[string]ctrlruntimeclient.Client{"orgs": orgs, "other": other}),
 		Authorization: reach(map[string]ctrlruntimeclient.Client{"provider": provider}),
 	}
-	want := []mcreconcile.Request{policyRequest("system/orgs", "provider"), policyRequest("system/other", "provider")}
+	want := []mcreconcile.Request{policyRequest("policies/orgs", "provider"), policyRequest("policies/other", "provider")}
 	handler := r.accountInfoEvent("core/c-a", nil)
 	q := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[mcreconcile.Request]())
 	defer q.ShutDown()

@@ -23,6 +23,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	fga "github.com/openfga/api/proto/openfga/v1"
 
@@ -41,6 +43,10 @@ type FGA interface {
 type openFGA struct {
 	client     fga.OpenFGAServiceClient
 	objectType string
+
+	namespaceMu        sync.Mutex
+	namespaceIndex     map[string]map[string]map[namespaceRole]struct{}
+	lastNamespaceSweep map[string]time.Time
 }
 
 // NewFGA creates an OpenFGA reconciler using the configured account object type.

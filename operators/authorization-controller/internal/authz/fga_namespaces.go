@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	fga "github.com/openfga/api/proto/openfga/v1"
 
@@ -47,9 +48,6 @@ func (n namespaceRole) link(cluster string) *fga.TupleKey {
 	}
 }
 
-// syncNamespaces also finds roles for which the last RoleBinding disappeared
-// while the controller was down. OpenFGA Read accepts an exact object or an
-// unfiltered store scan for this lookup. Retain only role keys for this workspace.
 func (b *openFGA) syncNamespaces(ctx context.Context, store, cluster string, bindings []rbacv1.RoleBinding) error {
 	if cluster == "" {
 		return fmt.Errorf("AccountInfo does not identify the workspace for Namespace grants")
@@ -71,39 +69,105 @@ func (b *openFGA) syncNamespaces(ctx context.Context, store, cluster string, bin
 		}
 	}
 
-	prefix := "role:core_namespace/" + cluster + "/"
-	if err := b.forEachTuple(ctx, store, nil, func(tuple *fga.TupleKey) {
-		// An assignee can exist without a link if a previous write was interrupted.
-		object := tuple.GetObject()
-		if tuple.GetRelation() != "assignee" {
-			object = strings.TrimSuffix(tuple.GetUser(), "#assignee")
-		}
-		scope, ok := strings.CutPrefix(object, prefix)
-		if !ok {
-			return
-		}
-		namespace, role, ok := strings.Cut(scope, "/")
-		if !ok || (role != owner && role != member) || len(validation.IsDNS1123Label(namespace)) != 0 {
-			return
-		}
-		key := namespaceRole{namespace: namespace, role: role}
-		if tuple.GetRelation() != "assignee" && (tuple.GetUser() != object+"#assignee" || tuple.GetRelation() != role || tuple.GetObject() != key.link(cluster).Object) {
-			return
-		}
+	b.namespaceMu.Lock()
+	keys := b.workspaceNamespaceRoles(store, cluster)
+	for key := range roles {
+		keys[key] = struct{}{}
+	}
+	for key := range keys {
 		if _, exists := roles[key]; !exists {
 			roles[key] = nil
 		}
-	}); err != nil {
-		return fmt.Errorf("discovering Namespace role tuples: %w", err)
 	}
+	b.namespaceMu.Unlock()
 
 	var errs []error
 	for key, desired := range roles {
 		if err := b.syncRole(ctx, store, key.roleObject(cluster), key.link(cluster), desired); err != nil {
 			errs = append(errs, fmt.Errorf("syncing Namespace %s %s role: %w", key.namespace, key.role, err))
+		} else if desired == nil {
+			b.namespaceMu.Lock()
+			delete(b.namespaceIndex[store][cluster], key)
+			b.namespaceMu.Unlock()
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// workspaceNamespaceRoles returns the index entry with namespaceMu held.
+func (b *openFGA) workspaceNamespaceRoles(store, cluster string) map[namespaceRole]struct{} {
+	if b.namespaceIndex == nil {
+		b.namespaceIndex = make(map[string]map[string]map[namespaceRole]struct{})
+	}
+	if b.namespaceIndex[store] == nil {
+		b.namespaceIndex[store] = make(map[string]map[namespaceRole]struct{})
+	}
+	if b.namespaceIndex[store][cluster] == nil {
+		b.namespaceIndex[store][cluster] = make(map[namespaceRole]struct{})
+	}
+	return b.namespaceIndex[store][cluster]
+}
+
+const namespaceSweepInterval = 10 * time.Minute
+
+// sweepNamespaces finds namespace role keys surviving a controller restart or
+// interrupted write. Reconciliation still reads the current bindings and the
+// exact role tuples before making any changes.
+func (b *openFGA) sweepNamespaces(ctx context.Context, store string, active map[string]bool) ([]string, time.Duration, error) {
+	b.namespaceMu.Lock()
+	if len(active) == 0 {
+		delete(b.namespaceIndex, store)
+		delete(b.lastNamespaceSweep, store)
+		b.namespaceMu.Unlock()
+		return nil, 0, nil
+	}
+	next := time.Until(b.lastNamespaceSweep[store].Add(namespaceSweepInterval))
+	b.namespaceMu.Unlock()
+	if next > 0 {
+		return nil, next, nil
+	}
+	discovered := make(map[string]map[namespaceRole]struct{})
+	if err := b.forEachTuple(ctx, store, nil, func(tuple *fga.TupleKey) {
+		object := tuple.GetObject()
+		if tuple.GetRelation() != "assignee" {
+			object = strings.TrimSuffix(tuple.GetUser(), "#assignee")
+		}
+		cluster, role, ok := parseNamespaceRoleObject(object)
+		if !ok || !active[cluster] {
+			return
+		}
+		link := role.link(cluster)
+		if tuple.GetRelation() != "assignee" && (tuple.GetUser() != link.User || tuple.GetRelation() != link.Relation || tuple.GetObject() != link.Object) {
+			return
+		}
+		if discovered[cluster] == nil {
+			discovered[cluster] = make(map[namespaceRole]struct{})
+		}
+		discovered[cluster][role] = struct{}{}
+	}); err != nil {
+		return nil, 0, fmt.Errorf("discovering Namespace role tuples for store %s: %w", store, err)
+	}
+
+	b.namespaceMu.Lock()
+	defer b.namespaceMu.Unlock()
+	if b.lastNamespaceSweep == nil {
+		b.lastNamespaceSweep = make(map[string]time.Time)
+	}
+	b.lastNamespaceSweep[store] = time.Now()
+	for cluster := range b.namespaceIndex[store] {
+		if !active[cluster] {
+			delete(b.namespaceIndex[store], cluster)
+		}
+	}
+	var affected []string
+	for cluster, roles := range discovered {
+		keys := b.workspaceNamespaceRoles(store, cluster)
+		for role := range roles {
+			keys[role] = struct{}{}
+		}
+		affected = append(affected, cluster)
+	}
+	return affected, namespaceSweepInterval, nil
 }
 
 func parseNamespaceRoleObject(object string) (string, namespaceRole, bool) {

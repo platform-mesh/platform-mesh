@@ -1656,10 +1656,13 @@ func (s *ProvidersecretTestSuite) TestHandleProviderConnections() {
 	// Setup test instance
 	instance := s.getBaseInstance()
 	// Exercise admin kubeconfig wiring only: defaults may use scoped kubeconfig for some secrets.
-	adminDefaults := make([]pmcorev1alpha1.ProviderConnection, len(DefaultProviderConnections))
-	for i, pc := range DefaultProviderConnections {
+	adminDefaults := make([]pmcorev1alpha1.ProviderConnection, 0, len(DefaultProviderConnections))
+	for _, pc := range DefaultProviderConnections {
+		if pc.Secret == authorizationWriterSecret {
+			continue
+		}
 		pc.AdminAuth = ptr.To(true)
-		adminDefaults[i] = pc
+		adminDefaults = append(adminDefaults, pc)
 	}
 	instance.Spec.Kcp.ProviderConnections = adminDefaults
 	instance.Spec.Kcp.ExtraProviderConnections = []pmcorev1alpha1.ProviderConnection{
@@ -1730,9 +1733,9 @@ func (s *ProvidersecretTestSuite) TestHandleProviderConnections() {
 		}).
 		Twice()
 
-	// Build expected secret keys dynamically from DefaultProviderConnections
+	// Build expected secret keys dynamically from adminDefaults
 	expectedSecretKeys := make(map[types.NamespacedName]bool)
-	for _, pc := range DefaultProviderConnections {
+	for _, pc := range adminDefaults {
 		ns := "platform-mesh-system"
 		if ptr.Deref(pc.Namespace, "") != "" {
 			ns = *pc.Namespace
@@ -1792,7 +1795,7 @@ func (s *ProvidersecretTestSuite) TestHandleProviderConnections() {
 			*obj.(*kcpapisv1alpha1.APIExportEndpointSlice) = *slice
 			return nil
 		}).
-		Times(len(DefaultProviderConnections))
+		Times(len(adminDefaults))
 
 	// Setup mock KCP helper
 	mockedKcpHelper := new(mocks.KcpHelper)
@@ -1800,7 +1803,7 @@ func (s *ProvidersecretTestSuite) TestHandleProviderConnections() {
 		EXPECT().
 		NewKcpClient(mock.Anything, mock.Anything).
 		Return(mockedKcpClient, nil).
-		Times(len(DefaultProviderConnections))
+		Times(len(adminDefaults))
 	s.clientMock.EXPECT().Get(mock.Anything, mock.Anything, &corev1.Secret{}).RunAndReturn(
 		func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption,
 		) error {
@@ -1812,7 +1815,7 @@ func (s *ProvidersecretTestSuite) TestHandleProviderConnections() {
 		types.NamespacedName{Name: "root-ca", Namespace: "platform-mesh-system"},
 		mock.AnythingOfType("*v1.Secret")).
 		Return(apierrors.NewNotFound(schema.GroupResource{Group: "", Resource: "secrets"}, "root-ca")).
-		Times(len(DefaultProviderConnections) + 1) // default providers + one extra connection
+		Times(len(adminDefaults) + 1) // default providers + one extra connection
 
 	opCfg := config.NewOperatorConfig()
 	s.clientMock.EXPECT().Get(mock.Anything,
@@ -1821,10 +1824,10 @@ func (s *ProvidersecretTestSuite) TestHandleProviderConnections() {
 		RunAndReturn(func(_ context.Context, _ types.NamespacedName, obj ctrlruntimeclient.Object, _ ...ctrlruntimeclient.GetOption) error {
 			*obj.(*corev1.Secret) = corev1.Secret{Data: map[string][]byte{"kubeconfig": secretKubeconfigData}}
 			return nil
-		}).Times(len(DefaultProviderConnections) + 1)
+		}).Times(len(adminDefaults) + 1)
 
 	// Setup mock expectations for each provider connection
-	for _, pc := range DefaultProviderConnections {
+	for _, pc := range adminDefaults {
 		s.clientMock.
 			EXPECT().
 			Get(

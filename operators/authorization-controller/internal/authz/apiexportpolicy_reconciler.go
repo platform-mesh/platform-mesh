@@ -35,11 +35,13 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/cluster"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 	mcbuilder "sigs.k8s.io/multicluster-runtime/pkg/builder"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
@@ -62,7 +64,7 @@ const policyFinalizer = pmauthorization.GroupName + "/apiexportpolicy"
 var errUnsupportedCapability = errors.New("UnsupportedCapability")
 
 const (
-	systemExport      = "system"
+	policyExport      = "policies"
 	policyRBACRequest = "policy-rbac"
 )
 
@@ -72,12 +74,16 @@ type APIExportPolicyReconciler struct {
 	Accounts, Policies    Lister
 }
 
-func (r *APIExportPolicyReconciler) SetupWithManager(mgr mcmanager.Manager) error {
+func (r *APIExportPolicyReconciler) SetupWithManager(mgr mcmanager.Manager, started func()) error {
 	authorization := mcbuilder.WithClusterFilter(fromExport("assignments"))
 	return mcbuilder.ControllerManagedBy(mgr).Named("api-export-policy").
+		WatchesRawSource(source.TypedFunc[mcreconcile.Request](func(_ context.Context, _ workqueue.TypedRateLimitingInterface[mcreconcile.Request]) error {
+			started()
+			return nil
+		})).
 		Watches(&rbacv1.ClusterRole{}, policyRBACEvent, authorization).
 		Watches(&rbacv1.ClusterRoleBinding{}, policyRBACEvent, authorization).
-		For(&apiExportPolicy{}, mcbuilder.WithClusterFilter(fromExport(systemExport))).
+		For(&apiExportPolicy{}, mcbuilder.WithClusterFilter(fromExport(policyExport))).
 		Watches(&pmcorev1alpha1.AccountInfo{}, r.accountInfoEvent, mcbuilder.WithClusterFilter(fromExport("core"))).
 		Watches(&kcpcorev1alpha1.LogicalCluster{}, r.accountInfoEvent, mcbuilder.WithClusterFilter(fromExport("core"))).
 		Complete(r)
@@ -95,7 +101,7 @@ func (r *APIExportPolicyReconciler) accountInfoEvent(_ multicluster.ClusterName,
 			policy := &policies.Items[i]
 			if workspace := logicalcluster.From(policy).String(); workspace != "" {
 				requests = append(requests, mcreconcile.Request{
-					ClusterName: multicluster.ClusterName(systemExport + "/" + workspace),
+					ClusterName: multicluster.ClusterName(policyExport + "/" + workspace),
 					Request:     ctrl.Request{NamespacedName: ctrlruntimeclient.ObjectKeyFromObject(policy)},
 				})
 			}
@@ -126,7 +132,7 @@ func (r *APIExportPolicyReconciler) policyRequestForUID(ctx context.Context, uid
 		policy := &policies.Items[i]
 		if string(policy.UID) == uid {
 			return mcreconcile.Request{
-				ClusterName: multicluster.ClusterName(systemExport + "/" + logicalcluster.From(policy).String()),
+				ClusterName: multicluster.ClusterName(policyExport + "/" + logicalcluster.From(policy).String()),
 				Request:     ctrl.Request{NamespacedName: ctrlruntimeclient.ObjectKeyFromObject(policy)},
 			}, nil
 		}
@@ -144,7 +150,7 @@ func (r *APIExportPolicyReconciler) Reconcile(ctx context.Context, req mcreconci
 			return ctrl.Result{}, err
 		}
 	}
-	workspace, ok := strings.CutPrefix(string(req.ClusterName), systemExport+"/")
+	workspace, ok := strings.CutPrefix(string(req.ClusterName), policyExport+"/")
 	if !ok || workspace == "" {
 		return ctrl.Result{}, nil
 	}

@@ -173,7 +173,7 @@ func Run(ctx context.Context, cfg, readCfg *rest.Config, o Config, fgaClient fga
 	if o.Backend == pmauthorization.BackendKube {
 		exports = append(exports,
 			exportSource{"providers", "providers.platform-mesh.io", readExportCfg},
-			exportSource{"system", "system.platform-mesh.io", exportCfg})
+			exportSource{"policies", pmauthorization.PolicyExportName, exportCfg})
 	}
 	providers := multi.New(multi.Options{Separator: "/"})
 	byName := map[string]*pathaware.Provider{}
@@ -207,22 +207,32 @@ func Run(ctx context.Context, cfg, readCfg *rest.Config, o Config, fgaClient fga
 		go func() { serverErrors <- mgr.Start(ctx) }()
 		return runImport(ctx, fgaClient, reconciler.Workspaces, o, serverErrors)
 	}
-	if err := reconciler.SetupWithManager(mgr); err != nil {
+	accountStarted := make(chan struct{})
+	started := []<-chan struct{}{accountStarted}
+	if err := reconciler.SetupWithManager(mgr, func() { close(accountStarted) }); err != nil {
 		return err
 	}
 	if o.Backend == pmauthorization.BackendKube {
 		policies := &authz.APIExportPolicyReconciler{
-			System:        exportClients(ctx, scheme, byName["system"]),
+			System:        exportClients(ctx, scheme, byName["policies"]),
 			Authorization: reconciler.Workspaces.Authorization,
 			Accounts:      reconciler.Accounts,
-			Policies:      byName["system"].Lister(),
+			Policies:      byName["policies"].Lister(),
 		}
-		if err := policies.SetupWithManager(mgr); err != nil {
+		policyStarted := make(chan struct{})
+		started = append(started, policyStarted)
+		if err := policies.SetupWithManager(mgr, func() { close(policyStarted) }); err != nil {
 			return err
 		}
 	}
 	go func() { serverErrors <- mgr.Start(ctx) }()
-	health.SetReady(true)
+	if o.HealthAddr != "" {
+		go func() {
+			if waitForWatches(ctx, scheme, exports, byName, started) == nil {
+				health.SetReady(true)
+			}
+		}()
+	}
 	select {
 	case <-ctx.Done():
 		return nil

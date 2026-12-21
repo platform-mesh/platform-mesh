@@ -22,6 +22,7 @@ import (
 	fga "github.com/openfga/api/proto/openfga/v1"
 
 	pmauthorization "go.platform-mesh.io/apis/authorization"
+	authorizationkcp "go.platform-mesh.io/apis/authorization/kcp"
 	authzapp "go.platform-mesh.io/authorization-controller/pkg/app"
 
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -40,7 +41,7 @@ const (
 )
 
 // AuthorizationController serves the role binding reconciliation of pm start.
-func AuthorizationController() Component {
+func AuthorizationController(kube bool) Component {
 	return Component{
 		Name:     AuthorizationControllerName,
 		Bindings: []string{pmauthorization.GroupName, systemExport, providersExport},
@@ -54,7 +55,9 @@ func AuthorizationController() Component {
 			"01-platform-mesh-system/apiresourceschema-providerpermissions.providers.platform-mesh.io.yaml",
 			"01-platform-mesh-system/apiexport-providers.platform-mesh.io.yaml",
 		},
-		Objects: authorizationObjects,
+		Objects: func(_ *rest.Config) ([]*unstructured.Unstructured, error) {
+			return authorizationObjects(kube)
+		},
 		Run: func(ctx context.Context, env Env) error {
 			config := authzapp.Config{Backend: pmauthorization.BackendKube, ExportWorkspace: env.Platform.System.String()}
 			var client fga.OpenFGAServiceClient
@@ -80,14 +83,14 @@ func AuthorizationController() Component {
 	}
 }
 
-func authorizationObjects(_ *rest.Config) ([]*unstructured.Unstructured, error) {
+func authorizationObjects(kube bool) ([]*unstructured.Unstructured, error) {
 	var objects []*unstructured.Unstructured
 	for _, access := range []struct {
 		user    string
 		exports []string
 		verbs   []string
 	}{
-		{authorizationWriter, []string{pmauthorization.GroupName, systemExport}, []string{"*"}},
+		{authorizationWriter, []string{pmauthorization.GroupName}, []string{"*"}},
 		{authorizationReader, []string{coreExport, providersExport}, []string{"get", "list", "watch"}},
 	} {
 		role := &rbacv1.ClusterRole{
@@ -99,6 +102,12 @@ func authorizationObjects(_ *rest.Config) ([]*unstructured.Unstructured, error) 
 				{NonResourceURLs: []string{"/"}, Verbs: []string{"access"}},
 				{NonResourceURLs: []string{"/api", "/api/*", "/apis", "/apis/*", "/clusters/*", "/services", "/services/*"}, Verbs: []string{"get"}},
 			},
+		}
+		if kube && access.user == authorizationWriter {
+			role.Rules = append(role.Rules, rbacv1.PolicyRule{
+				APIGroups: []string{"apis.kcp.io"}, Resources: []string{"apiexports/content"},
+				ResourceNames: []string{pmauthorization.PolicyExportName}, Verbs: authorizationkcp.PolicyVerbs(),
+			})
 		}
 		binding := &rbacv1.ClusterRoleBinding{
 			TypeMeta:   metav1.TypeMeta{APIVersion: rbacv1.SchemeGroupVersion.String(), Kind: "ClusterRoleBinding"},

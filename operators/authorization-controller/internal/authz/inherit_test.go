@@ -100,8 +100,8 @@ func TestDescendantInheritanceAndBindingEvents(t *testing.T) {
 	}{
 		{name: "member only enqueues its workspace", binding: bob, want: []mcreconcile.Request{workspaceRequest("org")}},
 		{name: "inherited binding is never inherited again", binding: inherited, want: []mcreconcile.Request{workspaceRequest("org")}},
-		{name: "owner enqueues descendants", binding: alice, want: []mcreconcile.Request{workspaceRequest("org"), workspaceRequest("child"), workspaceRequest("grandchild")}},
-		{name: "deleting an owner enqueues descendants", binding: alice, revoke: true, want: []mcreconcile.Request{workspaceRequest("org"), workspaceRequest("child"), workspaceRequest("grandchild")}},
+		{name: "owner enqueues descendants", binding: alice, want: []mcreconcile.Request{workspaceRequest("org"), workspaceRequest(descendantsRequestPrefix + "org")}},
+		{name: "deleting an owner enqueues descendants", binding: alice, revoke: true, want: []mcreconcile.Request{workspaceRequest("org"), workspaceRequest(descendantsRequestPrefix + "org")}},
 	} {
 		t.Run(step.name, func(t *testing.T) {
 			q := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[mcreconcile.Request]())
@@ -122,6 +122,17 @@ func TestDescendantInheritanceAndBindingEvents(t *testing.T) {
 			if step.binding != alice {
 				return
 			}
+			var enqueued []mcreconcile.Request
+			r.enqueue = func(request mcreconcile.Request) { enqueued = append(enqueued, request) }
+			original := r.Accounts
+			r.Accounts = failingAccountLister{}
+			_, err := r.Reconcile(ctx, workspaceRequest(descendantsRequestPrefix+"org"))
+			require.ErrorContains(t, err, "listing AccountInfos")
+			require.Empty(t, enqueued)
+			r.Accounts = original
+			_, err = r.Reconcile(ctx, workspaceRequest(descendantsRequestPrefix+"org"))
+			require.NoError(t, err)
+			require.ElementsMatch(t, []mcreconcile.Request{workspaceRequest("child"), workspaceRequest("grandchild")}, enqueued)
 			for _, name := range []string{"child", "grandchild"} {
 				ws, err := r.Workspaces.Authorization(name)
 				require.NoError(t, err)
@@ -138,6 +149,39 @@ func TestDescendantInheritanceAndBindingEvents(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+type failingAccountLister struct{}
+
+func (failingAccountLister) List(context.Context, ctrlruntimeclient.ObjectList, ...ctrlruntimeclient.ListOption) error {
+	return fmt.Errorf("listing AccountInfos")
+}
+
+func TestRevocationDoesNotDependOnProviderCatalog(t *testing.T) {
+	ctx := t.Context()
+	s := testScheme(t)
+	account := &pmcorev1alpha1.Account{ObjectMeta: metav1.ObjectMeta{Name: "child", UID: "child-id"}}
+	parent := accountWorkspace(s, "org", "", account)
+	provider := accountWorkspace(s, "provider", "")
+	child := accountWorkspace(s, "child", "org", binding("provider-binding", "example.io", "provider", bound("example.io", "widgets")))
+	inherited := pmauthorization.NewBinding(inheritedOwnersBinding, owner, "former-owner")
+	inherited.Labels[pmauthorization.InheritedLabel] = "true"
+	require.NoError(t, child.Create(ctx, inherited))
+	parentBinding := pmauthorization.NewBinding("platform-mesh:account:child:owner", owner, "former-owner")
+	parentBinding.RoleRef.Name = parentBinding.Name
+	require.NoError(t, parent.Create(ctx, parentBinding))
+	r := AccountReconciler{
+		Backend:    pmauthorization.BackendKube,
+		Workspaces: allFrom(reach(map[string]ctrlruntimeclient.Client{"org": parent, "child": child, "provider": provider})),
+	}
+	r.Workspaces.Providers = func(string) (ctrlruntimeclient.Client, error) { return nil, fmt.Errorf("provider unavailable") }
+	require.ErrorContains(t, r.reconcileWorkspace(ctx, "child"), "provider unavailable")
+	for _, item := range []struct {
+		client ctrlruntimeclient.Client
+		object *rbacv1.ClusterRoleBinding
+	}{{child, inherited}, {parent, parentBinding}} {
+		require.True(t, apierrors.IsNotFound(item.client.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(item.object), item.object)), item.object.Name)
 	}
 }
 
