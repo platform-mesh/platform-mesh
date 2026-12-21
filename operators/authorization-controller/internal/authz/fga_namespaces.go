@@ -105,3 +105,19 @@ func (b *openFGA) syncNamespaces(ctx context.Context, store, cluster string, bin
 	}
 	return errors.Join(errs...)
 }
+
+func parseNamespaceRoleObject(object string) (string, namespaceRole, bool) {
+	scope, ok := strings.CutPrefix(object, "role:core_namespace/")
+	if !ok {
+		return "", namespaceRole{}, false
+	}
+	cluster, rest, ok := strings.Cut(scope, "/")
+	if !ok || cluster == "" {
+		return "", namespaceRole{}, false
+	}
+	namespace, role, ok := strings.Cut(rest, "/")
+	if !ok || (role != owner && role != member) || len(validation.IsDNS1123Label(namespace)) != 0 {
+		return "", namespaceRole{}, false
+	}
+	return cluster, namespaceRole{namespace: namespace, role: role}, true
+}

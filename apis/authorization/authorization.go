@@ -152,8 +152,8 @@ func NewNamespaceBinding(namespace, name, role, user string) *rbacv1.RoleBinding
 	}
 }
 
-// GrantBindingName returns a stable name for a direct grant to one user.
-func GrantBindingName(role, user string) string {
+// RoleAssignmentBindingName returns a stable name for a direct assignment to one user.
+func RoleAssignmentBindingName(role, user string) string {
 	digest := sha256.Sum256([]byte(user))
 	return fmt.Sprintf("%s-%x", role, digest[:8])
 }

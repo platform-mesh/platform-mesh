@@ -369,7 +369,7 @@ func (i *authorizationInventory) collect(ctx context.Context, helper KcpHelper, 
 			if !i.strict && apierrors.IsNotFound(err) && len(account.Finalizers) == 0 &&
 				len(account.Status.Conditions) == 0 && account.Status.ObservedGeneration == 0 {
 				// Requests admitted while lifecycle writers are paused have
-				// no workspace or legacy grants. The account operator can
+				// no workspace or legacy role assignments. The account operator can
 				// finish provisioning them after activation.
 				continue
 			}

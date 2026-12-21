@@ -158,7 +158,7 @@ func (i *PlatformMesh) AuthorizationBackend() pmauthorization.Backend {
 	return i.Spec.Authorization.Backend
 }
 
-// AuthorizationBindingsMigrated is the condition recorded after legacy grants
+// AuthorizationBindingsMigrated is the condition recorded after legacy role assignments
 // have been verified in their bindings and the legacy writers have stopped.
 const AuthorizationBindingsMigrated = "AuthorizationBindingsMigrated"
 
