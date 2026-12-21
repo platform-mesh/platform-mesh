@@ -160,6 +160,54 @@ func TestAuthorizationMigrationWaitsForWriterPods(t *testing.T) {
 	require.True(t, drained)
 }
 
+func TestAuthorizationMigrationDrainsOpenFGADeployments(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		label string
+	}{
+		{name: "pm-openfga-operator", label: "app"},
+		{name: "pm-openfga-operator-controller", label: "service"},
+		{name: "pm-openfga-operator-initializer", label: "service"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			instance := &pmcorev1alpha1.PlatformMesh{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "mesh"},
+				Spec: pmcorev1alpha1.PlatformMeshSpec{Services: &pmcorev1alpha1.ServicesConfiguration{
+					PMOpenFGAOperator: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+				}},
+			}
+			labels := map[string]string{tc.label: tc.name}
+			deployment := &appsv1.Deployment{
+				ObjectMeta: metav1.ObjectMeta{Name: tc.name, Namespace: instance.Namespace},
+				Spec: appsv1.DeploymentSpec{
+					Replicas: ptr.To(int32(0)),
+					Selector: &metav1.LabelSelector{MatchLabels: labels},
+				},
+			}
+			pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
+				Name: tc.name + "-old", Namespace: instance.Namespace, Labels: labels,
+			}}
+			c := fake.NewClientBuilder().WithScheme(rolloutScheme(t)).WithObjects(deployment, pod).Build()
+			r := &DeploymentSubroutine{clientRuntime: c}
+			drained, err := r.authorizationWritersDrained(ctx, instance)
+			require.NoError(t, err)
+			require.False(t, drained)
+
+			require.NoError(t, c.Delete(ctx, deployment))
+			drained, err = r.authorizationWritersDrained(ctx, instance)
+			require.NoError(t, err)
+			require.False(t, drained)
+
+			require.NoError(t, c.Delete(ctx, pod))
+			drained, err = r.authorizationWritersDrained(ctx, instance)
+			require.NoError(t, err)
+			require.True(t, drained)
+		})
+	}
+}
+
 func TestAuthorizationMigrationKeepsAccountAdmission(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

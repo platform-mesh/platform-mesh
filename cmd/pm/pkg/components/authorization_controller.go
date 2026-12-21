@@ -37,7 +37,6 @@ const (
 	authorizationWriter         = "platform-mesh:authorization-controller"
 	authorizationReader         = "platform-mesh:authorization-controller-read"
 	systemExport                = "system.platform-mesh.io"
-	providersExport             = "providers.platform-mesh.io"
 )
 
 // AuthorizationController serves the role binding reconciliation of pm start.
