@@ -112,7 +112,3 @@ metrics:
 tracing:
   collector:
     endpoint: "observability-opentelemetry-collector.platform-mesh-observability.svc.cluster.local:4317"
-
-authorizationMigration:
-  # -- Keep the controllers paused during the installation’s authorization handoff.
-  pauseWriters: true

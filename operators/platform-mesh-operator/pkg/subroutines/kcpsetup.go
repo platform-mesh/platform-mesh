@@ -174,7 +174,7 @@ func (r *KcpsetupSubroutine) Process(ctx context.Context, runtimeObj ctrlruntime
 		return subroutines.OK(), gcerrors.Wrap(err, "Failed to create kcp workspaces")
 	}
 
-	if openFGADisabled(inst) && authorizationRolloutRequested(inst) {
+	if openFGADisabled(inst) && authorizationControllerEnabled(inst) {
 		const publisher = "root:platform-mesh-system"
 		system, err := r.kcpHelper.NewKcpClient(rest.CopyConfig(cfg), publisher)
 		if err != nil {

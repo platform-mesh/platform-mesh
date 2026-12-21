@@ -67,14 +67,14 @@ GitOps repository, make the same changes there or they are reverted.`
 var example = `  # List the migrations the installed version needs
   pmctl migrate --dry-run
 
-  # Before upgrading from v26.10.2
-  pmctl migrate --from v26.10.2
+  # Before upgrading from v26.11.2
+  pmctl migrate --from v26.11.2
 
   # After the upgrade is rolled out
-  pmctl migrate --from v26.10.2 --phase after
+  pmctl migrate --from v26.11.2 --phase after
 
-  # Any patch of 26.10, against the cluster of "pmctl quickstart"
-  pmctl migrate --from v26.10.x --kubeconfig platform-mesh.kubeconfig`
+  # Any patch of 26.11, against the cluster of "pmctl quickstart"
+  pmctl migrate --from v26.11.x --kubeconfig platform-mesh.kubeconfig`
 
 // Options holds the flags and dependencies of "pmctl migrate".
 type Options struct {
@@ -131,7 +131,7 @@ func NewMigrateCommand(streams genericiooptions.IOStreams) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&o.Kubeconfig, "kubeconfig", o.Kubeconfig, "Kubeconfig of the cluster Platform Mesh is installed in (default: as kubectl).")
 	cmd.Flags().StringVarP(&o.Namespace, "namespace", "n", o.Namespace, "Namespace Platform Mesh is installed in.")
-	cmd.Flags().StringVar(&o.From, "from", o.From, "Version the installation is upgraded from, e.g. v26.10.2 or v26.10.x (default: the installed version; required with --phase=after).")
+	cmd.Flags().StringVar(&o.From, "from", o.From, "Version the installation is upgraded from, e.g. v26.11.2 or v26.11.x (default: the installed version; required with --phase=after).")
 	cmd.Flags().StringVar(&o.Phase, "phase", o.Phase, "Part of the migrations to run: before the upgrade, or after it. One of: before|after.")
 	cmd.Flags().StringVar(&o.BackupDir, "backup-dir", o.BackupDir, "Directory the migrations keep their backups in. Use the same one for both phases.")
 	cmd.Flags().BoolVar(&o.DryRun, "dry-run", o.DryRun, "List the migrations that would run, and change nothing.")
@@ -193,6 +193,13 @@ func (o *Options) Run(ctx context.Context) error {
 		return fmt.Errorf("--from: %w", err)
 	}
 
+	minimum, err := parseVersion(openfgaToCNPG().Version)
+	if err != nil {
+		return err
+	}
+	if from.LessThan(minimum) && !o.DryRun {
+		return fmt.Errorf("upgrade to v26.11 with its matching pmctl before migrating authorization bindings")
+	}
 	todo := pending(All(), from)
 	if len(todo) == 0 {
 		_, _ = fmt.Fprintf(o.Out, "An installation at %s needs no migration.\n", o.From)

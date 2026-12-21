@@ -49,6 +49,7 @@ type Migration struct {
 func All() []Migration {
 	migrations := []Migration{
 		openfgaToCNPG(),
+		authorizationBindings(),
 	}
 	slices.SortStableFunc(migrations, func(a, b Migration) int {
 		return semver.MustParse(a.Version).Compare(semver.MustParse(b.Version))

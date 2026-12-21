@@ -3,12 +3,6 @@
 A Helm chart to deploy platform-mesh Account-Operator
 
 ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)
-## Authorization rollout
-
-The PlatformMesh operator sets `authorizationMigration.pauseWriters` while
-replacing legacy authorization writers. For a standalone deployment, set it
-to `false` after the matching authorization controller and its permissions
-are ready.
 
 ## Requirements
 
@@ -18,7 +12,6 @@ are ready.
 ## Values
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| authorizationMigration.pauseWriters | bool | `true` | Pause reconcilers and continue serving enabled webhooks during the authorization handoff. |
 | clusterScopedName.prefix | string | `""` | Prefix for the names of cluster-scoped resources (ClusterRoles, ClusterRoleBindings, webhook configurations), so several installations can share a cluster. A global.clusterScopedName value takes precedence over this one |
 | clusterScopedName.suffix | string | `""` | Suffix for the names of cluster-scoped resources |
 | controllers.accountInfo.enabled | bool | `true` | Enable AccountInfo controller |

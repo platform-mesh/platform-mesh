@@ -69,7 +69,6 @@ operator match the snapshot:
       name: RELEASE-NAME-pm-openfga-operator
       namespace: NAMESPACE
     spec:
-      replicas: 0
       revisionHistoryLimit: 3
       selector:
         matchLabels:
@@ -270,7 +269,6 @@ operator match the snapshot w. sentry:
       name: RELEASE-NAME-pm-openfga-operator
       namespace: NAMESPACE
     spec:
-      replicas: 0
       revisionHistoryLimit: 3
       selector:
         matchLabels:

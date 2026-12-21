@@ -58,13 +58,12 @@ const DefaultObjectType = authz.DefaultObjectType
 
 // Config configures a standalone or embedded authorization controller.
 type Config struct {
-	Backend          pmauthorization.Backend
-	FGAAddress       string
-	ObjectType       string
-	HealthAddr       string
-	ExportWorkspace  string
-	EndpointSlice    string
-	ImportWorkspaces []pmauthorization.LegacyWorkspace
+	Backend         pmauthorization.Backend
+	FGAAddress      string
+	ObjectType      string
+	HealthAddr      string
+	ExportWorkspace string
+	EndpointSlice   string
 }
 
 // exportSource names an APIExport provider, its endpoint slice and the identity
@@ -203,10 +202,6 @@ func Run(ctx context.Context, cfg, readCfg *rest.Config, o Config, fgaClient fga
 	if err != nil {
 		return fmt.Errorf("creating manager: %w", err)
 	}
-	if len(o.ImportWorkspaces) > 0 {
-		go func() { serverErrors <- mgr.Start(ctx) }()
-		return runImport(ctx, fgaClient, reconciler.Workspaces, o, serverErrors)
-	}
 	accountStarted := make(chan struct{})
 	started := []<-chan struct{}{accountStarted}
 	if err := reconciler.SetupWithManager(mgr, func() { close(accountStarted) }); err != nil {
@@ -241,23 +236,5 @@ func Run(ctx context.Context, cfg, readCfg *rest.Config, o Config, fgaClient fga
 			return nil
 		}
 		return err
-	}
-}
-
-func runImport(ctx context.Context, client fga.OpenFGAServiceClient, workspaces authz.Workspaces, opts Config, serverErrors <-chan error) error {
-	results := make(chan error, 1)
-	go func() {
-		results <- authz.ImportLegacyRoleAssignments(ctx, client, opts.ObjectType, workspaces, opts.ImportWorkspaces)
-	}()
-	select {
-	case err := <-results:
-		return err
-	case err := <-serverErrors:
-		if err == nil {
-			return fmt.Errorf("workspace providers stopped before the legacy role assignment import finished")
-		}
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
 	}
 }

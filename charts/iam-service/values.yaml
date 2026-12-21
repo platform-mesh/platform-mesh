@@ -104,7 +104,3 @@ deployment:
     minAvailable: null
     # -- Maximum number or percentage of unavailable pods. Set this or minAvailable, not both.
     maxUnavailable: null
-
-authorizationMigration:
-  # -- Keep IAM paused until Platform Mesh has activated binding authorization.
-  pauseWriters: true

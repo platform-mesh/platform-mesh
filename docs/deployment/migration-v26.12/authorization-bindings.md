@@ -5,61 +5,49 @@ authorization controller keeps OpenFGA in sync with those bindings when
 `spec.authorization.backend` is `openfga`. The `kube` backend uses kcp RBAC.
 Upgrade each installation on its existing backend.
 
-Before upgrading an installation that uses `feature-disable-openfga`, remove
-the toggle and set `spec.authorization.backend` to `kube` in the same change.
-An existing OpenFGA installation can use the default. Keep
-`spec.services.authorization-controller.enabled` set to `true`.
+Fresh installations need no migration. For upgrades from releases older
+than v26.11, first complete the v26.11 upgrade using its matching pmctl.
+The earlier database migration stops OpenFGA, which this import needs.
 
-## What happens during an upgrade
+## Schedule a maintenance window
 
-1. **Preparing.** The operator records the installed backend and verifies the
-   kcp workspaces and scoped authorization kubeconfigs. For an existing
-   installation it checks that each account has finished initializing and
-   fills missing AccountInfo store IDs from the organization Stores. Before
-   pausing the old writers, the operator installs an Account admission policy
-   that pauses creates, deletes, and spec changes. Status and metadata updates
-   continue while admitted lifecycle operations finish.
-2. **Quiescing.** The operator pauses the IAM, account and OpenFGA operator
-   workloads that can change grants or accounts. It waits for the old writer
-   pods to exit, including terminating pods. The Account admission webhook
-   still validates updates during the handoff. OpenFGA and its authorization
-   webhook continue to enforce existing access.
-3. **Importing.** In an existing OpenFGA installation, the operator records
-   the stable account and store inventory and deploys an import Job. The Job
-   copies effective user role assignments to bindings, verifies each binding, and
-   preserves the source tuples. The Job uses the two scoped authorization
-   kubeconfigs. A fresh installation and an existing kube installation
-   skip the import.
-4. **Activating.** The operator marks existing accounts' creator publication
-   complete and relinquishes ownership of the old creator tuples in the
-   Store resources. Revoked creators stay revoked. The controller reports ready
-   after its APIExport watches initialize. The operator removes the temporary
-   Account admission policy, then resumes IAM and lifecycle writers with bindings
-   as the source of role assignments.
-5. **Active.** The authorization controller continuously reconciles role
-   bindings. IAM lists and changes the bindings for account and namespace
-   role assignments.
+Back up kcp and OpenFGA together. Suspend external changes to accounts, role
+assignments and writer replica counts, including automation and autoscalers.
+Wait for account creation and deletion to finish. Keep the freeze in place
+through both phases. Use the new pmctl with administrative access to the
+installation and connectivity to kcp. Substitute your installed version and
+pass the same kubeconfig to both commands.
 
-Account creation and changes to IAM grants pause during the handoff. Keep
-out-of-band edits to Account resources, bindings, Store resources and OpenFGA
-tuples on hold until the phase is `Active`.
+1. Run `pmctl migrate --from v26.11.1 --phase before` on the old installation.
+   The command checks the account inventory, records creator publication,
+   pauses IAM, account and OpenFGA operator deployments, then checks the
+   inventory again. For OpenFGA it reads each organization store through a
+   Kubernetes pod port-forward and creates managed bindings through kcp.
+   Kube installations skip the tuple import. A successful run records
+   `authorization.platform-mesh.io/migrated-backend` on the PlatformMesh.
+2. Upgrade the installation with `spec.services.authorization-controller.enabled`
+   set to `true`. Replace `feature-disable-openfga` with
+   `spec.authorization.backend: kube` in the same update. Existing OpenFGA
+   installations can use the default. Switching backends is unsupported.
+3. Once the operator records the backend in `status.authorization.backend`
+   and the authorization controller is available, run
+   `pmctl migrate --from v26.11.1 --phase after`. This restores paused
+   deployments still at zero from their
+   `authorization.platform-mesh.io/previous-replicas` annotations, waits for
+   availability and clears those annotations. Check access with representative
+   owner and member logins before reopening writes.
 
-## Observe and recover
+## Recovery
 
-Read `status.authorization.phase` and the `AuthorizationBindingsMigrated`
-condition on the PlatformMesh resource. If the import is blocked, inspect
-the condition, operator logs and the Job log in the PlatformMesh namespace.
+Both phases can be retried. If the inventory changed before import, restore
+the old writer replica counts from their annotations, finish pending lifecycle
+operations and repeat the first phase. If import started, keep writers paused,
+resolve any conflicting bindings or unsupported assignments and retry. Existing
+matching bindings are safe to import again. Do not bypass the migration check by
+adding the marker manually. To roll back a partial migration, restore the old
+release and both backups together before accepting writes.
 
-```sh
-kubectl -n platform-mesh-system get platformmesh -o yaml
-kubectl -n platform-mesh-system logs job/authorization-controller-migration
-```
-
-The operator resumes from the persisted phase after a restart. The importer
-can run again against the same inventory and will verify existing bindings
-before continuing. For a terminal Job failure, correct the cause and
-reconcile its release with Job replacement. Leave the inventory and rollout
-status intact, and keep the writers paused until verification succeeds.
+## Supported identities
 
 The import handles direct owner and member role assignments for accounts and
 namespaces using the standard OpenFGA role keys. It stops if an effective

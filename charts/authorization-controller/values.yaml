@@ -8,7 +8,7 @@ openfga:
 
 kcp:
   kubeconfig:
-    # -- Secret for read-write access to the authorization and system APIExports.
+    # -- Secret for role binding access and, in kube mode, APIExportPolicy reconciliation.
     secret: authorization-controller-kubeconfig
   readKubeconfig:
     # -- Secret for read-only access to the core and providers APIExports.
@@ -32,9 +32,3 @@ deployment:
     requests:
       cpu: "40m"
       memory: "50Mi"
-
-migration:
-  # -- ConfigMap with the verified workspace inventory for an OpenFGA upgrade.
-  inventory: ""
-  # -- UID of the PlatformMesh object that owns the import.
-  owner: ""

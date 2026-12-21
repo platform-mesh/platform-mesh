@@ -76,6 +76,8 @@ const (
 	PolicyExportName = "authorization-policies.platform-mesh.io"
 	ManagedLabel     = GroupName + "/managed"
 	InheritedLabel   = GroupName + "/inherited"
+	// MigratedBackendAnnotation records the backend prepared by pmctl before an upgrade.
+	MigratedBackendAnnotation = GroupName + "/migrated-backend"
 	// CreatorLabel marks the creator's owner binding.
 	CreatorLabel = GroupName + "/creator"
 	// CreatorPublishedAnnotation records that the creator binding was published.
@@ -156,13 +158,4 @@ func NewNamespaceBinding(namespace, name, role, user string) *rbacv1.RoleBinding
 func RoleAssignmentBindingName(role, user string) string {
 	digest := sha256.Sum256([]byte(user))
 	return fmt.Sprintf("%s-%x", role, digest[:8])
-}
-
-// LegacyWorkspace identifies an account workspace and its source store at the
-// point when the legacy authorization writers have drained.
-type LegacyWorkspace struct {
-	Cluster string `json:"cluster"`
-	Origin  string `json:"origin"`
-	Name    string `json:"name"`
-	StoreID string `json:"storeID"`
 }

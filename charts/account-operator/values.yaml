@@ -135,7 +135,3 @@ init:
 
 metrics:
   port: 9090
-
-authorizationMigration:
-  # -- Pause reconcilers and continue serving enabled webhooks during the authorization handoff.
-  pauseWriters: true
