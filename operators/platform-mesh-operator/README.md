@@ -203,7 +203,13 @@ spec:
           provider: none
 ```
 
-Without a user directory, users are identified by email only (matching `kcp.auth.oidc.usernameClaim: email` without a prefix), `knownUsers` only lists existing role assignees and the caller, user names are not enriched, and role assignments do not trigger invitations or user provisioning.
+Without a user directory, users are identified by email only, `knownUsers` only lists existing role assignees and the caller, user names are not enriched, and role assignments do not trigger invitations or user provisioning.
+An "Invite" in the IAM UI only records the role for that email address: no email is sent, and the role applies once the user logs in.
+
+Role assignments are stored for the email address, and kcp's authorization checks them against the kcp username, so kcp must name users by their plain email address.
+With kcp's OIDC enabled, the operator therefore refuses any `usernameClaim` other than `email` and any `usernamePrefix` other than empty or `-`, both in `spec.authentication.oidc` and in `infra.values.kcp.auth.oidc`, as well as `--oidc-username-claim`, `--oidc-username-prefix` and `--authentication-config` in the `extraArgs` of kcp's front-proxy, root shard and shards.
+With another claim or a prefix, every role assigned through iam-service would be ignored, and so would the owner role of every organization created while kcp named users by email.
+The operator cannot check identity providers configured elsewhere, such as a WorkspaceAuthenticationConfiguration: they must also map users to their email address.
 
 ### Feature Toggles
 
