@@ -52,7 +52,7 @@ const (
 	UserDefaultPasswordType      string = "password"
 	UserDefaultPasswordValue     string = "password"
 
-	// InvitationEmailSentCondition records whether Keycloak accepted the invitation email.
+	// InvitationEmailSentCondition records whether Keycloak sent the invitation email.
 	// While it is not True, the email is retried for a user that this Invite created.
 	InvitationEmailSentCondition = "InvitationEmailSent"
 	ReasonEmailPending           = "Pending"
@@ -140,7 +140,7 @@ func (s *subroutine) Process(ctx context.Context, obj ctrlruntimeclient.Object) 
 
 	log.Debug().Str("email", invite.Spec.Email).Msg("Processing invite")
 
-	// The full representation has the required actions, which show whether the user finished the account setup.
+	// Omit briefRepresentation so Keycloak returns requiredActions, which show whether the user finished account setup.
 	v := url.Values{
 		"email": {invite.Spec.Email},
 		"exact": {"true"},
@@ -195,8 +195,8 @@ func (s *subroutine) Process(ctx context.Context, obj ctrlruntimeclient.Object) 
 			s.limiter.Forget(invite)
 			return subroutines.OK(), nil
 		}
-		// The user was created for this Invite and did not finish the account setup,
-		// but Keycloak did not accept the invitation email yet.
+		// The user was created for this Invite and has not finished account setup,
+		// and Keycloak has not sent the invitation email yet (for example after an SMTP failure).
 		log.Info().Str("email", invite.Spec.Email).Msg("Invitation email not sent yet, retrying")
 		retryClientID, err := oidcClientID(accountInfo, realm)
 		if err != nil {
@@ -333,7 +333,7 @@ func (s *subroutine) sendInvitationEmail(ctx context.Context, invite *pmkeycloak
 		return subroutines.OKWithRequeue(s.limiter.When(invite)), nil
 	}
 
-	setInvitationEmailCondition(invite, metav1.ConditionTrue, ReasonEmailSent, "Keycloak accepted the invitation email")
+	setInvitationEmailCondition(invite, metav1.ConditionTrue, ReasonEmailSent, "Keycloak sent the invitation email")
 	log.Info().Str("email", invite.Spec.Email).Msg("Invite sent")
 
 	s.limiter.Forget(invite)
@@ -341,10 +341,11 @@ func (s *subroutine) sendInvitationEmail(ctx context.Context, invite *pmkeycloak
 }
 
 // invitationEmailOwed reports whether an existing user still needs the invitation email of this
-// Invite: Keycloak did not accept the email for the current spec yet, the user was not created
-// before the Invite, and the user did not finish the account setup. The check uses the Keycloak
-// user and not only the Invite status, because the status write after the user creation can fail.
-// A user that existed before the Invite gets no email.
+// Invite: Keycloak has not sent the email for the current spec yet, the user was not created
+// before the Invite, and the user has not finished account setup. The check uses the Keycloak
+// user and not only the Invite status, because the status write after user creation can fail.
+// Checking the creation timestamp avoids emailing pre-existing users who still have
+// UPDATE_PASSWORD pending.
 func invitationEmailOwed(invite *pmkeycloakv1alpha1.Invite, user keycloakUser) bool {
 	// A True condition from an older generation can belong to another email address.
 	sent := meta.FindStatusCondition(invite.Status.Conditions, InvitationEmailSentCondition)
