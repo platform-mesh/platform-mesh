@@ -89,6 +89,7 @@ This preserves existing overrides while applying the new chart defaults.
 | services.account-operator.enabled | bool | `true` |  |
 | services.account-operator.values | object | `{}` | Chart values stored in the values-account-operator Secret. |
 | services.authorization-controller.enabled | bool | `true` |  |
+| services.authorization-controller.values | object | `{}` | Chart values stored in the values-authorization-controller Secret. |
 | services.cnpg-operator.enabled | bool | `false` |  |
 | services.cnpg-operator.values | object | `{}` | Chart values stored in the values-cnpg-operator Secret. |
 | services.extension-manager-operator.enabled | bool | `true` |  |

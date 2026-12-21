@@ -24,6 +24,7 @@ import (
 	"strings"
 	"text/template"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmopenfgav1alpha1 "go.platform-mesh.io/apis/openfga/v1alpha1"
 	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
@@ -291,7 +292,7 @@ func (a *AuthorizationModelGenerationSubroutine) Process(ctx context.Context, ob
 		"core.platform-mesh.io", "system.platform-mesh.io", "providers.platform-mesh.io",
 		"connections.providers.platform-mesh.io", "ui.platform-mesh.io", "fga.platform-mesh.io", "provider-fga.platform-mesh.io",
 		"keycloak.platform-mesh.io", "openfga.platform-mesh.io", "provider-openfga.platform-mesh.io",
-		"gateway.platform-mesh.io",
+		"gateway.platform-mesh.io", pmauthorization.GroupName,
 	}
 
 	if binding.Spec.Reference.Export == nil {

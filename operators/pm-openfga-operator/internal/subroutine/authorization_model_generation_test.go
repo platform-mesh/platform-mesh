@@ -400,6 +400,10 @@ func TestAuthorizationModelGeneration_Process(t *testing.T) {
 			mockSetup: nil,
 		},
 		{
+			name:    "skip the authorization permission-claims export",
+			binding: newApiBinding("authorization.platform-mesh.io", "root"),
+		},
+		{
 			name:      "skip gateway.platform-mesh.io exports in Process (early return, no mocks)",
 			binding:   newApiBinding("gateway.platform-mesh.io", "root"),
 			mockSetup: nil,

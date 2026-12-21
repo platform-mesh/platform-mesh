@@ -63,3 +63,14 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].args
           content: --feature-gates=OpenFGA=false
+  - it: pauses the shared and standalone authorization writers
+    set:
+      roles.initializer: standalone
+      authorizationMigration.pauseWriters: true
+    templates:
+      - deployment-server.yaml
+      - deployment-initializer.yaml
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 0

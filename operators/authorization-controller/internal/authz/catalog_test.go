@@ -178,6 +178,17 @@ func TestBuildCatalogWithoutProviderPermissionsUsesModelDefaults(t *testing.T) {
 	}
 }
 
+func TestBuildCatalogSkipsInternalGatewayAndConnectionExports(t *testing.T) {
+	s := catalogScheme(t)
+	workspace := fake.NewClientBuilder().WithScheme(s).WithObjects(
+		binding("gateway", "gateway.platform-mesh.io", "provider-cluster", bound("gateway.platform-mesh.io", "routes")),
+		binding("connections", "connections.providers.platform-mesh.io", "provider-cluster", bound("providers.platform-mesh.io", "connections")),
+	).Build()
+	core := reach(map[string]ctrlruntimeclient.Client{"account": workspace})
+	_, err := buildCatalog(t.Context(), Workspaces{Core: core}, "account")
+	require.NoError(t, err)
+}
+
 func TestBuildCatalogWaitsForProvidersDiscovery(t *testing.T) {
 	s := catalogScheme(t)
 	workspace := fake.NewClientBuilder().WithScheme(s).WithObjects(

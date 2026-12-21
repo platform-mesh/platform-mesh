@@ -227,11 +227,10 @@ func (r *DeploymentSubroutine) authorizationWritersDrained(ctx context.Context, 
 	enabled := func(service *pmcorev1alpha1.ServiceConfiguration) bool {
 		return service != nil && service.Enabled
 	}
-	var iam, account, openfga bool
+	var iam, account bool
 	if services != nil {
 		iam = enabled(services.IAMService)
 		account = enabled(services.AccountOperator)
-		openfga = instance.AuthorizationBackend() == pmauthorization.BackendOpenFGA && enabled(services.PMOpenFGAOperator)
 	}
 	for _, writer := range []struct {
 		name, label string
@@ -239,11 +238,15 @@ func (r *DeploymentSubroutine) authorizationWritersDrained(ctx context.Context, 
 	}{
 		{"iam-service", "app", iam},
 		{"account-operator", "app", account},
-		{"pm-openfga-operator", "app", openfga},
-		{"pm-openfga-operator-initializer", "service", openfga},
-		{"pm-openfga-operator-terminator", "service", openfga},
-		{"pm-openfga-operator-generator", "service", openfga},
-		{"pm-openfga-operator-system", "service", openfga},
+		// Roles may share the main Deployment, run in separate Deployments,
+		// or be disabled. Check every possible writer, including old pods
+		// whose Deployment was removed during the upgrade.
+		{"pm-openfga-operator", "app", false},
+		{"pm-openfga-operator-controller", "service", false},
+		{"pm-openfga-operator-initializer", "service", false},
+		{"pm-openfga-operator-terminator", "service", false},
+		{"pm-openfga-operator-generator", "service", false},
+		{"pm-openfga-operator-system", "service", false},
 	} {
 		name := writer.name
 		var deployment appsv1.Deployment

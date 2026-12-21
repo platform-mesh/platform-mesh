@@ -52,6 +52,7 @@ var internalExports = []string{
 	"core.platform-mesh.io", "system.platform-mesh.io", "providers.platform-mesh.io",
 	pmauthorization.GroupName, "ui.platform-mesh.io", "fga.platform-mesh.io", "provider-fga.platform-mesh.io",
 	"keycloak.platform-mesh.io", "openfga.platform-mesh.io", "provider-openfga.platform-mesh.io",
+	"gateway.platform-mesh.io", "connections.providers.platform-mesh.io",
 }
 
 // roleCatalog holds the RBAC rules of both roles in one account workspace.
