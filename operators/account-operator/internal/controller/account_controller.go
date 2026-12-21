@@ -91,7 +91,9 @@ func NewAccountReconciler(log *logger.Logger, mgr mcmanager.Manager, cfg config.
 		subs = append(subs, maiSub)
 	}
 
-	subs = append(subs, creatorbinding.New(mgr))
+	if cfg.Subroutines.CreatorBinding.Enabled {
+		subs = append(subs, creatorbinding.New(mgr))
+	}
 
 	if cfg.Subroutines.WorkspaceReady.Enabled {
 		wsReadySub, err := workspaceready.New(mgr)

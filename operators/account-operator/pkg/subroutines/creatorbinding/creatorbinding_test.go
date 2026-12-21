@@ -122,3 +122,34 @@ func TestCreatorBinding(t *testing.T) {
 		})
 	}
 }
+
+func TestExistingCreatorBinding(t *testing.T) {
+	for _, tc := range []struct {
+		name, user string
+		deleting   bool
+		want       bool
+	}{
+		{name: "expected creator", user: "creator@example.com", want: true},
+		{name: "different user", user: "someone-else@example.com"},
+		{name: "terminating", user: "creator@example.com", deleting: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			binding := pmauthorization.NewBinding(creatorbinding.BindingName, pmauthorization.Owner, tc.user)
+			binding.Labels[pmauthorization.CreatorLabel] = "true"
+			if tc.deleting {
+				now := metav1.Now()
+				binding.DeletionTimestamp = &now
+				binding.Finalizers = []string{"test.platform-mesh.io/hold"}
+			}
+			f := newFixture(t, kcpcorev1alpha1.LogicalClusterPhaseReady, true, binding)
+			_, err := f.sub.Process(f.ctx, f.account)
+			if tc.want {
+				require.NoError(t, err)
+				require.Equal(t, "true", f.account.Annotations[pmauthorization.CreatorPublishedAnnotation])
+			} else {
+				require.Error(t, err)
+				require.NotContains(t, f.account.Annotations, pmauthorization.CreatorPublishedAnnotation)
+			}
+		})
+	}
+}

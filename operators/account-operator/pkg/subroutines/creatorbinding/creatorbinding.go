@@ -19,6 +19,7 @@ package creatorbinding
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"go.platform-mesh.io/account-operator/pkg/clusteredname"
@@ -116,8 +117,10 @@ func (s *CreatorBinding) Process(ctx context.Context, obj ctrlruntimeclient.Obje
 		if err := c.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(binding), &existing); err != nil {
 			return subroutines.OK(), err
 		}
-		if role, _ := pmauthorization.RoleOf(&existing); role != pmauthorization.Owner || existing.Labels[pmauthorization.CreatorLabel] != "true" {
-			return subroutines.OK(), fmt.Errorf("creator binding already exists with an unexpected role or label")
+		if role, _ := pmauthorization.RoleOf(&existing); role != pmauthorization.Owner ||
+			existing.Labels[pmauthorization.CreatorLabel] != "true" || !existing.DeletionTimestamp.IsZero() ||
+			!slices.Contains(existing.Subjects, binding.Subjects[0]) {
+			return subroutines.OK(), fmt.Errorf("existing creator binding does not assign the owner role to the Account creator")
 		}
 	}
 	// The Account lifecycle persists metadata changes after Process.

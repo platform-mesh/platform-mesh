@@ -50,6 +50,9 @@ oidc:
     key: tls.crt
 
 subroutines:
+  creatorBinding:
+    # -- Publish the Account creator binding.
+    enabled: true
   workspaceType:
     # -- Enable workspace type subroutine
     enabled: true
