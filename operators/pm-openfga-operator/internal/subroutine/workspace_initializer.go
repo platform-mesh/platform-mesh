@@ -114,32 +114,11 @@ func (w *workspaceInitializer) reconcile(ctx context.Context, obj ctrlruntimecli
 		ObjectMeta: metav1.ObjectMeta{Name: generateStoreName(lc)},
 	}
 
-	var tuples []pmopenfgav1alpha1.Tuple
-	if w.cfg.AllowMemberTuplesEnabled { // TODO: remove this flag once the feature is tested and stable
-		tuples = append(tuples, []pmopenfgav1alpha1.Tuple{
-			{
-				Object:   "role:authenticated",
-				Relation: "assignee",
-				User:     "user:*",
-			},
-			{
-				Object:   fmt.Sprintf("core_platform-mesh_io_account:%s/%s", lc.Spec.Owner.Cluster, lc.Spec.Owner.Name),
-				Relation: "member",
-				User:     "role:authenticated#assignee",
-			},
-		}...)
-	}
+	tuples := authenticatedMembershipTuples(lc)
 
 	if result, err := controllerutil.CreateOrUpdate(ctx, orgsClient, &store, func() error {
 		store.Spec.CoreModule = w.coreModule
-		// Preserve tuples already managed by the Store. Only add the optional
-		// authenticated grants owned by this initializer.
-		for _, tuple := range tuples {
-			if !slices.Contains(store.Spec.Tuples, tuple) {
-				store.Spec.Tuples = append(store.Spec.Tuples, tuple)
-			}
-		}
-
+		store.Spec.Tuples = reconcileAuthenticatedMembership(store.Spec.Tuples, tuples, w.cfg.AllowMemberTuplesEnabled)
 		return nil
 	}); err != nil {
 		return subroutines.OK(), fmt.Errorf("unable to create/update store: %w", err)
@@ -149,8 +128,8 @@ func (w *workspaceInitializer) reconcile(ctx context.Context, obj ctrlruntimecli
 
 	// Check if Store applied tuple changes
 	for _, t := range tuples {
-		if !slices.Contains(store.Status.ManagedTuples, t) {
-			return subroutines.StopWithRequeue(5*time.Second, "store does not yet contain all specified tuples, requeuing"), nil
+		if slices.Contains(store.Status.ManagedTuples, t) != w.cfg.AllowMemberTuplesEnabled {
+			return subroutines.StopWithRequeue(5*time.Second, "waiting for Store to reconcile authenticated membership"), nil
 		}
 	}
 
@@ -167,6 +146,65 @@ func (w *workspaceInitializer) reconcile(ctx context.Context, obj ctrlruntimecli
 		}
 	}
 	return subroutines.OK(), nil
+}
+
+func authenticatedMembershipTuples(lc *kcpcorev1alpha1.LogicalCluster) []pmopenfgav1alpha1.Tuple {
+	if lc.Spec.Owner == nil {
+		return nil
+	}
+	return []pmopenfgav1alpha1.Tuple{
+		{Object: "role:authenticated", Relation: "assignee", User: "user:*"},
+		{
+			Object:   fmt.Sprintf("core_platform-mesh_io_account:%s/%s", lc.Spec.Owner.Cluster, lc.Spec.Owner.Name),
+			Relation: "member",
+			User:     "role:authenticated#assignee",
+		},
+	}
+}
+
+func reconcileAuthenticatedMembership(current, owned []pmopenfgav1alpha1.Tuple, enabled bool) []pmopenfgav1alpha1.Tuple {
+	if !enabled {
+		return slices.DeleteFunc(current, func(tuple pmopenfgav1alpha1.Tuple) bool {
+			return slices.Contains(owned, tuple)
+		})
+	}
+	for _, tuple := range owned {
+		if !slices.Contains(current, tuple) {
+			current = append(current, tuple)
+		}
+	}
+	return current
+}
+
+// WorkspaceMembership reconciles the initializer's optional tuples after the
+// workspace has finished initialization.
+type WorkspaceMembership struct {
+	Enabled      bool
+	ClientGetter iclient.KCPClientGetter
+}
+
+func (w *WorkspaceMembership) GetName() string { return "WorkspaceMembership" }
+
+func (w *WorkspaceMembership) Process(ctx context.Context, obj ctrlruntimeclient.Object) (subroutines.Result, error) {
+	lc := obj.(*kcpcorev1alpha1.LogicalCluster)
+	c, err := w.ClientGetter.NewClientForLogicalCluster(ctx, config.OrgsClusterPath)
+	if err != nil {
+		return subroutines.OK(), err
+	}
+	var store pmopenfgav1alpha1.Store
+	if err := c.Get(ctx, ctrlruntimeclient.ObjectKey{Name: generateStoreName(lc)}, &store); err != nil {
+		return subroutines.OK(), ctrlruntimeclient.IgnoreNotFound(err)
+	}
+	if !store.DeletionTimestamp.IsZero() {
+		return subroutines.OK(), nil
+	}
+	before := store.DeepCopy()
+	store.Spec.Tuples = reconcileAuthenticatedMembership(store.Spec.Tuples, authenticatedMembershipTuples(lc), w.Enabled)
+	if slices.Equal(store.Spec.Tuples, before.Spec.Tuples) {
+		return subroutines.OK(), nil
+	}
+	patch := ctrlruntimeclient.MergeFromWithOptions(before, ctrlruntimeclient.MergeFromWithOptimisticLock{})
+	return subroutines.OK(), c.Patch(ctx, &store, patch)
 }
 
 // Terminate deletes the Store created during org init.
