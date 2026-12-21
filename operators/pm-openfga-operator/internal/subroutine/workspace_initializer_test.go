@@ -181,3 +181,25 @@ func newWorkspaceInitializerTerminateSubroutine(t *testing.T, objs ...ctrlruntim
 
 	return &workspaceInitializer{kcpClientGetter: clientGetter}, cl
 }
+
+func TestReadyWorkspaceMembershipRemovesOnlyOwnedTuples(t *testing.T) {
+	lc := logicalClusterForOrg(orgTerminateTestOrg)
+	lc.Spec.Owner = &kcpcorev1alpha1.LogicalClusterOwner{Cluster: "orgs-id", Name: orgTerminateTestOrg}
+	owned := authenticatedMembershipTuples(lc)
+	other := pmopenfgav1alpha1.Tuple{User: "user:someone", Relation: "assignee", Object: "role:other"}
+	store := orgStore(generateStoreName(lc))
+	store.Spec.Tuples = append([]pmopenfgav1alpha1.Tuple{other}, owned...)
+	c := newOrgResourceFakeClient(t, store)
+	getter := mocks.NewMockKCPClientGetter(t)
+	getter.EXPECT().NewClientForLogicalCluster(t.Context(), config.OrgsClusterPath).Return(c, nil)
+	reconciler := &WorkspaceMembership{ClientGetter: getter}
+	_, err := reconciler.Process(t.Context(), lc)
+	require.NoError(t, err)
+	require.NoError(t, c.Get(t.Context(), ctrlruntimeclient.ObjectKeyFromObject(store), store))
+	require.Equal(t, []pmopenfgav1alpha1.Tuple{other}, store.Spec.Tuples)
+	reconciler.Enabled = true
+	_, err = reconciler.Process(t.Context(), lc)
+	require.NoError(t, err)
+	require.NoError(t, c.Get(t.Context(), ctrlruntimeclient.ObjectKeyFromObject(store), store))
+	require.ElementsMatch(t, append([]pmopenfgav1alpha1.Tuple{other}, owned...), store.Spec.Tuples)
+}
