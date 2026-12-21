@@ -29,6 +29,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -892,4 +893,25 @@ func TestAuthorizationExportClaimsStayInVirtualWorkspace(t *testing.T) {
 		APIGroups: []string{"apis.kcp.io"}, Resources: []string{"apiexports/content"},
 		ResourceNames: []string{pmauthorization.GroupName}, Verbs: []string{"*"},
 	})
+}
+
+func TestScopedPolicyAccessUsesOnlyThePolicyExport(t *testing.T) {
+	export := &kcpapisv1alpha2.APIExport{
+		ObjectMeta: metav1.ObjectMeta{Name: pmauthorization.PolicyExportName},
+		Spec: kcpapisv1alpha2.APIExportSpec{PermissionClaims: []kcpapisv1alpha2.PermissionClaim{{
+			GroupResource: kcpapisv1alpha2.GroupResource{Group: "core.platform-mesh.io", Resource: "apiexportpolicies"},
+			Verbs:         []string{"get", "list", "watch", "patch"},
+		}}},
+	}
+	rules, err := getPolicyRulesFromAPIExport(export, false)
+	require.NoError(t, err)
+	for _, rule := range rules {
+		if slices.Contains(rule.Resources, "apiexports/content") {
+			require.Equal(t, []string{pmauthorization.PolicyExportName}, rule.ResourceNames)
+			require.ElementsMatch(t, []string{"get", "list", "watch", "patch"}, rule.Verbs)
+			continue
+		}
+		require.NotContains(t, rule.Verbs, "patch")
+		require.NotContains(t, rule.Verbs, "*")
+	}
 }

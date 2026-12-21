@@ -19,7 +19,7 @@ COMPONENT = component(
     name="authorization-controller",
     label="authz",
     needs=["platform-mesh-operator"],
-    alongside=["platformmesh"] + (["openfga"] if AUTHORIZATION_BACKEND == "openfga" else []),
+    alongside=["platformmesh"] + (["openfga", "pm-openfga-operator", "pm-openfga-authz-webhook"] if AUTHORIZATION_BACKEND == "openfga" else []),
     runtime=go_service(
         path="operators/authorization-controller",
         overrides={"authorization": {"backend": AUTHORIZATION_BACKEND}},

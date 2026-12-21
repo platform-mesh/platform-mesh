@@ -123,7 +123,7 @@ func All() []Component {
 		GraphQLGateway(),
 		OpenFGAOperator(),
 		AuthzWebhook(),
-		AuthorizationController(),
+		AuthorizationController(false),
 		IAMService(),
 		ExtensionManager(),
 		VirtualWorkspaces(),

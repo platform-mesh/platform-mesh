@@ -19,7 +19,6 @@ package authz
 import (
 	"context"
 	"slices"
-	"strings"
 
 	pmauthorization "go.platform-mesh.io/apis/authorization"
 
@@ -50,14 +49,14 @@ func namespaceCoreRules() map[string][]rbacv1.PolicyRule {
 	return map[string][]rbacv1.PolicyRule{member: memberRules, owner: ownerRules}
 }
 
-func (b *rbac) syncNamespaceRoles(ctx context.Context, rules map[string][]rbacv1.PolicyRule, bindings []rbacv1.RoleBinding) error {
+func (b *rbac) ensureNamespaceRoles(ctx context.Context, rules map[string][]rbacv1.PolicyRule) error {
 	for _, role := range []string{owner, member} {
 		if err := b.ensureNamespaceRole(ctx, pmauthorization.NamespaceRoleName(role), rules[role]); err != nil {
 			return err
 		}
 	}
 
-	return b.syncNamespaceWorkspaceAccess(ctx, bindings, false)
+	return nil
 }
 
 func (b *rbac) syncNamespaceWorkspaceAccess(ctx context.Context, bindings []rbacv1.RoleBinding, onlyUsers bool) error {
@@ -70,7 +69,7 @@ func (b *rbac) syncNamespaceWorkspaceAccess(ctx context.Context, bindings []rbac
 		for _, subject := range binding.Subjects {
 			switch subject.Kind {
 			case rbacv1.UserKind:
-				if !onlyUsers || (subject.Name != "" && subject.Name != "*" && !strings.Contains(subject.Name, "#")) {
+				if _, err := pmauthorization.OpenFGAUser(subject.Name); !onlyUsers || err == nil {
 					subjects = append(subjects, subject)
 				}
 			case rbacv1.GroupKind:

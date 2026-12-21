@@ -148,7 +148,7 @@ var DefaultProviderConnections = []pmcorev1alpha1.ProviderConnection{
 	{
 		Path:           "root:platform-mesh-system",
 		Secret:         "authorization-controller-kubeconfig",
-		APIExportNames: []string{pmauthorization.GroupName, "system.platform-mesh.io"},
+		APIExportNames: []string{pmauthorization.GroupName},
 	},
 	{
 		Path:           "root:platform-mesh-system",

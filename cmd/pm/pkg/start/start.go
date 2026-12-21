@@ -146,7 +146,7 @@ func (o *Options) selected() ([]components.Component, error) {
 	}
 	if slices.ContainsFunc(out, func(c components.Component) bool { return c.Name == components.IAMServiceName }) &&
 		!slices.ContainsFunc(out, func(c components.Component) bool { return c.Name == components.AuthorizationControllerName }) {
-		out = append(out, components.AuthorizationController())
+		out = append(out, components.AuthorizationController(false))
 	}
 	return out, nil
 }
@@ -248,6 +248,10 @@ func Run(ctx context.Context, o *Options) error {
 			install.AccountWebhook = &bootstrap.Webhook{URL: fmt.Sprintf("https://127.0.0.1:%d", o.AccountWebhookPort), CAFile: ca}
 		}
 		for _, c := range selected {
+			if c.Name == components.AuthorizationControllerName && fga == nil {
+				c = components.AuthorizationController(true)
+				install.AuthorizationPolicies = true
+			}
 			if c.Resources != nil {
 				install.Resources = append(install.Resources, c.Resources)
 			}

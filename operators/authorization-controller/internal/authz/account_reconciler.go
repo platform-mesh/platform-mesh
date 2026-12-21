@@ -30,11 +30,13 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/cluster"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 	mcbuilder "sigs.k8s.io/multicluster-runtime/pkg/builder"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
@@ -54,6 +56,7 @@ type AccountReconciler struct {
 	Accounts Lister
 	// Bindings lists APIBindings of consumers for provider permission changes.
 	Bindings Lister
+	enqueue  func(mcreconcile.Request)
 }
 
 // reconcileWorkspace reads the current assignments from one account workspace.
@@ -139,20 +142,20 @@ func listAssignments(ctx context.Context, c ctrlruntimeclient.Client) ([]rbacv1.
 }
 
 func (r *AccountReconciler) syncRBAC(ctx context.Context, target ctrlruntimeclient.Client, cluster string, info *pmcorev1alpha1.AccountInfo, account *pmcorev1alpha1.Account, assignments []rbacv1.ClusterRoleBinding, namespaceBindings []rbacv1.RoleBinding) error {
+	backend := &rbac{client: target}
+	bindingErr := errors.Join(
+		r.syncInherited(ctx, target, info),
+		r.syncParentAccount(ctx, info, account, assignments),
+		backend.syncNamespaceWorkspaceAccess(ctx, namespaceBindings, false),
+	)
 	catalog, err := buildCatalog(ctx, r.Workspaces, cluster)
 	if err != nil {
-		return err
+		return errors.Join(bindingErr, err)
 	}
-	backend := &rbac{client: target}
-	if err := backend.ensureRoles(ctx, catalog); err != nil {
-		return err
-	}
-	if err := backend.syncNamespaceRoles(ctx, catalog.NamespaceRules, namespaceBindings); err != nil {
-		return err
-	}
-	if err := r.syncInherited(ctx, target, info); err != nil {
-		return err
-	}
+	return errors.Join(bindingErr, backend.ensureRoles(ctx, catalog), backend.ensureNamespaceRoles(ctx, catalog.NamespaceRules))
+}
+
+func (r *AccountReconciler) syncParentAccount(ctx context.Context, info *pmcorev1alpha1.AccountInfo, account *pmcorev1alpha1.Account, assignments []rbacv1.ClusterRoleBinding) error {
 	// Organization Accounts are authorized against the orgs store.
 	if account == nil {
 		return nil
@@ -181,9 +184,46 @@ func workspaceEvent(name multicluster.ClusterName, _ cluster.Cluster) handler.Ty
 	})
 }
 
+func (r *AccountReconciler) accountInfoEvent(name multicluster.ClusterName, _ cluster.Cluster) handler.TypedEventHandler[ctrlruntimeclient.Object, mcreconcile.Request] {
+	_, workspace, _ := strings.Cut(string(name), "/")
+	return handler.TypedEnqueueRequestsFromMapFunc(func(_ context.Context, obj ctrlruntimeclient.Object) []mcreconcile.Request {
+		requests := []mcreconcile.Request{workspaceRequest(workspace)}
+		info := obj.(*pmcorev1alpha1.AccountInfo)
+		if store := info.Spec.FGA.Store.Id; r.Backend == pmauthorization.BackendOpenFGA && store != "" {
+			requests = append(requests, workspaceRequest(namespaceSweepRequestPrefix+store))
+		}
+		return requests
+	})
+}
+
+func (r *AccountReconciler) reconcileNamespaceStore(ctx context.Context, store string) (ctrl.Result, error) {
+	backend, ok := r.FGA.(*openFGA)
+	if !ok {
+		return ctrl.Result{}, nil
+	}
+	var infos pmcorev1alpha1.AccountInfoList
+	if err := r.Accounts.List(ctx, &infos); err != nil {
+		return ctrl.Result{}, err
+	}
+	workspaces := make(map[string]bool)
+	for _, info := range infos.Items {
+		if info.Spec.FGA.Store.Id == store && info.DeletionTimestamp.IsZero() && info.Spec.Account.GeneratedClusterId != "" {
+			workspaces[info.Spec.Account.GeneratedClusterId] = true
+		}
+	}
+	clusters, next, err := backend.sweepNamespaces(ctx, store, workspaces)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	for _, name := range clusters {
+		r.enqueue(workspaceRequest(name))
+	}
+	return ctrl.Result{RequeueAfter: next}, nil
+}
+
 func (r *AccountReconciler) bindingEvent(name multicluster.ClusterName, _ cluster.Cluster) handler.TypedEventHandler[ctrlruntimeclient.Object, mcreconcile.Request] {
 	_, workspace, _ := strings.Cut(string(name), "/")
-	return handler.TypedEnqueueRequestsFromMapFunc(func(ctx context.Context, obj ctrlruntimeclient.Object) []mcreconcile.Request {
+	return handler.TypedEnqueueRequestsFromMapFunc(func(_ context.Context, obj ctrlruntimeclient.Object) []mcreconcile.Request {
 		binding := obj.(*rbacv1.ClusterRoleBinding)
 		if binding.Labels[pmauthorization.ManagedLabel] != "true" {
 			return nil
@@ -195,19 +235,17 @@ func (r *AccountReconciler) bindingEvent(name multicluster.ClusterName, _ cluste
 		}
 		requests := []mcreconcile.Request{workspaceRequest(workspace)}
 		if role, _ := pmauthorization.RoleOf(binding); role == owner && r.Backend == pmauthorization.BackendKube {
-			descendants, err := descendantClusters(ctx, r.Accounts, workspace)
-			if err != nil {
-				ctrl.LoggerFrom(ctx).Error(err, "Listing descendants", "workspace", workspace)
-			}
-			for _, name := range descendants {
-				requests = append(requests, workspaceRequest(name))
-			}
+			requests = append(requests, workspaceRequest(descendantsRequestPrefix+workspace))
 		}
 		return requests
 	})
 }
 
-const parentAccountRequestPrefix = "parent-account/"
+const (
+	parentAccountRequestPrefix  = "parent-account/"
+	descendantsRequestPrefix    = "descendants/"
+	namespaceSweepRequestPrefix = "namespace-store/"
+)
 
 // accountOwnerRequest records the reference from the event so lookup failures
 // can be retried by Reconcile, including after the RBAC object has been deleted.
@@ -299,11 +337,16 @@ func consumerRequests(ctx context.Context, lister Lister, provider string) ([]mc
 	return requests, nil
 }
 
-func (r *AccountReconciler) SetupWithManager(mgr mcmanager.Manager) error {
+func (r *AccountReconciler) SetupWithManager(mgr mcmanager.Manager, started func()) error {
 	core := mcbuilder.WithClusterFilter(fromExport("core"))
 	builder := mcbuilder.ControllerManagedBy(mgr).Named("account-authorization").
+		WatchesRawSource(source.TypedFunc[mcreconcile.Request](func(_ context.Context, queue workqueue.TypedRateLimitingInterface[mcreconcile.Request]) error {
+			r.enqueue = queue.Add
+			started()
+			return nil
+		})).
 		Watches(&rbacv1.ClusterRoleBinding{}, r.bindingEvent, mcbuilder.WithClusterFilter(fromExport("assignments"))).
-		Watches(&pmcorev1alpha1.AccountInfo{}, workspaceEvent, core)
+		Watches(&pmcorev1alpha1.AccountInfo{}, r.accountInfoEvent, core)
 	builder.Watches(&rbacv1.RoleBinding{}, workspaceEvent, mcbuilder.WithClusterFilter(fromExport("assignments")))
 	builder.Watches(&rbacv1.ClusterRole{}, accountRoleEvent, mcbuilder.WithClusterFilter(fromExport("assignments")))
 	if r.Bindings != nil {
@@ -317,6 +360,19 @@ func (r *AccountReconciler) Reconcile(ctx context.Context, req mcreconcile.Reque
 	workspace := string(req.ClusterName)
 	if parent, ok := strings.CutPrefix(workspace, parentAccountRequestPrefix); ok {
 		return ctrl.Result{}, r.reconcileAccountOwner(ctx, parent, types.UID(req.Namespace), req.Name)
+	}
+	if store, ok := strings.CutPrefix(workspace, namespaceSweepRequestPrefix); ok {
+		return r.reconcileNamespaceStore(ctx, store)
+	}
+	if ancestor, ok := strings.CutPrefix(workspace, descendantsRequestPrefix); ok {
+		descendants, err := descendantClusters(ctx, r.Accounts, ancestor)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		for _, child := range descendants {
+			r.enqueue(workspaceRequest(child))
+		}
+		return ctrl.Result{}, nil
 	}
 	err := r.reconcileWorkspace(ctx, workspace)
 	if errors.Is(err, errStorePending) {
