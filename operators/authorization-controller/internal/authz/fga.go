@@ -126,10 +126,16 @@ func (b *openFGA) Sync(ctx context.Context, info *pmcorev1alpha1.AccountInfo, as
 }
 
 func addSubject(ctx context.Context, desired map[string]*fga.TupleKey, binding string, subject rbacv1.Subject, tuple *fga.TupleKey) {
-	if subject.Kind != rbacv1.UserKind || subject.Name == "" || subject.Name == "*" || strings.Contains(subject.Name, "#") {
+	if subject.Kind != rbacv1.UserKind {
 		ctrl.LoggerFrom(ctx).Info("Skipping unsupported binding subject", "binding", binding, "kind", subject.Kind)
 		return
 	}
+	user, err := pmauthorization.OpenFGAUser(subject.Name)
+	if err != nil {
+		ctrl.LoggerFrom(ctx).Info("Skipping unsupported OpenFGA user", "binding", binding, "reason", err.Error())
+		return
+	}
+	tuple.User = user
 	if err := tuple.Validate(); err != nil {
 		ctrl.LoggerFrom(ctx).Info("Skipping unsupported OpenFGA user", "binding", binding, "reason", err.Error())
 		return

@@ -20,12 +20,16 @@ package roleassignments
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
+	"sync"
 
 	"go.opentelemetry.io/otel"
 
 	pmauthorization "go.platform-mesh.io/apis/authorization"
+	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+	pmcontext "go.platform-mesh.io/golang-commons/context"
 	"go.platform-mesh.io/golang-commons/errors"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/iam-service/pkg/graph"
@@ -35,9 +39,12 @@ import (
 
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/client-go/util/retry"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
+
+	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 )
 
 // ErrUnsupportedResource identifies a resource without binding-backed roles.
@@ -46,13 +53,14 @@ var ErrUnsupportedResource = fmt.Errorf("roles can be managed on Platform Mesh A
 // Service manages Account and Namespace roles as labelled RBAC bindings.
 type Service struct {
 	clients        workspace.ClientFactory
+	coreClients    workspace.ClientFactory
 	rolesRetriever roles.RolesRetriever
 	inviter        *invite.Inviter
 }
 
 // New routes role binding and invite writes through their respective exports.
-func New(clients, inviteClients workspace.ClientFactory, idm invite.IDMUserChecker, rolesRetriever roles.RolesRetriever) *Service {
-	return &Service{clients: clients, rolesRetriever: rolesRetriever, inviter: invite.New(inviteClients, idm)}
+func New(clients, inviteClients, coreClients workspace.ClientFactory, idm invite.IDMUserChecker, rolesRetriever roles.RolesRetriever) *Service {
+	return &Service{clients: clients, coreClients: coreClients, rolesRetriever: rolesRetriever, inviter: invite.New(inviteClients, idm)}
 }
 
 // AssignmentName returns the deterministic name of the assignment for a user and role,
@@ -91,16 +99,49 @@ func (s *Service) client(ctx context.Context, rctx graph.ResourceContext) (ctrlr
 	return c, nil
 }
 
-func (s *Service) roleDefinitions(rctx graph.ResourceContext) (map[string]roles.RoleDefinition, []string, error) {
+// organizationUsesOpenFGA looks up the Store published by the organization
+// initializer. A Ready organization without a Store uses native RBAC.
+func (s *Service) organizationUsesOpenFGA(ctx context.Context, rctx graph.ResourceContext) (bool, error) {
+	if s.coreClients == nil {
+		return false, fmt.Errorf("organization authorization is unavailable")
+	}
+	c, err := s.coreClients.New(ctx, multicluster.ClusterName(invite.WorkspacePath(rctx)))
+	if err != nil {
+		return false, err
+	}
+	var info pmcorev1alpha1.AccountInfo
+	accountKey := ctrlruntimeclient.ObjectKey{Name: "account"}
+	if err := c.Get(ctx, accountKey, &info); err != nil {
+		return false, err
+	}
+	org := info.Spec.Organization.GeneratedClusterId
+	if org == "" {
+		return false, fmt.Errorf("the organization has not been published in AccountInfo")
+	}
+	orgClient, err := s.coreClients.New(ctx, multicluster.ClusterName(org))
+	if err != nil {
+		return false, err
+	}
+	var workspace kcpcorev1alpha1.LogicalCluster
+	if err := orgClient.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "cluster"}, &workspace); err != nil {
+		return false, err
+	}
+	if workspace.Status.Phase != kcpcorev1alpha1.LogicalClusterPhaseReady || !workspace.DeletionTimestamp.IsZero() {
+		return false, fmt.Errorf("the organization workspace is not ready")
+	}
+	var organization pmcorev1alpha1.AccountInfo
+	if err := orgClient.Get(ctx, accountKey, &organization); err != nil {
+		return false, err
+	}
+	return organization.Spec.FGA.Store.Id != "", nil
+}
+
+func (s *Service) availableRoles(rctx graph.ResourceContext) ([]string, error) {
 	definitions, err := s.rolesRetriever.GetRoleDefinitions(rctx)
 	if err != nil {
-		return nil, nil, errors.Wrap(err, "failed to get role definitions for group resource %s/%s", rctx.Group, rctx.Kind)
+		return nil, errors.Wrap(err, "failed to get role definitions for group resource %s/%s", rctx.Group, rctx.Kind)
 	}
-	byID := make(map[string]roles.RoleDefinition, len(definitions))
-	for _, d := range definitions {
-		byID[d.ID] = d
-	}
-	return byID, roles.GetAvailableRoleIDs(definitions), nil
+	return roles.GetAvailableRoleIDs(definitions), nil
 }
 
 type binding struct {
@@ -184,15 +225,116 @@ func (s *Service) GetRoles(ctx context.Context, rctx graph.ResourceContext) ([]*
 	return result, nil
 }
 
-// ListUsers returns the users holding an assignment on the requested resource,
-// limited to roleFilters when given.
-func (s *Service) ListUsers(ctx context.Context, rctx graph.ResourceContext, roleFilters []string) ([]*graph.UserRoles, error) {
-	ctx, span := otel.GetTracerProvider().Tracer("").Start(ctx, "roleassignments.ListUsers")
+// maxAccountDepth bounds the walk up the account tree against a cycle in AccountInfo.
+const maxAccountDepth = 64
+
+// GetMyRoles returns the roles the authenticated user holds on the resource.
+// Owners of an account own its namespaces and descendant accounts, members of an
+// account are members of its namespaces, and every owner is also a member.
+func (s *Service) GetMyRoles(ctx context.Context, rctx graph.ResourceContext) ([]*graph.Role, error) {
+	ctx, span := otel.GetTracerProvider().Tracer("").Start(ctx, "roleassignments.GetMyRoles")
 	defer span.End()
-	if err := supported(rctx); err != nil {
+	webToken, err := pmcontext.GetWebTokenFromContext(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get web token from context")
+	}
+	definitions, err := s.GetRoles(ctx, rctx)
+	if err != nil {
 		return nil, err
 	}
-	byID, available, err := s.roleDefinitions(rctx)
+	held, err := s.heldRoles(ctx, rctx, webToken.Mail)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(definitions, func(role *graph.Role) bool { return !held.Has(role.ID) }), nil
+}
+
+func (s *Service) heldRoles(ctx context.Context, rctx graph.ResourceContext, user string) (sets.Set[string], error) {
+	held := sets.New[string]()
+	if user == "" {
+		return held, nil
+	}
+	c, err := s.client(ctx, rctx)
+	if err != nil {
+		return nil, err
+	}
+	scopes := []string{""}
+	if namespace := scope(rctx); namespace != "" {
+		scopes = append(scopes, namespace)
+	}
+	for _, namespace := range scopes {
+		assignments, err := activeAssignments(ctx, c, namespace)
+		if err != nil {
+			return nil, err
+		}
+		for _, b := range assignments {
+			if b.assigns(b.role, user) {
+				held.Insert(b.role)
+			}
+		}
+	}
+	if !held.Has(pmauthorization.Owner) {
+		owner, err := s.ownsAncestor(ctx, invite.WorkspacePath(rctx), user)
+		if err != nil {
+			return nil, err
+		}
+		if owner {
+			held.Insert(pmauthorization.Owner)
+		}
+	}
+	if held.Has(pmauthorization.Owner) {
+		held.Insert(pmauthorization.Member)
+	}
+	return held, nil
+}
+
+// ownsAncestor reports whether the user owns an account above the given account workspace.
+func (s *Service) ownsAncestor(ctx context.Context, workspacePath, user string) (bool, error) {
+	if s.coreClients == nil {
+		return false, fmt.Errorf("account hierarchy is unavailable")
+	}
+	current := workspacePath
+	for range maxAccountDepth {
+		core, err := s.coreClients.New(ctx, multicluster.ClusterName(current))
+		if err != nil {
+			return false, errors.Wrap(err, "failed to create workspace client for %s", current)
+		}
+		var info pmcorev1alpha1.AccountInfo
+		if err := core.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "account"}, &info); err != nil {
+			return false, errors.Wrap(err, "failed to get account info in %s", current)
+		}
+		parent := info.Spec.ParentAccount
+		if parent == nil || parent.GeneratedClusterId == "" {
+			return false, nil
+		}
+		current = parent.GeneratedClusterId
+		c, err := s.clients.New(ctx, multicluster.ClusterName(current))
+		if err != nil {
+			return false, errors.Wrap(err, "failed to create workspace client for %s", current)
+		}
+		assignments, err := activeAssignments(ctx, c, "")
+		if err != nil {
+			return false, err
+		}
+		if slices.ContainsFunc(assignments, func(b binding) bool { return b.assigns(pmauthorization.Owner, user) }) {
+			return true, nil
+		}
+	}
+	return false, fmt.Errorf("account tree deeper than %d", maxAccountDepth)
+}
+
+// UsersWithRoleCounts groups the filtered users and independent role totals.
+type UsersWithRoleCounts struct {
+	Users      []*graph.UserRoles
+	RoleCounts []*graph.RoleCount
+}
+
+// ListUsersWithRoleCounts reads one binding snapshot for both the user list and
+// the requested totals. Multiple bindings for the same user and role count once.
+func (s *Service) ListUsersWithRoleCounts(ctx context.Context, rctx graph.ResourceContext, roleFilters, countRoleFilters []string) (*UsersWithRoleCounts, error) {
+	ctx, span := otel.GetTracerProvider().Tracer("").Start(ctx, "roleassignments.ListUsersWithRoleCounts")
+	defer span.End()
+	definitions, err := s.GetRoles(ctx, rctx)
 	if err != nil {
 		return nil, err
 	}
@@ -204,47 +346,38 @@ func (s *Service) ListUsers(ctx context.Context, rctx graph.ResourceContext, rol
 	if err != nil {
 		return nil, err
 	}
-	rolesByUser := map[string][]string{}
-	var users []string
-	for i := range assignments {
-		binding := assignments[i]
-		role := binding.role
-		if !slices.Contains(available, role) || (len(roleFilters) > 0 && !slices.Contains(roleFilters, role)) {
+
+	usersByRole := make(map[string]sets.Set[string])
+	for _, b := range assignments {
+		if usersByRole[b.role] == nil {
+			usersByRole[b.role] = sets.New[string]()
+		}
+		for _, subject := range b.subjects {
+			if subject.Kind == rbacv1.UserKind {
+				usersByRole[b.role].Insert(subject.Name)
+			}
+		}
+	}
+
+	result := &UsersWithRoleCounts{}
+	rolesByUser := make(map[string][]*graph.Role)
+	for _, role := range definitions {
+		users := usersByRole[role.ID]
+		if slices.Contains(countRoleFilters, role.ID) {
+			result.RoleCounts = append(result.RoleCounts, &graph.RoleCount{Role: role, Count: len(users)})
+		}
+		if len(roleFilters) > 0 && !slices.Contains(roleFilters, role.ID) {
 			continue
 		}
-		for _, subject := range binding.subjects {
-			if subject.Kind != rbacv1.UserKind {
-				continue
-			}
-			user := subject.Name
-			if _, seen := rolesByUser[user]; !seen {
-				users = append(users, user)
-			}
-			if !slices.Contains(rolesByUser[user], role) {
-				rolesByUser[user] = append(rolesByUser[user], role)
-			}
+		for user := range users {
+			rolesByUser[user] = append(rolesByUser[user], role)
 		}
 	}
-	slices.Sort(users)
-	result := make([]*graph.UserRoles, 0, len(users))
-	for _, user := range users {
-		ur := &graph.UserRoles{User: &graph.User{Email: user}}
-		for _, role := range rolesByUser[user] {
-			d := byID[role]
-			ur.Roles = append(ur.Roles, &graph.Role{ID: d.ID, DisplayName: d.DisplayName, Description: d.Description})
-		}
-		result = append(result, ur)
+	result.Users = make([]*graph.UserRoles, 0, len(rolesByUser))
+	for _, user := range slices.Sorted(maps.Keys(rolesByUser)) {
+		result.Users = append(result.Users, &graph.UserRoles{User: &graph.User{Email: user}, Roles: rolesByUser[user]})
 	}
 	return result, nil
-}
-
-// CountUsersForRole counts the users holding roleID.
-func (s *Service) CountUsersForRole(ctx context.Context, rctx graph.ResourceContext, roleID string) (int, error) {
-	users, err := s.ListUsers(ctx, rctx, []string{roleID})
-	if err != nil {
-		return 0, err
-	}
-	return len(users), nil
 }
 
 // AssignRolesToUsers creates one assignment per user and role. Invited users are
@@ -256,7 +389,7 @@ func (s *Service) AssignRolesToUsers(ctx context.Context, rctx graph.ResourceCon
 	if err := supported(rctx); err != nil {
 		return nil, err
 	}
-	_, available, err := s.roleDefinitions(rctx)
+	available, err := s.availableRoles(rctx)
 	if err != nil {
 		return nil, err
 	}
@@ -272,9 +405,33 @@ func (s *Service) AssignRolesToUsers(ctx context.Context, rctx graph.ResourceCon
 	type assignment struct{ user, role string }
 	var wanted []assignment
 	var errs []string
+	organizationUsesOpenFGA := sync.OnceValues(func() (bool, error) {
+		return s.organizationUsesOpenFGA(ctx, rctx)
+	})
+	validUser := func(user string) bool {
+		if strings.TrimSpace(user) == "" {
+			errs = append(errs, "role assignment user is required")
+			return false
+		}
+		if _, err := pmauthorization.OpenFGAUser(user); err != nil {
+			openFGA, lookupErr := organizationUsesOpenFGA()
+			if lookupErr != nil {
+				errs = append(errs, fmt.Sprintf("cannot determine authorization backend for role assignment: %v", lookupErr))
+				return false
+			}
+			if openFGA {
+				errs = append(errs, fmt.Sprintf("cannot assign a role to %q: %v", sanitizeUserID(user), err))
+				return false
+			}
+		}
+		return true
+	}
 	for _, inv := range invites {
 		if strings.TrimSpace(inv.Email) == "" {
 			errs = append(errs, "invite email is required")
+			continue
+		}
+		if len(inv.Roles) > 0 && !validUser(inv.Email) {
 			continue
 		}
 		if err := s.inviter.EnsureInvited(ctx, inv.Email, rctx); err != nil {
@@ -286,6 +443,9 @@ func (s *Service) AssignRolesToUsers(ctx context.Context, rctx graph.ResourceCon
 		}
 	}
 	for _, change := range changes {
+		if len(change.Roles) == 0 || !validUser(change.UserID) {
+			continue
+		}
 		for _, role := range change.Roles {
 			wanted = append(wanted, assignment{change.UserID, role})
 		}
@@ -334,7 +494,7 @@ func (s *Service) RemoveRole(ctx context.Context, rctx graph.ResourceContext, in
 	if err := supported(rctx); err != nil {
 		return nil, err
 	}
-	_, available, err := s.roleDefinitions(rctx)
+	available, err := s.availableRoles(rctx)
 	if err != nil {
 		msg := err.Error()
 		return &graph.RoleRemovalResult{Success: false, Error: &msg}, nil

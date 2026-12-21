@@ -25,7 +25,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	pmauthorization "go.platform-mesh.io/apis/authorization"
+	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmkeycloakv1alpha1 "go.platform-mesh.io/apis/keycloak/v1alpha1"
+	"go.platform-mesh.io/golang-commons/context/keys"
+	"go.platform-mesh.io/golang-commons/jwt"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/iam-service/pkg/graph"
 	"go.platform-mesh.io/iam-service/pkg/roleassignments"
@@ -38,6 +41,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
+
+	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 )
 
 const accountWorkspace = "root:orgs:org-a"
@@ -80,7 +85,7 @@ func setup(t *testing.T, known idm, objects ...ctrlruntimeclient.Object) (contex
 	require.NoError(t, err)
 	ctx := logger.SetLoggerInContext(t.Context(), log)
 	clients := workspaces{accountWorkspace: c}
-	return ctx, roleassignments.New(clients, clients, known, retriever), c
+	return ctx, roleassignments.New(clients, clients, nil, known, retriever), c
 }
 
 func TestAssignCreatesAssignmentInAccountWorkspace(t *testing.T) {
@@ -149,7 +154,7 @@ func TestAssignInvitesUnknownUserThroughKeycloakExport(t *testing.T) {
 	inviteClient := fake.NewClientBuilder().WithScheme(inviteScheme).Build()
 	retriever, err := roles.NewFileBasedRolesRetriever("../../input/roles.yaml")
 	require.NoError(t, err)
-	svc := roleassignments.New(workspaces{accountWorkspace: bindings}, workspaces{accountWorkspace: inviteClient}, idm{}, retriever)
+	svc := roleassignments.New(workspaces{accountWorkspace: bindings}, workspaces{accountWorkspace: inviteClient}, nil, idm{}, retriever)
 
 	const email = "new@example.com"
 	result, err := svc.AssignRolesToUsers(ctx, account(), nil, []*graph.InviteInput{{Email: email, Roles: []string{"member"}}})
@@ -172,7 +177,7 @@ func TestUnsupportedResource(t *testing.T) {
 	require.ErrorIs(t, err, roleassignments.ErrUnsupportedResource)
 	_, err = svc.GetRoles(ctx, ns)
 	require.ErrorIs(t, err, roleassignments.ErrUnsupportedResource)
-	_, err = svc.ListUsers(ctx, ns, nil)
+	_, err = svc.ListUsersWithRoleCounts(ctx, ns, nil, nil)
 	require.ErrorIs(t, err, roleassignments.ErrUnsupportedResource)
 	_, err = svc.RemoveRole(ctx, ns, graph.RemoveRoleInput{UserID: "a", Role: "member"})
 	require.ErrorIs(t, err, roleassignments.ErrUnsupportedResource)
@@ -188,16 +193,40 @@ func TestListUsersGroupsAndFiltersRoles(t *testing.T) {
 		assignment("bob-member", "bob@example.com", "member"),
 		revoked,
 	)
-	users, err := svc.ListUsers(ctx, account(), nil)
+	listing, err := svc.ListUsersWithRoleCounts(ctx, account(), nil, []string{"owner"})
 	require.NoError(t, err)
-	require.Len(t, users, 2, "revoking assignments must not be listed")
-	require.Equal(t, "alice@example.com", users[0].User.Email)
-	require.Len(t, users[0].Roles, 2)
-	require.Equal(t, "bob@example.com", users[1].User.Email)
+	require.Len(t, listing.Users, 2, "revoking assignments must not be listed")
+	require.Equal(t, "alice@example.com", listing.Users[0].User.Email)
+	require.Len(t, listing.Users[0].Roles, 2)
+	require.Equal(t, "bob@example.com", listing.Users[1].User.Email)
 
-	owners, err := svc.CountUsersForRole(ctx, account(), "owner")
+	require.Len(t, listing.RoleCounts, 1)
+	require.Equal(t, 1, listing.RoleCounts[0].Count)
+}
+
+func TestListUsersWithRoleCountsFiltersIndependently(t *testing.T) {
+	ctx, svc, _ := setup(t, idm{},
+		assignment("creator", "alice@example.com", "owner"),
+		assignment("alice-member", "alice@example.com", "member"),
+		assignment("alice-duplicate", "alice@example.com", "member"),
+		assignment("bob-member", "bob@example.com", "member"),
+	)
+	result, err := svc.ListUsersWithRoleCounts(ctx, account(), []string{"owner"}, []string{"member"})
 	require.NoError(t, err)
-	require.Equal(t, 1, owners)
+	require.Len(t, result.Users, 1)
+	require.Equal(t, "alice@example.com", result.Users[0].User.Email)
+	require.Len(t, result.Users[0].Roles, 1)
+	require.Equal(t, "owner", result.Users[0].Roles[0].ID)
+	require.Len(t, result.RoleCounts, 1)
+	require.Equal(t, "Member", result.RoleCounts[0].Role.DisplayName)
+	require.Equal(t, 2, result.RoleCounts[0].Count)
+
+	ctx, svc, _ = setup(t, idm{})
+	result, err = svc.ListUsersWithRoleCounts(ctx, account(), nil, []string{"owner"})
+	require.NoError(t, err)
+	require.Empty(t, result.Users)
+	require.Len(t, result.RoleCounts, 1)
+	require.Zero(t, result.RoleCounts[0].Count)
 }
 
 func TestRemoveRoleDeletesEveryMatchingAssignment(t *testing.T) {
@@ -251,9 +280,7 @@ func TestWorkspaceUnavailable(t *testing.T) {
 	ctx, svc, _ := setup(t, idm{})
 	other := account()
 	other.Resource = &graph.Resource{Name: "missing"}
-	_, err := svc.ListUsers(ctx, other, nil)
-	require.Error(t, err)
-	_, err = svc.CountUsersForRole(ctx, other, "owner")
+	_, err := svc.ListUsersWithRoleCounts(ctx, other, nil, []string{"owner"})
 	require.Error(t, err)
 	_, err = svc.AssignRolesToUsers(ctx, other, nil, nil)
 	require.Error(t, err)
@@ -320,7 +347,7 @@ func TestBackendFailuresAreReported(t *testing.T) {
 			require.NoError(t, err)
 			ctx := logger.SetLoggerInContext(t.Context(), log)
 			clients := workspaces{accountWorkspace: c}
-			svc := roleassignments.New(clients, clients, idm{}, retriever)
+			svc := roleassignments.New(clients, clients, nil, idm{}, retriever)
 			success, err := test.run(ctx, svc)
 			require.False(t, success && err == nil, "failure was not reported")
 		})
@@ -348,19 +375,20 @@ func TestRemoveRolePreservesOtherBindingSubjects(t *testing.T) {
 	inherited := assignment("inherited", "ignored@example.com", "member")
 	inherited.Labels[pmauthorization.InheritedLabel] = "true"
 	ctx, svc, c := setup(t, idm{}, binding, inherited)
-	count, err := svc.CountUsersForRole(ctx, account(), "member")
+	listing, err := svc.ListUsersWithRoleCounts(ctx, account(), nil, []string{"member"})
 	require.NoError(t, err)
-	require.Equal(t, 2, count)
+	require.Len(t, listing.RoleCounts, 1)
+	require.Equal(t, 2, listing.RoleCounts[0].Count)
 	result, err := svc.RemoveRole(ctx, account(), graph.RemoveRoleInput{UserID: "alice@example.com", Role: "member"})
 	require.NoError(t, err)
 	require.True(t, result.Success)
 	require.True(t, result.WasAssigned)
 	require.NoError(t, c.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(binding), binding))
 	require.Equal(t, []rbacv1.Subject{bob, team}, binding.Subjects)
-	users, err := svc.ListUsers(ctx, account(), nil)
+	listing, err = svc.ListUsersWithRoleCounts(ctx, account(), nil, nil)
 	require.NoError(t, err)
-	require.Len(t, users, 1)
-	require.Equal(t, bob.Name, users[0].User.Email)
+	require.Len(t, listing.Users, 1)
+	require.Equal(t, bob.Name, listing.Users[0].User.Email)
 }
 
 func TestNamespaceAssignmentLifecycle(t *testing.T) {
@@ -378,10 +406,12 @@ func TestNamespaceAssignmentLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, result.Success, result.Errors)
 	require.Equal(t, 1, result.AssignedCount)
-	users, err := svc.ListUsers(ctx, namespace, []string{pmauthorization.Member})
+	listing, err := svc.ListUsersWithRoleCounts(ctx, namespace, []string{pmauthorization.Member}, []string{pmauthorization.Member})
 	require.NoError(t, err)
-	require.Len(t, users, 1)
-	require.Equal(t, user, users[0].User.Email)
+	require.Len(t, listing.RoleCounts, 1)
+	require.Equal(t, 1, listing.RoleCounts[0].Count)
+	require.Len(t, listing.Users, 1)
+	require.Equal(t, user, listing.Users[0].User.Email)
 
 	var binding rbacv1.RoleBinding
 	key := ctrlruntimeclient.ObjectKey{Namespace: "team", Name: roleassignments.AssignmentName(pmauthorization.Member, user)}
@@ -399,4 +429,107 @@ func TestNamespaceAssignmentLifecycle(t *testing.T) {
 	require.Equal(t, other, binding.Subjects[0].Name)
 	require.NoError(t, c.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(sibling), sibling))
 	require.NoError(t, c.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(accountGrant), accountGrant))
+}
+
+func TestAssignmentUsernameDependsOnBackend(t *testing.T) {
+	for _, tc := range []struct {
+		name, storeID string
+		want          bool
+	}{
+		{name: "kube preserves colons", want: true},
+		{name: "OpenFGA rejects colons", storeID: "store"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, _, bindings := setup(t, idm{})
+			s := runtime.NewScheme()
+			require.NoError(t, pmcorev1alpha1.AddToScheme(s))
+			require.NoError(t, kcpcorev1alpha1.AddToScheme(s))
+			info := &pmcorev1alpha1.AccountInfo{ObjectMeta: metav1.ObjectMeta{Name: "account"}}
+			info.Spec.Organization.GeneratedClusterId = "org"
+			info.Spec.FGA.Store.Id = tc.storeID
+			cluster := &kcpcorev1alpha1.LogicalCluster{ObjectMeta: metav1.ObjectMeta{Name: "cluster"}}
+			cluster.Status.Phase = kcpcorev1alpha1.LogicalClusterPhaseReady
+			core := fake.NewClientBuilder().WithScheme(s).WithObjects(info, cluster).Build()
+
+			retriever, err := roles.NewFileBasedRolesRetriever("../../input/roles.yaml")
+			require.NoError(t, err)
+			svc := roleassignments.New(workspaces{accountWorkspace: bindings}, nil,
+				workspaces{accountWorkspace: core, "org": core}, idm{}, retriever)
+
+			res, err := svc.AssignRolesToUsers(ctx, account(), []*graph.UserRoleChange{
+				{UserID: "oidc:alice", Roles: []string{pmauthorization.Member}},
+				{UserID: "bob@example.com", Roles: []string{pmauthorization.Member}},
+			}, nil)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, res.Success)
+			bindingsList := &rbacv1.ClusterRoleBindingList{}
+			require.NoError(t, bindings.List(ctx, bindingsList))
+			if tc.want {
+				require.Equal(t, 2, res.AssignedCount)
+				require.Len(t, bindingsList.Items, 2)
+			} else {
+				require.Equal(t, 1, res.AssignedCount)
+				require.Contains(t, res.Errors[0], "cannot be represented as an OpenFGA user")
+				require.Len(t, bindingsList.Items, 1)
+				require.Equal(t, "bob@example.com", bindingsList.Items[0].Subjects[0].Name)
+			}
+		})
+	}
+}
+
+func TestGetMyRoles(t *testing.T) {
+	const user = "alice@example.com"
+	const childWorkspace = accountWorkspace + ":child"
+	terminating := assignment("revoked", user, pmauthorization.Owner)
+	terminating.Finalizers = []string{"example.com/finalizer"}
+	terminating.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+	childAccount := graph.ResourceContext{Group: "core.platform-mesh.io", Kind: "Account", Resource: &graph.Resource{Name: "child"}, AccountPath: accountWorkspace}
+	namespace := graph.ResourceContext{Kind: "Namespace", Resource: &graph.Resource{Name: "team"}, AccountPath: childWorkspace}
+
+	for _, tc := range []struct {
+		name          string
+		rctx          graph.ResourceContext
+		parent, child []ctrlruntimeclient.Object
+		want          []string
+	}{
+		{name: "no roles", rctx: childAccount, child: []ctrlruntimeclient.Object{assignment("bob", "bob@example.com", "owner")}, want: []string{}},
+		{name: "direct member", rctx: childAccount, child: []ctrlruntimeclient.Object{assignment("a", user, "member")}, want: []string{"member"}},
+		{name: "owner is a member", rctx: childAccount, child: []ctrlruntimeclient.Object{assignment("a", user, "owner")}, want: []string{"owner", "member"}},
+		{name: "revoked role", rctx: childAccount, child: []ctrlruntimeclient.Object{terminating}, want: []string{}},
+		{name: "parent owner", rctx: childAccount, parent: []ctrlruntimeclient.Object{assignment("a", user, "owner")}, want: []string{"owner", "member"}},
+		{name: "parent member is not inherited", rctx: childAccount, parent: []ctrlruntimeclient.Object{assignment("a", user, "member")}, want: []string{}},
+		{name: "namespace member", rctx: namespace, child: []ctrlruntimeclient.Object{pmauthorization.NewNamespaceBinding("team", "a", "member", user)}, want: []string{"member"}},
+		{name: "other namespace", rctx: namespace, child: []ctrlruntimeclient.Object{pmauthorization.NewNamespaceBinding("other", "a", "owner", user)}, want: []string{}},
+		{name: "namespace inherits account member", rctx: namespace, child: []ctrlruntimeclient.Object{assignment("a", user, "member")}, want: []string{"member"}},
+		{name: "namespace inherits ancestor owner", rctx: namespace, parent: []ctrlruntimeclient.Object{assignment("a", user, "owner")}, want: []string{"owner", "member"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, _, parent := setup(t, idm{}, tc.parent...)
+			_, _, child := setup(t, idm{}, tc.child...)
+			s := runtime.NewScheme()
+			require.NoError(t, pmcorev1alpha1.AddToScheme(s))
+			parentInfo := &pmcorev1alpha1.AccountInfo{ObjectMeta: metav1.ObjectMeta{Name: "account"}}
+			childInfo := parentInfo.DeepCopy()
+			childInfo.Spec.ParentAccount = &pmcorev1alpha1.AccountLocation{GeneratedClusterId: "parent-cluster"}
+			core := workspaces{
+				"parent-cluster": fake.NewClientBuilder().WithScheme(s).WithObjects(parentInfo).Build(),
+				childWorkspace:   fake.NewClientBuilder().WithScheme(s).WithObjects(childInfo).Build(),
+			}
+			retriever, err := roles.NewFileBasedRolesRetriever("../../input/roles.yaml")
+			require.NoError(t, err)
+			svc := roleassignments.New(workspaces{"parent-cluster": parent, childWorkspace: child}, nil, core, idm{}, retriever)
+
+			_, err = svc.GetMyRoles(ctx, tc.rctx)
+			require.Error(t, err, "a caller without a token was accepted")
+
+			ctx = context.WithValue(ctx, keys.WebTokenCtxKey, jwt.WebToken{ParsedAttributes: jwt.ParsedAttributes{Mail: user}})
+			got, err := svc.GetMyRoles(ctx, tc.rctx)
+			require.NoError(t, err)
+			ids := make([]string, 0, len(got))
+			for _, role := range got {
+				ids = append(ids, role.ID)
+			}
+			require.Equal(t, tc.want, ids)
+		})
+	}
 }

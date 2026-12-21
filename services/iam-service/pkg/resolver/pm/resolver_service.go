@@ -18,7 +18,6 @@ package pm
 
 import (
 	"context"
-	"errors"
 	"slices"
 
 	pmcontext "go.platform-mesh.io/golang-commons/context"
@@ -39,39 +38,8 @@ var _ api.ResolverService = (*Service)(nil)
 
 const ownerRoleID = "owner"
 
-type usersWithRoleCounts struct {
-	Users      []*graph.UserRoles
-	RoleCounts []*graph.RoleCount
-}
-
-// bindingRoles derives the user list and role totals from role bindings.
-type bindingRoles struct{ *roleassignments.Service }
-
-func (b bindingRoles) ListUsersWithRoleCounts(ctx context.Context, rctx graph.ResourceContext, roleFilters, countRoleFilters []string) (*usersWithRoleCounts, error) {
-	users, err := b.ListUsers(ctx, rctx, roleFilters)
-	if err != nil {
-		return nil, err
-	}
-	definitions, err := b.GetRoles(ctx, rctx)
-	if err != nil {
-		return nil, err
-	}
-	result := &usersWithRoleCounts{Users: users}
-	for _, role := range definitions {
-		if !slices.Contains(countRoleFilters, role.ID) {
-			continue
-		}
-		count, err := b.CountUsersForRole(ctx, rctx, role.ID)
-		if err != nil {
-			return nil, err
-		}
-		result.RoleCounts = append(result.RoleCounts, &graph.RoleCount{Role: role, Count: count})
-	}
-	return result, nil
-}
-
 type Service struct {
-	access        bindingRoles
+	access        *roleassignments.Service
 	userDirectory idm.UserDirectory
 	userSorter    sorter.UserSorter
 	pager         pager.Pager
@@ -193,12 +161,12 @@ func (s *Service) Roles(ctx context.Context, context graph.ResourceContext) ([]*
 }
 
 func (s *Service) MyRoles(ctx context.Context, rctx graph.ResourceContext) ([]*graph.Role, error) {
-	return nil, errors.New("myRoles is not available with role bindings")
+	return s.access.GetMyRoles(ctx, rctx)
 }
 
-func NewResolverService(userDirectory idm.UserDirectory, cfg *config.ServiceConfig, rolesRetriever roles.RolesRetriever, assignments, invites workspace.ClientFactory) *Service {
+func NewResolverService(userDirectory idm.UserDirectory, cfg *config.ServiceConfig, rolesRetriever roles.RolesRetriever, assignments, invites, coreClients workspace.ClientFactory) *Service {
 	return &Service{
-		access:        bindingRoles{roleassignments.New(assignments, invites, userDirectory, rolesRetriever)},
+		access:        roleassignments.New(assignments, invites, coreClients, userDirectory, rolesRetriever),
 		userDirectory: userDirectory,
 		userSorter:    sorter.NewUserSorterWithConfig(cfg),
 		pager:         pager.NewPager(cfg),

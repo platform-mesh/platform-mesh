@@ -195,7 +195,7 @@ func TestClustersFor_AsksOneStoreWithConfiguredRelation(t *testing.T) {
 	fga, directory := fixture()
 	r := New(fga, directory, Options{Relation: "update", ObjectType: DefaultObjectType})
 
-	if _, err := r.ClustersFor(t.Context(), accessprovider.Identity{Name: "system:serviceaccount:ns:sa", Groups: []string{"team"}}, "root:orgs:acme"); err != nil {
+	if _, err := r.ClustersFor(t.Context(), accessprovider.Identity{Name: "alice@example.com", Groups: []string{"team"}}, "root:orgs:acme"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -206,9 +206,17 @@ func TestClustersFor_AsksOneStoreWithConfiguredRelation(t *testing.T) {
 	if req.GetStoreId() != "store-acme" || req.GetRelation() != "update" || req.GetType() != DefaultObjectType {
 		t.Errorf("unexpected request: %v", req)
 	}
-	// One colon is all OpenFGA allows in a user; the tuples are written the same way.
-	if want := "user:system.serviceaccount.ns.sa"; req.GetUser() != want {
+	if want := "user:alice@example.com"; req.GetUser() != want {
 		t.Errorf("user = %q, want %q", req.GetUser(), want)
+	}
+}
+
+func TestClustersForDoesNotAliasAnUnsupportedUsername(t *testing.T) {
+	fga, directory := fixture()
+	r := New(fga, directory, Options{})
+	got, err := r.ClustersFor(t.Context(), accessprovider.Identity{Name: "oidc:alice"}, "root:orgs:acme")
+	if err != nil || len(got) != 0 || len(fga.requests) != 0 {
+		t.Fatalf("unsupported OpenFGA user returned clusters %v, requests %v, and error %v", got, fga.requests, err)
 	}
 }
 

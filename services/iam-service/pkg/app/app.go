@@ -70,6 +70,7 @@ import (
 	mcclient "github.com/kcp-dev/multicluster-provider/client"
 	pathaware "github.com/kcp-dev/multicluster-provider/path-aware"
 	kcpapisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
+	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 	kcpclientset "github.com/kcp-dev/sdk/client/clientset/versioned/cluster"
 )
@@ -116,6 +117,7 @@ func NewScheme() *runtime.Scheme {
 	utilruntime.Must(pmcorev1alpha1.AddToScheme(scheme))
 	utilruntime.Must(pmkeycloakv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(pmprovidersv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(kcpcorev1alpha1.AddToScheme(scheme))
 	utilruntime.Must(kcptenancyv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(kcpapisv1alpha1.AddToScheme(scheme))
 	return scheme
@@ -413,7 +415,7 @@ func newRouter(
 	}
 
 	// create Resolver Service
-	svc := pm.NewResolverService(userDirectory, serviceCfg, rolesRetriever, assignmentClients, inviteClients)
+	svc := pm.NewResolverService(userDirectory, serviceCfg, rolesRetriever, assignmentClients, inviteClients, workspace.NewDirectClientFactory(mgr))
 	res := resolver.New(svc, log.ComponentLogger("resolver"))
 
 	return iamRouter.CreateRouter(cfg.Common, serviceCfg, res, log, mws, dr), nil

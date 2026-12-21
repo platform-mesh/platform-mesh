@@ -46,7 +46,7 @@ func createTestResolverService(t *testing.T) *Service {
 	t.Helper()
 	retriever, err := roles.NewFileBasedRolesRetriever(filepath.Join("testdata", "roles.yaml"))
 	assert.NoError(t, err)
-	return NewResolverService(none.NewFromRoleAssignments(nil, nil), config.NewServiceConfig(), retriever, nil, nil)
+	return NewResolverService(none.NewFromRoleAssignments(nil, nil), config.NewServiceConfig(), retriever, nil, nil, nil)
 }
 
 func TestService_applySorting_DefaultLastNameAsc(t *testing.T) {
@@ -321,9 +321,9 @@ func TestService_Users_RoleCounts(t *testing.T) {
 			}}).Build()
 			retriever, err := roles.NewFileBasedRolesRetriever(filepath.Join("testdata", "roles.yaml"))
 			require.NoError(t, err)
-			service := NewResolverService(none.NewFromRoleAssignments(nil, nil), config.NewServiceConfig(), retriever, assignmentClient{c}, nil)
+			service := NewResolverService(none.NewFromRoleAssignments(nil, nil), config.NewServiceConfig(), retriever, assignmentClient{c}, nil, nil)
 			result, err := service.Users(t.Context(), rctx, tc.filters, tc.counts, nil, &graph.PageInput{Limit: ptr.To(1)})
-			require.Positive(t, calls)
+			require.Equal(t, 1, calls)
 			if tc.fail {
 				require.ErrorIs(t, err, lookupErr)
 				return
