@@ -31,6 +31,7 @@ import (
 
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
+	"k8s.io/utils/ptr"
 )
 
 type Options struct {
@@ -161,10 +162,9 @@ func (options *CompletedOptions) GetClusterMetadataOverrideFunc() pmgatewayv1alp
 		if err != nil {
 			return nil, fmt.Errorf("failed to read CA for the workspace schema host override: %w", err)
 		}
-		verify := false
 		metadata := &pmgatewayv1alpha1.ClusterMetadata{
 			Host:                  options.WorkspaceSchemaHostOverride,
-			InsecureSkipTLSVerify: &verify,
+			InsecureSkipTLSVerify: ptr.To(false),
 		}
 		if caData != nil {
 			metadata.CA = &pmgatewayv1alpha1.CAMetadata{Data: base64.StdEncoding.EncodeToString(caData)}

@@ -286,15 +286,10 @@ func resolveSchemaPath(ca *pmgatewayv1alpha1.ClusterAccess, clusterName string) 
 }
 
 func buildTargetClusterConfig(ctx context.Context, clusterAccess pmgatewayv1alpha1.ClusterAccess, c ctrlruntimeclient.Client, currentConfig *rest.Config) (*rest.Config, error) {
-	spec := clusterAccess.Spec
-
+	// config.Host is spec.host with the scheme defaulted to https.
 	config, err := pmgatewayv1alpha1.BuildRestConfigFromClusterAccess(ctx, clusterAccess, c)
 	if err != nil {
 		return nil, err
-	}
-
-	if spec.Host != "" {
-		config.Host = spec.Host
 	}
 
 	if len(config.CAData) == 0 && config.CAFile == "" && !config.Insecure {
@@ -307,8 +302,8 @@ func buildTargetClusterConfig(ctx context.Context, clusterAccess pmgatewayv1alph
 		}
 	}
 
-	if spec.IntrospectionPath != "" {
-		config.Host += spec.IntrospectionPath
+	if clusterAccess.Spec.IntrospectionPath != "" {
+		config.Host += clusterAccess.Spec.IntrospectionPath
 	}
 
 	return config, nil

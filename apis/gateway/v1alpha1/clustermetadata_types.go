@@ -21,13 +21,16 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
+	"strings"
 
 	authenticationv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/kube-openapi/pkg/spec3"
+	"k8s.io/utils/ptr"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -121,7 +124,7 @@ func buildClusterMetadataFromClusterAccess(ctx context.Context, ca ClusterAccess
 		RequestIdentityMode: ca.Spec.RequestIdentityMode,
 		TLSServerName:       ca.Spec.TLSServerName,
 		// Always set: marks the metadata as carrying an explicit TLS policy.
-		InsecureSkipTLSVerify: boolPtr(ca.Spec.InsecureSkipTLSVerify),
+		InsecureSkipTLSVerify: ptr.To(ca.Spec.InsecureSkipTLSVerify),
 	}
 
 	// Handle CA configuration
@@ -377,7 +380,8 @@ func applyAuthMetadata(config *rest.Config, auth AuthMetadata) error {
 // is given. With a policy, the serving certificate is verified against the
 // CA from metadata, the CA from the kubeconfig used for auth, or — without
 // any CA — the system roots, unless verification is explicitly disabled by
-// the policy or by the kubeconfig itself.
+// the policy or by the kubeconfig itself. With a policy, the host must use
+// https unless verification is disabled.
 func applyTLSPolicy(config *rest.Config, metadata ClusterMetadata) error {
 	if metadata.TLSServerName != "" {
 		config.ServerName = metadata.TLSServerName
@@ -413,14 +417,30 @@ func applyTLSPolicy(config *rest.Config, metadata ClusterMetadata) error {
 		config.CAData = nil
 		config.CAFile = ""
 	}
+	return enforceHTTPS(config)
+}
+
+// enforceHTTPS defaults a host without a scheme to https and rejects plain
+// http unless Insecure is set. client-go would otherwise default to http://
+// when there is no CA, client cert or Insecure, leaking bearer tokens.
+func enforceHTTPS(config *rest.Config) error {
+	if !strings.Contains(config.Host, "://") {
+		config.Host = "https://" + config.Host
+		return nil
+	}
+	u, err := url.Parse(config.Host)
+	if err != nil {
+		return fmt.Errorf("invalid host %q: %w", config.Host, err)
+	}
+	if u.Scheme == "http" && !config.Insecure {
+		return fmt.Errorf("host %q uses plain http; use https or set insecureSkipTLSVerify (development only)", config.Host)
+	}
 	return nil
 }
 
 func usesKubeconfig(metadata ClusterMetadata) bool {
 	return metadata.Auth != nil && metadata.Auth.Type == AuthTypeKubeconfig && metadata.Auth.Kubeconfig != ""
 }
-
-func boolPtr(b bool) *bool { return &b }
 
 // configureFromKubeconfig configures authentication from kubeconfig data
 func configureFromKubeconfig(config *rest.Config, kubeconfigData []byte) error {
@@ -468,7 +488,7 @@ func BuildClusterMetadataFromConfig(config *rest.Config) (*ClusterMetadata, erro
 		}
 	}
 	metadata.TLSServerName = config.ServerName
-	metadata.InsecureSkipTLSVerify = boolPtr(config.Insecure)
+	metadata.InsecureSkipTLSVerify = ptr.To(config.Insecure)
 
 	// Determine authentication type and populate auth metadata
 	switch {

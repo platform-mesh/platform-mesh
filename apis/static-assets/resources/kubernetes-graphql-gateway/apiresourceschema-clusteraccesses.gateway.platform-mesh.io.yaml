@@ -15,7 +15,7 @@
 apiVersion: apis.kcp.io/v1alpha1
 kind: APIResourceSchema
 metadata:
-  name: v261218-64b739ad.clusteraccesses.gateway.platform-mesh.io
+  name: v261221-4fa6286f.clusteraccesses.gateway.platform-mesh.io
 spec:
   group: gateway.platform-mesh.io
   names:
@@ -160,8 +160,8 @@ spec:
             insecureSkipTLSVerify:
               description: |-
                 InsecureSkipTLSVerify disables verification of the cluster's serving
-                certificate. Requests, including callers' bearer tokens, are then sent
-                to whichever server answers at Host. Only for development setups.
+                certificate and allows a plain http Host. Callers' bearer tokens are then
+                sent to whichever server answers, in cleartext over http. Development only.
               type: boolean
             introspectionPath:
               description: |-

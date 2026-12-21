@@ -105,3 +105,26 @@ func TestOwnCAFallback(t *testing.T) {
 		})
 	}
 }
+
+// A host without a scheme must default to https, not client-go's http://.
+func TestTargetConfigHostWithoutSchemeUsesHTTPS(t *testing.T) {
+	tokenSecret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "token", Namespace: "ns"},
+		Data:       map[string][]byte{"token": []byte("t")},
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme.Scheme).WithObjects(tokenSecret).Build()
+	access := pmgatewayv1alpha1.ClusterAccess{
+		ObjectMeta: metav1.ObjectMeta{Name: "ca"},
+		Spec: pmgatewayv1alpha1.ClusterAccessSpec{
+			Host:              "remote.example:6443",
+			IntrospectionPath: "/clusters/*",
+			Auth: &pmgatewayv1alpha1.AuthConfig{TokenSecretRef: &pmgatewayv1alpha1.SecretKeyRef{
+				SecretReference: corev1.SecretReference{Name: "token", Namespace: "ns"}, Key: "token",
+			}},
+		},
+	}
+
+	cfg, err := buildTargetClusterConfig(t.Context(), access, c, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "https://remote.example:6443/clusters/*", cfg.Host)
+}

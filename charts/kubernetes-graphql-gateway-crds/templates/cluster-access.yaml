@@ -168,8 +168,8 @@ spec:
               insecureSkipTLSVerify:
                 description: |-
                   InsecureSkipTLSVerify disables verification of the cluster's serving
-                  certificate. Requests, including callers' bearer tokens, are then sent
-                  to whichever server answers at Host. Only for development setups.
+                  certificate and allows a plain http Host. Callers' bearer tokens are then
+                  sent to whichever server answers, in cleartext over http. Development only.
                 type: boolean
               introspectionPath:
                 description: |-

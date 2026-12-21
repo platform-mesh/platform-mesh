@@ -20,12 +20,14 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"k8s.io/client-go/rest"
+	"k8s.io/utils/ptr"
 )
 
 const testCA = "-----BEGIN CERTIFICATE-----\ntest-ca\n-----END CERTIFICATE-----\n"
@@ -167,7 +169,7 @@ func TestBuildClusterMetadataFromConfig(t *testing.T) {
 }
 
 func TestBuildConfigFromMetadataTLSPolicy(t *testing.T) {
-	verify, skip := boolPtr(false), boolPtr(true)
+	verify, skip := ptr.To(false), ptr.To(true)
 	kc := func(tls string) *AuthMetadata {
 		return &AuthMetadata{Type: AuthTypeKubeconfig, Kubeconfig: b64(kubeconfig(tls))}
 	}
@@ -260,4 +262,46 @@ func TestBuildClusterMetadataFromClusterAccessSetsTLSPolicy(t *testing.T) {
 	}}, nil)
 	require.NoError(t, err)
 	assert.True(t, *md.InsecureSkipTLSVerify)
+}
+
+// With a TLS policy, a host without a scheme defaults to https and plain http
+// needs the opt-out. Metadata without a policy keeps the legacy behaviour.
+func TestBuildConfigFromMetadataEnforcesHTTPS(t *testing.T) {
+	verify, skip := ptr.To(false), ptr.To(true)
+	token := &AuthMetadata{Type: AuthTypeToken, Token: b64("t")}
+
+	tests := []struct {
+		name     string
+		metadata ClusterMetadata
+		wantHost string
+		wantErr  bool
+	}{
+		{name: "no scheme, token auth, no CA", metadata: ClusterMetadata{Host: "kcp:6443", Auth: token, InsecureSkipTLSVerify: verify}, wantHost: "https://kcp:6443"},
+		{name: "no scheme, with CA", metadata: ClusterMetadata{Host: "kcp:6443", CA: &CAMetadata{Data: b64(testCA)}, InsecureSkipTLSVerify: verify}, wantHost: "https://kcp:6443"},
+		{name: "no scheme, opt-out", metadata: ClusterMetadata{Host: "kcp:6443", Auth: token, InsecureSkipTLSVerify: skip}, wantHost: "https://kcp:6443"},
+		{name: "https is kept", metadata: ClusterMetadata{Host: "https://kcp:6443/clusters/root", Auth: token, InsecureSkipTLSVerify: verify}, wantHost: "https://kcp:6443/clusters/root"},
+		{name: "plain http is rejected", metadata: ClusterMetadata{Host: "http://kcp:6443", Auth: token, InsecureSkipTLSVerify: verify}, wantErr: true},
+		{name: "plain http with opt-out", metadata: ClusterMetadata{Host: "http://kcp:6443", Auth: token, InsecureSkipTLSVerify: skip}, wantHost: "http://kcp:6443"},
+		{name: "plain http from a kubeconfig is rejected", metadata: ClusterMetadata{InsecureSkipTLSVerify: verify, Auth: &AuthMetadata{
+			Type: AuthTypeKubeconfig, Kubeconfig: b64(strings.Replace(kubeconfig(""), "https://", "http://", 1)),
+		}}, wantErr: true},
+		{name: "legacy metadata without policy keeps the host (insecure, so client-go uses https)", metadata: ClusterMetadata{Host: "kcp:6443", Auth: token}, wantHost: "kcp:6443"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := BuildRestConfigFromMetadata(tt.metadata)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantHost, cfg.Host)
+			u, _, err := rest.DefaultServerUrlFor(cfg)
+			require.NoError(t, err)
+			if !strings.HasPrefix(tt.wantHost, "http://") {
+				assert.Equal(t, "https", u.Scheme, "client-go must not fall back to plain http")
+			}
+		})
+	}
 }
