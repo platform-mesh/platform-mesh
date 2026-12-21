@@ -1,0 +1,143 @@
+set:
+  exposure.baseDomain: example.com
+suite: Test mutual TLS of the gRPC schema stream
+values:
+- ../values.yaml
+release:
+  name: platform-mesh
+  namespace: platform-mesh-system
+chart:
+  appVersion: 1.0.0
+tests:
+  - it: issues the PKI with cert-manager by default
+    template: grpc-pki.yaml
+    asserts:
+      - hasDocuments:
+          count: 5
+      - matchSnapshot: {}
+  - it: makes the server certificate valid for localhost and the listener Service
+    template: grpc-pki.yaml
+    documentSelector:
+      path: metadata.name
+      value: platform-mesh-kubernetes-graphql-gateway-grpc-server
+    asserts:
+      - equal:
+          path: spec.dnsNames
+          value:
+            - localhost
+            - platform-mesh-kubernetes-graphql-gateway-listener
+            - platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system
+            - platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system.svc
+            - platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system.svc.cluster.local
+      - contains:
+          path: spec.usages
+          content: server auth
+  - it: gives the gateway a client certificate
+    template: grpc-pki.yaml
+    documentSelector:
+      path: metadata.name
+      value: platform-mesh-kubernetes-graphql-gateway-grpc-client
+    asserts:
+      - contains:
+          path: spec.usages
+          content: client auth
+  - it: passes server and client TLS to the shared Deployment
+    template: deployment-server.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --grpc-server-tls-client-ca-file=/app/grpc-tls/server/ca.crt
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --grpc-client-tls-ca-file=/app/grpc-tls/client/ca.crt
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: grpc-server-tls
+            secret:
+              secretName: platform-mesh-kubernetes-graphql-gateway-grpc-server-tls
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: grpc-client-tls
+            secret:
+              secretName: platform-mesh-kubernetes-graphql-gateway-grpc-client-tls
+  - it: passes only the server side to a standalone listener
+    template: deployment-listener.yaml
+    set:
+      roles.listener: standalone
+      roles.gateway: standalone
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --grpc-server-tls-cert-file=/app/grpc-tls/server/tls.crt
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --grpc-client-tls-cert-file=/app/grpc-tls/client/tls.crt
+  - it: passes only the client side to a standalone gateway
+    template: deployment-gateway.yaml
+    set:
+      roles.listener: standalone
+      roles.gateway: standalone
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --grpc-client-tls-cert-file=/app/grpc-tls/client/tls.crt
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --grpc-server-tls-cert-file=/app/grpc-tls/server/tls.crt
+  - it: uses existing secrets without cert-manager
+    set:
+      listener.grpcTLS.certManager.enabled: false
+      listener.grpcTLS.existingSecrets.server: my-server-tls
+      listener.grpcTLS.existingSecrets.client: my-client-tls
+    template: deployment-server.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: grpc-server-tls
+            secret:
+              secretName: my-server-tls
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: grpc-client-tls
+            secret:
+              secretName: my-client-tls
+  - it: does not render the PKI when using existing secrets
+    set:
+      listener.grpcTLS.certManager.enabled: false
+      listener.grpcTLS.existingSecrets.server: my-server-tls
+      listener.grpcTLS.existingSecrets.client: my-client-tls
+    template: grpc-pki.yaml
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: fails without cert-manager and existing secrets
+    set:
+      listener.grpcTLS.certManager.enabled: false
+    template: grpc-pki.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: "listener.grpcTLS: without certManager.enabled, set existingSecrets.server and existingSecrets.client"
+  - it: renders no TLS when disabled
+    set:
+      listener.grpcTLS.enabled: false
+    template: deployment-server.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].args
+          content: --grpc-client-tls-cert-file=/app/grpc-tls/client/tls.crt
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: grpc-client-tls
+          any: true
+  - it: renders no TLS for the file schema handler
+    set:
+      schemaHandler.type: file
+    template: grpc-pki.yaml
+    asserts:
+      - hasDocuments:
+          count: 0

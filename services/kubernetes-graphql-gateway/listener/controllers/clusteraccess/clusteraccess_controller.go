@@ -25,6 +25,7 @@ import (
 
 	pmgatewayv1alpha1 "go.platform-mesh.io/apis/gateway/v1alpha1"
 	gatewayapischema "go.platform-mesh.io/kubernetes-graphql-gateway/apischema"
+	"go.platform-mesh.io/kubernetes-graphql-gateway/internal/kubetls"
 	"go.platform-mesh.io/kubernetes-graphql-gateway/listener/controllers/reconciler"
 	"go.platform-mesh.io/kubernetes-graphql-gateway/listener/pkg/apischema"
 	"go.platform-mesh.io/kubernetes-graphql-gateway/listener/pkg/apischema/enricher"
@@ -285,24 +286,24 @@ func resolveSchemaPath(ca *pmgatewayv1alpha1.ClusterAccess, clusterName string) 
 }
 
 func buildTargetClusterConfig(ctx context.Context, clusterAccess pmgatewayv1alpha1.ClusterAccess, c ctrlruntimeclient.Client, currentConfig *rest.Config) (*rest.Config, error) {
-	spec := clusterAccess.Spec
-
+	// config.Host is spec.host with the scheme defaulted to https.
 	config, err := pmgatewayv1alpha1.BuildRestConfigFromClusterAccess(ctx, clusterAccess, c)
 	if err != nil {
 		return nil, err
 	}
 
-	if len(config.CAData) == 0 && currentConfig != nil && len(currentConfig.CAData) > 0 {
-		config.CAData = currentConfig.CAData
-		config.Insecure = false
+	if len(config.CAData) == 0 && config.CAFile == "" && !config.Insecure {
+		caData, err := kubetls.CADataFor(currentConfig, config.Host)
+		if err != nil {
+			return nil, err
+		}
+		if caData != nil {
+			config.CAData = caData
+		}
 	}
 
-	if spec.Host != "" {
-		config.Host = spec.Host
-	}
-
-	if spec.IntrospectionPath != "" {
-		config.Host += spec.IntrospectionPath
+	if clusterAccess.Spec.IntrospectionPath != "" {
+		config.Host += clusterAccess.Spec.IntrospectionPath
 	}
 
 	return config, nil
@@ -314,9 +315,16 @@ func injectClusterMetadata(ctx context.Context, schemaData []byte, clusterAccess
 		return nil, fmt.Errorf("failed to build cluster metadata from ClusterAccess: %w", err)
 	}
 
-	if metadata.CA == nil && currentConfig != nil && len(currentConfig.CAData) > 0 {
-		metadata.CA = &pmgatewayv1alpha1.CAMetadata{
-			Data: base64.StdEncoding.EncodeToString(currentConfig.CAData),
+	insecure := metadata.InsecureSkipTLSVerify != nil && *metadata.InsecureSkipTLSVerify
+	if metadata.CA == nil && !insecure {
+		caData, err := kubetls.CADataFor(currentConfig, metadata.Host)
+		if err != nil {
+			return nil, err
+		}
+		if caData != nil {
+			metadata.CA = &pmgatewayv1alpha1.CAMetadata{
+				Data: base64.StdEncoding.EncodeToString(caData),
+			}
 		}
 	}
 
