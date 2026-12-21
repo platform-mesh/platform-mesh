@@ -14,13 +14,18 @@
 
 load("../../contrib/tilt/lib/component.Tiltfile", "component", "go_service")
 
+def _deploy(c, ctx):
+    overrides = {}
+    if not ctx.selected("keycloak"):
+        overrides["idm"] = {"provider": "none"}
+    return go_service(path="services/iam-service", overrides=overrides)(c, ctx)
+
+
 COMPONENT = component(
     name="iam-service",
     label="iam",
     # "gateway": the chart ships an HTTPRoute.
     needs=["platform-mesh-operator", "gateway"],
-    alongside=["platformmesh", "keycloak", "openfga"],
-    runtime=go_service(
-        path="services/iam-service",
-    ),
+    alongside=["platformmesh", "openfga"],
+    runtime=_deploy,
 )
