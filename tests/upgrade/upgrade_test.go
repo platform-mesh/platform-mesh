@@ -129,6 +129,7 @@ func TestUpgrade(t *testing.T) {
 	//    part runs on the checkout.
 	phase(t, "migrate before upgrade", func(t *testing.T) {
 		from = env.migrate(t, from, migrate.PhaseBefore)
+		env.migrate(t, from, migrate.PhaseBefore)
 	})
 
 	// 3. The checkout, over the release.
@@ -136,6 +137,7 @@ func TestUpgrade(t *testing.T) {
 		env.quickstart(t, "", true, buildTimeout)
 	})
 	phase(t, "migrate after upgrade", func(t *testing.T) {
+		env.migrate(t, from, migrate.PhaseAfter)
 		env.migrate(t, from, migrate.PhaseAfter)
 	})
 	phase(t, "verify checkout", func(t *testing.T) {
