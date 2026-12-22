@@ -193,14 +193,10 @@ func (o *Options) Run(ctx context.Context) error {
 		return fmt.Errorf("--from: %w", err)
 	}
 
-	minimum, err := parseVersion(openfgaToCNPG().Version)
-	if err != nil {
+	todo := pending(All(), from)
+	if err := checkPrerequisites(todo, from); err != nil {
 		return err
 	}
-	if from.LessThan(minimum) && !o.DryRun {
-		return fmt.Errorf("upgrade to v26.11 with its matching pmctl before migrating authorization bindings")
-	}
-	todo := pending(All(), from)
 	if len(todo) == 0 {
 		_, _ = fmt.Fprintf(o.Out, "An installation at %s needs no migration.\n", o.From)
 		return nil

@@ -52,7 +52,7 @@ import (
 func authorizationBindings() Migration {
 	return Migration{
 		Name:    "authorization-bindings",
-		Version: "26.12.0",
+		Version: "26.12.0", MinimumSourceVersion: "26.11.0",
 		Summary: "Stop authorization writers and copy account and namespace roles to Kubernetes bindings",
 		Before:  prepareAuthorization,
 		After:   resumeAuthorization,

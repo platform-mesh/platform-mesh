@@ -34,6 +34,8 @@ type Migration struct {
 	// An installation older than Version needs it when it is upgraded to
 	// Version or later; one at Version or later has it behind it.
 	Version string
+	// MinimumSourceVersion requires an intermediate release before this migration can run.
+	MinimumSourceVersion string
 	// Summary says in a line what the migration does.
 	Summary string
 	// Before runs on the installed version, before the upgrade. It has
@@ -82,4 +84,21 @@ func parseVersion(s string) (*semver.Version, error) {
 		return nil, fmt.Errorf("%q is not a Platform Mesh version like v26.10.2 or v26.10.x", s)
 	}
 	return v, nil
+}
+
+// Check the entire plan before the first migration can stop a service.
+func checkPrerequisites(todo []Migration, from *semver.Version) error {
+	for _, m := range todo {
+		if m.MinimumSourceVersion == "" {
+			continue
+		}
+		minimum, err := parseVersion(m.MinimumSourceVersion)
+		if err != nil {
+			return fmt.Errorf("migration %s: %w", m.Name, err)
+		}
+		if from.LessThan(minimum) {
+			return fmt.Errorf("migration %s requires an intermediate upgrade to v%d.%d with its matching pmctl first", m.Name, minimum.Major(), minimum.Minor())
+		}
+	}
+	return nil
 }
