@@ -469,3 +469,67 @@ var (
 	_ clientreg.TokenProvider  = (*AdminClient)(nil)
 	_ clientreg.TokenRefresher = (*AdminClient)(nil)
 )
+
+// AdminAPIClientScope is the built-in client scope (Keycloak >= 26.8.2) that adds the
+// Admin REST API audience to tokens. The Admin API rejects tokens without it (401).
+const AdminAPIClientScope = "kc-admin-api"
+
+type ClientScopeInfo struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// GetClientScopeByName returns the client scope with the given name, or nil if it does not exist.
+func (c *AdminClient) GetClientScopeByName(ctx context.Context, name string) (*ClientScopeInfo, error) {
+	url := fmt.Sprintf("%s/admin/realms/%s/client-scopes", c.baseURL, c.realm)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create list client scopes request: %w", err)
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list client scopes: %w", err)
+	}
+	defer resp.Body.Close() //nolint:errcheck
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, readErrorResponse(resp, "list client scopes")
+	}
+
+	var scopes []ClientScopeInfo
+	if err := json.NewDecoder(resp.Body).Decode(&scopes); err != nil {
+		return nil, fmt.Errorf("failed to parse client scopes response: %w", err)
+	}
+
+	for i := range scopes {
+		if scopes[i].Name == name {
+			return &scopes[i], nil
+		}
+	}
+
+	return nil, nil
+}
+
+// AddDefaultClientScope assigns a client scope as a default scope of the client. It is idempotent.
+func (c *AdminClient) AddDefaultClientScope(ctx context.Context, clientUUID, scopeID string) error {
+	url := fmt.Sprintf("%s/admin/realms/%s/clients/%s/default-client-scopes/%s", c.baseURL, c.realm, clientUUID, scopeID)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, url, http.NoBody)
+	if err != nil {
+		return fmt.Errorf("failed to create add default client scope request: %w", err)
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("failed to add default client scope: %w", err)
+	}
+	defer resp.Body.Close() //nolint:errcheck
+
+	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
+		return readErrorResponse(resp, "add default client scope")
+	}
+
+	return nil
+}

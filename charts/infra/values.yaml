@@ -183,7 +183,7 @@ keycloak:
       # -- Keycloak image repository (without registry)
       repository: platform-mesh/custom-images/keycloak
       # -- Keycloak image tag (defaults to appVersion)
-      tag: "v26.8.1"
+      tag: "v26.8.3"
       # -- Keycloak image digest (when set, overrides tag: registry/repository@digest)
       digest: ""
     waitForDb:
