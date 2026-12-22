@@ -68,7 +68,7 @@ func prepareAuthorization(ctx context.Context, e *Env) error {
 		return err
 	}
 	if instance.GetAnnotations()[pmauthorization.MigratedBackendAnnotation] != "" {
-		return e.requireStoppedWriters(ctx)
+		return e.verifyPrepared(ctx, instance)
 	}
 
 	changes, err := e.writerPause(ctx, instance)
@@ -78,30 +78,9 @@ func prepareAuthorization(ctx context.Context, e *Env) error {
 	if err := e.step("Backing up the installation profile", func() error { _, err := e.saveProfile(ctx, "authorization-profile.yaml"); return err }); err != nil {
 		return err
 	}
-	secret, err := e.kube.CoreV1().Secrets(e.Namespace).Get(ctx, "kubeconfig-kcp-admin", metav1.GetOptions{})
+	clientFor, err := e.workspaceClients(ctx)
 	if err != nil {
 		return err
-	}
-	raw, err := clientcmd.Load(secret.Data["kubeconfig"])
-	if err != nil {
-		return err
-	}
-	cfg, err := clientcmd.NewNonInteractiveClientConfig(*raw, "base", &clientcmd.ConfigOverrides{}, nil).ClientConfig()
-	if err != nil {
-		return err
-	}
-	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{clientgoscheme.AddToScheme, pmcorev1alpha1.AddToScheme, pmopenfgav1alpha1.AddToScheme, kcptenancyv1alpha1.AddToScheme} {
-		if err := add(scheme); err != nil {
-			return err
-		}
-	}
-	clientFor := func(path string) (ctrlruntimeclient.Client, error) {
-		scoped, err := kcpconfig.ForWorkspace(cfg, path)
-		if err != nil {
-			return nil, err
-		}
-		return ctrlruntimeclient.New(scoped, ctrlruntimeclient.Options{Scheme: scheme})
 	}
 	root, err := clientFor("root")
 	if err != nil {
@@ -123,7 +102,7 @@ func prepareAuthorization(ctx context.Context, e *Env) error {
 	}
 	inventory := &authorizationInventory{orgs: orgs}
 	openFGA := backend == pmauthorization.BackendOpenFGA
-	if err := inventory.collect(ctx, clientFor, orgs, openFGA, migrationOrganization{}); err != nil {
+	if err := e.step("Checking account inventory", func() error { return inventory.collect(ctx, clientFor, orgs, openFGA, migrationOrganization{}) }); err != nil {
 		return err
 	}
 
@@ -149,14 +128,27 @@ func prepareAuthorization(ctx context.Context, e *Env) error {
 		return fmt.Errorf("account inventory changed during maintenance, restore the previous writers and retry")
 	}
 	if openFGA && len(frozen.accounts) > 0 {
-		if err := e.importOpenFGARoles(ctx, frozen); err != nil {
+		if err := e.step("Importing OpenFGA role assignments", func() error { return e.importOpenFGARoles(ctx, frozen) }); err != nil {
 			return err
 		}
-		if err := frozen.releaseCreatorTuples(ctx); err != nil {
+	}
+	var state authorizationState
+	if err := e.step("Comparing bindings with the frozen inventory", func() error {
+		var err error
+		state, err = frozen.snapshot(ctx, instance, string(backend))
+		return err
+	}); err != nil {
+		return err
+	}
+	if openFGA && len(frozen.accounts) > 0 {
+		if err := e.step("Transferring creator tuple ownership", func() error { return frozen.releaseCreatorTuples(ctx) }); err != nil {
 			return err
 		}
 	}
 	if err := e.requireStoppedWriters(ctx); err != nil {
+		return err
+	}
+	if err := e.saveState(state); err != nil {
 		return err
 	}
 	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{
@@ -295,11 +287,70 @@ func resumeAuthorization(ctx context.Context, e *Env) error {
 	if err != nil {
 		return err
 	}
-	if controller.Status.ObservedGeneration < controller.Generation || controller.Status.AvailableReplicas == 0 {
+	if controller.Status.ObservedGeneration < controller.Generation || controller.Status.AvailableReplicas == 0 || controller.Status.UpdatedReplicas < controller.Status.Replicas {
 		return fmt.Errorf("authorization controller is not yet available")
+	}
+	if err := e.verifyPrepared(ctx, instance); err != nil {
+		return err
 	}
 	if err := e.requireStoppedWriters(ctx); err != nil {
 		return err
 	}
 	return e.step("Resuming authorization writers", func() error { return e.releaseWriters(ctx, instance) })
+}
+
+func (e *Env) workspaceClients(ctx context.Context) (func(string) (ctrlruntimeclient.Client, error), error) {
+	secret, err := e.kube.CoreV1().Secrets(e.Namespace).Get(ctx, "kubeconfig-kcp-admin", metav1.GetOptions{})
+	if err != nil {
+		return nil, err
+	}
+	raw, err := clientcmd.Load(secret.Data["kubeconfig"])
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := clientcmd.NewNonInteractiveClientConfig(*raw, "base", &clientcmd.ConfigOverrides{}, nil).ClientConfig()
+	if err != nil {
+		return nil, err
+	}
+	scheme := runtime.NewScheme()
+	for _, add := range []func(*runtime.Scheme) error{clientgoscheme.AddToScheme, pmcorev1alpha1.AddToScheme, pmopenfgav1alpha1.AddToScheme, kcptenancyv1alpha1.AddToScheme} {
+		if err := add(scheme); err != nil {
+			return nil, err
+		}
+	}
+	clientFor := func(path string) (ctrlruntimeclient.Client, error) {
+		scoped, err := kcpconfig.ForWorkspace(cfg, path)
+		if err != nil {
+			return nil, err
+		}
+		return ctrlruntimeclient.New(scoped, ctrlruntimeclient.Options{Scheme: scheme})
+	}
+
+	return clientFor, nil
+}
+
+func (e *Env) verifyPrepared(ctx context.Context, instance *unstructured.Unstructured) error {
+	if err := e.requireStoppedWriters(ctx); err != nil {
+		return err
+	}
+	backend := instance.GetAnnotations()[pmauthorization.MigratedBackendAnnotation]
+	return e.step("Verifying migrated workspace identities and role assignments", func() error {
+		clientFor, err := e.workspaceClients(ctx)
+		if err != nil {
+			return err
+		}
+		orgs, err := clientFor("root:orgs")
+		if err != nil {
+			return err
+		}
+		inventory := authorizationInventory{orgs: orgs, readOnly: true}
+		if err := inventory.collect(ctx, clientFor, orgs, backend == string(pmauthorization.BackendOpenFGA), migrationOrganization{}); err != nil {
+			return err
+		}
+		state, err := inventory.snapshot(ctx, instance, backend)
+		if err != nil {
+			return err
+		}
+		return e.verifyState(state)
+	})
 }
