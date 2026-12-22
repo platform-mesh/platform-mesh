@@ -22,7 +22,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
 
 	fga "github.com/openfga/api/proto/openfga/v1"
 	"google.golang.org/grpc"
@@ -72,6 +71,13 @@ func prepareAuthorization(ctx context.Context, e *Env) error {
 		return e.requireStoppedWriters(ctx)
 	}
 
+	changes, err := e.writerPause(ctx, instance)
+	if err != nil {
+		return err
+	}
+	if err := e.step("Backing up the installation profile", func() error { _, err := e.saveProfile(ctx, "authorization-profile.yaml"); return err }); err != nil {
+		return err
+	}
 	secret, err := e.kube.CoreV1().Secrets(e.Namespace).Get(ctx, "kubeconfig-kcp-admin", metav1.GetOptions{})
 	if err != nil {
 		return err
@@ -127,7 +133,12 @@ func prepareAuthorization(ctx context.Context, e *Env) error {
 		return err
 	}
 	e.notef("Stopping authorization writers. Keep the installation in maintenance until the upgrade completes.")
-	if err := e.stopAuthorizationWriters(ctx); err != nil {
+	if err := e.step("Stopping authorization writers", func() error {
+		if err := e.setProfile(ctx, changes); err != nil {
+			return err
+		}
+		return e.waitWriters(ctx, true)
+	}); err != nil {
 		return err
 	}
 	frozen := &authorizationInventory{orgs: orgs}
@@ -175,41 +186,14 @@ func (i *authorizationInventory) sameAccounts(other *authorizationInventory) boo
 	return true
 }
 
-const previousReplicas = pmauthorization.GroupName + "/previous-replicas"
-
 var authorizationWriters = []string{
 	"iam-service", "account-operator", "pm-openfga-operator",
 	"pm-openfga-operator-controller", "pm-openfga-operator-initializer",
 	"pm-openfga-operator-generator", "pm-openfga-operator-system", "pm-openfga-operator-terminator",
 }
 
-func (e *Env) stopAuthorizationWriters(ctx context.Context) error {
-	deployments := e.kube.AppsV1().Deployments(e.Namespace)
-	for _, name := range authorizationWriters {
-		deployment, err := deployments.Get(ctx, name, metav1.GetOptions{})
-		if apierrors.IsNotFound(err) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if ptr.Deref(deployment.Spec.Replicas, 1) == 0 {
-			continue
-		}
-		if deployment.Annotations == nil {
-			deployment.Annotations = make(map[string]string)
-		}
-		deployment.Annotations[previousReplicas] = strconv.Itoa(int(ptr.Deref(deployment.Spec.Replicas, 1)))
-		deployment.Spec.Replicas = ptr.To(int32(0))
-		if _, err := deployments.Update(ctx, deployment, metav1.UpdateOptions{}); err != nil {
-			return err
-		}
-	}
-	return e.poll(ctx, e.checkAuthorizationWriters)
-}
-
 func (e *Env) requireStoppedWriters(ctx context.Context) error {
-	stopped, status, err := e.checkAuthorizationWriters(ctx)
+	stopped, status, err := e.writersReconciled(ctx, true)
 	if err != nil {
 		return err
 	}
@@ -291,8 +275,6 @@ func (e *Env) importOpenFGARoles(ctx context.Context, inventory *authorizationIn
 	return inventory.importRoles(ctx, fga.NewOpenFGAServiceClient(conn))
 }
 
-// Charts that leave replicas to Kubernetes retain the zero set before the
-// upgrade. Only restore those deployments after the new controller is ready.
 func resumeAuthorization(ctx context.Context, e *Env) error {
 	instance, err := e.dynamic.Resource(platformMeshGVR).Namespace(e.Namespace).Get(ctx, platformMesh, metav1.GetOptions{})
 	if err != nil {
@@ -303,7 +285,7 @@ func resumeAuthorization(ctx context.Context, e *Env) error {
 		return err
 	}
 	if backend != "" && instance.GetAnnotations()[pmauthorization.MigratedBackendAnnotation] == "" {
-		return nil
+		return e.waitWriters(ctx, false)
 	}
 	if backend == "" || backend != instance.GetAnnotations()[pmauthorization.MigratedBackendAnnotation] {
 		return fmt.Errorf("waiting for the upgraded installation to adopt the migrated authorization backend")
@@ -316,37 +298,8 @@ func resumeAuthorization(ctx context.Context, e *Env) error {
 	if controller.Status.ObservedGeneration < controller.Generation || controller.Status.AvailableReplicas == 0 {
 		return fmt.Errorf("authorization controller is not yet available")
 	}
-	return e.poll(ctx, func(ctx context.Context) (bool, string, error) {
-		pending := ""
-		for _, name := range authorizationWriters {
-			deployment, err := deployments.Get(ctx, name, metav1.GetOptions{})
-			if apierrors.IsNotFound(err) {
-				continue
-			}
-			if err != nil {
-				return false, "", err
-			}
-			saved, ok := deployment.Annotations[previousReplicas]
-			if !ok {
-				continue
-			}
-			if ptr.Deref(deployment.Spec.Replicas, 1) == 0 {
-				count, err := strconv.ParseInt(saved, 10, 32)
-				if err != nil || count <= 0 {
-					return false, "", fmt.Errorf("invalid previous replica count for %s", name)
-				}
-				deployment.Spec.Replicas = ptr.To(int32(count))
-				pending = name
-			} else if deployment.Status.ObservedGeneration < deployment.Generation || deployment.Status.AvailableReplicas == 0 {
-				pending = name
-				continue
-			} else {
-				delete(deployment.Annotations, previousReplicas)
-			}
-			if _, err := deployments.Update(ctx, deployment, metav1.UpdateOptions{}); err != nil {
-				return false, "", err
-			}
-		}
-		return pending == "", "waiting for " + pending, nil
-	})
+	if err := e.requireStoppedWriters(ctx); err != nil {
+		return err
+	}
+	return e.step("Resuming authorization writers", func() error { return e.releaseWriters(ctx, instance) })
 }

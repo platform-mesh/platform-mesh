@@ -139,3 +139,24 @@ func TestAuthorizationUpgradeRequiresMatchingBackend(t *testing.T) {
 	instance.Status.Authorization = &pmcorev1alpha1.AuthorizationStatus{Backend: pmauthorization.BackendKube}
 	require.ErrorContains(t, validateAuthorizationBackend(instance), "fixed at kube")
 }
+
+func TestMigrationPause(t *testing.T) {
+	for _, paused := range []bool{false, true} {
+		inst := &pmcorev1alpha1.PlatformMesh{}
+		if paused {
+			inst.Annotations = map[string]string{pmauthorization.MigratedBackendAnnotation: "openfga"}
+		}
+		for _, name := range []string{"account-operator", "iam-service", "pm-openfga-operator", "openfga", "pm-openfga-authz-webhook", "authorization-controller"} {
+			service := map[string]any{"postRenderers": []any{"original"}}
+			for range 2 {
+				require.NoError(t, configureAuthorization(inst, map[string]any{name: service}))
+			}
+			want := 1
+			if paused && (name == "iam-service" || name == "account-operator" || name == "pm-openfga-operator") {
+				want++
+			}
+			require.Len(t, service["postRenderers"], want)
+			require.Equal(t, "original", service["postRenderers"].([]any)[0])
+		}
+	}
+}

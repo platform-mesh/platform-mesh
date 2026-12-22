@@ -18,7 +18,6 @@ package migrate
 
 import (
 	"context"
-	"io"
 	"strconv"
 	"testing"
 
@@ -30,16 +29,14 @@ import (
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmopenfgav1alpha1 "go.platform-mesh.io/apis/openfga/v1alpha1"
 
-	appsv1 "k8s.io/api/apps/v1"
+	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
-	dynamicfake "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
-	"k8s.io/utils/ptr"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -191,42 +188,20 @@ func TestImportRoleAssignments(t *testing.T) {
 
 func TestStopAuthorizationWriters(t *testing.T) {
 	ctx := t.Context()
-	deployment := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "iam-service", Namespace: "mesh"}, Spec: appsv1.DeploymentSpec{Replicas: ptr.To(int32(3))}}
-	e := Env{kube: kubefake.NewClientset(deployment), Namespace: "mesh", out: io.Discard}
-	require.NoError(t, e.stopAuthorizationWriters(ctx))
-	require.NoError(t, e.stopAuthorizationWriters(ctx))
+	e := Env{kube: kubefake.NewClientset(), Namespace: "mesh"}
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "terminating", Labels: map[string]string{"service": "pm-openfga-operator-controller"}}}
 	_, err := e.kube.CoreV1().Pods(e.Namespace).Create(ctx, pod, metav1.CreateOptions{})
 	require.NoError(t, err)
-	require.ErrorContains(t, e.requireStoppedWriters(ctx), "terminating")
-}
-
-func TestResumeAuthorization(t *testing.T) {
-	ctx := t.Context()
-	mesh := &unstructured.Unstructured{Object: map[string]any{
-		"apiVersion": "core.platform-mesh.io/v1alpha1", "kind": "PlatformMesh",
-		"metadata": map[string]any{"name": platformMesh, "namespace": "mesh", "annotations": map[string]any{pmauthorization.MigratedBackendAnnotation: "openfga"}},
-		"status":   map[string]any{"authorization": map[string]any{"backend": "openfga"}},
-	}}
-	controller := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "authorization-controller", Namespace: "mesh"}}
-	writer := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "iam-service", Namespace: "mesh", Annotations: map[string]string{previousReplicas: "3"}}, Spec: appsv1.DeploymentSpec{Replicas: ptr.To(int32(0))}}
-	e := Env{Namespace: "mesh", out: io.Discard, kube: kubefake.NewClientset(controller, writer), dynamic: dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())}
-	_, err := e.dynamic.Resource(platformMeshGVR).Namespace(e.Namespace).Create(ctx, mesh, metav1.CreateOptions{})
+	stopped, reason, err := e.checkAuthorizationWriters(ctx)
 	require.NoError(t, err)
-	require.ErrorContains(t, resumeAuthorization(ctx, &e), "not yet available")
-	deployments := e.kube.AppsV1().Deployments(e.Namespace)
-	controller.Status.AvailableReplicas = 1
-	_, err = deployments.UpdateStatus(ctx, controller, metav1.UpdateOptions{})
+	require.False(t, stopped)
+	require.Contains(t, reason, "terminating")
+	hpa := &autoscalingv2.HorizontalPodAutoscaler{ObjectMeta: metav1.ObjectMeta{Name: "scale", Namespace: e.Namespace}}
+	hpa.Spec.ScaleTargetRef = autoscalingv2.CrossVersionObjectReference{Kind: "Deployment", Name: "iam-service"}
+	_, err = e.kube.AutoscalingV2().HorizontalPodAutoscalers(e.Namespace).Create(ctx, hpa, metav1.CreateOptions{})
 	require.NoError(t, err)
-	writer.Status.AvailableReplicas = 1
-	_, err = deployments.UpdateStatus(ctx, writer, metav1.UpdateOptions{})
-	require.NoError(t, err)
-	require.NoError(t, resumeAuthorization(ctx, &e))
-	require.NoError(t, resumeAuthorization(ctx, &e))
-	restored, err := deployments.Get(ctx, writer.Name, metav1.GetOptions{})
-	require.NoError(t, err)
-	require.Equal(t, int32(3), *restored.Spec.Replicas)
-	require.NotContains(t, restored.Annotations, previousReplicas)
+	_, err = e.writerPause(ctx, &unstructured.Unstructured{})
+	require.ErrorContains(t, err, "autoscaler")
 }
 
 func TestFrozenAccountInventory(t *testing.T) {
@@ -250,5 +225,25 @@ func TestFrozenAccountInventory(t *testing.T) {
 			change(&changed)
 			require.False(t, before.sameAccounts(&authorizationInventory{accounts: []migrationAccount{changed}}))
 		})
+	}
+}
+func TestPauseValues(t *testing.T) {
+	for _, name := range writerReleases {
+		service := map[string]any{"postRenderers": []any{map[string]any{"original": "kept"}}}
+		profile := map[string]any{"components": map[string]any{"services": map[string]any{name: service}}}
+		values, err := pauseValues(profile, nil, name)
+		require.NoError(t, err)
+		key := "components.services." + name
+		if name == "account-operator" {
+			require.Equal(t, 0, values[key+".values.deployment.replicas"])
+			_, err = pauseValues(profile, map[string]any{name: map[string]any{"values": map[string]any{"deployment": map[string]any{"replicas": int64(3)}}}}, name)
+			require.Error(t, err)
+		} else {
+			service["postRenderers"] = values[key+".postRenderers"]
+			require.Len(t, service["postRenderers"], 2)
+			again, err := pauseValues(profile, nil, name)
+			require.NoError(t, err)
+			require.Equal(t, values, again)
+		}
 	}
 }
