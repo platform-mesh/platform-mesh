@@ -9,43 +9,115 @@ Fresh installations need no migration. For upgrades from releases older
 than v26.11, first complete the v26.11 upgrade using its matching pmctl.
 The earlier database migration stops OpenFGA, which this import needs.
 
-## Schedule a maintenance window
+The v26.12 migration applies to v26.11.x installations. Both dry-run and
+execution reject older sources before any migration runs. For those sources
+follow the [v26.11 database migration](../migration-v26.11/README.md) first.
+Starting at v26.12.0 this migration is no longer pending.
 
-Back up kcp and OpenFGA together. Suspend external changes to accounts, role
-assignments and writer replica counts, including automation and autoscalers.
-Wait for account creation and deletion to finish. Keep the freeze in place
-through both phases. Use the new pmctl with administrative access to the
-installation and connectivity to kcp. Substitute your installed version and
-pass the same kubeconfig to both commands.
+## Prepare a maintenance window
 
-1. Run `pmctl migrate --from v26.11.1 --phase before` on the old installation.
-   The command checks the account inventory, records creator publication,
-   pauses IAM, account and OpenFGA operator deployments, then checks the
-   inventory again. For OpenFGA it reads each organization store through a
-   Kubernetes pod port-forward and creates managed bindings through kcp.
-   Kube installations skip the tuple import. A successful run records
-   `authorization.platform-mesh.io/migrated-backend` on the PlatformMesh.
-2. Upgrade the installation with `spec.services.authorization-controller.enabled`
-   set to `true`. Replace `feature-disable-openfga` with
-   `spec.authorization.backend: kube` in the same update. Existing OpenFGA
-   installations can use the default. Switching backends is unsupported.
-3. Once the operator records the backend in `status.authorization.backend`
-   and the authorization controller is available, run
-   `pmctl migrate --from v26.11.1 --phase after`. This restores paused
-   deployments still at zero from their
-   `authorization.platform-mesh.io/previous-replicas` annotations, waits for
-   availability and clears those annotations. Check access with representative
-   owner and member logins before reopening writes.
+1. Back up kcp and OpenFGA together. Wait for account creation and deletion to
+   finish. Freeze changes to accounts, namespaces and role assignments through
+   the final access checks. Disable writer autoscalers and remove replica or
+   post-renderer overrides that conflict with the pause.
+2. Keep the Platform Mesh operator and Flux running. For GitOps deployments,
+   suspend external reconciliation of the profile and PlatformMesh. Preserve
+   the migration annotation through the upgrade. If the external source cannot
+   be suspended, arrange an exclusive maintenance window before proceeding.
+3. Use the new pmctl with Kubernetes admin access, pod port-forward permission
+   and connectivity to kcp. Select an empty private directory per installation.
+   Preserve it between commands and through the rollback window. It contains
+   the original profile, which can include passwords, and the verification
+   record. Keep the database backups separately.
+
+## Before upgrading
+
+Use the installed version and the same kubeconfig and directory for both phases.
+
+```sh
+export KUBECONFIG=/path/to/installation.kubeconfig
+backup="$HOME/pm-backups/mesh-26.11.1"
+pmctl migrate --from v26.11.1 --dry-run
+pmctl migrate --from v26.11.1 --phase before --backup-dir "$backup"
+```
+
+Expect a check mark for each completed step, including these steps on OpenFGA.
+
+```text
+✓ Backing up the installation profile
+✓ Checking account inventory
+✓ Stopping authorization writers
+✓ Importing OpenFGA role assignments
+✓ Comparing bindings with the frozen inventory
+✓ Transferring creator tuple ownership
+```
+
+pmctl saves `authorization-profile.yaml` before editing the v26.11
+`platform-mesh-profile` ConfigMap. It marks existing creators as already
+published to prevent revoked access from returning. The profile sets account
+operator replicas to zero and adds Flux post-renderers to the IAM and OpenFGA
+operator releases. Wait for pmctl to confirm the writer pods have exited.
+The OpenFGA server and authorization webhook stay available.
+
+pmctl checks the inventory again, reads each organization store via a pod
+port-forward, and compares effective assignments with managed bindings.
+Kube installations skip the tuple import and record existing assignments.
+The private `authorization-state.json` records installation and workspace
+identities, counts and checksums. Copy the completed directory to safe storage.
+Only upgrade after the command succeeds.
+
+## Upgrade and verify
+
+Enable `spec.services.authorization-controller.enabled`. Replace
+`feature-disable-openfga` with `spec.authorization.backend: kube` in the
+same update. Existing OpenFGA installations can use the default. Switching
+backends is unsupported. Supply the intended post-upgrade replica counts in
+the new service configuration. Do not copy temporary zero-replica settings
+into service Secrets or overrides.
+
+The new operator keeps writers paused while the PlatformMesh carries
+`authorization.platform-mesh.io/migrated-backend`. Once it has recorded
+`status.authorization.backend` and the authorization controller is available,
+run the following command.
+
+```sh
+pmctl migrate --from v26.11.1 --phase after --backup-dir "$backup"
+kubectl -n platform-mesh-system get helmreleases,deployments
+```
+
+Expect successful verification of workspace identities and role assignments,
+followed by writer resumption. pmctl removes the temporary annotation and
+waits for the configured replicas to become available. Verify IAM membership
+for an existing account and namespace. Sign in as a member and read a known
+object in the granted namespace. Confirm a revoked creator remains denied.
+Re-enable automation and reopen writes only after these checks pass.
 
 ## Recovery
 
-Both phases can be retried. If the inventory changed before import, restore
-the old writer replica counts from their annotations, finish pending lifecycle
-operations and repeat the first phase. If import started, keep writers paused,
-resolve any conflicting bindings or unsupported assignments and retry. Existing
-matching bindings are safe to import again. Do not bypass the migration check by
-adding the marker manually. To roll back a partial migration, restore the old
-release and both backups together before accepting writes.
+- **Interrupted before import.** Retry with the same directory. If account
+  lifecycle work must finish first, restore the original profile from
+  `authorization-profile.yaml` in the owning source. For a directly managed
+  profile, replace only `data["profile.yaml"]` on the ConfigMap. Request
+  reconciliation using the command below and wait for writer availability.
+  Finish pending operations, freeze changes and repeat the first phase.
+- **Partial import.** Keep writers paused. Resolve reported collisions or
+  unsupported assignments and repeat the first phase. Matching assignments
+  are safe to import again. Do not resume the old writers against a partial
+  import.
+- **Verification failure.** Restore the exact prepared directory if missing
+  or damaged. Check the reported workspace, account UID, store and bindings
+  against the original backups. Repair the discrepancy and rerun the same
+  phase. Never edit checksums or remove the marker to bypass verification.
+- **Interrupted after release.** Repeat the after command to wait for rollout.
+  Correct failed service configuration in its owning source.
+- **Rollback.** Restore the old release, original profile and coordinated kcp
+  and OpenFGA backups before permitting writes. For external GitOps, restore
+  the corresponding source revision and remove temporary pause settings there.
+
+```sh
+kubectl -n platform-mesh-system annotate platformmesh platform-mesh \
+  reconcile.fluxcd.io/requestedAt="$(date -u +%Y-%m-%dT%H:%M:%SZ)" --overwrite
+```
 
 ## Supported identities
 
