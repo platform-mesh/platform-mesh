@@ -141,11 +141,8 @@ func run(ctx context.Context) error {
 		Signature: os.Getenv("SIGNATURE"),
 	}
 	log.Printf("building %s into %s", constructor, ocmRepo)
-	cvs, err := repo.Add(ctx, constructor, "", env)
+	cvs, err := repo.Publish(ctx, constructor, "", env)
 	if err != nil {
-		return err
-	}
-	if err := repo.Sign(ctx, cvs); err != nil {
 		return err
 	}
 

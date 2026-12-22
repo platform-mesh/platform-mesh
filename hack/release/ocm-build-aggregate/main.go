@@ -112,11 +112,8 @@ func run(ctx context.Context) error {
 	}
 
 	log.Printf("building %s into %s", constructor, ocmRepo)
-	cvs, err := repo.Add(ctx, selected, "", env)
+	cvs, err := repo.Publish(ctx, selected, "", env)
 	if err != nil {
-		return err
-	}
-	if err := repo.Sign(ctx, cvs); err != nil {
 		return err
 	}
 
