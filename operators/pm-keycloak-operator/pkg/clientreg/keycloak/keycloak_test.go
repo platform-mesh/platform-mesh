@@ -846,3 +846,114 @@ func TestAdminClient_AssignRealmRoleToUser(t *testing.T) {
 		})
 	}
 }
+
+func TestAdminClient_GetClientScopeByName(t *testing.T) {
+	scopesJSON := `[{"id":"s-1","name":"roles"},{"id":"s-2","name":"kc-admin-api"}]`
+	tests := []struct {
+		name        string
+		setupServer func(t *testing.T) *httptest.Server
+		wantScope   *ClientScopeInfo
+		wantErr     bool
+	}{
+		{
+			name:        "connection refused",
+			setupServer: closedServer,
+			wantErr:     true,
+		},
+		{
+			name: "non-OK response",
+			setupServer: func(t *testing.T) *httptest.Server {
+				return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.WriteHeader(http.StatusForbidden)
+				}))
+			},
+			wantErr: true,
+		},
+		{
+			name: "decode error",
+			setupServer: func(t *testing.T) *httptest.Server {
+				return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					fmt.Fprint(w, "not-json") //nolint:errcheck
+				}))
+			},
+			wantErr: true,
+		},
+		{
+			name: "not found returns nil",
+			setupServer: func(t *testing.T) *httptest.Server {
+				return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					fmt.Fprint(w, `[{"id":"s-1","name":"roles"}]`) //nolint:errcheck
+				}))
+			},
+		},
+		{
+			name: "success",
+			setupServer: func(t *testing.T) *httptest.Server {
+				return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					assert.Equal(t, http.MethodGet, r.Method)
+					assert.Equal(t, "/admin/realms/test-realm/client-scopes", r.URL.Path)
+					fmt.Fprint(w, scopesJSON) //nolint:errcheck
+				}))
+			},
+			wantScope: &ClientScopeInfo{ID: "s-2", Name: AdminAPIClientScope},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := tt.setupServer(t)
+			defer srv.Close()
+			scope, err := adminClient(t, srv).GetClientScopeByName(context.Background(), AdminAPIClientScope)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantScope, scope)
+		})
+	}
+}
+
+func TestAdminClient_AddDefaultClientScope(t *testing.T) {
+	tests := []struct {
+		name        string
+		setupServer func(t *testing.T) *httptest.Server
+		wantErr     bool
+	}{
+		{
+			name:        "connection refused",
+			setupServer: closedServer,
+			wantErr:     true,
+		},
+		{
+			name: "error response",
+			setupServer: func(t *testing.T) *httptest.Server {
+				return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.WriteHeader(http.StatusNotFound)
+				}))
+			},
+			wantErr: true,
+		},
+		{
+			name: "success",
+			setupServer: func(t *testing.T) *httptest.Server {
+				return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					assert.Equal(t, http.MethodPut, r.Method)
+					assert.Equal(t, "/admin/realms/test-realm/clients/c-1/default-client-scopes/s-2", r.URL.Path)
+					w.WriteHeader(http.StatusNoContent)
+				}))
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := tt.setupServer(t)
+			defer srv.Close()
+			err := adminClient(t, srv).AddDefaultClientScope(context.Background(), "c-1", "s-2")
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
