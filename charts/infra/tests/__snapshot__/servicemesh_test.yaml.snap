@@ -29,7 +29,7 @@ keycloak operator enabled renders all resources:
         strict: false
       http:
         httpEnabled: true
-      image: ghcr.io/platform-mesh/custom-images/keycloak:v26.8.1
+      image: ghcr.io/platform-mesh/custom-images/keycloak:v26.8.3
       ingress:
         enabled: false
       instances: 1
