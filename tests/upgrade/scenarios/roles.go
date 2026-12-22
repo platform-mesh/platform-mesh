@@ -37,14 +37,14 @@ import (
 // upgrade the member still gets into the account and the guest still does
 // not, each logged in as themselves.
 //
-// A second account isolates namespace access from account membership. Its
+// The shared account member can create a child there. Its
 // creator lost the owner role before upgrade and must stay revoked.
 const (
 	rolesOrg     = "upgrade-iam"
 	rolesOwner   = "owner@upgrade-iam.example.com"
 	rolesMember  = "member@upgrade-iam.example.com"
 	rolesGuest   = "guest@upgrade-iam.example.com"
-	rolesScoped  = "scoped"
+	rolesScoped  = rolesAccount + ":scoped"
 	rolesAccount = "shared"
 )
 
@@ -81,19 +81,19 @@ func Roles() Scenario {
 			{Name: "data in the account", Run: seedData(account)},
 			// 4. After the account and both users: the role.
 			{Name: "member role", Run: grantRole(rolesOrg, rolesAccount, rolesOwner, rolesMember, iam.RoleMember)},
-			{Name: "scoped account", Run: seedAccount(org, rolesScoped, rolesGuest)},
+			{Name: "scoped account", Run: seedAccount(account, "scoped", rolesMember)},
 			{Name: "scoped data", Run: seedData(scoped)},
-			{Name: "creator initially reads", Run: validateReads(rolesOrg, rolesGuest, scoped)},
-			{Name: "remove creator", Run: revokeRole(rolesOrg, rolesScoped, rolesOwner, rolesGuest, iam.RoleOwner)},
-			{Name: "creator loses access", Run: eventuallyDoesNotRead(rolesOrg, rolesGuest, scoped)},
+			{Name: "creator initially reads", Run: validateReads(rolesOrg, rolesMember, scoped)},
 			{Name: "namespace membership", Run: func(ctx context.Context, env Environment) error {
 				token, err := login(ctx, env, rolesOrg, rolesOwner)
 				if err != nil {
 					return err
 				}
-				return iam.GrantNamespace(ctx, env, rolesOrg, rolesScoped, metav1.NamespaceDefault, token, rolesMember, iam.RoleMember)
+				return iam.GrantNamespace(ctx, env, rolesOrg, rolesScoped, metav1.NamespaceDefault, token, rolesGuest, iam.RoleMember)
 			}},
 			{Name: "identities", Run: seedIdentity(rolesOrg, identity...)},
+			{Name: "remove creator", Run: revokeRole(rolesOrg, rolesScoped, rolesOwner, rolesMember, iam.RoleOwner)},
+			{Name: "creator loses access", Run: eventuallyDoesNotRead(rolesOrg, rolesMember, scoped)},
 		},
 
 		Validate: []Step{
@@ -103,8 +103,8 @@ func Roles() Scenario {
 			{Name: "identities", Run: validateIdentity(rolesOrg, identity...)},
 			// What the IAM service reports, and then what kcp enforces:
 			// including permissions inherited through the namespace.
-			{Name: "namespace member reads", Run: validateReads(rolesOrg, rolesMember, scoped)},
-			{Name: "former creator remains revoked", Run: validateDoesNotRead(rolesOrg, rolesGuest, scoped)},
+			{Name: "namespace member reads", Run: validateReads(rolesOrg, rolesGuest, scoped)},
+			{Name: "former creator remains revoked", Run: validateDoesNotRead(rolesOrg, rolesMember, scoped)},
 			{Name: "roles of the account", Run: validateRoles(rolesOrg, rolesAccount, rolesOwner, map[string][]string{
 				rolesOwner:  {iam.RoleOwner},
 				rolesMember: {iam.RoleMember},
@@ -116,8 +116,8 @@ func Roles() Scenario {
 
 		// ORDER MATTERS. Each step checks or undoes the one before it.
 		After: []Step{
-			{Name: "migrated account assignment", Run: checkMemberBinding(account, "")},
-			{Name: "migrated namespace assignment", Run: checkMemberBinding(scoped, metav1.NamespaceDefault)},
+			{Name: "migrated account assignment", Run: checkMemberBinding(account, "", rolesMember)},
+			{Name: "migrated namespace assignment", Run: checkMemberBinding(scoped, metav1.NamespaceDefault, rolesGuest)},
 			{Name: "take the role from the member", Run: revokeRole(rolesOrg, rolesAccount, rolesOwner, rolesMember, iam.RoleMember)},
 			{Name: "member is kept out", Run: eventuallyDoesNotRead(rolesOrg, rolesMember, account)},
 			{Name: "give the role to the guest", Run: grantRole(rolesOrg, rolesAccount, rolesOwner, rolesGuest, iam.RoleMember)},
@@ -187,13 +187,13 @@ func validateDoesNotWrite(org, email, path string) stepFunc {
 	}
 }
 
-func checkMemberBinding(path, namespace string) stepFunc {
+func checkMemberBinding(path, namespace, user string) stepFunc {
 	return func(ctx context.Context, env Environment) error {
 		c, err := adminClient(ctx, env, path)
 		if err != nil {
 			return err
 		}
-		key := ctrlruntimeclient.ObjectKey{Namespace: namespace, Name: pmauthorization.RoleAssignmentBindingName(iam.RoleMember, rolesMember)}
+		key := ctrlruntimeclient.ObjectKey{Namespace: namespace, Name: pmauthorization.RoleAssignmentBindingName(iam.RoleMember, user)}
 		var role string
 		var subjects []rbacv1.Subject
 		if namespace == "" {
@@ -211,7 +211,7 @@ func checkMemberBinding(path, namespace string) stepFunc {
 			role, _ = pmauthorization.NamespaceRoleOf(&binding)
 			subjects = binding.Subjects
 		}
-		if role != iam.RoleMember || !slices.Contains(subjects, rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: rolesMember}) {
+		if role != iam.RoleMember || !slices.Contains(subjects, rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: user}) {
 			return fmt.Errorf("missing managed member assignment on %s in %s", key, path)
 		}
 		return nil
