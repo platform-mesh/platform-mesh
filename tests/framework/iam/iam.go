@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"go.platform-mesh.io/platform-mesh/tests/framework/graphql"
 	"go.platform-mesh.io/platform-mesh/tests/framework/pm"
@@ -44,8 +45,12 @@ const (
 // accountContext is the ResourceContext of the IAM service for the account
 // in the organization.
 func accountContext(org, account string) string {
+	// The resource is named in its parent workspace, including for nested accounts.
+	path := tenant.AccountPath(org, account)
+	split := strings.LastIndexByte(path, ':')
+	parent, name := path[:split], path[split+1:]
 	return fmt.Sprintf(`{group: "core.platform-mesh.io", kind: "Account", resource: {name: %s}, accountPath: %s}`,
-		strconv.Quote(account), strconv.Quote(tenant.OrganizationPath(org)))
+		strconv.Quote(name), strconv.Quote(parent))
 }
 
 // WhoAmI returns the email the IAM service of the organization takes the
