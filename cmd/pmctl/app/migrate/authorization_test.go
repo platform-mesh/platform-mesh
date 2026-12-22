@@ -18,6 +18,9 @@ package migrate
 
 import (
 	"context"
+	"io"
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 
@@ -246,4 +249,39 @@ func TestPauseValues(t *testing.T) {
 			require.Equal(t, values, again)
 		}
 	}
+}
+
+func TestAuthorizationEvidence(t *testing.T) {
+	ctx := t.Context()
+	e := Env{BackupDir: t.TempDir(), out: io.Discard}
+	instance := &unstructured.Unstructured{}
+	instance.SetNamespace("mesh")
+	instance.SetUID("installation")
+	c := fake.NewClientBuilder().WithScheme(rolloutScheme(t)).WithObjects(pmauthorization.NewBinding("a", "owner", "alice"), pmauthorization.NewNamespaceBinding("ns", "b", "member", "bob")).Build()
+	inventory := authorizationInventory{accounts: []migrationAccount{{account: &pmcorev1alpha1.Account{ObjectMeta: metav1.ObjectMeta{UID: "account"}}, child: c, info: pmcorev1alpha1.AccountLocation{GeneratedClusterId: "workspace"}}}}
+	snapshot := func() authorizationState {
+		state, err := inventory.snapshot(ctx, instance, "openfga")
+		require.NoError(t, err)
+		return state
+	}
+	state := snapshot()
+	require.ErrorContains(t, e.verifyState(state), "backup")
+	require.NoError(t, e.saveState(state))
+	require.NoError(t, e.saveState(state))
+	file := filepath.Join(e.BackupDir, authorizationStateFile)
+	data, err := os.ReadFile(file)
+	require.NoError(t, err)
+	require.NotContains(t, string(data), "alice")
+	require.Equal(t, 1, state.Workspaces["workspace"].Namespaces.Count)
+	require.Equal(t, digest([]string{"b", "a", "a"}), digest([]string{"a", "b"}))
+	state.Installation = "another"
+	require.ErrorContains(t, e.verifyState(state), "mismatched")
+	require.NoError(t, c.Delete(ctx, pmauthorization.NewBinding("a", "owner", "alice")))
+	require.ErrorContains(t, e.verifyState(snapshot()), "workspace")
+	require.NoError(t, c.Create(ctx, pmauthorization.NewBinding("a", "owner", "different")))
+	require.ErrorContains(t, e.saveState(snapshot()), "workspace")
+	require.NoError(t, c.Create(ctx, pmauthorization.NewBinding("extra", "owner", "alice")))
+	require.ErrorContains(t, e.verifyState(snapshot()), "workspace")
+	require.NoError(t, os.WriteFile(file, []byte("{"), 0600))
+	require.ErrorContains(t, e.verifyState(snapshot()), "restore")
 }

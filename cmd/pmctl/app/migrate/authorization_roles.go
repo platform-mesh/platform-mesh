@@ -43,6 +43,7 @@ type legacyRoleAssignment struct {
 // Read each organization once, including links and assignees on different pages.
 // Only an assignee reachable through an active role link is an assignment.
 func (i *authorizationInventory) importRoles(ctx context.Context, client fga.OpenFGAServiceClient) error {
+	i.expected = make(map[string]roleKeys)
 	stores := make(map[string][]migrationAccount)
 	for _, item := range i.accounts {
 		stores[item.storeID] = append(stores[item.storeID], item)
@@ -57,11 +58,14 @@ func (i *authorizationInventory) importRoles(ctx context.Context, client fga.Ope
 			if err != nil {
 				return err
 			}
+			var keys roleKeys
 			for _, assignment := range assignments {
+				keys.add(assignment.namespace, assignment.role, rbacv1.UserKind, assignment.user)
 				if err := assignment.ensureBinding(ctx, item.child); err != nil {
 					return fmt.Errorf("importing roles in %s: %w", item.info.Path, err)
 				}
 			}
+			i.expected[item.info.GeneratedClusterId] = keys
 		}
 	}
 	return nil

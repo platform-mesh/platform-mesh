@@ -41,6 +41,8 @@ type migrationAccount struct {
 }
 
 type authorizationInventory struct {
+	expected map[string]roleKeys
+	readOnly bool
 	orgs     ctrlruntimeclient.Client
 	accounts []migrationAccount
 }
@@ -97,6 +99,9 @@ func (i *authorizationInventory) collect(ctx context.Context, clientFor func(str
 			// Older initializers did not populate this field. Pin it to the
 			// Store of the organization that owns the account tree.
 			if info.Spec.FGA.Store.Id != org.storeID {
+				if i.readOnly {
+					return fmt.Errorf("workspace %s has a changed store ID", workspace.Spec.Cluster)
+				}
 				before := info.DeepCopy()
 				info.Spec.FGA.Store.Id = org.storeID
 				patch := ctrlruntimeclient.MergeFromWithOptions(before, ctrlruntimeclient.MergeFromWithOptimisticLock{})
