@@ -31,8 +31,8 @@ components:
         type: OCIImage/v1
         relation: local
         # renovate: datasource=docker depName=docker.io/openfga/openfga
-        version: v1.22.1
+        version: v1.23.1
         access:
           type: OCIImage/v1
           # renovate: datasource=docker depName=docker.io/openfga/openfga
-          imageReference: "docker.io/openfga/openfga:v1.22.1"
+          imageReference: "docker.io/openfga/openfga:v1.23.1"
