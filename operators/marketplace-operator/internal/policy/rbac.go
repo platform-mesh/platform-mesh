@@ -59,7 +59,7 @@ const (
 	clusterRoleKind    = "ClusterRole"
 )
 
-// Workspace is a workspace that binds the tenants export.
+// Workspace is a workspace that binds the tenancy export.
 type Workspace struct {
 	// Cluster is the logical cluster ID of the workspace.
 	Cluster string

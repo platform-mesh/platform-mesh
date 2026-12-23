@@ -56,13 +56,13 @@ func TestBindWithPolicy(t *testing.T) {
 	createAccount(t, kcp, teamAPath, "project", owner)
 	createAccount(t, kcp, orgPath, "team-b", owner)
 
-	bindTenantsExport(t, kcp, orgPath)
-	bindTenantsExport(t, kcp, teamAPath)
-	bindTenantsExport(t, kcp, projectPath)
+	bindTenancyExport(t, kcp, orgPath)
+	bindTenancyExport(t, kcp, teamAPath)
+	bindTenancyExport(t, kcp, projectPath)
 
 	createOrganization(t, kcp, otherOrg, otherOwner)
 	createAccount(t, kcp, otherOrgPath, "team", otherOwner)
-	bindTenantsExport(t, kcp, otherTeamPath)
+	bindTenancyExport(t, kcp, otherTeamPath)
 
 	bindPoliciesExport(t, kcp, orgPath)
 	createPolicy(t, kcp, orgPath, "engineering", pmmarketplacev1alpha1.PolicySpec{
@@ -97,18 +97,18 @@ func TestBindWithPolicy(t *testing.T) {
 		})
 	}
 
-	t.Run("account that binds the tenants export late", func(t *testing.T) {
+	t.Run("account that binds the tenancy export late", func(t *testing.T) {
 		refused := bindWithin(t, time.Minute, user, teamBPath, provider.path, "storage")
 
 		require.ErrorContains(t, refused, "no permission to bind to export",
-			"%s does not bind the tenants export, so %s must be refused there", teamBPath, owner)
+			"%s does not bind the tenancy export, so %s must be refused there", teamBPath, owner)
 
-		bindTenantsExport(t, kcp, teamBPath)
+		bindTenancyExport(t, kcp, teamBPath)
 
 		err := bindWithin(t, time.Minute, user, teamBPath, provider.path, "storage")
 
 		require.NoError(t, err,
-			"%s now binds the tenants export, so %s must be allowed to bind there", teamBPath, owner)
+			"%s now binds the tenancy export, so %s must be allowed to bind there", teamBPath, owner)
 		wait.APIBindingBound(t, tenant.Client(t, kcp, teamBPath), "storage")
 	})
 

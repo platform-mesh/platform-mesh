@@ -15,8 +15,8 @@
 kind: APIExportEndpointSlice
 apiVersion: apis.kcp.io/v1alpha1
 metadata:
-  name: marketplace.platform-mesh.io
+  name: administration.marketplace.platform-mesh.io
 spec:
   export:
     path: root:platform-mesh-system
-    name: marketplace.platform-mesh.io
+    name: administration.marketplace.platform-mesh.io

@@ -12,18 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-apiVersion: apis.kcp.io/v1alpha2
-kind: APIExport
+kind: APIExportEndpointSlice
+apiVersion: apis.kcp.io/v1alpha1
 metadata:
-  name: tenants.marketplace.platform-mesh.io
+  name: tenancy.marketplace.platform-mesh.io
 spec:
-  # Policies only cover workspaces that bind this export. The marketplace
-  # controller reads the workspace's path and ID from its LogicalCluster.
-  permissionClaims:
-  - group: core.kcp.io
-    resource: logicalclusters
-    verbs:
-    - get
-    - list
-    - watch
-status: {}
+  export:
+    path: root:platform-mesh-system
+    name: tenancy.marketplace.platform-mesh.io

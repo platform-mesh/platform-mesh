@@ -12,11 +12,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-kind: APIExportEndpointSlice
-apiVersion: apis.kcp.io/v1alpha1
+apiVersion: apis.kcp.io/v1alpha2
+kind: APIExport
 metadata:
-  name: tenants.marketplace.platform-mesh.io
+  name: administration.marketplace.platform-mesh.io
 spec:
-  export:
-    path: root:platform-mesh-system
-    name: tenants.marketplace.platform-mesh.io
+  # MarketplaceEntry is in the same API group and is left out on purpose: the
+  # marketplace virtual workspace computes entries per request, nothing stores them.
+  resources:
+  - group: marketplace.platform-mesh.io
+    name: policies
+    schema: v261211-cc7a5a0b.policies.marketplace.platform-mesh.io
+    storage:
+      crd: {}
+status: {}

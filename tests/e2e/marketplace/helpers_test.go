@@ -43,8 +43,8 @@ import (
 
 const (
 	exportsPath     = "root:platform-mesh-system"
-	policiesExport  = "marketplace.platform-mesh.io"
-	tenantsExport   = "tenants.marketplace.platform-mesh.io"
+	policiesExport  = "administration.marketplace.platform-mesh.io"
+	tenancyExport   = "tenancy.marketplace.platform-mesh.io"
 	providersExport = "providers.marketplace.platform-mesh.io"
 
 	providersPath = "root:providers"
@@ -94,10 +94,10 @@ func bindProvidersExport(t *testing.T, kcp *rest.Config, path string) {
 	)
 }
 
-// bindTenantsExport lets the marketplace read the workspace path and ID.
-func bindTenantsExport(t *testing.T, kcp *rest.Config, path string) {
+// bindTenancyExport lets the marketplace read the workspace path and ID.
+func bindTenancyExport(t *testing.T, kcp *rest.Config, path string) {
 	t.Helper()
-	bindExport(t, kcp, path, tenantsExport, accepted("core.kcp.io", "logicalclusters", "get", "list", "watch"))
+	bindExport(t, kcp, path, tenancyExport, accepted("core.kcp.io", "logicalclusters", "get", "list", "watch"))
 }
 
 // bindPoliciesExport makes the Policy kind available in the workspace.

@@ -46,10 +46,10 @@ func TestPolicyAcrossShards(t *testing.T) {
 	createExport(t, provider, "storage")
 	bindProvidersExport(t, platform, provider)
 
-	bindTenantsExport(t, platform, outside)
-	bindTenantsExport(t, platform, org)
-	bindTenantsExport(t, platform, teamA)
-	bindTenantsExport(t, platform, teamB)
+	bindTenancyExport(t, platform, outside)
+	bindTenancyExport(t, platform, org)
+	bindTenancyExport(t, platform, teamA)
+	bindTenancyExport(t, platform, teamB)
 
 	bindPoliciesExport(t, platform, org)
 	createPolicy(t, org, "engineering", pmmarketplacev1alpha1.PolicySpec{
@@ -79,13 +79,13 @@ func TestPolicyAcrossShards(t *testing.T) {
 			"the ClusterRoleBinding deleted in %s must come back with the org and both teams", provider.path)
 	})
 
-	t.Run("account that binds the tenants export later", func(t *testing.T) {
+	t.Run("account that binds the tenancy export later", func(t *testing.T) {
 		teamC := createWorkspace(t, instance, org.path+":team-c", kcptc.ShardA)
-		bindTenantsExport(t, platform, teamC)
+		bindTenancyExport(t, platform, teamC)
 
 		subjects := waitForSubjects(t, provider, binding, 4)
 
 		require.ElementsMatch(t, []string{org.bindGroup(), teamA.bindGroup(), teamB.bindGroup(), teamC.bindGroup()}, subjects,
-			"the ClusterRoleBinding in %s must gain %s once it binds the tenants export", provider.path, teamC.path)
+			"the ClusterRoleBinding in %s must gain %s once it binds the tenancy export", provider.path, teamC.path)
 	})
 }

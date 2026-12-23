@@ -15,14 +15,15 @@
 apiVersion: apis.kcp.io/v1alpha2
 kind: APIExport
 metadata:
-  name: marketplace.platform-mesh.io
+  name: tenancy.marketplace.platform-mesh.io
 spec:
-  # MarketplaceEntry is in the same API group and is left out on purpose: the
-  # marketplace virtual workspace computes entries per request, nothing stores them.
-  resources:
-  - group: marketplace.platform-mesh.io
-    name: policies
-    schema: v261211-cc7a5a0b.policies.marketplace.platform-mesh.io
-    storage:
-      crd: {}
+  # Policies only cover workspaces that bind this export. The marketplace
+  # controller reads the workspace's path and ID from its LogicalCluster.
+  permissionClaims:
+  - group: core.kcp.io
+    resource: logicalclusters
+    verbs:
+    - get
+    - list
+    - watch
 status: {}

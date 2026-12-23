@@ -35,14 +35,14 @@ Three APIExports in `root:platform-mesh-system` connect the parties:
 
 | APIExport | Who binds it | Why |
 |---|---|---|
-| `marketplace.platform-mesh.io` | the org | to write `Policy` resources |
-| `tenants.marketplace.platform-mesh.io` | every workspace a policy should cover | the controller reads the workspace's path and ID from its `LogicalCluster` |
+| `administration.marketplace.platform-mesh.io` | the org | to write `Policy` resources |
+| `tenancy.marketplace.platform-mesh.io` | every workspace a policy should cover | the controller reads the workspace's path and ID from its `LogicalCluster` |
 | `providers.marketplace.platform-mesh.io` | the provider | the controller may write ClusterRoles and ClusterRoleBindings there |
 
 What to expect:
 
 - A policy reaches only workspaces at or below the workspace that holds it.
-- A workspace that does not bind the tenants export is not covered.
+- A workspace that does not bind the tenancy export is not covered.
 - The `Ready` condition of a Policy has the reason `Applied`, `NoWorkspaces` (no subject names a covered workspace) or `ApplyFailed` (the message names the object that could not be written).
 - After a Policy is deleted its RBAC is removed. APIBindings that exist stay bound; new ones are refused unless another policy allows them.
 

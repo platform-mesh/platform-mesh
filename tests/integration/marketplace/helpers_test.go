@@ -45,8 +45,8 @@ import (
 )
 
 const (
-	policiesExport  = "marketplace.platform-mesh.io"
-	tenantsExport   = "tenants.marketplace.platform-mesh.io"
+	policiesExport  = "administration.marketplace.platform-mesh.io"
+	tenancyExport   = "tenancy.marketplace.platform-mesh.io"
 	providersExport = "providers.marketplace.platform-mesh.io"
 
 	bindGroupPrefix = "system:kcp:apibinding:cluster:"
@@ -95,10 +95,10 @@ func bindProvidersExport(t *testing.T, platform *fixtures.Platform, ws workspace
 	bindExport(t, platform, ws, providersExport)
 }
 
-// bindTenantsExport lets the marketplace read the workspace path and ID.
-func bindTenantsExport(t *testing.T, platform *fixtures.Platform, ws workspace) {
+// bindTenancyExport lets the marketplace read the workspace path and ID.
+func bindTenancyExport(t *testing.T, platform *fixtures.Platform, ws workspace) {
 	t.Helper()
-	bindExport(t, platform, ws, tenantsExport)
+	bindExport(t, platform, ws, tenancyExport)
 }
 
 // bindPoliciesExport makes the Policy kind available in the workspace.

@@ -47,8 +47,8 @@ import (
 
 // The APIExportEndpointSlices of the marketplace APIExports.
 const (
-	policiesEndpointSlice  = "marketplace.platform-mesh.io"
-	tenantsEndpointSlice   = "tenants.marketplace.platform-mesh.io"
+	policiesEndpointSlice  = "administration.marketplace.platform-mesh.io"
+	tenancyEndpointSlice   = "tenancy.marketplace.platform-mesh.io"
 	providersEndpointSlice = "providers.marketplace.platform-mesh.io"
 )
 
@@ -81,9 +81,9 @@ func NewManager(cfg *rest.Config, options manager.Options) (mcmanager.Manager, e
 	if err != nil {
 		return nil, fmt.Errorf("building the provider for %s: %w", policiesEndpointSlice, err)
 	}
-	tenants, err := apiexport.New(cfg, tenantsEndpointSlice, apiexport.Options{Scheme: scheme})
+	tenants, err := apiexport.New(cfg, tenancyEndpointSlice, apiexport.Options{Scheme: scheme})
 	if err != nil {
-		return nil, fmt.Errorf("building the provider for %s: %w", tenantsEndpointSlice, err)
+		return nil, fmt.Errorf("building the provider for %s: %w", tenancyEndpointSlice, err)
 	}
 	providers, err := apiexport.New(cfg, providersEndpointSlice, apiexport.Options{Scheme: scheme})
 	if err != nil {
