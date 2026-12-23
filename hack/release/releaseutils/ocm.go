@@ -163,55 +163,38 @@ func (repo OCMRepository) Sign(ctx context.Context, cvs []string) error {
 		}
 
 		log.Printf("signing %s", cv)
-		_, err = ocmCall{
-			Args: []string{"sign", "component-version", "--signature", repo.Signature, ref},
-		}.run(ctx)
+		if strings.HasPrefix(repo.Repo, CTFPrefix) {
+			_, err = ocmCall{
+				Args: []string{"sign", "component-version", "--signature", repo.Signature, ref},
+			}.run(ctx)
+			if err != nil {
+				return fmt.Errorf("signing %s: %w", cv, err)
+			}
+			continue
+		}
+
+		tmp, err := os.MkdirTemp("", "ocm-sign-")
+		if err != nil {
+			return fmt.Errorf("creating signing directory: %w", err)
+		}
+		ctf := OCMRepository{Repo: CTFPrefix + filepath.Join(tmp, "sign.ctf")}
+		err = func() error {
+			defer func() { _ = os.RemoveAll(tmp) }()
+			if err := repo.Transfer(ctx, cv, ctf.Repo); err != nil {
+				return err
+			}
+			if _, err := (ocmCall{
+				Args: []string{"sign", "component-version", "--signature", repo.Signature, ctf.Repo + "//" + cv},
+			}).run(ctx); err != nil {
+				return err
+			}
+			return ctf.Transfer(ctx, cv, repo.Repo)
+		}()
 		if err != nil {
 			return fmt.Errorf("signing %s: %w", cv, err)
 		}
 	}
 	return nil
-}
-
-// Publish builds a constructor, signs the resulting component versions, and
-// publishes them to repo. When repo is a remote registry, Add and Sign run
-// against a local CTF archive before Transfer so signing is decoupled from
-// registry read-after-write lag.
-func (repo OCMRepository) Publish(ctx context.Context, constructor, workingDir string, env map[string]string) ([]string, error) {
-	if strings.HasPrefix(repo.Repo, CTFPrefix) {
-		cvs, err := repo.Add(ctx, constructor, workingDir, env)
-		if err != nil {
-			return nil, err
-		}
-		if err := repo.Sign(ctx, cvs); err != nil {
-			return nil, err
-		}
-		return cvs, nil
-	}
-
-	tmp, err := os.MkdirTemp("", "ocm-publish-")
-	if err != nil {
-		return nil, fmt.Errorf("creating transport directory: %w", err)
-	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-
-	transport := OCMRepository{
-		Repo:      CTFPrefix + filepath.Join(tmp, "transport.ctf"),
-		Signature: repo.Signature,
-	}
-	cvs, err := transport.Add(ctx, constructor, workingDir, env)
-	if err != nil {
-		return nil, err
-	}
-	if err := transport.Sign(ctx, cvs); err != nil {
-		return nil, err
-	}
-	for _, cv := range cvs {
-		if err := transport.Transfer(ctx, cv, repo.Repo); err != nil {
-			return nil, err
-		}
-	}
-	return cvs, nil
 }
 
 // ocmBinary is the ocm CLI and ocmRetryDelay the pause between the attempts
