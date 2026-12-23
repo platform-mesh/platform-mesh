@@ -17,17 +17,22 @@ limitations under the License.
 package contextual
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 
+	pmopenfgav1alpha1 "go.platform-mesh.io/apis/openfga/v1alpha1"
+	fgautil "go.platform-mesh.io/golang-commons/fga/util"
 	"go.platform-mesh.io/pm-openfga-authz-webhook/pkg/clustercache"
 	"go.platform-mesh.io/pm-openfga-authz-webhook/pkg/util"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
+	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 )
 
 // CheckInput contains preprocessed data for an OpenFGA check
@@ -116,7 +121,7 @@ func BuildCheckInput(
 				User:     namespaceObject,
 			})
 		}
-	} else {
+	} else if !hasParent {
 		contextualTuples = append(contextualTuples, &openfgav1.TupleKey{
 			Object:   resourceObject,
 			Relation: "parent",
@@ -133,6 +138,37 @@ func BuildCheckInput(
 	}
 
 	return checkInput, nil
+}
+
+// BuildResourceCheckInput resolves a named ExternalResource to its provider's
+// OpenFGA type while keeping API discovery and collection checks native.
+func BuildResourceCheckInput(ctx context.Context, attrs *authorizationv1.ResourceAttributes, user, clusterName string, clusterInfo clustercache.ClusterInfo, resourceClusters clustercache.ClusterGetter) (*CheckInput, error) {
+	input, err := BuildCheckInput(attrs, user, clusterName, clusterInfo)
+	if err != nil {
+		return nil, err
+	}
+	if attrs.Group != pmopenfgav1alpha1.GroupName || attrs.Resource != "externalresources" || attrs.Name == "" || util.ResolveOnParent(attrs.Verb) {
+		return input, nil
+	}
+	cluster, err := resourceClusters.Get(ctx, multicluster.ClusterName(clusterName))
+	if err != nil {
+		return nil, fmt.Errorf("getting external resource workspace: %w", err)
+	}
+	var resource pmopenfgav1alpha1.ExternalResource
+	if err := cluster.GetClient().Get(ctx, ctrlruntimeclient.ObjectKey{Name: attrs.Name}, &resource); err != nil {
+		return nil, fmt.Errorf("getting external resource: %w", err)
+	}
+	if resource.DeletionTimestamp != nil {
+		return nil, fmt.Errorf("external resource is being deleted")
+	}
+	nativeObject := input.Object
+	input.Object = renderObject(fgautil.ConvertToTypeName(resource.Spec.ResourceType.Group, resource.Spec.ResourceType.Kind), clusterName, "", attrs.Name)
+	for _, tuple := range input.ContextualTuples {
+		if tuple.Object == nativeObject {
+			tuple.Object = input.Object
+		}
+	}
+	return input, nil
 }
 
 // renderObject builds the FGA object key for a resource. The resource name is

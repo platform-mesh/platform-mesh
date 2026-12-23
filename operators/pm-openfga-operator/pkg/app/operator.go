@@ -147,6 +147,9 @@ func RunOperator(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, d
 	// AccountInfos and LogicalClusters are only served through core.platform-mesh.io.
 	coreEngageOpts := controller.WithClustersFromNamedProvider(operatorCoreProviderName, config.ProviderSeparator)
 	kcpClientGetter := iclient.NewConfigSchemeKCPClientGetter(kcpCfg, scheme)
+	if err := controller.SetupExternalResourceController(mgr, commonCfg, fgaClient, kcpClientGetter, storeIDGetter); err != nil {
+		return fmt.Errorf("setting up externalresource controller: %w", err)
+	}
 
 	orgReconciler, err := controller.NewOrgLogicalClusterController(log, kcpClientGetter, *cfg, mgr, fgaClient, storeIDGetter, controller.ControllerOptions{
 		Name: orgReconcilerName,

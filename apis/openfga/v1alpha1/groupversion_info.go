@@ -47,6 +47,8 @@ func addKnownTypes(scheme *runtime.Scheme) error {
 		&AuthorizationModelList{},
 		&APIExportPolicy{},
 		&APIExportPolicyList{},
+		&ExternalResource{},
+		&ExternalResourceList{},
 	)
 
 	metav1.AddToGroupVersion(scheme, SchemeGroupVersion)

@@ -43,17 +43,19 @@ type contextualAuthorizer struct {
 	clusterKey          string
 	fga                 openfgav1.OpenFGAServiceClient
 	clusterCache        clustercache.Provider
+	resourceClusters    clustercache.ClusterGetter
 	cacheMissTracker    retry.Tracker[string]
 	cacheMissRetryAfter time.Duration
 }
 
 var _ authorization.Handler = &contextualAuthorizer{}
 
-func New(fga openfgav1.OpenFGAServiceClient, clusterCache clustercache.Provider, clusterKey string, cacheMissTracker retry.Tracker[string], cacheMissRetryAfter time.Duration) authorization.Handler {
+func New(fga openfgav1.OpenFGAServiceClient, clusterCache clustercache.Provider, clusterKey string, cacheMissTracker retry.Tracker[string], cacheMissRetryAfter time.Duration, resourceClusters clustercache.ClusterGetter) authorization.Handler {
 	return &contextualAuthorizer{
 		fga:                 fga,
 		clusterKey:          clusterKey,
 		clusterCache:        clusterCache,
+		resourceClusters:    resourceClusters,
 		cacheMissTracker:    cacheMissTracker,
 		cacheMissRetryAfter: cacheMissRetryAfter,
 	}
@@ -108,7 +110,7 @@ func (c *contextualAuthorizer) Handle(ctx context.Context, req authorization.Req
 		"accountName", clusterInfo.AccountName,
 		"parentClusterID", clusterInfo.ParentClusterID)
 
-	checkInput, err := BuildCheckInput(attrs, req.Spec.User, clusterName, clusterInfo)
+	checkInput, err := BuildResourceCheckInput(ctx, attrs, req.Spec.User, clusterName, clusterInfo, c.resourceClusters)
 	if err != nil {
 		klog.ErrorS(err, "failed to build check input")
 		return authorization.NoOpinion()

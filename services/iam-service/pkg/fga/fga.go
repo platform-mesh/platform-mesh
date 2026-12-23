@@ -26,7 +26,6 @@ import (
 	"google.golang.org/grpc/status"
 
 	"go.platform-mesh.io/golang-commons/errors"
-	"go.platform-mesh.io/golang-commons/fga/util"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/iam-service/pkg/config"
 	appcontext "go.platform-mesh.io/iam-service/pkg/context"
@@ -119,7 +118,7 @@ func (s *Service) listUsersParallel(ctx context.Context, rctx graph.ResourceCont
 		users *openfgav1.ListUsersResponse
 		err   error
 	}
-	fgaTypeName := util.ConvertToTypeName(rctx.Group, rctx.Kind)
+	fgaTypeName := appcontext.ResourceType(ctx, rctx.Group, rctx.Kind)
 
 	// Create channels for goroutine communication
 	resultChan := make(chan roleResult, len(roles))
@@ -292,7 +291,7 @@ func (s *Service) AssignRolesToUsers(ctx context.Context, rctx graph.ResourceCon
 	if err != nil { // coverage-ignore
 		return nil, errors.Wrap(err, "failed to get kcp user context")
 	}
-	fgaTypeName := util.ConvertToTypeName(rctx.Group, rctx.Kind)
+	fgaTypeName := appcontext.ResourceType(ctx, rctx.Group, rctx.Kind)
 
 	storeID, err := s.helper.GetStoreID(ctx, s.client, kctx.OrganizationName)
 	if err != nil { // coverage-ignore
@@ -363,7 +362,7 @@ func (s *Service) RemoveRole(ctx context.Context, rctx graph.ResourceContext, in
 		return nil, errors.Wrap(err, "failed to get cluster ID from account path")
 	}
 
-	fgaTypeName := util.ConvertToTypeName(rctx.Group, rctx.Kind)
+	fgaTypeName := appcontext.ResourceType(ctx, rctx.Group, rctx.Kind)
 	kctx, err := appcontext.GetKCPContext(ctx)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to get kcp user context")

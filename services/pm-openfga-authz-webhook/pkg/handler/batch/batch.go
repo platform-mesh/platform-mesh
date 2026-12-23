@@ -46,19 +46,21 @@ type BatchAuthzResult struct {
 
 // BatchHandler handles batch authorization requests.
 type BatchHandler struct {
-	fga            openfgav1.OpenFGAServiceClient
-	clusterCache   clustercache.Provider
-	clusterPathKey string
-	log            logr.Logger
+	fga              openfgav1.OpenFGAServiceClient
+	clusterCache     clustercache.Provider
+	resourceClusters clustercache.ClusterGetter
+	clusterPathKey   string
+	log              logr.Logger
 }
 
 // New creates a new BatchHandler.
-func New(log logr.Logger, fga openfgav1.OpenFGAServiceClient, clusterCache clustercache.Provider, clusterPathKey string) *BatchHandler {
+func New(log logr.Logger, fga openfgav1.OpenFGAServiceClient, clusterCache clustercache.Provider, clusterPathKey string, resourceClusters clustercache.ClusterGetter) *BatchHandler {
 	return &BatchHandler{
-		fga:            fga,
-		clusterCache:   clusterCache,
-		clusterPathKey: clusterPathKey,
-		log:            log.WithName("batch-authz"),
+		fga:              fga,
+		clusterCache:     clusterCache,
+		resourceClusters: resourceClusters,
+		clusterPathKey:   clusterPathKey,
+		log:              log.WithName("batch-authz"),
 	}
 }
 
@@ -120,7 +122,7 @@ func (h *BatchHandler) processBatch(ctx context.Context, sars []authorizationv1.
 	}
 
 	// build openfga check items with contextual tuples
-	checks, storeID, err := h.buildChecks(sars)
+	checks, storeID, err := h.buildChecks(ctx, sars)
 	if err != nil {
 		h.log.Error(err, "failed to build checks")
 		return nil, err
@@ -156,7 +158,7 @@ func (h *BatchHandler) processBatch(ctx context.Context, sars []authorizationv1.
 }
 
 // buildChecks builds FGA BatchCheckItems from SubjectAccessReviews.
-func (h *BatchHandler) buildChecks(sars []authorizationv1.SubjectAccessReview) ([]*openfgav1.BatchCheckItem, string, error) {
+func (h *BatchHandler) buildChecks(ctx context.Context, sars []authorizationv1.SubjectAccessReview) ([]*openfgav1.BatchCheckItem, string, error) {
 	checks := make([]*openfgav1.BatchCheckItem, 0, len(sars))
 	var storeID string
 
@@ -187,7 +189,7 @@ func (h *BatchHandler) buildChecks(sars []authorizationv1.SubjectAccessReview) (
 		}
 
 		// collect contextual tuples and check input for each SAR
-		checkInput, err := contextual.BuildCheckInput(sar.Spec.ResourceAttributes, sar.Spec.User, clusterName.String(), clusterInfo)
+		checkInput, err := contextual.BuildResourceCheckInput(ctx, sar.Spec.ResourceAttributes, sar.Spec.User, clusterName.String(), clusterInfo, h.resourceClusters)
 		if err != nil {
 			h.log.Error(err, "failed to build check input", "name", sar.Name)
 			continue

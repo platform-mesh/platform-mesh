@@ -27,8 +27,10 @@ import (
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/vektah/gqlparser/v2/gqlerror"
 
+	pmopenfgav1alpha1 "go.platform-mesh.io/apis/openfga/v1alpha1"
 	pmcontext "go.platform-mesh.io/golang-commons/context"
 	"go.platform-mesh.io/golang-commons/errors"
+	"go.platform-mesh.io/golang-commons/fga/util"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/iam-service/pkg/accountinfo"
 	appcontext "go.platform-mesh.io/iam-service/pkg/context"
@@ -40,6 +42,7 @@ import (
 	k8smeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	authorizationv1client "k8s.io/client-go/kubernetes/typed/authorization/v1"
 	"k8s.io/client-go/rest"
@@ -144,12 +147,20 @@ func (a AuthorizedDirective) Authorized(ctx context.Context, _ any, next graphql
 	if err != nil { // coverage-ignore
 		return nil, errors.Wrap(err, "failed to get workspace client")
 	}
-	exists, err := a.testIfResourceExists(ctx, rctx, wsClient)
+	resource, err := a.getResource(ctx, rctx, wsClient)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to test if resource exists")
 	}
-	if !exists {
+	if resource == nil {
 		return nil, gqlerror.Errorf("resource does not exist")
+	}
+
+	if rctx.Group == pmopenfgav1alpha1.GroupName && rctx.Kind == "ExternalResource" {
+		var external pmopenfgav1alpha1.ExternalResource
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(resource.Object, &external); err != nil {
+			return nil, errors.Wrap(err, "failed to read external resource type")
+		}
+		ctx = appcontext.SetResourceType(ctx, util.ConvertToTypeName(external.Spec.ResourceType.Group, external.Spec.ResourceType.Kind))
 	}
 
 	// Authorize via a native SelfSubjectAccessReview against the account's own
@@ -307,6 +318,11 @@ func (t *authHeaderRoundTripper) RoundTrip(req *http.Request) (*http.Response, e
 }
 
 func (a AuthorizedDirective) testIfResourceExists(ctx context.Context, rctx *graph.ResourceContext, wsClient ctrlruntimeclient.Client) (bool, error) {
+	resource, err := a.getResource(ctx, rctx, wsClient)
+	return resource != nil, err
+}
+
+func (a AuthorizedDirective) getResource(ctx context.Context, rctx *graph.ResourceContext, wsClient ctrlruntimeclient.Client) (*unstructured.Unstructured, error) {
 	gvr := schema.GroupVersionResource{
 		Group:    rctx.Group,
 		Resource: rctx.Kind,
@@ -314,12 +330,12 @@ func (a AuthorizedDirective) testIfResourceExists(ctx context.Context, rctx *gra
 
 	gvr, err := wsClient.RESTMapper().ResourceFor(gvr)
 	if err != nil {
-		return false, errors.Wrap(err, "failed to get GVR for resource")
+		return nil, errors.Wrap(err, "failed to get GVR for resource")
 	}
 
 	gvk, err := wsClient.RESTMapper().KindFor(gvr)
 	if err != nil { // coverage-ignore
-		return false, errors.Wrap(err, "failed to get GVK for resource")
+		return nil, errors.Wrap(err, "failed to get GVK for resource")
 	}
 
 	resource := &unstructured.Unstructured{}
@@ -333,10 +349,16 @@ func (a AuthorizedDirective) testIfResourceExists(ctx context.Context, rctx *gra
 	err = wsClient.Get(ctx, clObj, resource)
 	if err != nil {
 		if ctrlruntimeclient.IgnoreNotFound(err) == nil {
-			return false, nil
+			return nil, nil
 		}
 	}
-	return true, nil
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get resource")
+	}
+	if resource.GetDeletionTimestamp() != nil {
+		return nil, nil
+	}
+	return resource, nil
 }
 
 const resourceContextParamName = "context"
