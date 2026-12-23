@@ -20,9 +20,11 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 
+	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmopenfgav1alpha1 "go.platform-mesh.io/apis/openfga/v1alpha1"
 	"go.platform-mesh.io/golang-commons/logger"
 	iclient "go.platform-mesh.io/pm-openfga-operator/internal/client"
@@ -30,6 +32,7 @@ import (
 	platformmeshpath "go.platform-mesh.io/pm-openfga-operator/internal/platformmesh"
 	"go.platform-mesh.io/subroutines"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kcp-dev/logicalcluster/v3"
@@ -69,19 +72,30 @@ func (s *AccountTuplesSubroutine) reconcile(ctx context.Context, obj ctrlruntime
 		return subroutines.OK(), fmt.Errorf("getting store ID: %w", err)
 	}
 
-	// Determine the parent's and grandParent's LogicalCluster ID
 	parentPath, _ := accountPath.Parent()
-	parentAccountClusterID, parentAccountLC, err := s.clusterAndIDFromLogicalClusterForPath(ctx, parentPath)
+	parentClient, parentLC, err := s.parentCluster(ctx, parentPath)
 	if err != nil {
 		return subroutines.OK(), fmt.Errorf("getting parent account's LogicalCluster: %w", err)
 	}
-	grandParentAccountClusterID := parentAccountLC.Spec.Owner.Cluster
+
+	// A Workspace can be provisioned before its Account. Publishing the parent
+	// tuple would make it visible to inherited owners in access reviews.
+	var account pmcorev1alpha1.Account
+	if err := parentClient.Get(ctx, ctrlruntimeclient.ObjectKey{Name: accountPath.Base()}, &account); err != nil {
+		if apierrors.IsNotFound(err) {
+			return subroutines.StopWithRequeue(5*time.Second, "Waiting for Account in parent workspace"), nil
+		}
+		return subroutines.OK(), fmt.Errorf("getting Account %s in %s: %w", accountPath.Base(), parentPath, err)
+	}
+	if !account.DeletionTimestamp.IsZero() {
+		return subroutines.OK(), nil
+	}
 
 	tuples := fga.InitialTuplesForAccount(fga.InitialTuplesForAccountInput{
-		AccountOriginClusterID: parentAccountClusterID,
+		AccountOriginClusterID: logicalcluster.From(&parentLC).String(),
 		AccountName:            accountPath.Base(),
 		ObjectType:             s.objectType,
-		ParentOriginClusterID:  grandParentAccountClusterID,
+		ParentOriginClusterID:  parentLC.Spec.Owner.Cluster,
 		ParentName:             parentPath.Base(),
 		ParentRelation:         s.parentRelation,
 	})
@@ -102,8 +116,7 @@ func (s *AccountTuplesSubroutine) Terminate(ctx context.Context, obj ctrlruntime
 	}
 	parentPath, _ := accountPath.Parent()
 
-	// Determine the parent's LogicalClusterID
-	parentClusterID, _, err := s.clusterAndIDFromLogicalClusterForPath(ctx, parentPath)
+	_, parentLC, err := s.parentCluster(ctx, parentPath)
 	if err != nil {
 		return subroutines.OK(), fmt.Errorf("getting parent account's LogicalCluster: %w", err)
 	}
@@ -118,6 +131,8 @@ func (s *AccountTuplesSubroutine) Terminate(ctx context.Context, obj ctrlruntime
 		}
 		return subroutines.OK(), fmt.Errorf("getting store ID: %w", err)
 	}
+
+	parentClusterID := logicalcluster.From(&parentLC).String()
 
 	// List tuples that reference the account.
 	tm := fga.NewTupleManager(s.fga, storeID, fga.AuthorizationModelIDLatest, logger.LoadLoggerFromContext(ctx))
@@ -177,25 +192,22 @@ var (
 	_ subroutines.Terminator  = &AccountTuplesSubroutine{}
 )
 
-// clusterAndIDFromLogicalClusterForPath retrieves the LogicalCluster of a given
-// path and returns its cluster ID and the LogicalCluster object.
-func (s *AccountTuplesSubroutine) clusterAndIDFromLogicalClusterForPath(ctx context.Context, p logicalcluster.Path) (string, kcpcorev1alpha1.LogicalCluster, error) {
+func (s *AccountTuplesSubroutine) parentCluster(ctx context.Context, p logicalcluster.Path) (ctrlruntimeclient.Client, kcpcorev1alpha1.LogicalCluster, error) {
 	var lc kcpcorev1alpha1.LogicalCluster
 
 	clusterClient, err := s.kcpClientGetter.NewClientForLogicalCluster(ctx, p.String())
 	if err != nil {
-		return "", lc, fmt.Errorf("getting account cluster client: %w", err)
+		return nil, lc, fmt.Errorf("getting account cluster client: %w", err)
 	}
 	if err := clusterClient.Get(ctx, ctrlruntimeclient.ObjectKey{
 		Name: "cluster",
 	}, &lc); err != nil {
-		return "", lc, fmt.Errorf("getting account's LogicalCluster: %w", err)
+		return nil, lc, fmt.Errorf("getting account's LogicalCluster: %w", err)
 	}
 
-	clusterID, ok := lc.Annotations["kcp.io/cluster"]
-	if !ok || clusterID == "" {
-		return "", lc, fmt.Errorf("cluster-annotation kcp.io/cluster on LogicalCluster is not set")
+	if logicalcluster.From(&lc).Empty() {
+		return nil, lc, fmt.Errorf("cluster-annotation kcp.io/cluster on LogicalCluster is not set")
 	}
 
-	return clusterID, lc, nil
+	return clusterClient, lc, nil
 }

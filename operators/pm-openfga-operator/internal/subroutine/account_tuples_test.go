@@ -28,10 +28,12 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	"go.platform-mesh.io/pm-openfga-operator/internal/fga"
 	"go.platform-mesh.io/pm-openfga-operator/internal/subroutine"
 	"go.platform-mesh.io/pm-openfga-operator/internal/subroutine/mocks"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
@@ -55,7 +57,7 @@ func newAccountLogicalCluster() *kcpcorev1alpha1.LogicalCluster {
 }
 
 func mockParentLogicalCluster(kcpHelper *mocks.MockKCPClientGetter, parentClient *mocks.MockClient) {
-	kcpHelper.EXPECT().NewClientForLogicalCluster(mock.Anything, mock.Anything).Return(parentClient, nil).Once()
+	kcpHelper.EXPECT().NewClientForLogicalCluster(mock.Anything, "root:orgs:myorg").Return(parentClient, nil).Once()
 	parentClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "cluster"}, mock.Anything).
 		RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
 			if lc, ok := o.(*kcpcorev1alpha1.LogicalCluster); ok {
@@ -78,6 +80,7 @@ func TestAccountTuplesSubroutine_Process(t *testing.T) {
 	fgaClient := mocks.NewMockOpenFGAServiceClient(t)
 	storeIDGetter.EXPECT().Get(mock.Anything, "myorg").Return("store-id", nil)
 	mockParentLogicalCluster(kcpHelper, parentClient)
+	parentClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "myaccount"}, mock.Anything).Return(nil).Once()
 	fgaClient.EXPECT().Write(mock.Anything, mock.MatchedBy(func(req *openfgav1.WriteRequest) bool {
 		if req.StoreId != "store-id" || req.AuthorizationModelId != fga.AuthorizationModelIDLatest || req.Deletes != nil || len(req.GetWrites().GetTupleKeys()) != 1 {
 			return false
@@ -92,10 +95,11 @@ func TestAccountTuplesSubroutine_Process(t *testing.T) {
 
 func TestAccountTuplesSubroutine_Initialize(t *testing.T) {
 	tests := []struct {
-		name        string
-		obj         *kcpcorev1alpha1.LogicalCluster
-		mockSetup   func(*mocks.MockStoreIDGetter, *mocks.MockKCPClientGetter, *mocks.MockClient, *mocks.MockOpenFGAServiceClient)
-		expectError bool
+		name          string
+		obj           *kcpcorev1alpha1.LogicalCluster
+		mockSetup     func(*mocks.MockStoreIDGetter, *mocks.MockKCPClientGetter, *mocks.MockClient, *mocks.MockOpenFGAServiceClient)
+		expectError   bool
+		expectRequeue bool
 	}{
 		{
 			name: "error: missing path annotation",
@@ -142,11 +146,46 @@ func TestAccountTuplesSubroutine_Initialize(t *testing.T) {
 			expectError: true,
 		},
 		{
+			name: "workspace exists before Account",
+			obj:  newAccountLogicalCluster(),
+			mockSetup: func(store *mocks.MockStoreIDGetter, helper *mocks.MockKCPClientGetter, parent *mocks.MockClient, _ *mocks.MockOpenFGAServiceClient) {
+				store.EXPECT().Get(mock.Anything, "myorg").Return("store-id", nil)
+				mockParentLogicalCluster(helper, parent)
+				parent.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "myaccount"}, mock.Anything).
+					Return(apierrors.NewNotFound(pmcorev1alpha1.SchemeGroupVersion.WithResource("accounts").GroupResource(), "myaccount")).Once()
+			},
+			expectRequeue: true,
+		},
+		{
+			name: "terminating Account",
+			obj:  newAccountLogicalCluster(),
+			mockSetup: func(store *mocks.MockStoreIDGetter, helper *mocks.MockKCPClientGetter, parent *mocks.MockClient, _ *mocks.MockOpenFGAServiceClient) {
+				store.EXPECT().Get(mock.Anything, "myorg").Return("store-id", nil)
+				mockParentLogicalCluster(helper, parent)
+				parent.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "myaccount"}, mock.Anything).
+					Run(func(_ context.Context, _ types.NamespacedName, obj ctrlruntimeclient.Object, _ ...ctrlruntimeclient.GetOption) {
+						now := metav1.Now()
+						obj.(*pmcorev1alpha1.Account).DeletionTimestamp = &now
+					}).Return(nil).Once()
+			},
+		},
+		{
+			name: "error: Get Account fails",
+			obj:  newAccountLogicalCluster(),
+			mockSetup: func(store *mocks.MockStoreIDGetter, helper *mocks.MockKCPClientGetter, parent *mocks.MockClient, _ *mocks.MockOpenFGAServiceClient) {
+				store.EXPECT().Get(mock.Anything, "myorg").Return("store-id", nil)
+				mockParentLogicalCluster(helper, parent)
+				parent.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "myaccount"}, mock.Anything).Return(assert.AnError).Once()
+			},
+			expectError: true,
+		},
+		{
 			name: "error: fga.Write fails",
 			obj:  newAccountLogicalCluster(),
 			mockSetup: func(storeIDGetter *mocks.MockStoreIDGetter, kcpHelper *mocks.MockKCPClientGetter, parentClient *mocks.MockClient, fgaClient *mocks.MockOpenFGAServiceClient) {
 				storeIDGetter.EXPECT().Get(mock.Anything, "myorg").Return("store-id", nil)
 				mockParentLogicalCluster(kcpHelper, parentClient)
+				parentClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "myaccount"}, mock.Anything).Return(nil).Once()
 				fgaClient.EXPECT().Write(mock.Anything, mock.Anything).Return(nil, assert.AnError)
 			},
 			expectError: true,
@@ -157,6 +196,7 @@ func TestAccountTuplesSubroutine_Initialize(t *testing.T) {
 			mockSetup: func(storeIDGetter *mocks.MockStoreIDGetter, kcpHelper *mocks.MockKCPClientGetter, parentClient *mocks.MockClient, fgaClient *mocks.MockOpenFGAServiceClient) {
 				storeIDGetter.EXPECT().Get(mock.Anything, "myorg").Return("store-id", nil)
 				mockParentLogicalCluster(kcpHelper, parentClient)
+				parentClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "myaccount"}, mock.Anything).Return(nil).Once()
 				fgaClient.EXPECT().Write(mock.Anything, mock.Anything).Return(&openfgav1.WriteResponse{}, nil)
 			},
 			expectError: false,
@@ -173,7 +213,8 @@ func TestAccountTuplesSubroutine_Initialize(t *testing.T) {
 			test.mockSetup(storeIDGetter, kcpHelper, parentClient, fgaClient)
 
 			sub := subroutine.NewAccountTuplesSubroutine(fgaClient, storeIDGetter, "parent", "account", kcpHelper)
-			_, err := sub.Initialize(context.Background(), test.obj)
+			result, err := sub.Initialize(context.Background(), test.obj)
+			assert.Equal(t, test.expectRequeue, result.IsStopWithRequeue())
 			if test.expectError {
 				assert.Error(t, err)
 			} else {
