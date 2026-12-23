@@ -27,6 +27,7 @@ import (
 )
 
 const DefaultRequeueInterval = 5 * time.Second
+const authorizationWriterSecret = "authorization-controller-kubeconfig"
 
 var AccountOperatorWebhookSecretName = "account-operator-webhook-server-cert"
 var AccountOperatorWebhookSecretNamespace = "platform-mesh-system"
@@ -147,7 +148,7 @@ var DefaultProviderConnections = []pmcorev1alpha1.ProviderConnection{
 	},
 	{
 		Path:           "root:platform-mesh-system",
-		Secret:         "authorization-controller-kubeconfig",
+		Secret:         authorizationWriterSecret,
 		APIExportNames: []string{pmauthorization.GroupName},
 	},
 	{
