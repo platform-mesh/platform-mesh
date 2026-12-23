@@ -53,7 +53,7 @@ INFRA_OWNED = {
     # Keycloaks too); /keycloak then answers 503.
     "keycloak": lambda o: o["kind"] == "Keycloak"
     or (o["kind"] == "Secret" and o["metadata"]["name"].startswith("keycloak-")),
-    "gateway": kind_in(["Gateway", "HTTPRoute", "TLSRoute"]),
+    "gateway": kind_in(["ListenerSet", "HTTPRoute", "TLSRoute"]),
 }
 
 

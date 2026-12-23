@@ -23,7 +23,8 @@ _GATEWAY_API_CRDS = "https://github.com/kubernetes-sigs/gateway-api/releases/dow
 _is_gateway_crd = lambda o: o["kind"] == "CustomResourceDefinition" and (
     named(".gateway.networking.")(o) or suffixed("traefik.io")(o)
 )
-_is_gatewayclass = kind_in(["GatewayClass"])
+# The GatewayClass and the Gateway that the ListenerSet of the infra chart attaches to.
+_is_gatewayclass = kind_in(["GatewayClass", "Gateway"])
 _is_traefik = lambda o: (
     named("traefik")(o) and not _is_gateway_crd(o) and not _is_gatewayclass(o)
 ) or o["kind"] == "IngressClass"

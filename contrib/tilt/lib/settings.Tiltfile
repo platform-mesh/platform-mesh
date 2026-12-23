@@ -168,7 +168,6 @@ TEMPLATE_VARS = {
     "baseDomainPort": BASE_DOMAIN_PORT,
     "port": str(PORT),
     "internalFrontProxyUrl": KCP_FRONT_PROXY_URL,
-    "gatewayClassName": "traefik",
 }
 
 # Dex as identity provider of kcp (--with=dex): static users.
