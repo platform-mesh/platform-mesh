@@ -1,6 +1,11 @@
 exposure:
   # -- Public hostname without protocol or port; empty preserves standalone behavior. The operator supplies this from PlatformMesh.spec.exposure.baseDomain.
   baseDomain: ""
+  listenerSet:
+    # -- Name of the ListenerSet the routes attach to; the infra chart creates it.
+    name: platform-mesh
+    # -- Namespace of that ListenerSet; empty means the namespace of the route.
+    namespace: ""
 
 rbac:
   enabled: true
@@ -189,8 +194,8 @@ gatewayApi:
     pathPrefix: /gateway/api/clusters/
     # -- hostnames for the HTTPRoute. Empty derives the base domain and wildcard, or matches all hostnames without a contract.
     hostnames: []
-    parentRefs:
-    - name: k8sapi-gateway
+    # -- Explicit parentRefs of the HTTPRoute; empty attaches it to the ListenerSet named by exposure.listenerSet.
+    parentRefs: []
     # -- list of HTTPRoute filters (default: URLRewrite only, no CORS)
     filters:
     - type: URLRewrite

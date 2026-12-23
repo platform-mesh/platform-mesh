@@ -1,3 +1,2 @@
 exposure:
   baseDomain: example.com
-  gatewayClassName: traefik

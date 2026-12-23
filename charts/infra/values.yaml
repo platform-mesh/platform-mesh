@@ -6,8 +6,16 @@ exposure:
   port: 443
   # -- URL port string derived by the platform-mesh operator from protocol and port: empty for HTTP/80 or HTTPS/443, otherwise ":<port>".
   normalizedPort: ""
-  # -- GatewayClass selected by operator configuration. Operator-owned in Platform Mesh.
-  gatewayClassName: ""
+  gateway:
+    # -- Name of the existing Gateway the ListenerSet of the chart attaches to. The Gateway has to allow it in `spec.allowedListeners`. Operator-owned in Platform Mesh.
+    name: traefik-gateway
+    # -- Namespace of that Gateway; empty means the release namespace. Operator-owned in Platform Mesh.
+    namespace: ""
+  listenerSet:
+    # -- Name of the ListenerSet the chart creates; the routes of all Platform Mesh charts attach to it.
+    name: platform-mesh
+    # -- Namespace of that ListenerSet in the parentRefs of the routes; empty means the namespace of the route.
+    namespace: ""
 
 hostAliases:
   enabled: false
@@ -429,16 +437,13 @@ cnpg:
     - name: openfga
       owner: openfga
 
+# The chart creates no Gateway: the listeners below go into a ListenerSet that attaches to the Gateway named by exposure.gateway.
 gatewayApi:
   # -- Toggle to enable/disable Gateway API resources
   enabled: true
-  # -- Name of the Gateway resource
-  name: k8sapi-gateway
-  # -- Shared Gateway listener port; empty derives exposure.port. Set when the gateway Service port differs from the public port (e.g. NodePort).
+  # -- Port of the listeners; empty derives exposure.port. Set when the gateway Service port differs from the public port (e.g. NodePort).
   listenerPort: null
-  # -- HTTPS Terminate configuration
-  infrastructure: {}
-  # -- Gateway listeners. The HTTPS listener is hostname-less so all route hostnames share one listener (needed for HTTP/2 connection reuse on Istio).
+  # -- Listeners of the ListenerSet. The HTTPS listener is hostname-less so all route hostnames share one listener (needed for HTTP/2 connection reuse on Istio).
   listeners:
     - name: terminate
       port: null
@@ -451,7 +456,7 @@ gatewayApi:
             name: domain-certificate
             namespace: platform-mesh-system
   passthrough:
-    # -- Generate one TLS passthrough listener per kcp hostname (front proxy, root shard, shards). Disable to manage passthrough listeners yourself; kcp TLSRoutes then attach to a listener named "passthrough".
+    # -- Generate one TLS passthrough listener per kcp hostname (front proxy, root shard, shards). Disable to manage passthrough listeners yourself in listenersExtra; kcp TLSRoutes then attach to a listener named "passthrough".
     enabled: true
     # -- Port of the generated passthrough listeners; empty uses the shared listenerPort or exposure.port
     port: null
@@ -459,7 +464,7 @@ gatewayApi:
     allowedRoutes:
       namespaces:
         from: All
-  # -- Additional listeners to be added to the Gateway resource (e.g. for HTTPBin)
+  # -- Additional listeners to be added to the ListenerSet (e.g. for HTTPBin)
   listenersExtra:
     - name: terminate-services
     # -- Empty derives *.services.<exposure.baseDomain> for the terminate-services listener

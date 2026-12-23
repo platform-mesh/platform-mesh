@@ -39,10 +39,17 @@ traefik:
   enabled: false
   gatewayClass:
     enabled: true
-  # Platform Mesh brings its own Gateway (k8sapi-gateway, infra chart); the
-  # chart's default Gateway would only sit unused next to it.
+  # The Gateway of Platform Mesh (traefik-gateway). Platform Mesh creates no
+  # Gateway: its infra chart adds the HTTPS and kcp listeners to this one with a
+  # ListenerSet, which needs Traefik >= 3.8. The Gateway keeps Traefik's default
+  # plain-HTTP listener, as a Gateway needs at least one listener of its own.
   gateway:
-    enabled: false
+    enabled: true
+    # Namespaces whose ListenerSets may attach. Same is the release namespace,
+    # where the platform-mesh-operator chart is installed as well.
+    allowedListeners:
+      namespaces:
+        from: Same
   providers:
     kubernetesGateway:
       enabled: true

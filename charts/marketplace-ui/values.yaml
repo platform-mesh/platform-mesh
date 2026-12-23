@@ -37,11 +37,16 @@ gatewayApi:
     # -- Explicit route hostnames; empty uses exposure.baseDomain and its wildcard.
     hostnames: []
     pathPrefix: /ui/marketplace
-    parentRefs:
-    - name: k8sapi-gateway
+    # -- Explicit parentRefs of the HTTPRoute; empty attaches it to the ListenerSet named by exposure.listenerSet.
+    parentRefs: []
     # -- list of HTTPRoute filters (default: none)
     filters: []
 
 exposure:
   # -- Public hostname without protocol or port. Required for public resources; the platform-mesh operator supplies it from PlatformMesh.spec.exposure.
   baseDomain: ""
+  listenerSet:
+    # -- Name of the ListenerSet the routes attach to; the infra chart creates it.
+    name: platform-mesh
+    # -- Namespace of that ListenerSet; empty means the namespace of the route.
+    namespace: ""

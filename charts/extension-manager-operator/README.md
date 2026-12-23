@@ -19,9 +19,10 @@ A Helm chart for extension-manager-operator which manages resources like Content
 | enableHttp2 | bool | `true` |  |
 | entityTypeValidation.enabled | bool | `false` | enable entityType validation for ContentConfigurations |
 | environment | string | `""` |  |
+| exposure.listenerSet.name | string | `"platform-mesh"` | Name of the ListenerSet the routes attach to; the infra chart creates it. |
+| exposure.listenerSet.namespace | string | `""` | Namespace of that ListenerSet; empty means the namespace of the route. |
 | gatewayApi.enabled | bool | `false` | Toggle to enable/disable Gateway API resources |
 | gatewayApi.httpRoute.filters | list | `[]` | list of HTTPRoute filters (default: none) |
-| gatewayApi.name | string | `"k8sapi-gateway"` | Name of the Gateway resource |
 | health.port | int | `8090` |  |
 | image.digest | string | `""` | The image digest (when set, overrides tag: registry/repository@digest) |
 | image.registry | string | `"ghcr.io"` | The image registry |

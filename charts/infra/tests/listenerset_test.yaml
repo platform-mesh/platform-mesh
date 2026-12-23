@@ -1,0 +1,152 @@
+set:
+  exposure.baseDomain: example.com
+suite: Test the ListenerSet the routes attach to
+templates:
+  - gatewayapi/listenerset.yaml
+  - keycloak/httproute.yaml
+  - dex/httproute.yaml
+  - kcp/tlsroute.yaml
+  - kcp/root-shard.yaml
+  - kcp/shards.yaml
+  - validate-values.yaml
+release:
+  name: infra
+  namespace: platform-mesh-system
+tests:
+- it: adds its listeners to the Gateway of the bundled Traefik and creates no Gateway
+  set:
+    kcp.shards:
+    - name: nereus
+  asserts:
+  - containsDocument:
+      apiVersion: gateway.networking.k8s.io/v1
+      kind: ListenerSet
+      name: platform-mesh
+      namespace: platform-mesh-system
+    template: gatewayapi/listenerset.yaml
+  - hasDocuments:
+      count: 1
+    template: gatewayapi/listenerset.yaml
+  - equal:
+      path: spec.parentRef
+      value:
+        group: gateway.networking.k8s.io
+        kind: Gateway
+        name: traefik-gateway
+    template: gatewayapi/listenerset.yaml
+  - lengthEqual:
+      path: spec.listeners
+      count: 5
+    template: gatewayapi/listenerset.yaml
+  - equal:
+      path: spec.listeners[0].name
+      value: terminate
+    template: gatewayapi/listenerset.yaml
+  - equal:
+      path: spec.listeners[1].name
+      value: terminate-services
+    template: gatewayapi/listenerset.yaml
+  - equal:
+      path: spec.listeners[2].name
+      value: passthrough
+    template: gatewayapi/listenerset.yaml
+  - equal:
+      path: spec.listeners[3].name
+      value: passthrough-root
+    template: gatewayapi/listenerset.yaml
+  - equal:
+      path: spec.listeners[4].name
+      value: passthrough-nereus
+    template: gatewayapi/listenerset.yaml
+  - equal:
+      path: spec.listeners[0].port
+      value: 443
+    template: gatewayapi/listenerset.yaml
+- it: attaches the routes to the ListenerSet and pins the kcp routes to its passthrough listeners
+  set:
+    dex.enabled: true
+    dex.staticClient.secret: test
+    kcp.shards:
+    - name: nereus
+  asserts:
+  - equal:
+      path: spec.parentRefs
+      value:
+      - group: gateway.networking.k8s.io
+        kind: ListenerSet
+        name: platform-mesh
+    template: keycloak/httproute.yaml
+  - equal:
+      path: spec.parentRefs
+      value:
+      - group: gateway.networking.k8s.io
+        kind: ListenerSet
+        name: platform-mesh
+    template: dex/httproute.yaml
+  - equal:
+      path: spec.parentRefs
+      value:
+      - group: gateway.networking.k8s.io
+        kind: ListenerSet
+        name: platform-mesh
+        sectionName: passthrough
+    template: kcp/tlsroute.yaml
+  - equal:
+      path: spec.parentRefs
+      value:
+      - group: gateway.networking.k8s.io
+        kind: ListenerSet
+        name: platform-mesh
+        sectionName: passthrough-root
+    template: kcp/root-shard.yaml
+    documentSelector:
+      path: kind
+      value: TLSRoute
+  - equal:
+      path: spec.parentRefs
+      value:
+      - group: gateway.networking.k8s.io
+        kind: ListenerSet
+        name: platform-mesh
+        sectionName: passthrough-nereus
+    template: kcp/shards.yaml
+    documentSelector:
+      path: kind
+      value: TLSRoute
+- it: attaches the ListenerSet to a Gateway the installer brings
+  set:
+    exposure.gateway:
+      name: shared
+      namespace: gateway-system
+  asserts:
+  - equal:
+      path: spec.parentRef
+      value:
+        group: gateway.networking.k8s.io
+        kind: Gateway
+        name: shared
+        namespace: gateway-system
+    template: gatewayapi/listenerset.yaml
+  - equal:
+      path: spec.parentRefs
+      value:
+      - group: gateway.networking.k8s.io
+        kind: ListenerSet
+        name: platform-mesh
+    template: keycloak/httproute.yaml
+- it: fails early when the removed gatewayApi.name is set
+  set:
+    gatewayApi.name: my-gateway
+  asserts:
+  - failedTemplate:
+      errorPattern: 'gatewayApi\.name was removed'
+    template: validate-values.yaml
+- it: fails early when the removed gatewayApi.infrastructure is set
+  set:
+    gatewayApi.infrastructure:
+      annotations:
+        example.com/key: value
+  asserts:
+  - failedTemplate:
+      errorPattern: 'gatewayApi\.infrastructure was removed'
+    template: validate-values.yaml

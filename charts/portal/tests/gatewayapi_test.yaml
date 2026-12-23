@@ -24,3 +24,30 @@ tests:
         value:
         - custom.example.net
     template: httproute.yaml
+  - it: attaches to the ListenerSet of the exposure
+    set:
+      exposure.listenerSet:
+        name: shared
+        namespace: other-system
+    asserts:
+    - equal:
+        path: spec.parentRefs
+        value:
+        - group: gateway.networking.k8s.io
+          kind: ListenerSet
+          name: shared
+          namespace: other-system
+    template: httproute.yaml
+  - it: prefers explicit parentRefs
+    set:
+      exposure.listenerSet.name: shared
+      gatewayApi.httpRoute.parentRefs:
+      - name: other
+        sectionName: https
+    asserts:
+    - equal:
+        path: spec.parentRefs
+        value:
+        - name: other
+          sectionName: https
+    template: httproute.yaml

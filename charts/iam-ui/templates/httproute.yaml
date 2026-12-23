@@ -13,7 +13,7 @@ spec:
     - "*.{{ .Values.exposure.baseDomain }}"
   {{- end }}
   parentRefs:
-{{ toYaml .Values.gatewayApi.httpRoute.parentRefs | nindent 4 }}
+    {{- include "common.gateway.parentRefs" (dict "context" $ "parentRefs" .Values.gatewayApi.httpRoute.parentRefs) | nindent 4 }}
   rules:
   - matches:
     - path:
