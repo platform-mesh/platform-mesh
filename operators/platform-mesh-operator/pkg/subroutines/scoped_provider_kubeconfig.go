@@ -477,23 +477,6 @@ func rewriteScopedVirtualWorkspaceURLToFrontProxy(hostURL string, operatorCfg co
 	return out, nil
 }
 
-const authorizationWriterSecret = "authorization-controller-kubeconfig"
-
-// removeLegacyAuthorizationSystemAccess revokes the generated system-export
-// permissions from both deployed controllers and previously issued tokens.
-func removeLegacyAuthorizationSystemAccess(ctx context.Context, c ctrlruntimeclient.Client) error {
-	name := scopedClusterRolePrefix + authorizationWriterSecret + "-system-platform-mesh-io"
-	for _, obj := range []ctrlruntimeclient.Object{
-		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: name}},
-		&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: name}},
-	} {
-		if err := ctrlruntimeclient.IgnoreNotFound(c.Delete(ctx, obj)); err != nil {
-			return fmt.Errorf("removing legacy system export access: %w", err)
-		}
-	}
-	return nil
-}
-
 // writeScopedKubeconfigToSecret builds a scoped kubeconfig: ServiceAccount token in pc.Path, RBAC from APIExports; server is virtual workspace when endpointSliceName is set, else workspace cluster URL when apiExportNames is set.
 func writeScopedKubeconfigToSecret(
 	ctx context.Context,
@@ -521,11 +504,6 @@ func writeScopedKubeconfigToSecret(
 		return errors.Wrap(err, "kcp client for provider workspace")
 	}
 
-	if pc.Secret == authorizationWriterSecret {
-		if err := removeLegacyAuthorizationSystemAccess(ctx, kcpWorkspaceClient); err != nil {
-			return err
-		}
-	}
 	var hostURL string
 	var saName string
 
