@@ -35,7 +35,7 @@ cert-manager:
     # they cannot delay shoot maintenance or hibernation operations.
     timeoutSeconds: 15
 traefik:
-  # Install on the second pass, after Gateway API CRDs are established.
+  # Needs the Gateway API CRDs (see traefik-crds below) on the cluster.
   enabled: false
   gatewayClass:
     enabled: true
@@ -50,16 +50,13 @@ traefik-crds:
   enabled: true
   # Traefik's own CRDs (Middleware, ...). Set to false when not using Traefik.
   traefik: true
-  # Gateway API CRDs. The upstream Gateway API project publishes no Helm chart;
-  # Traefik's CRD chart bundles the upstream release unmodified, in a standard
-  # and an experimental channel (mutually exclusive).
-  # Standard channel serves TLSRoute only as v1, but infra charts of released
-  # Platform Mesh versions up to 26.10 still create TLSRoute v1alpha2, so the
-  # experimental channel (serves v1, v1alpha2 and v1alpha3) is used until those
-  # are no longer installed. Set both to false when the cluster already
-  # provides the Gateway API CRDs.
+  # The Gateway API CRDs are not part of this chart; install them before it:
+  #   kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/standard-install.yaml
+  # The bundled Traefik needs v1.7.0 or later. This CRD chart bundles an older
+  # release, and the upstream one does not fit into the Helm release of this
+  # chart (1 MiB limit), so both keys have to stay false.
   gatewayAPI: false
-  gatewayAPIExperimental: true
+  gatewayAPIExperimental: false
 cnpg:
   enabled: true
 keycloak-operator:

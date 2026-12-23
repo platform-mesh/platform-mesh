@@ -65,7 +65,6 @@ type traefikValues struct {
 }
 
 type traefikServiceValues struct {
-	Type string                   `json:"type"`
 	Spec traefikServiceSpecValues `json:"spec"`
 }
 

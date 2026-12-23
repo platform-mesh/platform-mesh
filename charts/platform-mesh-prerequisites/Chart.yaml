@@ -19,7 +19,7 @@ dependencies:
     repository: oci://quay.io/jetstack/charts
     condition: cert-manager.enabled
   - name: traefik
-    version: 42.2.0
+    version: 43.3.1
     repository: oci://ghcr.io/traefik/helm
     condition: traefik.enabled
   - name: traefik-crds
