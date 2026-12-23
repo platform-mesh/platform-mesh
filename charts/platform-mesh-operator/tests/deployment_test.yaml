@@ -251,3 +251,28 @@ tests:
     - contains:
         path: spec.template.spec.containers[0].args
         content: --gateway-service-cluster-ip=10.96.188.4
+
+- it: leaves the Gateway of the bundled Traefik to the operator default
+  template: deployment.yaml
+  asserts:
+    - notContains:
+        path: spec.template.spec.containers[0].args
+        content: --gateway-name=
+      any: true
+    - notContains:
+        path: spec.template.spec.containers[0].args
+        content: --gateway-class-name=traefik
+
+- it: names the Gateway the installer brings
+  template: deployment.yaml
+  set:
+    gateway:
+      name: shared
+      namespace: gateway-system
+  asserts:
+    - contains:
+        path: spec.template.spec.containers[0].args
+        content: --gateway-name=shared
+    - contains:
+        path: spec.template.spec.containers[0].args
+        content: --gateway-namespace=gateway-system

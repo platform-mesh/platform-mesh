@@ -64,6 +64,14 @@ The in-cluster ClusterIP used to pin service host aliases is an operator-level d
 setting rather than an API field; it is configured via the `--gateway-service-cluster-ip`
 (default `10.96.188.4`) operator flag.
 
+The Platform Mesh charts create no Gateway. The infra chart adds its listeners to an existing
+Gateway with a `ListenerSet`, and the routes of all charts attach to that `ListenerSet`. Which
+Gateway that is, is an operator-level setting: `--gateway-name` (default `traefik-gateway`, the
+Gateway of the Traefik that `platform-mesh-prerequisites` bundles) and `--gateway-namespace`
+(empty: the namespace of the `ListenerSet`). The Gateway has to allow the `ListenerSet` in
+`spec.allowedListeners`. The operator passes both settings to the charts as `exposure.gateway`;
+the operator chart sets the flags from `gateway.name` and `gateway.namespace`.
+
 These values are the single source of truth for the exposure-derived template variables (see [Template Variables](#template-variables)); the operator computes the derived vars (`baseDomainPort`, `baseDomainWithPort`, `internalFrontProxyUrl`) from them.
 
 ### KCP Configuration

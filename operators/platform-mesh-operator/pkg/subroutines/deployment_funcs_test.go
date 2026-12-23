@@ -908,6 +908,35 @@ func TestBuildHelmValuesNormalizedPort(t *testing.T) {
 	}
 }
 
+func TestBuildHelmValuesGateway(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		exposure config.ExposureConfig
+		want     helmGatewayValues
+	}{
+		{
+			name:     "operator defaults name the Gateway of the bundled Traefik",
+			exposure: config.NewOperatorConfig().Exposure,
+			want:     helmGatewayValues{Name: "traefik-gateway"},
+		},
+		{
+			name:     "Gateway the installer brings, in another namespace",
+			exposure: config.ExposureConfig{GatewayName: "shared", GatewayNamespace: "gateway-system"},
+			want:     helmGatewayValues{Name: "shared", Namespace: "gateway-system"},
+		},
+		{
+			name:     "unnamed Gateway keeps the default name",
+			exposure: config.ExposureConfig{},
+			want:     helmGatewayValues{Name: "traefik-gateway"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			values := buildHelmValues(&pmcorev1alpha1.PlatformMesh{}, &config.OperatorConfig{Exposure: tc.exposure})
+			require.Equal(t, tc.want, values.Exposure.Gateway)
+		})
+	}
+}
+
 func TestInjectHelmValuesServiceValidation(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

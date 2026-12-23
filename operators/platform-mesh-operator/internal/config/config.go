@@ -49,8 +49,10 @@ type KCPConfig struct {
 // ExposureConfig holds operator-level networking settings for chart runtime inputs
 // and legacy template variables.
 type ExposureConfig struct {
-	// GatewayClassName selects the Gateway API controller for first-party charts.
-	GatewayClassName string
+	// GatewayName is the existing Gateway the ListenerSet of the infra chart attaches to.
+	GatewayName string
+	// GatewayNamespace is the namespace of that Gateway. Empty means the namespace of the ListenerSet.
+	GatewayNamespace string
 	// GatewayServiceClusterIP is the ClusterIP of the gateway controller Service. It anchors the
 	// legacy template variables. Kind host aliases use the gateway IP rendered from service values.
 	GatewayServiceClusterIP string
@@ -170,7 +172,8 @@ func NewOperatorConfig() OperatorConfig {
 			ClusterAdminSecretName: "kcp-cluster-admin-client-cert",
 		},
 		Exposure: ExposureConfig{
-			GatewayClassName: "traefik",
+			// The Gateway of the Traefik that platform-mesh-prerequisites bundles.
+			GatewayName: "traefik-gateway",
 			// Default for a standard kind cluster service CIDR.
 			GatewayServiceClusterIP: "10.96.188.4",
 		},
@@ -231,7 +234,8 @@ func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.KCP.ClusterAdminSecretName, "kcp-cluster-admin-secret-name", c.KCP.ClusterAdminSecretName, "Set cluster-admin secret name")
 
 	fs.StringVar(&c.Exposure.GatewayServiceClusterIP, "gateway-service-cluster-ip", c.Exposure.GatewayServiceClusterIP, "Set the gateway controller Service ClusterIP for legacy template variables")
-	fs.StringVar(&c.Exposure.GatewayClassName, "gateway-class-name", c.Exposure.GatewayClassName, "Set the GatewayClass used by first-party charts")
+	fs.StringVar(&c.Exposure.GatewayName, "gateway-name", c.Exposure.GatewayName, "Set the name of the existing Gateway the ListenerSet of the infra chart attaches to")
+	fs.StringVar(&c.Exposure.GatewayNamespace, "gateway-namespace", c.Exposure.GatewayNamespace, "Set the namespace of that Gateway; empty means the namespace of the ListenerSet")
 
 	fs.BoolVar(&c.IDP.RegistrationAllowed, "idp-registration-allowed", c.IDP.RegistrationAllowed, "Allow IDP registration")
 	fs.StringSliceVar(&c.IDP.WelcomeAdditionalRedirectUris, "idp-welcome-additional-redirect-uris", c.IDP.WelcomeAdditionalRedirectUris, "Additional redirect URIs for the welcome client (comma-separated)")
