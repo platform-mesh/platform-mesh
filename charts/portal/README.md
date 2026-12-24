@@ -44,6 +44,7 @@ Helm Chart for the Platform Mesh Portal
 | kcp.kubeconfigSecret | string | `"portal-kubeconfig"` |  |
 | kcp.url | string | `""` | kcp API URL (e.g. https://localhost:8443 for local setup) |
 | kubeconfigSecret | string | `""` | allows the configuration of a kubeconfig secret for external api servers |
+| port | int | `8080` |  |
 | uiOptions | string | `"enableFeatureToggleSetting"` |  |
 | validWebcomponentUrls | string | `".?"` |  |
 | validation.path | string | `"/validate"` | Path of the extension-manager validation webhook |

@@ -244,11 +244,6 @@ services:
         existingSecret: cnpg-openfga-user
         maxOpenConns: 30
         migrationType: initContainer
-        migrations:
-          image:
-            pullPolicy: Always
-            repository: groundnuty/k8s-wait-for
-            tag: v2.0
         secretKeys:
           passwordKey: password
           usernameKey: username
@@ -268,7 +263,7 @@ services:
           - key: ca.crt
             path: ca.crt
       image:
-        tag: v1.11.2
+        tag: v1.23.1
       log:
         level: info
       migrate:

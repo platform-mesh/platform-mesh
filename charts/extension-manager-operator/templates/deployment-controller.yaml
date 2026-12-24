@@ -1,0 +1,96 @@
+{{- /* The controller role in a Deployment of its own. */ -}}
+{{- if eq .Values.roles.controller "standalone" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "common.entity.name" . }}-controller
+  namespace: {{ .Release.Namespace }}
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
+  {{- end }}
+spec:
+  revisionHistoryLimit: {{ .Values.deployment.revisionHistoryLimit }}
+  selector:
+    matchLabels:
+      service: {{ include "common.entity.name" . }}-controller
+  template:
+    metadata:
+      labels:
+        service: {{ include "common.entity.name" . }}-controller
+        control-plane: controller-manager
+      annotations:
+        sidecar.istio.io/inject: "{{ (include "common.istioEnabled" .) }}"
+      {{- if ((.Values.deployment).template).annotations }}
+      {{ .Values.deployment.template.annotations | toYaml | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "common.pod.securityContext" . | indent 6 }}
+      terminationGracePeriodSeconds: {{ include "common.terminationGracePeriodSeconds" .}}
+      {{ include "common.hostAliases" $ | nindent 6 }}
+      {{- if and .Values.init.enabled .Values.kcp.kubeconfig.secret }}
+      initContainers:
+      {{- include "common.initContainer" (dict "context" . "kubeconfig" "/api-kubeconfig/kubeconfig" "mounts" (list (dict "name" "kcp-api-server" "mountPath" "/api-kubeconfig"))) | nindent 6 }}
+      {{- end }}
+      containers:
+      - {{- include "common.podBasics" . | indent 8 }}
+        {{- include "common.container.securityContext" . | indent 8 }}
+        {{- include "common.healthAndReadiness" . | indent 8 }}
+        ports:
+        {{- include "common.PortsMetricsHealth" . | nindent 10 }}
+        args:
+          - server
+          - --roles=controller
+          {{- if .Values.kcp.apiExportEndpointSliceName }}
+          - --kcp-api-export-endpoint-slice-name={{ .Values.kcp.apiExportEndpointSliceName }}
+          {{- end }}
+          {{- if .Values.entityTypeValidation.enabled }}
+          - --entity-type-validation-enabled
+          {{- end }}
+          {{- if .Values.operator.leaderElect }}
+          - --leader-elect
+          {{- end }}
+          - --metrics-bind-address=:{{ .Values.metrics.port }}
+          - --health-probe-bind-address=:{{ .Values.health.port }}
+          - --log-level={{ .Values.log.level }}
+          {{- if .Values.log.noJson }}
+          - --no-json
+          {{- end }}
+          - --region={{ .Values.region }}
+          - --environment={{ .Values.environment }}
+          - --image-tag={{ include "common.image.tag" . }}
+          - --image-name="{{ include "common.image.name" . }}"
+          - --shutdown-timeout={{ .Values.operator.shutdownTimeout }}
+          - --max-concurrent-reconciles={{ .Values.operator.maxConcurrentReconciles }}
+          {{- if not .Values.enableHttp2 }}
+          - --enable-http2=false
+          {{- end }}
+          {{- if eq (include "common.tracingEnabled" .) "true" }}
+          - --tracing-enabled=true
+          - --tracing-config-service-name={{ include "common.entity.name" . }}.{{ .Release.Namespace }}
+          - --tracing-config-service-version={{ include "common.image.tag" . }}
+          - --tracing-config-collector-endpoint={{ .Values.tracing.collector.endpoint }}
+          {{- end }}
+          {{- with .Values.extraArgs }}
+          {{- toYaml . | nindent 10 }}
+          {{- end }}
+        env:
+        {{- include "common.basicEnvironment" . | nindent 10 }}
+        {{- with .Values.kcp.kubeconfig.secret }}
+          - name: KUBECONFIG
+            value: /api-kubeconfig/kubeconfig
+        {{- end }}
+        volumeMounts:
+          {{- include "common.extraVolumeMounts" . | nindent 10 }}
+          {{- with .Values.kcp.kubeconfig.secret }}
+          - name: kcp-api-server
+            mountPath: /api-kubeconfig
+            readOnly: true
+          {{- end }}
+      volumes:
+        {{- include "common.extraVolumes" . | nindent 8 }}
+        {{- with .Values.kcp.kubeconfig.secret }}
+        - name: kcp-api-server
+          secret:
+            secretName: {{ . }}
+        {{- end }}
+{{- end }}

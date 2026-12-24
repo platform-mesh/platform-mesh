@@ -4,3 +4,13 @@ metadata:
   name: {{ include "common.entity.name" . }}
   namespace: {{ .Release.Namespace }}
   {{- include "common.imagePullSecret" . }}
+---
+# The gateway does not call the Kubernetes API with its own identity, so its
+# ServiceAccount has no RBAC bindings and no mounted token.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "common.entity.name" . }}-gateway
+  namespace: {{ .Release.Namespace }}
+automountServiceAccountToken: false
+{{- include "common.imagePullSecret" . }}

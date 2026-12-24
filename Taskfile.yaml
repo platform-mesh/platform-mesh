@@ -72,6 +72,7 @@ vars:
     - pm-keycloak-operator
     - pm-openfga-operator
     - provider-operator
+    - remote-providers-agent-operator
     - resource-broker
     - terminal-controller-manager
 
@@ -80,6 +81,7 @@ vars:
     - kubernetes-graphql-gateway
     - marketplace
     - pm-openfga-authz-webhook
+    - remote-providers-agent-server
 
 
   LIBRARIES:
@@ -106,11 +108,11 @@ tasks:
       KIND: { sh: 'env -u UGET_CHECKSUMS -u UGET_DIRECTORY UGET_PRINT_PATH=absolute task --dir {{.ROOT_DIR}} tools:kind' }
       TILT: { sh: 'env -u UGET_CHECKSUMS -u UGET_DIRECTORY UGET_PRINT_PATH=absolute task --dir {{.ROOT_DIR}} tools:tilt' }
     cmds:
-      - KIND={{.KIND}} hack/kind.sh up --config contrib/tilt/kind.yaml
+      - KIND={{.KIND}} contrib/tilt/hack/container-runtime.sh hack/kind.sh up --config contrib/tilt/kind.yaml
       - contrib/tilt/hack/export-kind-kubeconfig.sh
       - contrib/tilt/hack/print-urls.sh {{.CLI_ARGS}}
       # Arguments after `--` go to the Tiltfile, e.g. task tilt:up -- core --frontend-cors
-      - 'PATH="{{dir .KIND}}:$PATH" {{.TILT}} up -f ./contrib/tilt/Tiltfile -- {{.CLI_ARGS}}'
+      - 'PATH="{{dir .KIND}}:$PATH" contrib/tilt/hack/container-runtime.sh {{.TILT}} up -f ./contrib/tilt/Tiltfile -- {{.CLI_ARGS}}'
 
   tilt:ci:
     desc: Bring up the Tilt development environment and wait for readiness.
@@ -121,9 +123,9 @@ tasks:
       KIND: { sh: 'env -u UGET_CHECKSUMS -u UGET_DIRECTORY UGET_PRINT_PATH=absolute task --dir {{.ROOT_DIR}} tools:kind' }
       TILT: { sh: 'env -u UGET_CHECKSUMS -u UGET_DIRECTORY UGET_PRINT_PATH=absolute task --dir {{.ROOT_DIR}} tools:tilt' }
     cmds:
-      - KIND={{.KIND}} hack/kind.sh up --config contrib/tilt/kind.yaml
+      - KIND={{.KIND}} contrib/tilt/hack/container-runtime.sh hack/kind.sh up --config contrib/tilt/kind.yaml
       - contrib/tilt/hack/export-kind-kubeconfig.sh
-      - 'PATH="{{dir .KIND}}:$PATH" {{.TILT}} ci -f ./contrib/tilt/Tiltfile {{.CLI_ARGS}}'
+      - 'PATH="{{dir .KIND}}:$PATH" contrib/tilt/hack/container-runtime.sh {{.TILT}} ci -f ./contrib/tilt/Tiltfile {{.CLI_ARGS}}'
 
 # TODO: We can remove these once Portal start emitting a proper CA in the UI kubeconfig.
   tilt:trust:
@@ -149,7 +151,8 @@ tasks:
           task tilt:up -- core                 only a group and what it needs; several can be given,
                                                and component names work too (task tilt:up -- core iam-service)
           task tilt:up -- --frontend-cors      allow browser calls from a frontend
-                                               run outside the cluster (localhost, *.portal.localhost)
+                                               run outside the cluster (localhost, *.portal.localhost),
+                                               and logins of the portal at http://portal.localhost:4300
           task tilt:ci                         start everything (the "full" group) and wait until it is ready
           task tilt:ci -- -- core              same for a group (the second `--` ends the tilt flags)
           task tilt:up -- --without=keycloak   leave Keycloak (and iam-service, iam-ui, pm-keycloak-operator) out
@@ -163,7 +166,15 @@ tasks:
           task tilt:up -- --access-virtual-workspace-src=<dir>
                                                build access-virtual-workspace from another checkout than
                                                operators/account-operator/virtual-workspace
-          task tilt:e2e                        run the e2e suites (Go, then portal) against Tilt
+          TILT_MAX_PARALLEL_UPDATES=16 task tilt:ci
+                                               run at most N builds+deploys in parallel (default 16);
+                                               works for tilt:up too
+          task tilt:up -- --ui-hot-reload      portal, iam-ui and marketplace-ui from ../ui (platform-mesh/ui):
+                                               `ng build --watch` on the host, synced into the pods; needs
+                                               the checkout's node and pnpm on PATH
+          task tilt:up -- --ui-hot-reload --ui-src=<dir>
+                                               same from another checkout of platform-mesh/ui
+          task tilt:e2e                       run the e2e suites (Go, then portal) against Tilt
           task tilt:trust                      trust the environment's CA on this machine, for the browser and
                                                kubeconfigs from the portal; again after recreating the cluster
           task tilt:untrust                    remove that CA again
@@ -196,8 +207,8 @@ tasks:
         EOF
       - contrib/tilt/hack/print-urls.sh
       - |
-        echo "Running the portal outside the cluster: start Tilt with --frontend-cors, then"
-        echo "use this environment (save it as .env, or source it):"
+        echo "Running the portal outside the cluster (pnpm dev in platform-mesh/ui): start Tilt"
+        echo "with --frontend-cors, then use this environment (save it as apps/portal/backend/.env):"
         echo
         contrib/tilt/hack/print-frontend-env.sh || echo "(not available until Tilt has deployed the portal)"
 

@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	pmgatewayv1alpha1 "go.platform-mesh.io/apis/gateway/v1alpha1"
@@ -82,6 +83,14 @@ func New(
 	if err != nil {
 		return nil, fmt.Errorf("failed to create cluster: %w", err)
 	}
+	insecureTLS := cl.RestConfig().Insecure
+	if insecureTLS {
+		log.FromContext(ctx).Error(nil, "TLS verification of the cluster's API server is disabled; "+
+			"set spec.ca on the ClusterAccess, or spec.insecureSkipTLSVerify to opt out explicitly", "cluster", name)
+	}
+	if endpointM != nil {
+		endpointM.SetBackendTLSInsecure(name, insecureTLS)
+	}
 
 	// When the caller injects a Validator, they own its lifecycle. Otherwise
 	// we build a per-endpoint TokenReviewValidator and own it ourselves.
@@ -119,7 +128,7 @@ func New(
 	gqlHandler := graphqlServer.CreateHandler(schemaProvider.GetSchema())
 
 	gqlHTTPHandler := queryvalidation.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Accept") == "text/event-stream" {
+		if graphql.IsSubscriptionRequest(r) {
 			graphqlServer.HandleSubscription(w, r, gqlHandler.Schema)
 			return
 		}
@@ -141,8 +150,11 @@ func New(
 			}
 		}
 
-		// Allow unauthenticated GET requests through when playground is enabled.
-		if graphqlCfg.PlaygroundEnabled && r.Method == http.MethodGet {
+		// When the playground is enabled, only the static playground/GraphiQL
+		// page may be served without authentication. Every request that can
+		// execute an operation (queries in the URL, raw JSON responses, SSE,
+		// POST) must authenticate like any other request.
+		if graphqlCfg.PlaygroundEnabled && isPlaygroundPageRequest(r) {
 			gqlHTTPHandler.ServeHTTP(w, r)
 			return
 		}
@@ -186,6 +198,23 @@ func New(
 	}, nil
 }
 
+// isPlaygroundPageRequest reports whether r only asks for the playground
+// (GraphiQL) HTML page: a browser GET that carries no GraphQL operation.
+// It mirrors the conditions under which graphql-go/handler renders the page
+// instead of returning a JSON result, and additionally requires that no
+// query is present, so the handler has nothing to execute.
+func isPlaygroundPageRequest(r *http.Request) bool {
+	if r.Method != http.MethodGet || graphql.IsSubscriptionRequest(r) {
+		return false
+	}
+	accept := r.Header.Get("Accept")
+	if !strings.Contains(accept, "text/html") || strings.Contains(accept, "application/json") {
+		return false
+	}
+	q := r.URL.Query()
+	return !q.Has("raw") && !q.Has("query")
+}
+
 func usesServiceAccountForRequests(metadata *pmgatewayv1alpha1.ClusterMetadata) (bool, error) {
 	if metadata == nil || metadata.RequestIdentityMode == "" ||
 		metadata.RequestIdentityMode == pmgatewayv1alpha1.RequestIdentityModeUserToken {
@@ -204,7 +233,7 @@ func (e *Endpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	start := time.Now()
 	operation := metrics.OperationQuery
-	if r.Header.Get("Accept") == "text/event-stream" {
+	if graphql.IsSubscriptionRequest(r) {
 		operation = metrics.OperationSubscription
 	}
 	rw := &statusResponseWriter{ResponseWriter: w, statusCode: http.StatusOK}
@@ -240,10 +269,21 @@ func (e *Endpoint) Name() string {
 	return e.name
 }
 
+// Remove closes the endpoint for good and drops its per-cluster metric
+// series. Close alone is used when an endpoint is replaced by a newer one
+// for the same cluster, which keeps the series.
+func (e *Endpoint) Remove() {
+	if e.metrics != nil {
+		e.metrics.DeleteCluster(e.name)
+	}
+	e.Close()
+}
+
 func (e *Endpoint) Close() {
 	if e.cancelFunc != nil {
 		e.cancelFunc()
 	}
+
 	if e.cluster != nil {
 		e.cluster.Close()
 	}

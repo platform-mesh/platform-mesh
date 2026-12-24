@@ -82,9 +82,18 @@ operator match the snapshot:
           automountServiceAccountToken: true
           containers:
             - args:
-                - fga
+                - server
+                - --roles=controller
+                - --roles=system
+                - --roles=generator
+                - --roles=initializer
+                - --roles=terminator
                 - --fga-target=openfga.platform-mesh-system.svc.cluster.local:8081
                 - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
+                - --initializer-kcp-kubeconfig=/initializer-kubeconfig/kubeconfig
+                - --test=myval
+                - --test2=myval
+                - --terminator-kcp-kubeconfig=/terminator-kubeconfig/kubeconfig
                 - --leader-elect
                 - --metrics-bind-address=:9090
                 - --health-probe-bind-address=:8090
@@ -140,6 +149,10 @@ operator match the snapshot:
               volumeMounts:
                 - mountPath: /api-kubeconfig
                   name: external-api-server
+                - mountPath: /initializer-kubeconfig
+                  name: initializer-kubeconfig
+                - mountPath: /terminator-kubeconfig
+                  name: terminator-kubeconfig
                 - mountPath: /etc/ssl/certs/domain-ca.crt
                   name: domain-ca
                   readOnly: true
@@ -154,188 +167,22 @@ operator match the snapshot:
             - name: external-api-server
               secret:
                 secretName: kcp-kubeconfig
+            - name: initializer-kubeconfig
+              secret:
+                secretName: kcp-initializer-kubeconfig
+            - name: terminator-kubeconfig
+              secret:
+                secretName: kcp-terminator-kubeconfig
             - name: domain-ca
               secret:
                 secretName: domain-certificate
   4: |
-    apiVersion: apps/v1
-    kind: Deployment
+    apiVersion: v1
+    kind: ServiceAccount
     metadata:
-      name: RELEASE-NAME-pm-openfga-operator-generator
+      name: RELEASE-NAME-pm-openfga-operator
       namespace: NAMESPACE
-    spec:
-      revisionHistoryLimit: 3
-      selector:
-        matchLabels:
-          service: RELEASE-NAME-pm-openfga-operator-generator
-      template:
-        metadata:
-          labels:
-            control-plane: controller-manager
-            service: RELEASE-NAME-pm-openfga-operator-generator
-        spec:
-          automountServiceAccountToken: true
-          containers:
-            - args:
-                - model-generator
-                - --fga-target=openfga.platform-mesh-system.svc.cluster.local:8081
-                - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
-                - --leader-elect
-                - --metrics-bind-address=:9090
-                - --health-probe-bind-address=:8090
-                - --log-level=info
-                - --no-json
-                - --region=
-                - --environment=
-                - --image-tag=1.0.0
-                - --image-name="ghcr.io/platform-mesh/platform-mesh/pm-openfga-operator"
-                - --shutdown-timeout=1m
-                - --max-concurrent-reconciles=10
-              env: null
-              image: ghcr.io/platform-mesh/platform-mesh/pm-openfga-operator:1.0.0
-              imagePullPolicy: IfNotPresent
-              livenessProbe:
-                failureThreshold: 1
-                httpGet:
-                  path: /healthz
-                  port: 8090
-                periodSeconds: 10
-              name: RELEASE-NAME-pm-openfga-operator
-              ports:
-                - containerPort: 9090
-                  name: metrics
-                  protocol: TCP
-                - containerPort: 8090
-                  name: health-port
-                  protocol: TCP
-              readinessProbe:
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                initialDelaySeconds: 5
-                periodSeconds: 10
-              resources:
-                limits:
-                  cpu: 260m
-                  memory: 512Mi
-                requests:
-                  cpu: 150m
-                  memory: 128Mi
-              securityContext:
-                readOnlyRootFilesystem: true
-                runAsNonRoot: true
-                seccompProfile:
-                  type: RuntimeDefault
-              startupProbe:
-                failureThreshold: 30
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                periodSeconds: 10
-              volumeMounts:
-                - mountPath: /api-kubeconfig
-                  name: external-api-server
-          securityContext:
-            runAsNonRoot: true
-            seccompProfile:
-              type: RuntimeDefault
-          serviceAccountName: RELEASE-NAME-pm-openfga-operator
-          terminationGracePeriodSeconds: 10
-          volumes:
-            - name: external-api-server
-              secret:
-                secretName: kcp-kubeconfig
   5: |
-    apiVersion: apps/v1
-    kind: Deployment
-    metadata:
-      name: RELEASE-NAME-pm-openfga-operator-initializer
-      namespace: NAMESPACE
-    spec:
-      revisionHistoryLimit: 3
-      selector:
-        matchLabels:
-          service: RELEASE-NAME-pm-openfga-operator-initializer
-      template:
-        metadata:
-          labels:
-            control-plane: controller-manager
-            service: RELEASE-NAME-pm-openfga-operator-initializer
-        spec:
-          automountServiceAccountToken: true
-          containers:
-            - args:
-                - initializer
-                - --fga-target=openfga.platform-mesh-system.svc.cluster.local:8081
-                - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
-                - --test=myval
-                - --test2=myval
-                - --leader-elect
-                - --metrics-bind-address=:9090
-                - --health-probe-bind-address=:8090
-                - --log-level=info
-                - --no-json
-                - --region=
-                - --environment=
-                - --image-tag=1.0.0
-                - --image-name="ghcr.io/platform-mesh/platform-mesh/pm-openfga-operator"
-                - --shutdown-timeout=1m
-                - --max-concurrent-reconciles=10
-              env: null
-              image: ghcr.io/platform-mesh/platform-mesh/pm-openfga-operator:1.0.0
-              imagePullPolicy: IfNotPresent
-              livenessProbe:
-                failureThreshold: 1
-                httpGet:
-                  path: /healthz
-                  port: 8090
-                periodSeconds: 10
-              name: RELEASE-NAME-pm-openfga-operator
-              ports:
-                - containerPort: 9090
-                  name: metrics
-                  protocol: TCP
-                - containerPort: 8090
-                  name: health-port
-                  protocol: TCP
-              readinessProbe:
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                initialDelaySeconds: 5
-                periodSeconds: 10
-              resources:
-                limits:
-                  cpu: 260m
-                  memory: 512Mi
-                requests:
-                  cpu: 150m
-                  memory: 128Mi
-              securityContext:
-                readOnlyRootFilesystem: true
-                runAsNonRoot: true
-                seccompProfile:
-                  type: RuntimeDefault
-              startupProbe:
-                failureThreshold: 30
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                periodSeconds: 10
-              volumeMounts:
-                - mountPath: /api-kubeconfig
-                  name: external-api-server
-          securityContext:
-            runAsNonRoot: true
-            seccompProfile:
-              type: RuntimeDefault
-          serviceAccountName: RELEASE-NAME-pm-openfga-operator
-          terminationGracePeriodSeconds: 10
-          volumes:
-            - name: external-api-server
-              secret:
-                secretName: kcp-initializer-kubeconfig
-  6: |
     apiVersion: v1
     kind: Service
     metadata:
@@ -351,195 +198,6 @@ operator match the snapshot:
       selector:
         app: RELEASE-NAME-pm-openfga-operator
       type: ClusterIP
-  7: |
-    apiVersion: v1
-    kind: ServiceAccount
-    metadata:
-      name: RELEASE-NAME-pm-openfga-operator
-      namespace: NAMESPACE
-  8: |
-    apiVersion: apps/v1
-    kind: Deployment
-    metadata:
-      name: RELEASE-NAME-pm-openfga-operator-system
-      namespace: NAMESPACE
-    spec:
-      revisionHistoryLimit: 3
-      selector:
-        matchLabels:
-          service: RELEASE-NAME-pm-openfga-operator-system
-      template:
-        metadata:
-          labels:
-            control-plane: controller-manager
-            service: RELEASE-NAME-pm-openfga-operator-system
-        spec:
-          automountServiceAccountToken: true
-          containers:
-            - args:
-                - system
-                - --fga-target=openfga.platform-mesh-system.svc.cluster.local:8081
-                - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
-                - --leader-elect
-                - --metrics-bind-address=:9090
-                - --health-probe-bind-address=:8090
-                - --log-level=info
-                - --no-json
-                - --region=
-                - --environment=
-                - --image-tag=1.0.0
-                - --image-name="ghcr.io/platform-mesh/platform-mesh/pm-openfga-operator"
-                - --shutdown-timeout=1m
-                - --max-concurrent-reconciles=10
-              env: null
-              image: ghcr.io/platform-mesh/platform-mesh/pm-openfga-operator:1.0.0
-              imagePullPolicy: IfNotPresent
-              livenessProbe:
-                failureThreshold: 1
-                httpGet:
-                  path: /healthz
-                  port: 8090
-                periodSeconds: 10
-              name: RELEASE-NAME-pm-openfga-operator
-              ports:
-                - containerPort: 9090
-                  name: metrics
-                  protocol: TCP
-                - containerPort: 8090
-                  name: health-port
-                  protocol: TCP
-              readinessProbe:
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                initialDelaySeconds: 5
-                periodSeconds: 10
-              resources:
-                limits:
-                  cpu: 260m
-                  memory: 512Mi
-                requests:
-                  cpu: 150m
-                  memory: 128Mi
-              securityContext:
-                readOnlyRootFilesystem: true
-                runAsNonRoot: true
-                seccompProfile:
-                  type: RuntimeDefault
-              startupProbe:
-                failureThreshold: 30
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                periodSeconds: 10
-              volumeMounts:
-                - mountPath: /api-kubeconfig
-                  name: external-api-server
-                - mountPath: /etc/ssl/certs/domain-ca.crt
-                  name: domain-ca
-                  readOnly: true
-                  subPath: tls.crt
-          securityContext:
-            runAsNonRoot: true
-            seccompProfile:
-              type: RuntimeDefault
-          serviceAccountName: RELEASE-NAME-pm-openfga-operator
-          terminationGracePeriodSeconds: 10
-          volumes:
-            - name: external-api-server
-              secret:
-                secretName: kcp-kubeconfig
-            - name: domain-ca
-              secret:
-                secretName: domain-certificate
-  9: |
-    apiVersion: apps/v1
-    kind: Deployment
-    metadata:
-      name: RELEASE-NAME-pm-openfga-operator-terminator
-      namespace: NAMESPACE
-    spec:
-      revisionHistoryLimit: 3
-      selector:
-        matchLabels:
-          service: RELEASE-NAME-pm-openfga-operator-terminator
-      template:
-        metadata:
-          labels:
-            control-plane: controller-manager
-            service: RELEASE-NAME-pm-openfga-operator-terminator
-        spec:
-          automountServiceAccountToken: true
-          containers:
-            - args:
-                - terminator
-                - --fga-target=openfga.platform-mesh-system.svc.cluster.local:8081
-                - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
-                - --leader-elect
-                - --metrics-bind-address=:9090
-                - --health-probe-bind-address=:8090
-                - --log-level=info
-                - --no-json
-                - --region=
-                - --environment=
-                - --image-tag=1.0.0
-                - --image-name="ghcr.io/platform-mesh/platform-mesh/pm-openfga-operator"
-                - --shutdown-timeout=1m
-                - --max-concurrent-reconciles=10
-              env: null
-              image: ghcr.io/platform-mesh/platform-mesh/pm-openfga-operator:1.0.0
-              imagePullPolicy: IfNotPresent
-              livenessProbe:
-                failureThreshold: 1
-                httpGet:
-                  path: /healthz
-                  port: 8090
-                periodSeconds: 10
-              name: RELEASE-NAME-pm-openfga-operator
-              ports:
-                - containerPort: 9090
-                  name: metrics
-                  protocol: TCP
-                - containerPort: 8090
-                  name: health-port
-                  protocol: TCP
-              readinessProbe:
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                initialDelaySeconds: 5
-                periodSeconds: 10
-              resources:
-                limits:
-                  cpu: 260m
-                  memory: 512Mi
-                requests:
-                  cpu: 150m
-                  memory: 128Mi
-              securityContext:
-                readOnlyRootFilesystem: true
-                runAsNonRoot: true
-                seccompProfile:
-                  type: RuntimeDefault
-              startupProbe:
-                failureThreshold: 30
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                periodSeconds: 10
-              volumeMounts:
-                - mountPath: /api-kubeconfig
-                  name: external-api-server
-          securityContext:
-            runAsNonRoot: true
-            seccompProfile:
-              type: RuntimeDefault
-          serviceAccountName: RELEASE-NAME-pm-openfga-operator
-          terminationGracePeriodSeconds: 10
-          volumes:
-            - name: external-api-server
-              secret:
-                secretName: kcp-terminator-kubeconfig
 operator match the snapshot w. sentry:
   1: |
     apiVersion: rbac.authorization.k8s.io/v1
@@ -624,9 +282,16 @@ operator match the snapshot w. sentry:
           automountServiceAccountToken: true
           containers:
             - args:
-                - fga
+                - server
+                - --roles=controller
+                - --roles=system
+                - --roles=generator
+                - --roles=initializer
+                - --roles=terminator
                 - --fga-target=openfga.platform-mesh-system.svc.cluster.local:8081
                 - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
+                - --initializer-kcp-kubeconfig=/initializer-kubeconfig/kubeconfig
+                - --terminator-kcp-kubeconfig=/terminator-kubeconfig/kubeconfig
                 - --leader-elect
                 - --metrics-bind-address=:9090
                 - --health-probe-bind-address=:8090
@@ -689,6 +354,10 @@ operator match the snapshot w. sentry:
               volumeMounts:
                 - mountPath: /api-kubeconfig
                   name: external-api-server
+                - mountPath: /initializer-kubeconfig
+                  name: initializer-kubeconfig
+                - mountPath: /terminator-kubeconfig
+                  name: terminator-kubeconfig
                 - mountPath: /etc/ssl/certs/domain-ca.crt
                   name: domain-ca
                   readOnly: true
@@ -706,6 +375,12 @@ operator match the snapshot w. sentry:
             - name: external-api-server
               secret:
                 secretName: pm-openfga-operator-kubeconfig
+            - name: initializer-kubeconfig
+              secret:
+                secretName: openfga-initializer-kubeconfig
+            - name: terminator-kubeconfig
+              secret:
+                secretName: openfga-terminator-kubeconfig
             - name: domain-ca
               secret:
                 secretName: domain-certificate
@@ -713,224 +388,6 @@ operator match the snapshot w. sentry:
               secret:
                 secretName: kcp-kubeconfig
   4: |
-    apiVersion: apps/v1
-    kind: Deployment
-    metadata:
-      name: RELEASE-NAME-pm-openfga-operator-generator
-      namespace: NAMESPACE
-    spec:
-      revisionHistoryLimit: 3
-      selector:
-        matchLabels:
-          service: RELEASE-NAME-pm-openfga-operator-generator
-      template:
-        metadata:
-          labels:
-            control-plane: controller-manager
-            service: RELEASE-NAME-pm-openfga-operator-generator
-        spec:
-          automountServiceAccountToken: true
-          containers:
-            - args:
-                - model-generator
-                - --fga-target=openfga.platform-mesh-system.svc.cluster.local:8081
-                - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
-                - --leader-elect
-                - --metrics-bind-address=:9090
-                - --health-probe-bind-address=:8090
-                - --log-level=info
-                - --no-json
-                - --region=
-                - --environment=
-                - --image-tag=1.0.0
-                - --image-name="ghcr.io/platform-mesh/platform-mesh/pm-openfga-operator"
-                - --shutdown-timeout=1m
-                - --max-concurrent-reconciles=10
-              env:
-                - name: SENTRY_DSN
-                  valueFrom:
-                    secretKeyRef:
-                      key: dsn
-                      name: RELEASE-NAME-pm-openfga-operator-sentry
-                - name: TEST_ENV
-                  value: test
-              image: ghcr.io/platform-mesh/platform-mesh/pm-openfga-operator:1.0.0
-              imagePullPolicy: IfNotPresent
-              livenessProbe:
-                failureThreshold: 1
-                httpGet:
-                  path: /healthz
-                  port: 8090
-                periodSeconds: 10
-              name: RELEASE-NAME-pm-openfga-operator
-              ports:
-                - containerPort: 9090
-                  name: metrics
-                  protocol: TCP
-                - containerPort: 8090
-                  name: health-port
-                  protocol: TCP
-              readinessProbe:
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                initialDelaySeconds: 5
-                periodSeconds: 10
-              resources:
-                limits:
-                  cpu: 260m
-                  memory: 512Mi
-                requests:
-                  cpu: 150m
-                  memory: 128Mi
-              securityContext:
-                readOnlyRootFilesystem: true
-                runAsNonRoot: true
-                seccompProfile:
-                  type: RuntimeDefault
-              startupProbe:
-                failureThreshold: 30
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                periodSeconds: 10
-              volumeMounts:
-                - mountPath: /etc/kcp-kubeconfig
-                  name: kcp-kubeconfig
-                  readOnly: true
-                - mountPath: /api-kubeconfig
-                  name: external-api-server
-          securityContext:
-            runAsNonRoot: true
-            seccompProfile:
-              type: RuntimeDefault
-          serviceAccountName: RELEASE-NAME-pm-openfga-operator
-          terminationGracePeriodSeconds: 10
-          volumes:
-            - name: kcp-kubeconfig
-              secret:
-                secretName: kcp-kubeconfig
-            - name: external-api-server
-              secret:
-                secretName: pm-openfga-operator-kubeconfig
-  5: |
-    apiVersion: apps/v1
-    kind: Deployment
-    metadata:
-      name: RELEASE-NAME-pm-openfga-operator-initializer
-      namespace: NAMESPACE
-    spec:
-      revisionHistoryLimit: 3
-      selector:
-        matchLabels:
-          service: RELEASE-NAME-pm-openfga-operator-initializer
-      template:
-        metadata:
-          labels:
-            control-plane: controller-manager
-            service: RELEASE-NAME-pm-openfga-operator-initializer
-        spec:
-          automountServiceAccountToken: true
-          containers:
-            - args:
-                - initializer
-                - --fga-target=openfga.platform-mesh-system.svc.cluster.local:8081
-                - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
-                - --leader-elect
-                - --metrics-bind-address=:9090
-                - --health-probe-bind-address=:8090
-                - --log-level=info
-                - --no-json
-                - --region=
-                - --environment=
-                - --image-tag=1.0.0
-                - --image-name="ghcr.io/platform-mesh/platform-mesh/pm-openfga-operator"
-                - --shutdown-timeout=1m
-                - --max-concurrent-reconciles=10
-              env:
-                - name: SENTRY_DSN
-                  valueFrom:
-                    secretKeyRef:
-                      key: dsn
-                      name: RELEASE-NAME-pm-openfga-operator-sentry
-                - name: TEST_ENV
-                  value: test
-              image: ghcr.io/platform-mesh/platform-mesh/pm-openfga-operator:1.0.0
-              imagePullPolicy: IfNotPresent
-              livenessProbe:
-                failureThreshold: 1
-                httpGet:
-                  path: /healthz
-                  port: 8090
-                periodSeconds: 10
-              name: RELEASE-NAME-pm-openfga-operator
-              ports:
-                - containerPort: 9090
-                  name: metrics
-                  protocol: TCP
-                - containerPort: 8090
-                  name: health-port
-                  protocol: TCP
-              readinessProbe:
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                initialDelaySeconds: 5
-                periodSeconds: 10
-              resources:
-                limits:
-                  cpu: 260m
-                  memory: 512Mi
-                requests:
-                  cpu: 150m
-                  memory: 128Mi
-              securityContext:
-                readOnlyRootFilesystem: true
-                runAsNonRoot: true
-                seccompProfile:
-                  type: RuntimeDefault
-              startupProbe:
-                failureThreshold: 30
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                periodSeconds: 10
-              volumeMounts:
-                - mountPath: /etc/kcp-kubeconfig
-                  name: kcp-kubeconfig
-                  readOnly: true
-                - mountPath: /api-kubeconfig
-                  name: external-api-server
-          securityContext:
-            runAsNonRoot: true
-            seccompProfile:
-              type: RuntimeDefault
-          serviceAccountName: RELEASE-NAME-pm-openfga-operator
-          terminationGracePeriodSeconds: 10
-          volumes:
-            - name: kcp-kubeconfig
-              secret:
-                secretName: kcp-kubeconfig
-            - name: external-api-server
-              secret:
-                secretName: openfga-initializer-kubeconfig
-  6: |
-    apiVersion: v1
-    kind: Service
-    metadata:
-      labels:
-        app: RELEASE-NAME-pm-openfga-operator
-      name: RELEASE-NAME-pm-openfga-operator-metrics
-    spec:
-      ports:
-        - name: metrics
-          port: 9090
-          protocol: TCP
-          targetPort: metrics
-      selector:
-        app: RELEASE-NAME-pm-openfga-operator
-      type: ClusterIP
-  7: |
     apiVersion: external-secrets.io/v1beta1
     kind: ExternalSecret
     metadata:
@@ -951,218 +408,25 @@ operator match the snapshot w. sentry:
         creationPolicy: Owner
         deletionPolicy: Retain
         name: RELEASE-NAME-pm-openfga-operator-sentry
-  8: |
+  5: |
     apiVersion: v1
     kind: ServiceAccount
     metadata:
       name: RELEASE-NAME-pm-openfga-operator
       namespace: NAMESPACE
-  9: |
-    apiVersion: apps/v1
-    kind: Deployment
+  6: |
+    apiVersion: v1
+    kind: Service
     metadata:
-      name: RELEASE-NAME-pm-openfga-operator-system
-      namespace: NAMESPACE
+      labels:
+        app: RELEASE-NAME-pm-openfga-operator
+      name: RELEASE-NAME-pm-openfga-operator-metrics
     spec:
-      revisionHistoryLimit: 3
+      ports:
+        - name: metrics
+          port: 9090
+          protocol: TCP
+          targetPort: metrics
       selector:
-        matchLabels:
-          service: RELEASE-NAME-pm-openfga-operator-system
-      template:
-        metadata:
-          labels:
-            control-plane: controller-manager
-            service: RELEASE-NAME-pm-openfga-operator-system
-        spec:
-          automountServiceAccountToken: true
-          containers:
-            - args:
-                - system
-                - --fga-target=openfga.platform-mesh-system.svc.cluster.local:8081
-                - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
-                - --leader-elect
-                - --metrics-bind-address=:9090
-                - --health-probe-bind-address=:8090
-                - --log-level=info
-                - --no-json
-                - --region=
-                - --environment=
-                - --image-tag=1.0.0
-                - --image-name="ghcr.io/platform-mesh/platform-mesh/pm-openfga-operator"
-                - --shutdown-timeout=1m
-                - --max-concurrent-reconciles=10
-              env:
-                - name: SENTRY_DSN
-                  valueFrom:
-                    secretKeyRef:
-                      key: dsn
-                      name: RELEASE-NAME-pm-openfga-operator-sentry
-                - name: TEST_ENV
-                  value: test
-              image: ghcr.io/platform-mesh/platform-mesh/pm-openfga-operator:1.0.0
-              imagePullPolicy: IfNotPresent
-              livenessProbe:
-                failureThreshold: 1
-                httpGet:
-                  path: /healthz
-                  port: 8090
-                periodSeconds: 10
-              name: RELEASE-NAME-pm-openfga-operator
-              ports:
-                - containerPort: 9090
-                  name: metrics
-                  protocol: TCP
-                - containerPort: 8090
-                  name: health-port
-                  protocol: TCP
-              readinessProbe:
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                initialDelaySeconds: 5
-                periodSeconds: 10
-              resources:
-                limits:
-                  cpu: 260m
-                  memory: 512Mi
-                requests:
-                  cpu: 150m
-                  memory: 128Mi
-              securityContext:
-                readOnlyRootFilesystem: true
-                runAsNonRoot: true
-                seccompProfile:
-                  type: RuntimeDefault
-              startupProbe:
-                failureThreshold: 30
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                periodSeconds: 10
-              volumeMounts:
-                - mountPath: /etc/kcp-kubeconfig
-                  name: kcp-kubeconfig
-                  readOnly: true
-                - mountPath: /api-kubeconfig
-                  name: external-api-server
-                - mountPath: /etc/ssl/certs/domain-ca.crt
-                  name: domain-ca
-                  readOnly: true
-                  subPath: tls.crt
-          securityContext:
-            runAsNonRoot: true
-            seccompProfile:
-              type: RuntimeDefault
-          serviceAccountName: RELEASE-NAME-pm-openfga-operator
-          terminationGracePeriodSeconds: 10
-          volumes:
-            - name: kcp-kubeconfig
-              secret:
-                secretName: kcp-kubeconfig
-            - name: external-api-server
-              secret:
-                secretName: pm-openfga-operator-kubeconfig
-            - name: domain-ca
-              secret:
-                secretName: domain-certificate
-  10: |
-    apiVersion: apps/v1
-    kind: Deployment
-    metadata:
-      name: RELEASE-NAME-pm-openfga-operator-terminator
-      namespace: NAMESPACE
-    spec:
-      revisionHistoryLimit: 3
-      selector:
-        matchLabels:
-          service: RELEASE-NAME-pm-openfga-operator-terminator
-      template:
-        metadata:
-          labels:
-            control-plane: controller-manager
-            service: RELEASE-NAME-pm-openfga-operator-terminator
-        spec:
-          automountServiceAccountToken: true
-          containers:
-            - args:
-                - terminator
-                - --fga-target=openfga.platform-mesh-system.svc.cluster.local:8081
-                - --kcp-kubeconfig=/api-kubeconfig/kubeconfig
-                - --leader-elect
-                - --metrics-bind-address=:9090
-                - --health-probe-bind-address=:8090
-                - --log-level=info
-                - --no-json
-                - --region=
-                - --environment=
-                - --image-tag=1.0.0
-                - --image-name="ghcr.io/platform-mesh/platform-mesh/pm-openfga-operator"
-                - --shutdown-timeout=1m
-                - --max-concurrent-reconciles=10
-              env:
-                - name: SENTRY_DSN
-                  valueFrom:
-                    secretKeyRef:
-                      key: dsn
-                      name: RELEASE-NAME-pm-openfga-operator-sentry
-                - name: TEST_ENV
-                  value: test
-              image: ghcr.io/platform-mesh/platform-mesh/pm-openfga-operator:1.0.0
-              imagePullPolicy: IfNotPresent
-              livenessProbe:
-                failureThreshold: 1
-                httpGet:
-                  path: /healthz
-                  port: 8090
-                periodSeconds: 10
-              name: RELEASE-NAME-pm-openfga-operator
-              ports:
-                - containerPort: 9090
-                  name: metrics
-                  protocol: TCP
-                - containerPort: 8090
-                  name: health-port
-                  protocol: TCP
-              readinessProbe:
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                initialDelaySeconds: 5
-                periodSeconds: 10
-              resources:
-                limits:
-                  cpu: 260m
-                  memory: 512Mi
-                requests:
-                  cpu: 150m
-                  memory: 128Mi
-              securityContext:
-                readOnlyRootFilesystem: true
-                runAsNonRoot: true
-                seccompProfile:
-                  type: RuntimeDefault
-              startupProbe:
-                failureThreshold: 30
-                httpGet:
-                  path: /readyz
-                  port: 8090
-                periodSeconds: 10
-              volumeMounts:
-                - mountPath: /etc/kcp-kubeconfig
-                  name: kcp-kubeconfig
-                  readOnly: true
-                - mountPath: /api-kubeconfig
-                  name: external-api-server
-          securityContext:
-            runAsNonRoot: true
-            seccompProfile:
-              type: RuntimeDefault
-          serviceAccountName: RELEASE-NAME-pm-openfga-operator
-          terminationGracePeriodSeconds: 10
-          volumes:
-            - name: kcp-kubeconfig
-              secret:
-                secretName: kcp-kubeconfig
-            - name: external-api-server
-              secret:
-                secretName: openfga-terminator-kubeconfig
+        app: RELEASE-NAME-pm-openfga-operator
+      type: ClusterIP

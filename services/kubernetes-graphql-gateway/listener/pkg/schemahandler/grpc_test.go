@@ -18,6 +18,9 @@ package schemahandler_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -128,4 +131,62 @@ func TestGRPCHandler_Subscribe(t *testing.T) {
 		cancel()
 		<-done
 	})
+}
+
+// A subscriber must end with the state that Read returns, even when several
+// writers change the same cluster at the same time.
+func TestGRPCHandler_SubscribeConcurrentWritesEndWithLatest(t *testing.T) {
+	for round := range 50 {
+		h := schemahandler.NewGRPCHandler()
+		ctx, cancel := context.WithCancel(context.Background())
+
+		require.NoError(t, h.Write(ctx, []byte("initial"), "cluster"))
+		stream := &mockStream{ctx: ctx, received: make(chan *proto.SubscribeResponse, 1024)}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			assert.NoError(t, h.Subscribe(&proto.SubscribeRequest{}, stream))
+		}()
+		stream.expect(t) // the subscription is registered
+
+		var wg sync.WaitGroup
+		for writer := range 16 {
+			wg.Go(func() {
+				for i := range 20 {
+					if (writer+i)%7 == 0 {
+						assert.NoError(t, h.Delete(ctx, "cluster"))
+						continue
+					}
+					assert.NoError(t, h.Write(ctx, fmt.Appendf(nil, "w%d-%d", writer, i), "cluster"))
+				}
+			})
+		}
+		wg.Wait()
+
+		// The subscriber delivers clusters in the order they became pending, so once the
+		// marker of another cluster arrives, every earlier change of "cluster" has arrived.
+		require.NoError(t, h.Write(ctx, []byte("done"), "marker"))
+
+		var last *proto.SubscribeResponse
+		for {
+			resp := stream.expect(t)
+			if resp.ClusterName == "marker" {
+				break
+			}
+			last = resp
+		}
+		require.NotNil(t, last, "round %d", round)
+
+		want, err := h.Read(ctx, "cluster")
+		if errors.Is(err, schemahandler.ErrNotExist) {
+			assert.Equal(t, proto.SubscribeResponse_REMOVED, last.EventType, "round %d", round)
+		} else {
+			require.NoError(t, err)
+			assert.NotEqual(t, proto.SubscribeResponse_REMOVED, last.EventType, "round %d", round)
+			assert.Equal(t, string(want), string(last.Schema), "round %d", round)
+		}
+
+		cancel()
+		<-done
+	}
 }

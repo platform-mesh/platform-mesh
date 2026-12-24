@@ -54,6 +54,8 @@ const (
 	domainCASecretName      = "domain-certificate-ca"
 	domainCASecretNamespace = "platform-mesh-system"
 	domainCASecretKey       = "tls.crt"
+
+	organizationPlaceholder = "${org-name}"
 )
 
 // NewIDPSubroutine returns the subroutine. runtimeClient reads the CA of the
@@ -64,16 +66,17 @@ func NewIDPSubroutine(runtimeClient ctrlruntimeclient.Client, mgr mcmanager.Mana
 		return nil, fmt.Errorf("creating RateLimiter: %w", err)
 	}
 	return &IDPSubroutine{
-		runtimeClient:             runtimeClient,
-		domainCALookup:            cfg.DomainCALookup,
-		mgr:                       mgr,
-		kcpClientGetter:           kcpClientGetter,
-		additionalRedirectURLs:    cfg.IDP.AdditionalRedirectURLs,
-		kubectlClientRedirectURLs: cfg.IDP.KubectlClientRedirectURLs,
-		baseDomain:                cfg.BaseDomain,
-		registrationAllowed:       cfg.IDP.RegistrationAllowed,
-		legacyTwin:                cfg.FeatureEnabled(features.LegacyAPIs),
-		limiter:                   limiter,
+		runtimeClient:                    runtimeClient,
+		domainCALookup:                   cfg.DomainCALookup,
+		mgr:                              mgr,
+		kcpClientGetter:                  kcpClientGetter,
+		additionalRedirectURLs:           cfg.IDP.AdditionalRedirectURLs,
+		additionalPostLogoutRedirectURLs: cfg.IDP.AdditionalPostLogoutRedirectURLs,
+		kubectlClientRedirectURLs:        cfg.IDP.KubectlClientRedirectURLs,
+		baseDomain:                       cfg.BaseDomain,
+		registrationAllowed:              cfg.IDP.RegistrationAllowed,
+		legacyTwin:                       cfg.FeatureEnabled(features.LegacyAPIs),
+		limiter:                          limiter,
 	}, nil
 }
 
@@ -87,13 +90,14 @@ type IDPSubroutine struct {
 	runtimeClient ctrlruntimeclient.Client
 	// domainCALookup publishes the CA of the domain certificate in the
 	// AccountInfo, for clients to verify Keycloak with.
-	domainCALookup            bool
-	mgr                       mcmanager.Manager
-	kcpClientGetter           iclient.KCPClientGetter
-	additionalRedirectURLs    []string
-	kubectlClientRedirectURLs []string
-	baseDomain                string
-	registrationAllowed       bool
+	domainCALookup                   bool
+	mgr                              mcmanager.Manager
+	kcpClientGetter                  iclient.KCPClientGetter
+	additionalRedirectURLs           []string
+	additionalPostLogoutRedirectURLs []string
+	kubectlClientRedirectURLs        []string
+	baseDomain                       string
+	registrationAllowed              bool
 	// legacyTwin also maintains the deprecated core.platform-mesh.io
 	// IdentityProviderConfiguration for consumers still reading it (the portal).
 	legacyTwin bool
@@ -144,8 +148,8 @@ func (i *IDPSubroutine) reconcile(ctx context.Context, obj ctrlruntimeclient.Obj
 		{
 			ClientName:             workspaceName,
 			ClientType:             pmkeycloakv1alpha1.IdentityProviderClientTypeConfidential,
-			RedirectURIs:           append(i.additionalRedirectURLs, fmt.Sprintf("https://%s.%s/*", workspaceName, i.baseDomain)),
-			PostLogoutRedirectURIs: []string{fmt.Sprintf("https://%s.%s/logout*", workspaceName, i.baseDomain)},
+			RedirectURIs:           append(forOrganization(i.additionalRedirectURLs, workspaceName), fmt.Sprintf("https://%s.%s/*", workspaceName, i.baseDomain)),
+			PostLogoutRedirectURIs: append(forOrganization(i.additionalPostLogoutRedirectURLs, workspaceName), fmt.Sprintf("https://%s.%s/logout*", workspaceName, i.baseDomain)),
 			SecretRef: corev1.SecretReference{
 				Name:      fmt.Sprintf("portal-client-secret-%s-%s", workspaceName, workspaceName),
 				Namespace: secretNamespace,
@@ -341,6 +345,14 @@ func ensureClient(existing []pmkeycloakv1alpha1.IdentityProviderClientConfig, de
 	}
 
 	return append(existing, desired)
+}
+
+func forOrganization(urls []string, organization string) []string {
+	result := make([]string, 0, len(urls)+1)
+	for _, url := range urls {
+		result = append(result, strings.ReplaceAll(url, organizationPlaceholder, organization))
+	}
+	return result
 }
 
 func getWorkspaceName(lc *kcpcorev1alpha1.LogicalCluster) string {

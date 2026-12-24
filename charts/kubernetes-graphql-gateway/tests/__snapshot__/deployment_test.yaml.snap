@@ -4,15 +4,15 @@ has all hostAliases configured:
     kind: Deployment
     metadata:
       labels:
-        app: platform-mesh-kubernetes-graphql-gateway
-      name: platform-mesh-kubernetes-graphql-gateway
+        app: platform-mesh-kubernetes-graphql-gateway-gateway
+      name: platform-mesh-kubernetes-graphql-gateway-gateway
       namespace: platform-mesh-system
     spec:
       replicas: 1
       revisionHistoryLimit: 3
       selector:
         matchLabels:
-          app: platform-mesh-kubernetes-graphql-gateway
+          app: platform-mesh-kubernetes-graphql-gateway-gateway
       strategy:
         rollingUpdate:
           maxSurge: 5
@@ -20,18 +20,21 @@ has all hostAliases configured:
       template:
         metadata:
           labels:
-            app: platform-mesh-kubernetes-graphql-gateway
+            app: platform-mesh-kubernetes-graphql-gateway-gateway
+            role.platform-mesh.io/gateway: platform-mesh-kubernetes-graphql-gateway
             version: 1.0.0
         spec:
+          automountServiceAccountToken: false
           containers:
             - args:
-                - gateway
+                - server
+                - --roles=gateway
                 - --schema-handler=grpc
                 - --grpc-listener-address=platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system.svc.cluster.local:50051
                 - --grpc-max-recv-msg-size=4194304
-              env:
-                - name: KUBECONFIG
-                  value: /app/kubeconfig/kubeconfig
+                - --grpc-client-tls-cert-file=/app/grpc-tls/client/tls.crt
+                - --grpc-client-tls-key-file=/app/grpc-tls/client/tls.key
+                - --grpc-client-tls-ca-file=/app/grpc-tls/client/ca.crt
               image: ghcr.io/openmfp/kubernetes-graphql-gateway:1.0.0
               imagePullPolicy: IfNotPresent
               livenessProbe:
@@ -75,18 +78,19 @@ has all hostAliases configured:
                   port: 3389
                 periodSeconds: 10
               volumeMounts:
-                - mountPath: /app/kubeconfig
-                  name: kubeconfig-volume
+                - mountPath: /app/grpc-tls/client
+                  name: grpc-client-tls
+                  readOnly: true
           hostAliases:
             - hostnames:
                 - example.com
                 - test.example.com
               ip: 10.0.0.1
-          serviceAccountName: platform-mesh-kubernetes-graphql-gateway
+          serviceAccountName: platform-mesh-kubernetes-graphql-gateway-gateway
           volumes:
-            - name: kubeconfig-volume
+            - name: grpc-client-tls
               secret:
-                secretName: kcp-root-kubeconfig
+                secretName: platform-mesh-kubernetes-graphql-gateway-grpc-client-tls
   2: |
     apiVersion: apps/v1
     kind: Deployment
@@ -109,14 +113,19 @@ has all hostAliases configured:
         metadata:
           labels:
             app: platform-mesh-kubernetes-graphql-gateway-listener
+            role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
             version: 1.0.0
         spec:
           containers:
             - args:
-                - listener
+                - server
+                - --roles=listener
                 - --schema-handler=grpc
                 - --grpc-listen-addr=:50051
                 - --grpc-max-send-msg-size=4194304
+                - --grpc-server-tls-cert-file=/app/grpc-tls/server/tls.crt
+                - --grpc-server-tls-key-file=/app/grpc-tls/server/tls.key
+                - --grpc-server-tls-client-ca-file=/app/grpc-tls/server/ca.crt
                 - --multicluster-runtime-provider=multi
                 - --kubeconfig=/app/kubeconfig/kubeconfig
                 - --apiexport-endpoint-slice-name=core.platform-mesh.io
@@ -183,6 +192,9 @@ has all hostAliases configured:
                   name: kubeconfig-volume
                 - mountPath: /app/single-kubeconfig
                   name: single-kubeconfig-volume
+                - mountPath: /app/grpc-tls/server
+                  name: grpc-server-tls
+                  readOnly: true
           hostAliases:
             - hostnames:
                 - example.com
@@ -196,21 +208,24 @@ has all hostAliases configured:
             - name: single-kubeconfig-volume
               secret:
                 secretName: single-kubeconfig
+            - name: grpc-server-tls
+              secret:
+                secretName: platform-mesh-kubernetes-graphql-gateway-grpc-server-tls
 matches the Snapshot:
   1: |
     apiVersion: apps/v1
     kind: Deployment
     metadata:
       labels:
-        app: platform-mesh-kubernetes-graphql-gateway
-      name: platform-mesh-kubernetes-graphql-gateway
+        app: platform-mesh-kubernetes-graphql-gateway-gateway
+      name: platform-mesh-kubernetes-graphql-gateway-gateway
       namespace: platform-mesh-system
     spec:
       replicas: 1
       revisionHistoryLimit: 3
       selector:
         matchLabels:
-          app: platform-mesh-kubernetes-graphql-gateway
+          app: platform-mesh-kubernetes-graphql-gateway-gateway
       strategy:
         rollingUpdate:
           maxSurge: 5
@@ -218,18 +233,21 @@ matches the Snapshot:
       template:
         metadata:
           labels:
-            app: platform-mesh-kubernetes-graphql-gateway
+            app: platform-mesh-kubernetes-graphql-gateway-gateway
+            role.platform-mesh.io/gateway: platform-mesh-kubernetes-graphql-gateway
             version: 1.0.0
         spec:
+          automountServiceAccountToken: false
           containers:
             - args:
-                - gateway
+                - server
+                - --roles=gateway
                 - --schema-handler=grpc
                 - --grpc-listener-address=platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system.svc.cluster.local:50051
                 - --grpc-max-recv-msg-size=4194304
-              env:
-                - name: KUBECONFIG
-                  value: /app/kubeconfig/kubeconfig
+                - --grpc-client-tls-cert-file=/app/grpc-tls/client/tls.crt
+                - --grpc-client-tls-key-file=/app/grpc-tls/client/tls.key
+                - --grpc-client-tls-ca-file=/app/grpc-tls/client/ca.crt
               image: ghcr.io/openmfp/kubernetes-graphql-gateway:1.0.0
               imagePullPolicy: IfNotPresent
               livenessProbe:
@@ -273,13 +291,14 @@ matches the Snapshot:
                   port: 3389
                 periodSeconds: 10
               volumeMounts:
-                - mountPath: /app/kubeconfig
-                  name: kubeconfig-volume
-          serviceAccountName: platform-mesh-kubernetes-graphql-gateway
+                - mountPath: /app/grpc-tls/client
+                  name: grpc-client-tls
+                  readOnly: true
+          serviceAccountName: platform-mesh-kubernetes-graphql-gateway-gateway
           volumes:
-            - name: kubeconfig-volume
+            - name: grpc-client-tls
               secret:
-                secretName: kcp-root-kubeconfig
+                secretName: platform-mesh-kubernetes-graphql-gateway-grpc-client-tls
   2: |
     apiVersion: apps/v1
     kind: Deployment
@@ -302,14 +321,19 @@ matches the Snapshot:
         metadata:
           labels:
             app: platform-mesh-kubernetes-graphql-gateway-listener
+            role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
             version: 1.0.0
         spec:
           containers:
             - args:
-                - listener
+                - server
+                - --roles=listener
                 - --schema-handler=grpc
                 - --grpc-listen-addr=:50051
                 - --grpc-max-send-msg-size=4194304
+                - --grpc-server-tls-cert-file=/app/grpc-tls/server/tls.crt
+                - --grpc-server-tls-key-file=/app/grpc-tls/server/tls.key
+                - --grpc-server-tls-client-ca-file=/app/grpc-tls/server/ca.crt
                 - --multicluster-runtime-provider=multi
                 - --kubeconfig=/app/kubeconfig/kubeconfig
                 - --apiexport-endpoint-slice-name=core.platform-mesh.io
@@ -376,6 +400,9 @@ matches the Snapshot:
                   name: kubeconfig-volume
                 - mountPath: /app/single-kubeconfig
                   name: single-kubeconfig-volume
+                - mountPath: /app/grpc-tls/server
+                  name: grpc-server-tls
+                  readOnly: true
           serviceAccountName: platform-mesh-kubernetes-graphql-gateway
           volumes:
             - name: kubeconfig-volume
@@ -384,6 +411,9 @@ matches the Snapshot:
             - name: single-kubeconfig-volume
               secret:
                 secretName: single-kubeconfig
+            - name: grpc-server-tls
+              secret:
+                secretName: platform-mesh-kubernetes-graphql-gateway-grpc-server-tls
 renders default multi-mode with all features enabled:
   1: |
     apiVersion: apps/v1
@@ -407,14 +437,19 @@ renders default multi-mode with all features enabled:
         metadata:
           labels:
             app: platform-mesh-kubernetes-graphql-gateway-listener
+            role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
             version: 1.0.0
         spec:
           containers:
             - args:
-                - listener
+                - server
+                - --roles=listener
                 - --schema-handler=grpc
                 - --grpc-listen-addr=:50051
                 - --grpc-max-send-msg-size=4194304
+                - --grpc-server-tls-cert-file=/app/grpc-tls/server/tls.crt
+                - --grpc-server-tls-key-file=/app/grpc-tls/server/tls.key
+                - --grpc-server-tls-client-ca-file=/app/grpc-tls/server/ca.crt
                 - --multicluster-runtime-provider=multi
                 - --kubeconfig=/app/kubeconfig/kubeconfig
                 - --apiexport-endpoint-slice-name=core.platform-mesh.io
@@ -477,6 +512,9 @@ renders default multi-mode with all features enabled:
                   name: kubeconfig-volume
                 - mountPath: /app/single-kubeconfig
                   name: single-kubeconfig-volume
+                - mountPath: /app/grpc-tls/server
+                  name: grpc-server-tls
+                  readOnly: true
           serviceAccountName: platform-mesh-kubernetes-graphql-gateway
           volumes:
             - name: kubeconfig-volume
@@ -485,6 +523,9 @@ renders default multi-mode with all features enabled:
             - name: single-kubeconfig-volume
               secret:
                 secretName: single-kubeconfig
+            - name: grpc-server-tls
+              secret:
+                secretName: platform-mesh-kubernetes-graphql-gateway-grpc-server-tls
 renders listener with kcp provider mode:
   1: |
     apiVersion: apps/v1
@@ -508,14 +549,19 @@ renders listener with kcp provider mode:
         metadata:
           labels:
             app: platform-mesh-kubernetes-graphql-gateway-listener
+            role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
             version: 1.0.0
         spec:
           containers:
             - args:
-                - listener
+                - server
+                - --roles=listener
                 - --schema-handler=grpc
                 - --grpc-listen-addr=:50051
                 - --grpc-max-send-msg-size=4194304
+                - --grpc-server-tls-cert-file=/app/grpc-tls/server/tls.crt
+                - --grpc-server-tls-key-file=/app/grpc-tls/server/tls.key
+                - --grpc-server-tls-client-ca-file=/app/grpc-tls/server/ca.crt
                 - --multicluster-runtime-provider=kcp
                 - --kubeconfig=/app/kubeconfig/kubeconfig
                 - --apiexport-endpoint-slice-name=core.platform-mesh.io
@@ -579,6 +625,9 @@ renders listener with kcp provider mode:
                   name: kubeconfig-volume
                 - mountPath: /app/single-kubeconfig
                   name: single-kubeconfig-volume
+                - mountPath: /app/grpc-tls/server
+                  name: grpc-server-tls
+                  readOnly: true
           serviceAccountName: platform-mesh-kubernetes-graphql-gateway
           volumes:
             - name: kubeconfig-volume
@@ -587,6 +636,9 @@ renders listener with kcp provider mode:
             - name: single-kubeconfig-volume
               secret:
                 secretName: single-kubeconfig
+            - name: grpc-server-tls
+              secret:
+                secretName: platform-mesh-kubernetes-graphql-gateway-grpc-server-tls
 renders listener with multi provider mode and all flags:
   1: |
     apiVersion: apps/v1
@@ -610,14 +662,19 @@ renders listener with multi provider mode and all flags:
         metadata:
           labels:
             app: platform-mesh-kubernetes-graphql-gateway-listener
+            role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
             version: 1.0.0
         spec:
           containers:
             - args:
-                - listener
+                - server
+                - --roles=listener
                 - --schema-handler=grpc
                 - --grpc-listen-addr=:50051
                 - --grpc-max-send-msg-size=4194304
+                - --grpc-server-tls-cert-file=/app/grpc-tls/server/tls.crt
+                - --grpc-server-tls-key-file=/app/grpc-tls/server/tls.key
+                - --grpc-server-tls-client-ca-file=/app/grpc-tls/server/ca.crt
                 - --multicluster-runtime-provider=multi
                 - --kubeconfig=/app/kubeconfig/kubeconfig
                 - --apiexport-endpoint-slice-name=core.platform-mesh.io
@@ -684,6 +741,9 @@ renders listener with multi provider mode and all flags:
                   name: kubeconfig-volume
                 - mountPath: /app/single-kubeconfig
                   name: single-kubeconfig-volume
+                - mountPath: /app/grpc-tls/server
+                  name: grpc-server-tls
+                  readOnly: true
           serviceAccountName: platform-mesh-kubernetes-graphql-gateway
           volumes:
             - name: kubeconfig-volume
@@ -692,6 +752,9 @@ renders listener with multi provider mode and all flags:
             - name: single-kubeconfig-volume
               secret:
                 secretName: single-kubeconfig
+            - name: grpc-server-tls
+              secret:
+                secretName: platform-mesh-kubernetes-graphql-gateway-grpc-server-tls
 renders listener with single provider mode:
   1: |
     apiVersion: apps/v1
@@ -715,14 +778,19 @@ renders listener with single provider mode:
         metadata:
           labels:
             app: platform-mesh-kubernetes-graphql-gateway-listener
+            role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
             version: 1.0.0
         spec:
           containers:
             - args:
-                - listener
+                - server
+                - --roles=listener
                 - --schema-handler=grpc
                 - --grpc-listen-addr=:50051
                 - --grpc-max-send-msg-size=4194304
+                - --grpc-server-tls-cert-file=/app/grpc-tls/server/tls.crt
+                - --grpc-server-tls-key-file=/app/grpc-tls/server/tls.key
+                - --grpc-server-tls-client-ca-file=/app/grpc-tls/server/ca.crt
                 - --multicluster-runtime-provider=single
                 - --metrics-bind-address=:8091
                 - --enable-resource-controller=true
@@ -780,6 +848,9 @@ renders listener with single provider mode:
                   name: kubeconfig-volume
                 - mountPath: /app/single-kubeconfig
                   name: single-kubeconfig-volume
+                - mountPath: /app/grpc-tls/server
+                  name: grpc-server-tls
+                  readOnly: true
           serviceAccountName: platform-mesh-kubernetes-graphql-gateway
           volumes:
             - name: kubeconfig-volume
@@ -788,3 +859,6 @@ renders listener with single provider mode:
             - name: single-kubeconfig-volume
               secret:
                 secretName: single-kubeconfig
+            - name: grpc-server-tls
+              secret:
+                secretName: platform-mesh-kubernetes-graphql-gateway-grpc-server-tls

@@ -12,6 +12,8 @@ replace (
 	go.platform-mesh.io/kro-composition-operator => ./operators/kro-composition-operator
 	go.platform-mesh.io/kubernetes-graphql-gateway => ./services/kubernetes-graphql-gateway
 	go.platform-mesh.io/pm-openfga-operator => ./operators/pm-openfga-operator
+	go.platform-mesh.io/remote-providers-agent-operator => ./operators/remote-providers-agent-operator
+	go.platform-mesh.io/remote-providers-agent-server => ./services/remote-providers-agent-server
 	go.platform-mesh.io/resource-broker => ./operators/resource-broker
 	go.platform-mesh.io/subroutines => ./subroutines
 )
@@ -48,11 +50,13 @@ require (
 	go.platform-mesh.io/kro-composition-operator v0.0.0-00010101000000-000000000000
 	go.platform-mesh.io/kubernetes-graphql-gateway v0.0.0-00010101000000-000000000000
 	go.platform-mesh.io/pm-openfga-operator v0.0.0-00010101000000-000000000000
+	go.platform-mesh.io/remote-providers-agent-operator v0.0.0-00010101000000-000000000000
+	go.platform-mesh.io/remote-providers-agent-server v0.0.0-00010101000000-000000000000
 	go.platform-mesh.io/resource-broker v0.0.0-00010101000000-000000000000
 	go.platform-mesh.io/subroutines v0.7.0
 	go.yaml.in/yaml/v3 v3.0.5
-	golang.org/x/sync v0.24.0
-	golang.org/x/term v0.47.0
+	golang.org/x/sync v0.25.0
+	golang.org/x/term v0.49.0
 	helm.sh/helm/v3 v3.22.1
 	k8s.io/api v0.37.2
 	k8s.io/apiextensions-apiserver v0.37.1
@@ -114,6 +118,7 @@ require (
 	github.com/felixge/httpsnoop v1.1.0 // indirect
 	github.com/fsnotify/fsnotify v1.10.1 // indirect
 	github.com/fxamacker/cbor/v2 v2.9.3 // indirect
+	github.com/getsentry/sentry-go v0.50.0 // indirect
 	github.com/go-errors/errors v1.5.1 // indirect
 	github.com/go-gorp/gorp/v3 v3.1.0 // indirect
 	github.com/go-jose/go-jose/v4 v4.1.7 // indirect
@@ -240,14 +245,14 @@ require (
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.28.0 // indirect
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
-	golang.org/x/crypto v0.58.0 // indirect
+	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/exp v0.0.0-20260908205506-85c1c2202aba // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/oauth2 v0.37.0 // indirect
-	golang.org/x/sys v0.49.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
-	golang.org/x/tools v0.52.0 // indirect
+	golang.org/x/tools v0.53.0 // indirect
 	gomodules.xyz/jsonpatch/v2 v2.5.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20261019180522-ce908d29299b // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261019180522-ce908d29299b // indirect

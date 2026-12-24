@@ -64,6 +64,10 @@ type InitializerConfig struct {
 
 type KCPConfig struct {
 	Kubeconfig string
+	// InitializerKubeconfig and TerminatorKubeconfig are the kubeconfigs of
+	// the initializer and the terminator role. Empty: Kubeconfig.
+	InitializerKubeconfig string
+	TerminatorKubeconfig  string
 }
 
 type IDPConfig struct {
@@ -79,8 +83,9 @@ type IDPConfig struct {
 	SMTPUser     string
 	SMTPPassword string
 
-	AdditionalRedirectURLs    []string
-	KubectlClientRedirectURLs []string
+	AdditionalRedirectURLs           []string
+	AdditionalPostLogoutRedirectURLs []string
+	KubectlClientRedirectURLs        []string
 
 	AccessTokenLifespan int
 	RegistrationAllowed bool
@@ -158,6 +163,8 @@ func NewConfig() Config {
 func (c *Config) AddFlags(fs *pflag.FlagSet) {
 	c.FeatureGates.AddFlag(fs)
 	fs.StringVar(&c.KCP.Kubeconfig, "kcp-kubeconfig", c.KCP.Kubeconfig, "Set the kcp kubeconfig path")
+	fs.StringVar(&c.KCP.InitializerKubeconfig, "initializer-kcp-kubeconfig", c.KCP.InitializerKubeconfig, "Set the kcp kubeconfig path of the initializer role; empty uses --kcp-kubeconfig")
+	fs.StringVar(&c.KCP.TerminatorKubeconfig, "terminator-kcp-kubeconfig", c.KCP.TerminatorKubeconfig, "Set the kcp kubeconfig path of the terminator role; empty uses --kcp-kubeconfig")
 	fs.StringVar(&c.APIExportEndpointSlices.KeycloakPlatformMeshIO, "keycloak-api-export-endpoint-slice-name", c.APIExportEndpointSlices.KeycloakPlatformMeshIO, "Set the keycloak.platform-mesh.io APIExportEndpointSlice name")
 	fs.StringVar(&c.APIExportEndpointSlices.CorePlatformMeshIO, "api-export-endpoint-slice-name", c.APIExportEndpointSlices.CorePlatformMeshIO, "Set the core.platform-mesh.io APIExportEndpointSlice name (legacy Invites)")
 	fs.StringVar(&c.APIExportEndpointSlices.SystemPlatformMeshIO, "system-api-export-endpoint-slice-name", c.APIExportEndpointSlices.SystemPlatformMeshIO, "Set the system.platform-mesh.io APIExportEndpointSlice name (legacy IdentityProviderConfigurations)")
@@ -183,7 +190,8 @@ func (c *Config) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.IDP.SMTPUser, "idp-smtp-user", "", "Set SMTP username (default from env IDP_SMTP_USER)")
 	fs.StringVar(&c.IDP.SMTPPassword, "idp-smtp-password", "", "Set SMTP password (default from env IDP_SMTP_PASSWORD)")
 	c.IDP.SMTPUser, c.IDP.SMTPPassword = smtpUser, smtpPassword
-	fs.StringSliceVar(&c.IDP.AdditionalRedirectURLs, "idp-additional-redirect-urls", c.IDP.AdditionalRedirectURLs, "Additional redirect URLs for Keycloak clients")
+	fs.StringSliceVar(&c.IDP.AdditionalRedirectURLs, "idp-additional-redirect-urls", c.IDP.AdditionalRedirectURLs, "Additional redirect URLs for the portal client of every organization; ${org-name} is replaced by the organization")
+	fs.StringSliceVar(&c.IDP.AdditionalPostLogoutRedirectURLs, "idp-additional-post-logout-redirect-urls", c.IDP.AdditionalPostLogoutRedirectURLs, "Additional post-logout redirect URLs for the portal client of every organization; ${org-name} is replaced by the organization")
 	fs.StringSliceVar(&c.IDP.KubectlClientRedirectURLs, "idp-kubectl-client-redirect-urls", c.IDP.KubectlClientRedirectURLs, "Redirect URLs for the kubectl Keycloak client")
 	fs.IntVar(&c.IDP.AccessTokenLifespan, "idp-access-token-lifespan", c.IDP.AccessTokenLifespan, "Keycloak access token lifespan in seconds")
 	fs.BoolVar(&c.IDP.RegistrationAllowed, "idp-registration-allowed", c.IDP.RegistrationAllowed, "Enable Keycloak self-registration")

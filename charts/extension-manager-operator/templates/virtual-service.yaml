@@ -1,4 +1,4 @@
-{{- if eq (include "common.getKeyValue" (dict "Values" .Values "key" "istio.enabled")) "true" -}}
+{{- if .Values.istio.enabled -}}
 {{- if not .Values.gatewayApi.enabled }}
 apiVersion: networking.istio.io/v1alpha3
 kind: VirtualService
@@ -7,7 +7,7 @@ metadata:
   namespace: {{ .Release.Namespace }}
 spec:
   gateways:
-    - {{ .Release.Namespace}}/{{ include "common.getKeyValue" (dict "Values" .Values "key" "istio.gateway.name") }}
+    - {{ .Release.Namespace}}/{{ .Values.istio.gateway.name }}
   hosts:
     - "{{ .Values.validationServer.host | default "*" }}"
   http:

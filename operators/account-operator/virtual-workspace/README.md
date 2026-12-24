@@ -42,10 +42,11 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 ```
 
 The result is the workspaces of the accounts of that organization on which
-the caller has the relation `--openfga-relation` (default `get`). Access
-inherits downward in the Platform Mesh model, so a member of the organization
-sees all of its accounts and a member of one account sees that account and
-what is below it. Any workspace inside the organization gives the same
+the caller has the relation `--openfga-relation` (default `get`). In the
+Platform Mesh model ownership inherits downward and membership does not: an
+owner of the organization sees all of its accounts, an owner of one account
+sees that account and what is below it, and a member of one account sees
+only that account. Any workspace inside the organization gives the same
 answer.
 
 The same resource can be listed and watched (`GET .../selfclusteraccessreviews`,

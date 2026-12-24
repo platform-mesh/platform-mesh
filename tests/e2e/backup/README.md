@@ -1,6 +1,6 @@
 # backup-operator e2e tests
 
-The tests run against a Platform Mesh in kind with a root shard and a `triton` shard, etcd-druid with an S3 store (LocalStack or MinIO), and the backup-operator. They stop kcp and restore etcd, so they do not run next to the other suites: `go test ./e2e/...` skips them, they only run with `task tests:e2e:backup`.
+The tests run against a Platform Mesh in kind with a root shard and a `triton` shard, etcd-druid with an S3 store (LocalStack or MinIO), and the backup-operator. They stop kcp and restore etcd, so they are in the serial suite and do not run next to the other suites: `go test ./e2e/...` skips them, they only run with `task tests:e2e:backup` (which sets `E2E_SUITES=serial`).
 
 ## Setup
 
@@ -34,5 +34,9 @@ Like the other e2e suites, the tests find Platform Mesh with `KUBECONFIG`, `KIND
    - the same CA fingerprints, and the admin and provider kubeconfigs from before the data loss still work
    - a new workspace on each shard and a new org become Ready
 5. Negative cases: a backup fails when an etcd is not ready (object and command), a restore with a wrong key or of a missing backup fails without stopping anything.
+
+`TestBackupTimeout` stops etcd-druid, so the snapshot tasks are never picked up. A `Backup` with `spec.timeout: 30s` and the backup command with `--timeout 30s` must fail. Run only this test with `task tests:e2e:backup ADDITIONAL_COMMAND_ARGS='-run TestBackupTimeout'`.
+
+`TestBackupSchedule` creates a `BackupSchedule` that runs every minute and keeps one Backup. A Backup must complete within 2 minutes. After the next run only the newest Backup is left, and the archive of the old one is deleted. Run only this test with `task tests:e2e:backup ADDITIONAL_COMMAND_ARGS='-run TestBackupSchedule'`.
 
 A restore into a new cluster is not tested here yet. [local-kind.md](../../../operators/backup-operator/docs/development/local-kind.md) shows it by hand.

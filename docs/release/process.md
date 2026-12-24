@@ -82,15 +82,45 @@ installation.
 5. Run `task deps:post-release` to update all dependencies. This may
    need manual fixes to the code.
 
+6. Once the release is published, bump the version in the documentation:
+
+   First copy current main as the new documentation:
+
+   ```sh
+   # inside platform-mesh.github.io repo
+   old_version="26.10.0"
+   new_version="26.11.0"
+   cp -ar content/docs/main content/docs/v${new_version%.*}
+   ```
+
+   Then bump all the versions we are using as examples in our documentation:
+
+   ```sh
+   grep -rlF --exclude-dir=upgrading "platform_mesh_version=$old_version" \
+       content/docs/main content/docs/v${new_version%.*} \
+     | xargs sed -i "/platform_mesh_version=/s/$old_version/$new_version/"
+   ```
+
 ### A patch release
 
-Fixes are merged to `main` first, then cherry-picked into the release branch
-(via a pull request against `release-YY.MM`; no edits needed). Then:
+1. Merge the fixes to `main` first, then cherry-pick them into the release
+   branch (via a pull request against `release-YY.MM`; no edits needed).
+2. Tag the release branch:
 
-```sh
-git checkout release-26.11
-git tag v26.11.1 && git push origin v26.11.1
-```
+   ```sh
+   git checkout release-26.11
+   git tag v26.11.1 && git push origin v26.11.1
+   ```
+
+3. Once the release is published, bump the version in the documentation:
+
+   ```sh
+   # inside platform-mesh.github.io repo
+   old_version="26.11.0"
+   new_version="26.11.1"
+   grep -rlF "platform_mesh_version=$old_version" content/docs \
+     | xargs sed -i "/platform_mesh_version=/s/$old_version/$new_version/"
+   ```
 
 ### What the tag triggers
 
@@ -235,7 +265,7 @@ github.com/platform-mesh/platform-mesh:X.Y.Z
 │                        └─ image → github.com/platform-mesh/images/account-operator:X.Y.Z
 ├─ portal            → github.com/platform-mesh/portal:X.Y.Z
 │                        ├─ chart → .../helm-charts/portal:X.Y.Z
-│                        └─ image → .../images/portal:<appVersion>          (built by the portal repository)
+│                        └─ image → .../images/portal:<appVersion>          (built in platform-mesh/ui)
 ├─ infra             → github.com/platform-mesh/infra:X.Y.Z
 │                        ├─ chart → .../helm-charts/infra:X.Y.Z
 │                        └─ image → .../images/infra:X.Y.Z                  (third-party images the chart deploys)

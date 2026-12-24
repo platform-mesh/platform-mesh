@@ -172,6 +172,10 @@ func (o *Options) operatorValues(src *source, gatewayClusterIP string) operatorV
 				AllowUnverifiedEmails: o.AllowUnverifiedEmails,
 				SetDefaultPassword:    o.SetDefaultPassword,
 			}}},
+			"provider-operator": {Values: providerOperatorValues{
+				// Local agent servers are on private addresses.
+				Connection: connectionValues{Enabled: true, AllowPrivateAddresses: true},
+			}},
 		},
 		Image: src.image,
 	}
@@ -188,13 +192,13 @@ func (o *Options) operatorValues(src *source, gatewayClusterIP string) operatorV
 // install installs the prerequisites and the operator chart, as the
 // installation guide does for kind. Over an existing installation it is the
 // upgrade to src.
-func (o *Options) install(ctx context.Context, helm *helmClient, src *source) error {
+func (o *Options) install(ctx context.Context, helm *helmClient, src *source) (previousVersion string, err error) {
 	kube, err := o.kubeClient()
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := o.resolveIDP(helm, src); err != nil {
-		return err
+		return "", err
 	}
 
 	// Traefik's GatewayClass needs the Gateway API CRDs the same chart
@@ -202,14 +206,14 @@ func (o *Options) install(ctx context.Context, helm *helmClient, src *source) er
 	// Traefik. A release that already has Traefik is past the first pass.
 	last, err := helm.lastRelease(prerequisitesChart)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if last == nil || !traefikEnabled(last.Config) {
 		err := o.step("Installing prerequisites", func() error {
 			return helm.installOrUpgrade(ctx, prerequisitesChart, src.prerequisites, src.chartVersion, o.prerequisitesValues(false), true, helmTimeout)
 		})
 		if err != nil {
-			return err
+			return "", err
 		}
 	}
 	var gatewayClusterIP string
@@ -222,39 +226,30 @@ func (o *Options) install(ctx context.Context, helm *helmClient, src *source) er
 		return err
 	})
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	last, err = helm.lastRelease(operatorChart)
 	if err != nil {
-		return err
+		return "", err
 	}
 	upgrading := last != nil
-	var previousVersion string
 	if upgrading {
 		previousVersion, _, err = unstructured.NestedString(last.Config, "ocm", "version")
 		if err != nil {
-			return err
+			return "", err
 		}
 	}
 	values, err := o.withIDP(ctx, helm, src, o.operatorValues(src, gatewayClusterIP))
 	if err != nil {
-		return err
+		return "", err
 	}
 	values, err = o.withServiceValues(values)
 	if err != nil {
-		return err
+		return "", err
 	}
-	var helmControllerReplicas int32
-	if upgrading {
-		helmControllerReplicas, err = o.pauseHelmUpgrades(ctx, kube)
-		if err != nil {
-			return err
-		}
-	}
-
 	err = o.step("Installing Platform Mesh operator", func() error {
-		// Wait for the upgraded operator before preparing deployment sources.
+		// On an upgrade wait for the new operator: waitReady follows what it rolls out.
 		if err := helm.installOrUpgrade(ctx, operatorChart, src.operator, src.chartVersion, values, upgrading, helmTimeout); err != nil {
 			return err
 		}
@@ -272,13 +267,7 @@ func (o *Options) install(ctx context.Context, helm *helmClient, src *source) er
 		}
 		return nil
 	})
-	if err != nil || !upgrading {
-		return err
-	}
-	if err := o.waitUpgradeSources(ctx, previousVersion); err != nil {
-		return err
-	}
-	return resumeHelmUpgrades(ctx, kube, helmControllerReplicas)
+	return previousVersion, err
 }
 
 func (o *Options) kubeClient() (kubernetes.Interface, error) {
@@ -408,8 +397,9 @@ func traefikEnabled(values map[string]any) bool {
 
 // waitReady waits until the operator has rolled out the version and the
 // portal answers, and writes the CA certificate and kcp kubeconfig files.
+// previousVersion is the version an upgrade started from.
 // TODO(mjudeikis): All this is wrong and needs to be reworked to properly check the readiness of all components using pm object statuses.
-func (o *Options) waitReady(ctx context.Context) error {
+func (o *Options) waitReady(ctx context.Context, previousVersion string) error {
 	restConfig, err := clientcmd.BuildConfigFromFlags("", o.Kubeconfig)
 	if err != nil {
 		return fmt.Errorf("loading %s: %w", o.Kubeconfig, err)
@@ -454,37 +444,19 @@ func (o *Options) waitReady(ctx context.Context) error {
 
 	// Ready confirms the operator's subroutines, and over a running
 	// installation it is true before anything changed. The charts must
-	// have rolled to the version too; account-operator and portal stand
-	// in for all of them.
-	// TODO(mjudeikis): We need better readiness check, using PM main instance.
-	for _, release := range []string{"account-operator", "portal"} {
-		err = o.poll(ctx, "Rolling out "+release, func(ctx context.Context) (bool, string, error) {
-			if err := stall.check(ctx); err != nil {
-				return false, "", err
-			}
-			hr, err := client.Resource(helmReleaseGVR).Namespace(namespace).Get(ctx, release, metav1.GetOptions{})
-			if err != nil {
-				return false, err.Error(), nil //nolint:nilerr // retried, the error is the status
-			}
-			// Flux records the deployed chart in the release history,
-			// as <version>+<digest>.
-			history, _, _ := unstructured.NestedSlice(hr.Object, "status", "history")
-			deployed := ""
-			if len(history) > 0 {
-				if latest, ok := history[0].(map[string]any); ok {
-					deployed, _ = latest["chartVersion"].(string)
-					deployed, _, _ = strings.Cut(deployed, "+")
-				}
-			}
-			status, message := condition(hr, "Ready")
-			if deployed != o.Version {
-				return false, fmt.Sprintf("chart at %q: %s", deployed, message), nil
-			}
-			return status == string(metav1.ConditionTrue), message, nil
-		})
-		if err != nil {
-			return err
+	// have rolled to the version too.
+	err = o.poll(ctx, "Rolling out components", func(ctx context.Context) (bool, string, error) {
+		if err := stall.check(ctx); err != nil {
+			return false, "", err
 		}
+		done, detail, err := rolledOut(ctx, client, o.Version, previousVersion)
+		if err != nil {
+			return false, err.Error(), nil //nolint:nilerr // retried, the error is the status
+		}
+		return done, detail, nil
+	})
+	if err != nil {
+		return err
 	}
 
 	// A chart is rolled out before its pods are: wait for those too.

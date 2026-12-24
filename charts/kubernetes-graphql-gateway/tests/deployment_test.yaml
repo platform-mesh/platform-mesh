@@ -1,5 +1,8 @@
 set:
   exposure.baseDomain: example.com
+  # This suite covers the roles in Deployments of their own; roles_test.yaml covers the shared default.
+  roles.gateway: standalone
+  roles.listener: standalone
 suite: Test the Template files
 values:
 - ../values.yaml
@@ -10,8 +13,8 @@ release:
 chart:
   appVersion: 1.0.0
 templates:
-  - deploy-gateway.yaml
-  - deploy-listener.yaml
+  - deployment-gateway.yaml
+  - deployment-listener.yaml
 tests:
   - it: matches the Snapshot
     asserts:
@@ -32,7 +35,7 @@ tests:
           value: 10.0.0.1
   - it: renders listener with multi provider mode and all flags
     templates:
-      - deploy-listener.yaml
+      - deployment-listener.yaml
     set:
       listener.provider: multi
       listener.enableClusterAccessController: true
@@ -44,14 +47,14 @@ tests:
       - matchSnapshot: {}
   - it: renders listener with single provider mode
     templates:
-      - deploy-listener.yaml
+      - deployment-listener.yaml
     set:
       listener.provider: single
     asserts:
       - matchSnapshot: {}
   - it: renders listener with kcp provider mode
     templates:
-      - deploy-listener.yaml
+      - deployment-listener.yaml
     set:
       listener.provider: kcp
       kubeConfig.enabled: true
@@ -59,7 +62,7 @@ tests:
       - matchSnapshot: {}
   - it: fails when kubernetes provider value is used
     templates:
-      - deploy-listener.yaml
+      - deployment-listener.yaml
     set:
       listener.provider: kubernetes
     asserts:
@@ -67,7 +70,7 @@ tests:
           errorMessage: "listener.provider value 'kubernetes' is no longer supported. Use 'single' instead."
   - it: fails when clusterAccessControllerProviders set without enableClusterAccessController
     templates:
-      - deploy-listener.yaml
+      - deployment-listener.yaml
     set:
       listener.provider: multi
       listener.clusterAccessControllerProviders: "single"
@@ -79,7 +82,7 @@ tests:
     values:
       - ../values.yaml
     templates:
-      - deploy-listener.yaml
+      - deployment-listener.yaml
     asserts:
       - matchSnapshot: {}
   - it: applies per-deployment override to gateway only
@@ -90,15 +93,15 @@ tests:
       - equal:
           path: spec.replicas
           value: 3
-        template: deploy-gateway.yaml
+        template: deployment-gateway.yaml
       - equal:
           path: spec.strategy.rollingUpdate.maxSurge
           value: 1
-        template: deploy-gateway.yaml
+        template: deployment-gateway.yaml
       - equal:
           path: spec.replicas
           value: 1
-        template: deploy-listener.yaml
+        template: deployment-listener.yaml
   - it: applies per-deployment override to listener only
     set:
       listener.deployment.replicas: 2
@@ -107,15 +110,15 @@ tests:
       - equal:
           path: spec.replicas
           value: 2
-        template: deploy-listener.yaml
+        template: deployment-listener.yaml
       - equal:
           path: spec.strategy.rollingUpdate.maxUnavailable
           value: 1
-        template: deploy-listener.yaml
+        template: deployment-listener.yaml
       - equal:
           path: spec.replicas
           value: 1
-        template: deploy-gateway.yaml
+        template: deployment-gateway.yaml
   - it: honors zero values in per-deployment overrides
     set:
       gateway.deployment.replicas: 0
@@ -124,11 +127,11 @@ tests:
       - equal:
           path: spec.replicas
           value: 0
-        template: deploy-gateway.yaml
+        template: deployment-gateway.yaml
       - equal:
           path: spec.revisionHistoryLimit
           value: 0
-        template: deploy-listener.yaml
+        template: deployment-listener.yaml
   - it: falls back to top-level deployment defaults when override is unset
     set:
       deployment.replicas: 5
@@ -136,8 +139,8 @@ tests:
       - equal:
           path: spec.replicas
           value: 5
-        template: deploy-gateway.yaml
+        template: deployment-gateway.yaml
       - equal:
           path: spec.replicas
           value: 5
-        template: deploy-listener.yaml
+        template: deployment-listener.yaml

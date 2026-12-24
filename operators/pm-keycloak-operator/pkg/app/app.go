@@ -73,6 +73,10 @@ type Deps struct {
 	// addresses, leader election, concurrency, debug label).
 	// NewDefaultConfig is used when nil.
 	CommonConfig *platformeshconfig.CommonServiceConfig
+	// RoleKCPConfigs are the kcp rest configs of the roles that reach kcp
+	// with credentials of their own. Only Run reads it: a role that is not in
+	// it runs on the kcp rest config Run is given.
+	RoleKCPConfigs map[Role]*rest.Config
 	// KeycloakProvider is the provider behind the keycloak.platform-mesh.io
 	// APIExport; secrets and organization resources are written through it.
 	// Only SetupOperatorControllers reads it; the Run functions build their

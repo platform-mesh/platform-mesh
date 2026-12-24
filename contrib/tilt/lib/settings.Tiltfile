@@ -27,7 +27,7 @@ config.define_string(
 config.define_string("cluster-id", usage="dashed IP in the hostnames (default 127-0-0-1, the host loopback)")
 config.define_bool(
     "frontend-cors",
-    usage="allow browser calls from a frontend run outside the cluster (see installation/frontend-dev-cors-values.yaml)",
+    usage="allow browser calls from a frontend run outside the cluster (see installation/frontend-dev-cors-values.yaml) and logins of the portal at http://portal.localhost:4300",
 )
 
 config.define_string_list(
@@ -50,6 +50,14 @@ config.define_string_list(
 config.define_string(
     "access-virtual-workspace-src",
     usage="another checkout of the access virtual workspace to build access-virtual-workspace from, e.g. of kcp-dev/contrib-access-virtual-workspace (default: operators/account-operator/virtual-workspace)",
+)
+config.define_bool(
+    "ui-hot-reload",
+    usage="build the portal, iam-ui and marketplace-ui from a checkout of platform-mesh/ui (see --ui-src) with watch builds synced into the pods, instead of the released images",
+)
+config.define_string(
+    "ui-src",
+    usage="checkout of platform-mesh/ui for --ui-hot-reload (default: ../ui next to this repository)",
 )
 ACCESS_VIRTUAL_WORKSPACE_PROVIDERS = ["rbac", "openfga"]
 config.define_string(
@@ -114,6 +122,18 @@ for _p in ACCESS_VIRTUAL_WORKSPACE_PROVIDER.split(",") if ACCESS_VIRTUAL_WORKSPA
         fail("--access-virtual-workspace-provider={}: use {}, or both separated by a comma".format(ACCESS_VIRTUAL_WORKSPACE_PROVIDER, ", ".join(ACCESS_VIRTUAL_WORKSPACE_PROVIDERS)))
 GO_DEPS = ["apis", "subroutines", "golang-commons"]
 
+# --ui-hot-reload: the UIs come from this checkout of platform-mesh/ui, "" when off.
+UI_SRC = ""
+if cfg.get("ui-hot-reload", False):
+    UI_SRC = cfg.get("ui-src", "") or os.path.join(os.path.dirname(REPO), "ui")
+    if UI_SRC.startswith("~/"):
+        UI_SRC = os.path.join(os.getenv("HOME"), UI_SRC[2:])
+    UI_SRC = os.path.abspath(UI_SRC)
+    if not os.path.exists(os.path.join(UI_SRC, "pnpm-workspace.yaml")):
+        fail("--ui-hot-reload: {} is no checkout of platform-mesh/ui (no pnpm-workspace.yaml), clone it there or pass --ui-src".format(UI_SRC))
+elif cfg.get("ui-src", ""):
+    fail("--ui-src needs --ui-hot-reload")
+
 
 def third_party_version(name, resource):
     """Version of a resource of the wrapper third_party/<name>/component-constructor.yaml."""
@@ -138,6 +158,8 @@ KCP_URL = "https://kcp.api." + BASE_DOMAIN_PORT
 # In-cluster front proxy URL. kcp-operator gives the Service the FrontProxy's
 # external port, so it is the NodePort here (the kind install has 8443 twice).
 KCP_FRONT_PROXY_URL = "https://frontproxy-front-proxy.{}:{}".format(NAMESPACE, PORT)
+
+LOCAL_PORTAL_HOST = "portal.localhost:4300"
 
 # Runtime inputs for the shared chart contract and the remaining static-asset
 # templates. Tilt disables the kind values' host aliases.

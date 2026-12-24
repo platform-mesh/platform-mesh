@@ -26,7 +26,9 @@ load(
     "DEX_CLIENT_SECRET",
     "DEX_ISSUER",
     "DEX_USERS",
+    "FRONTEND_CORS",
     "GATEWAY_PORT",
+    "LOCAL_PORTAL_HOST",
     "NAMESPACE",
     "TEMPLATE_VARS",
 )
@@ -111,7 +113,8 @@ def _dex_values():
             "secret": DEX_CLIENT_SECRET,
             "name": "Platform Mesh",
             # Dex compares redirect URIs exactly; this is the portal's callback.
-            "redirectURIs": ["https://{}/callback?storageType=none".format(BASE_DOMAIN_PORT)],
+            "redirectURIs": ["https://{}/callback?storageType=none".format(BASE_DOMAIN_PORT)]
+            + (["http://{}/callback?storageType=none".format(LOCAL_PORTAL_HOST)] if FRONTEND_CORS else []),
         },
     }
 

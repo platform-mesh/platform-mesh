@@ -43,6 +43,10 @@ type BackupSpec struct {
 	// StorageRef is the BackupStorage in the same namespace.
 	// +required
 	StorageRef corev1.LocalObjectReference `json:"storageRef"`
+	// Timeout is the time after the start when a backup that is not finished fails.
+	// When not set, the --backup-timeout of the operator is used. 0s means no timeout.
+	// +optional
+	Timeout *metav1.Duration `json:"timeout,omitempty"`
 }
 
 // EtcdSnapshot is the snapshot of one etcd cluster.

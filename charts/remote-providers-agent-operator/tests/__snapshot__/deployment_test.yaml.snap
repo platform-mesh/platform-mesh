@@ -1,0 +1,344 @@
+operator matches the snapshot:
+  1: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: remote-providers-agent-operator
+      namespace: platform-mesh-system
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          app: remote-providers-agent-operator
+      template:
+        metadata:
+          annotations: null
+          labels:
+            app: remote-providers-agent-operator
+            control-plane: remote-providers-agent-operator
+        spec:
+          automountServiceAccountToken: true
+          containers:
+            - args:
+                - --leader-elect=true
+                - --namespace=platform-mesh-system
+              image: ghcr.io/platform-mesh/platform-mesh/remote-providers-agent-operator:0.0.0
+              imagePullPolicy: null
+              livenessProbe:
+                httpGet:
+                  path: /healthz
+                  port: health
+              name: controller
+              ports:
+                - containerPort: 8080
+                  name: metrics
+                  protocol: TCP
+                - containerPort: 8081
+                  name: health
+                  protocol: TCP
+              readinessProbe:
+                httpGet:
+                  path: /readyz
+                  port: health
+              securityContext:
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                seccompProfile:
+                  type: RuntimeDefault
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          serviceAccountName: remote-providers-agent-operator
+  2: |
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    metadata:
+      name: remote-providers-agent-operator
+    rules:
+      - apiGroups:
+          - remote.providers.platform-mesh.io
+        resources:
+          - tenants
+        verbs:
+          - get
+          - list
+          - watch
+      - apiGroups:
+          - remote.providers.platform-mesh.io
+        resources:
+          - tenants/status
+        verbs:
+          - get
+          - update
+          - patch
+      - apiGroups:
+          - remote.providers.platform-mesh.io
+        resources:
+          - tenants/finalizers
+        verbs:
+          - update
+      - apiGroups:
+          - remote.providers.platform-mesh.io
+        resources:
+          - tenantconnections
+        verbs:
+          - get
+          - list
+          - watch
+          - create
+          - update
+          - patch
+          - delete
+      - apiGroups:
+          - remote.providers.platform-mesh.io
+        resources:
+          - tenantconnections/status
+        verbs:
+          - get
+          - update
+          - patch
+  3: |
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRoleBinding
+    metadata:
+      name: remote-providers-agent-operator
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: ClusterRole
+      name: remote-providers-agent-operator
+    subjects:
+      - kind: ServiceAccount
+        name: remote-providers-agent-operator
+        namespace: platform-mesh-system
+  4: |
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: remote-providers-agent-operator
+      namespace: platform-mesh-system
+    rules:
+      - apiGroups:
+          - ""
+        resources:
+          - secrets
+        verbs:
+          - get
+          - list
+          - watch
+          - create
+          - update
+          - patch
+          - delete
+      - apiGroups:
+          - coordination.k8s.io
+        resources:
+          - leases
+        verbs:
+          - get
+          - list
+          - watch
+          - create
+          - update
+          - patch
+          - delete
+      - apiGroups:
+          - ""
+          - events.k8s.io
+        resources:
+          - events
+        verbs:
+          - create
+          - patch
+  5: |
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: remote-providers-agent-operator
+      namespace: platform-mesh-system
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: remote-providers-agent-operator
+    subjects:
+      - kind: ServiceAccount
+        name: remote-providers-agent-operator
+        namespace: platform-mesh-system
+  6: |
+    apiVersion: v1
+    kind: ServiceAccount
+    metadata:
+      name: remote-providers-agent-operator
+      namespace: platform-mesh-system
+operator matches the snapshot without leader election:
+  1: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: remote-providers-agent-operator
+      namespace: platform-mesh-system
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          app: remote-providers-agent-operator
+      template:
+        metadata:
+          annotations: null
+          labels:
+            app: remote-providers-agent-operator
+            control-plane: remote-providers-agent-operator
+        spec:
+          automountServiceAccountToken: true
+          containers:
+            - args:
+                - --leader-elect=false
+                - --namespace=platform-mesh-system
+              image: ghcr.io/platform-mesh/platform-mesh/remote-providers-agent-operator:0.0.0
+              imagePullPolicy: null
+              livenessProbe:
+                httpGet:
+                  path: /healthz
+                  port: health
+              name: controller
+              ports:
+                - containerPort: 8080
+                  name: metrics
+                  protocol: TCP
+                - containerPort: 8081
+                  name: health
+                  protocol: TCP
+              readinessProbe:
+                httpGet:
+                  path: /readyz
+                  port: health
+              securityContext:
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                seccompProfile:
+                  type: RuntimeDefault
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          serviceAccountName: remote-providers-agent-operator
+  2: |
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    metadata:
+      name: remote-providers-agent-operator
+    rules:
+      - apiGroups:
+          - remote.providers.platform-mesh.io
+        resources:
+          - tenants
+        verbs:
+          - get
+          - list
+          - watch
+      - apiGroups:
+          - remote.providers.platform-mesh.io
+        resources:
+          - tenants/status
+        verbs:
+          - get
+          - update
+          - patch
+      - apiGroups:
+          - remote.providers.platform-mesh.io
+        resources:
+          - tenants/finalizers
+        verbs:
+          - update
+      - apiGroups:
+          - remote.providers.platform-mesh.io
+        resources:
+          - tenantconnections
+        verbs:
+          - get
+          - list
+          - watch
+          - create
+          - update
+          - patch
+          - delete
+      - apiGroups:
+          - remote.providers.platform-mesh.io
+        resources:
+          - tenantconnections/status
+        verbs:
+          - get
+          - update
+          - patch
+  3: |
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRoleBinding
+    metadata:
+      name: remote-providers-agent-operator
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: ClusterRole
+      name: remote-providers-agent-operator
+    subjects:
+      - kind: ServiceAccount
+        name: remote-providers-agent-operator
+        namespace: platform-mesh-system
+  4: |
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: remote-providers-agent-operator
+      namespace: platform-mesh-system
+    rules:
+      - apiGroups:
+          - ""
+        resources:
+          - secrets
+        verbs:
+          - get
+          - list
+          - watch
+          - create
+          - update
+          - patch
+          - delete
+      - apiGroups:
+          - coordination.k8s.io
+        resources:
+          - leases
+        verbs:
+          - get
+          - list
+          - watch
+          - create
+          - update
+          - patch
+          - delete
+      - apiGroups:
+          - ""
+          - events.k8s.io
+        resources:
+          - events
+        verbs:
+          - create
+          - patch
+  5: |
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: remote-providers-agent-operator
+      namespace: platform-mesh-system
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: remote-providers-agent-operator
+    subjects:
+      - kind: ServiceAccount
+        name: remote-providers-agent-operator
+        namespace: platform-mesh-system
+  6: |
+    apiVersion: v1
+    kind: ServiceAccount
+    metadata:
+      name: remote-providers-agent-operator
+      namespace: platform-mesh-system

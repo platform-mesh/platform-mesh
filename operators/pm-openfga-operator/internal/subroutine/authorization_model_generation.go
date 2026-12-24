@@ -153,6 +153,10 @@ func (a *AuthorizationModelGenerationSubroutine) Finalize(ctx context.Context, o
 	log := logger.LoadLoggerFromContext(ctx)
 
 	bindingToDelete := obj.(*kcpapisv1alpha2.APIBinding)
+	// A binding that never resolved its export cannot have produced a model.
+	if bindingToDelete.Spec.Reference.Export == nil || bindingToDelete.Status.APIExportClusterName == "" {
+		return subroutines.OK(), nil
+	}
 
 	bindingCluster, err := a.mgr.ClusterFromContext(ctx)
 	if err != nil {
@@ -174,7 +178,15 @@ func (a *AuthorizationModelGenerationSubroutine) Finalize(ctx context.Context, o
 
 	bindingCount := 0
 	for _, binding := range bindings.Items {
-		if binding.Spec.Reference.Export.Name != bindingToDelete.Spec.Reference.Export.Name || binding.Spec.Reference.Export.Path != bindingToDelete.Spec.Reference.Export.Path {
+		// Skip self and terminating bindings so concurrent deletions don't keep each other's model alive.
+		if binding.UID == bindingToDelete.UID || binding.DeletionTimestamp != nil {
+			continue
+		}
+
+		// Match on the resolved export cluster, not the path: it may be a workspace path or a logical cluster ID.
+		if binding.Spec.Reference.Export == nil ||
+			binding.Spec.Reference.Export.Name != bindingToDelete.Spec.Reference.Export.Name ||
+			binding.Status.APIExportClusterName != bindingToDelete.Status.APIExportClusterName {
 			continue
 		}
 
@@ -203,8 +215,7 @@ func (a *AuthorizationModelGenerationSubroutine) Finalize(ctx context.Context, o
 		bindingCount++
 	}
 
-	if bindingCount > 1 {
-		// If there are still other bindings for the same APIExport, we can skip the model deletion.
+	if bindingCount > 0 {
 		return subroutines.OK(), nil
 	}
 
@@ -278,9 +289,13 @@ func (a *AuthorizationModelGenerationSubroutine) Process(ctx context.Context, ob
 
 	internalAPIBindings := []string{
 		"core.platform-mesh.io", "system.platform-mesh.io", "providers.platform-mesh.io",
-		"ui.platform-mesh.io", "fga.platform-mesh.io", "provider-fga.platform-mesh.io",
+		"connections.providers.platform-mesh.io", "ui.platform-mesh.io", "fga.platform-mesh.io", "provider-fga.platform-mesh.io",
 		"keycloak.platform-mesh.io", "openfga.platform-mesh.io", "provider-openfga.platform-mesh.io",
 		"gateway.platform-mesh.io",
+	}
+
+	if binding.Spec.Reference.Export == nil {
+		return subroutines.OK(), nil
 	}
 
 	if slices.Contains(internalAPIBindings, binding.Spec.Reference.Export.Name) || strings.HasSuffix(binding.Spec.Reference.Export.Name, "kcp.io") {

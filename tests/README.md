@@ -15,9 +15,32 @@ The code here is part of the root Go module, so a test imports helpers as
 | **kcp in Docker** | `integration/<area>` | A sharded kcp (front-proxy, cache server, two shards) started by [kcp-testcontainers](https://github.com/kcp-dev/kcp-testcontainers). Every test of a run shares it. The operators run inside the test process; tests keep out of each other's way by working in their own workspaces. |
 | **kind** | `e2e/<area>` | One kind cluster with the whole stack deployed by Tilt. Tests treat it as a black box through `KUBECONFIG`, and `ADMIN_KUBECONFIG` for kcp. |
 
-`e2e/backup` is the exception: it stops kcp and restores etcd, so `go test
-./e2e/...` skips it. It runs alone with `task tests:e2e:backup`, on a kind
-cluster with etcd-druid S3 stores, see [e2e/backup](e2e/backup/README.md).
+### Suites and what a test needs
+
+Like kcp's e2e tests, every e2e test starts by naming its suite, then asks
+for what it needs from the installation, and is skipped otherwise:
+
+```go
+func TestSomething(t *testing.T) {
+	e2e.Suite(t, e2e.Parallel)
+	e2e.RequireKeycloak(t) // needs a login
+	e2e.RequireShards(t, 2) // needs a second kcp shard
+	// ...
+}
+```
+
+- `e2e.Parallel` tests share the installation; each brings its own
+  organization and users. They run by default.
+- `e2e.Serial` tests disrupt it, for example by stopping kcp. They run
+  alone and only when selected with `E2E_SUITES=serial` (comma-separated
+  for several suites).
+- `RequireShards` asks kcp how many shards it has; `RequireKeycloak` checks
+  that the environment has Keycloak (`contrib/tilt/env.sh` sets
+  `KEYCLOAK_BASE_URL` only then). A test does not assume Tilt's topology.
+
+`e2e/backup` is the serial suite today: it stops kcp and restores etcd. It
+runs alone with `task tests:e2e:backup`, on a kind cluster with etcd-druid
+S3 stores, see [e2e/backup](e2e/backup/README.md).
 
 ## The upgrade test
 
@@ -145,7 +168,8 @@ The `framework/` directory holds what the suites share:
   deploys Platform Mesh itself implements `pm.Installation`. It also holds
   the clients (`pm.NewClient`, with the one scheme of the framework, kept
   between calls), and what there is to do with the `PlatformMesh` object
-  and the kubeconfigs the operator writes.
+  and the kubeconfigs the operator writes. `pm.Env` is the `Installation`
+  of an e2e test, from the same environment plus `PORTAL_BASE_URL`.
 - `framework/tenant` creates what a tenant owns on a deployed Platform
   Mesh, without the portal: an organization, accounts in it, invites to it.
   Organizations and accounts are created as their creator, whom the kcp
@@ -157,14 +181,17 @@ The `framework/` directory holds what the suites share:
   a test that needs the token of a user.
 - `framework/iam` and `framework/gateway` act as a logged-in user
   (`tenant.Login`) on the IAM service (roles of an account) and through
-  the GraphQL gateway (what the portal reads); `framework/graphql` is the
-  client under both.
+  the GraphQL gateway (what the portal reads, including the accounts a user
+  can access, from the access virtual workspace: `gateway.AccessibleAccounts`);
+  `framework/graphql` is the client under both.
 - `framework/steps` runs a test as a list of steps that work like
   reconcilers: each is called again until it returns no error. The upgrade
   scenarios are written with it.
 - `framework/manager` builds the multicluster managers the operators run on.
 - `framework/wait` and `framework/scheme` are the waits and the scheme
   every suite needs.
+- `framework/e2e` decides which e2e tests run: `e2e.Suite` and the
+  `e2e.Require...` checks, see [Suites](#suites-and-what-a-test-needs).
 
 The helpers come in two forms. The base form takes a context, does one
 pass and returns an error: `wait.CheckWorkspaceReady`, `tenant.ApplyAccount`,

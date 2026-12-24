@@ -1,0 +1,59 @@
+## Installation
+
+Install remote-providers-agent-server and remote-providers-agent-operator in
+the same namespace, one of their own: they share the registration token and
+kubeconfig Secrets there, and both can read and write every Secret in it.
+
+Install the remote-providers-agent-crds chart once, before them.
+
+## Tenants
+
+Create a Tenant for each Platform Mesh instance that may deliver kubeconfigs
+to this cluster. Tenant names are at most 52 characters.
+
+```yaml
+apiVersion: remote.providers.platform-mesh.io/v1alpha1
+kind: Tenant
+metadata:
+  name: acme
+spec: {}
+```
+
+The operator creates the Tenant's registration token, in the Secret named by
+`status.registrationTokenSecretRef`. Give the token to the Platform Mesh user,
+who puts it in a Connection:
+
+```sh
+kubectl -n <namespace> get secret acme-registration-token \
+  -o jsonpath='{.data.registrationToken}' | base64 -d
+```
+
+Each kubeconfig Platform Mesh delivers is kept in a Secret and shown as a
+TenantConnection:
+
+```sh
+kubectl get tenantconnections -l remote.providers.platform-mesh.io/tenant=acme
+```
+
+- To rotate the token, delete its Secret. The operator creates a new one.
+  Platform Mesh is refused until it is given the new token; existing
+  TenantConnections keep working.
+- To remove one connection, delete its TenantConnection, which deletes its
+  kubeconfig Secret. Platform Mesh delivers it again within 30 minutes unless
+  you also rotate the token.
+- To offboard, delete the Tenant. Its token, TenantConnections and kubeconfig
+  Secrets are deleted with it.
+
+## The kcp URL is chosen by the tenant
+
+The kubeconfig Platform Mesh delivers names the kcp it was sent from, and whoever holds
+a Tenant's registration token can send any https URL. The operator calls that
+URL to renew the token, and refuses loopback, private and link-local addresses
+unless `operator.allowPrivateKcpAddresses` is set. Set it when the operator's
+calls go through an egress proxy or kcp is on a private network, and restrict
+destinations with a NetworkPolicy or at the proxy instead. The operator does
+not start when `HTTPS_PROXY` is set and this value is not.
+
+Your service operators use the same kubeconfig and get no such check. Limit
+their egress, for example with a NetworkPolicy that denies your cluster's
+private ranges.

@@ -13,6 +13,9 @@
 # limitations under the License.
 
 load("../../contrib/tilt/lib/component.Tiltfile", "component", "go_service")
+load("../../contrib/tilt/lib/settings.Tiltfile", "FRONTEND_CORS", "LOCAL_PORTAL_HOST")
+
+_LOCAL_PORTAL_ORG = "http://${org-name}." + LOCAL_PORTAL_HOST
 
 COMPONENT = component(
     name="pm-keycloak-operator",
@@ -24,11 +27,15 @@ COMPONENT = component(
         # No SMTP on kind: invited users get the default password "password", keep it
         # (no password change at first login, the account is active right away) and
         # may log in before verifying their e-mail.
-        overrides={"idp": {"setDefaultPassword": True, "defaultPasswordPermanent": True, "allowUnverifiedEmails": True}},
-        workloads=[
-            "pm-keycloak-operator",
-            "pm-keycloak-operator-initializer",
-            "pm-keycloak-operator-terminator",
-        ],
+        overrides={
+            "idp": {
+                "setDefaultPassword": True,
+                "defaultPasswordPermanent": True,
+                "allowUnverifiedEmails": True,
+                "additionalRedirectUrls": [_LOCAL_PORTAL_ORG + "/*"] if FRONTEND_CORS else [],
+                "additionalPostLogoutRedirectUrls": [_LOCAL_PORTAL_ORG + "/logout*"] if FRONTEND_CORS else [],
+            }
+        },
+        workloads=["pm-keycloak-operator"],
     ),
 )

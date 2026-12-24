@@ -136,10 +136,6 @@ tasks:
       DEPLOYMENT_NAMESPACE: '{{.DEPLOYMENT_NAMESPACE | default "platform-mesh-system"}}'
     cmds:
       - kubectl rollout restart deployment/pm-openfga-operator -n {{.DEPLOYMENT_NAMESPACE}}
-      - kubectl rollout restart deployment/pm-openfga-operator-generator -n {{.DEPLOYMENT_NAMESPACE}}
-      - kubectl rollout restart deployment/pm-openfga-operator-initializer -n {{.DEPLOYMENT_NAMESPACE}}
-      - kubectl rollout restart deployment/pm-openfga-operator-terminator -n {{.DEPLOYMENT_NAMESPACE}}
-      - kubectl rollout restart deployment/pm-openfga-operator-system -n {{.DEPLOYMENT_NAMESPACE}}
       - echo "All deployments restarted"
   docker:kind:
     desc: "Build container image, load it into kind cluster, and restart deployments"

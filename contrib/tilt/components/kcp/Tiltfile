@@ -39,5 +39,15 @@ COMPONENT = component(
     needs=["kcp-operator", "etcd-druid", "domain-certificate"],
     runtime=_deploy,
     # Wait on operator conditions because bootstrap replaces kcp pods.
-    ready=[wait("rootshard/root frontproxy/frontproxy", "condition=Available", timeout="15m")],
+    #
+    # The RootShard and the Shards use the authorization webhook config in
+    # Secret kcp-webhook-secret (infra chart, kcp.webhook), which only the
+    # platform-mesh-operator writes: kcp-operator creates no shard until it
+    # exists. Wait for it first, so that the 15 minutes count from when kcp
+    # can start, not from when the operator's image happens to be built;
+    # otherwise kcp-ready races the image build queue.
+    ready=[
+        wait("secret/kcp-webhook-secret", "create", timeout="40m"),
+        wait("rootshard/root frontproxy/frontproxy", "condition=Available", timeout="15m"),
+    ],
 )

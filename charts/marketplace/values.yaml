@@ -14,6 +14,7 @@ image:
   #  tag: latest
 
 deployment:
+  revisionHistoryLimit: 3
   # -- Label on an APIExport naming the ProviderMetadata it belongs to.
   contentForLabel: ui.platform-mesh.io/content-for
   # -- APIExportEndpointSlice through which ProviderMetadata and APIExports of all providers are read.

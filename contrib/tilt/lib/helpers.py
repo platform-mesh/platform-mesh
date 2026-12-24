@@ -282,11 +282,13 @@ def writable_rootfs(blob, image):
     return encode_yaml_stream(out)
 
 
-def service(name, namespace, tvars, path=None, deps=[], overrides={}, workloads=[], resource_deps=[], labels=['platform-mesh'], exclude=None):
+def service(name, namespace, tvars, path=None, deps=[], overrides={}, workloads=[], resource_deps=[], labels=['platform-mesh'], exclude=None, live_image=None):
     """Deploy charts/<name> with its kind values, hot-reloaded when path is given.
 
     path:          module directory relative to the repo root; None for
                    services whose image is not built here (UIs)
+    live_image:    image ref the caller builds with live_update (UIs from a
+                   ui checkout); its containers get a writable root
     deps:          extra repo-root-relative source dirs that trigger a rebuild
     overrides:     Tilt-only values merged over the service's kind values
     workloads:     Tilt's names for the chart's workloads if not [<name>];
@@ -301,6 +303,8 @@ def service(name, namespace, tvars, path=None, deps=[], overrides={}, workloads=
         component_binary(name, path, deps, IMAGE_PREFIX + name, labels=labels)
         resource_deps = resource_deps + ['build:{}'.format(name)]
         blob = writable_rootfs(blob, IMAGE_PREFIX + name)
+    if live_image:
+        blob = writable_rootfs(blob, live_image)
     k8s_yaml(blob)
     # RBAC, certificates, routes: everything the chart renders besides pods.
     objects = select_objects(blob, lambda o: True)
@@ -331,7 +335,9 @@ def component_binary(name, path, deps, image, extra_dirs={}, labels=['platform-m
     # match nothing. A per-component context needs neither.
     bin_dir = os.path.join(TILT_DIR, 'bin', name)
     # Build inside the component module to not be affected by the root-level go.mod file.
-    cmd = 'mkdir -p {bin} && (cd {path} && CGO_ENABLED=0 GOFIPS140=certified GOOS=linux GOARCH={arch} go build -o {bin}/entrypoint .)'.format(
+    # -buildvcs=false: otherwise go stamps the current commit into the binary,
+    # so every new commit rebuilds the image even when the code is the same.
+    cmd = 'mkdir -p {bin} && (cd {path} && CGO_ENABLED=0 GOFIPS140=certified GOOS=linux GOARCH={arch} go build -buildvcs=false -o {bin}/entrypoint .)'.format(
         bin=bin_dir, arch=BUILD_GOARCH, path=path)
     for src, dst in extra_dirs.items():
         cmd += ' && mkdir -p {bin}/{dst} && rsync -a --delete {src}/ {bin}/{dst}/'.format(bin=bin_dir, src=src, dst=dst)

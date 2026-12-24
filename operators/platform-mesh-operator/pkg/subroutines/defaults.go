@@ -256,84 +256,71 @@ var DEFAULT_WAIT_CONFIG = pmcorev1alpha1.WaitConfig{
 }
 
 // DefaultImageResources defines each service's deployment metadata and OCM image mappings.
-// Services with Suspend set start after their OCM image has been injected.
+// A HelmRelease is first applied once its chart and images are resolved (see rollout.go),
+// so none of them has to start suspended.
 var DefaultImageResources = []ServiceDefaults{
 	// Platform Mesh operators.
 	{
 		ServiceName: pmcorev1alpha1.AccountOperator,
-		// Installed once its image is known: a HelmRelease applied before the
-		// operator has filled in the image runs the chart's default, and Flux
-		// then waits out the install timeout on an image that may not exist.
-		// The same goes for the services below.
-		Suspend:  true,
-		SyncWave: 4,
+		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
-					Repo:      "oci",
-					Artifact:  "image",
-					For:       "account-operator",
-					Unsuspend: "true",
+					Repo:     "oci",
+					Artifact: "image",
+					For:      "account-operator",
 				},
 			},
 		},
 	},
 	{
 		ServiceName: pmcorev1alpha1.ExtensionManagerOperator,
-		Suspend:     true,
 		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
-					Repo:      "oci",
-					Artifact:  "image",
-					For:       "extension-manager-operator",
-					Unsuspend: "true",
+					Repo:     "oci",
+					Artifact: "image",
+					For:      "extension-manager-operator",
 				},
 			},
 		},
 	},
 	{
 		ServiceName: pmcorev1alpha1.PMKeycloakOperator,
-		Suspend:     true,
 		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
-					Repo:      "oci",
-					Artifact:  "image",
-					For:       "pm-keycloak-operator",
-					Unsuspend: "true",
+					Repo:     "oci",
+					Artifact: "image",
+					For:      "pm-keycloak-operator",
 				},
 			},
 		},
 	},
 	{
 		ServiceName: pmcorev1alpha1.PMOpenFGAOperator,
-		Suspend:     true,
 		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
-					Repo:      "oci",
-					Artifact:  "image",
-					For:       "pm-openfga-operator",
-					Unsuspend: "true",
+					Repo:     "oci",
+					Artifact: "image",
+					For:      "pm-openfga-operator",
 				},
 			},
 		},
 	},
 	{
 		ServiceName: pmcorev1alpha1.ProviderOperator,
-		Suspend:     true,
 		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
-					Repo:      "oci",
-					Artifact:  "image",
-					For:       "provider-operator",
-					Unsuspend: "true",
+					Repo:     "oci",
+					Artifact: "image",
+					For:      "provider-operator",
 				},
 			},
 		},
@@ -419,75 +406,65 @@ var DefaultImageResources = []ServiceDefaults{
 	},
 	{
 		ServiceName: pmcorev1alpha1.KubernetesGraphQLGateway,
-		Suspend:     true,
 		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
-					Repo:      "oci",
-					Artifact:  "image",
-					For:       "kubernetes-graphql-gateway",
-					Unsuspend: "true",
+					Repo:     "oci",
+					Artifact: "image",
+					For:      "kubernetes-graphql-gateway",
 				},
 			},
 		},
 	},
 	{
 		ServiceName: pmcorev1alpha1.IAMService,
-		Suspend:     true,
 		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
-					Repo:      "oci",
-					Artifact:  "image",
-					For:       "iam-service",
-					Unsuspend: "true",
+					Repo:     "oci",
+					Artifact: "image",
+					For:      "iam-service",
 				},
 			},
 		},
 	},
 	{
 		ServiceName: pmcorev1alpha1.PMOpenFGAAuthzWebhook,
-		Suspend:     true,
 		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
-					Repo:      "oci",
-					Artifact:  "image",
-					For:       "pm-openfga-authz-webhook",
-					Unsuspend: "true",
+					Repo:     "oci",
+					Artifact: "image",
+					For:      "pm-openfga-authz-webhook",
 				},
 			},
 		},
 	},
 	{
 		ServiceName: pmcorev1alpha1.ExtensionManagerVirtualWorkspace,
-		Suspend:     true,
 		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
-					Repo:      "oci",
-					Artifact:  "image",
-					For:       "extension-manager-virtual-workspace",
-					Unsuspend: "true",
+					Repo:     "oci",
+					Artifact: "image",
+					For:      "extension-manager-virtual-workspace",
 				},
 			},
 		},
 	},
 	{
 		ServiceName: pmcorev1alpha1.Marketplace,
-		Suspend:     true,
 		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
-					Repo:      "oci",
-					Artifact:  "image",
-					For:       "marketplace",
-					Unsuspend: "true",
+					Repo:     "oci",
+					Artifact: "image",
+					For:      "marketplace",
 				},
 			},
 		},
@@ -496,44 +473,38 @@ var DefaultImageResources = []ServiceDefaults{
 	// UI.
 	{
 		ServiceName: pmcorev1alpha1.Portal,
-		Suspend:     true,
 		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
-					Repo:      "oci",
-					Artifact:  "image",
-					For:       "portal",
-					Unsuspend: "true",
+					Repo:     "oci",
+					Artifact: "image",
+					For:      "portal",
 				},
 			},
 		},
 	},
 	{
 		ServiceName: pmcorev1alpha1.MarketplaceUI,
-		Suspend:     true,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
-					Repo:      "oci",
-					Artifact:  "image",
-					For:       "marketplace-ui",
-					Unsuspend: "true",
+					Repo:     "oci",
+					Artifact: "image",
+					For:      "marketplace-ui",
 				},
 			},
 		},
 	},
 	{
 		ServiceName: pmcorev1alpha1.IAMUI,
-		Suspend:     true,
 		SyncWave:    4,
 		ImageResources: []ImageResource{
 			{
 				Annotations: ImageResourceAnnotations{
-					Repo:      "oci",
-					Artifact:  "image",
-					For:       "iam-ui",
-					Unsuspend: "true",
+					Repo:     "oci",
+					Artifact: "image",
+					For:      "iam-ui",
 				},
 			},
 		},
@@ -546,18 +517,16 @@ var DefaultImageResources = []ServiceDefaults{
 	},
 	{
 		ServiceName: pmcorev1alpha1.OpenFGA,
-		Suspend:     true,
 		SyncWave:    2,
 		External:    true,
 		ImageResources: []ImageResource{
 			{
 				Name: "openfga-image",
 				Annotations: ImageResourceAnnotations{
-					Repo:      "oci",
-					Artifact:  "image",
-					For:       "openfga",
-					ImageRef:  "combined",
-					Unsuspend: "true",
+					Repo:     "oci",
+					Artifact: "image",
+					For:      "openfga",
+					ImageRef: "combined",
 				},
 			},
 		},
@@ -673,7 +642,7 @@ var DefaultImageResources = []ServiceDefaults{
 			},
 			{
 				Name:     "prometheus-server-image",
-				Resource: "prometheus-server-image",
+				Resource: "prometheus-image",
 				Annotations: ImageResourceAnnotations{
 					Repo:     "oci",
 					Artifact: "image",

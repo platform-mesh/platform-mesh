@@ -6,6 +6,9 @@ Onboards providers into Platform Mesh (providers.platform-mesh.io)
 ## Values
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
+| connection.allowPrivateAddresses | bool | `false` | Allow connecting to agent servers on private, loopback and link-local addresses. If your setup uses an HTTPS proxy, this value is required. If set, restrict egress with a NetworkPolicy instead. |
+| connection.enabled | bool | `false` | Run the Connection controller, which delivers kubeconfigs to remote providers |
+| deployment.revisionHistoryLimit | int | `3` |  |
 | exposure.baseDomain | string | `""` | Public hostname without protocol or port. Required. |
 | exposure.port | int | `443` | Public port. |
 | extraArgs | list | `[]` |  |
@@ -14,6 +17,7 @@ Onboards providers into Platform Mesh (providers.platform-mesh.io)
 | image.registry | string | `"ghcr.io"` |  |
 | image.repository | string | `"platform-mesh/platform-mesh/provider-operator"` |  |
 | kubeconfigSecret | string | `"provider-operator-kubeconfig"` | Secret holding the operator's kcp kubeconfig (key: kubeconfig), mounted at /kcp-kubeconfig. platform-mesh-operator creates it |
+| metrics.port | int | `9090` |  |
 
 ## Overriding Values
 

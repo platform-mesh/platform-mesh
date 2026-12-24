@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	"time"
 
 	pmbackupv1alpha1 "go.platform-mesh.io/apis/backup/v1alpha1"
 	"go.platform-mesh.io/backup-operator/pkg/storage"
@@ -48,11 +49,11 @@ type BackupReconciler struct {
 // +kubebuilder:rbac:groups=operator.kcp.io,resources=rootshards;shards;cacheservers;frontproxies;kubeconfigs,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
 
-func NewBackupReconciler(mgr mcmanager.Manager, stores storage.Factory) *BackupReconciler {
+func NewBackupReconciler(mgr mcmanager.Manager, stores storage.Factory, timeout time.Duration) *BackupReconciler {
 	cl := mgr.GetLocalManager().GetClient()
 	lc := lifecycle.New(mgr, backupReconcilerName, func() ctrlruntimeclient.Object {
 		return &pmbackupv1alpha1.Backup{}
-	}, subbackup.New(cl, stores, subbackup.FromBackupStorage(cl, storage.NewS3))...).WithConditions(conditions.NewManager())
+	}, subbackup.New(cl, stores, subbackup.FromBackupStorage(cl, storage.NewS3), timeout)...).WithConditions(conditions.NewManager())
 	return &BackupReconciler{lifecycle: lc}
 }
 

@@ -169,8 +169,8 @@ github.com/kcp-dev/kubernetes/staging/src/k8s.io/streaming v0.0.0-20261208171256
 github.com/kcp-dev/kubernetes/staging/src/k8s.io/streaming v0.0.0-20261208171256-afa4751f3c0c/go.mod h1:APlJR26ZWRcVy5bIEj0QRrKUXROtBHPcxl2NT7EAzPU=
 github.com/kcp-dev/logicalcluster/v3 v3.0.5 h1:JbYakokb+5Uinz09oTXomSUJVQsqfxEvU4RyHUYxHOU=
 github.com/kcp-dev/logicalcluster/v3 v3.0.5/go.mod h1:EWBUBxdr49fUB1cLMO4nOdBWmYifLbP1LfoL20KkXYY=
-github.com/kcp-dev/multicluster-provider v0.8.0 h1:GpifvXjgUUy/V3BDwcPayBhcg85ANN/lI/zWNkEeJpk=
-github.com/kcp-dev/multicluster-provider v0.8.0/go.mod h1:7LkQot2Ljmsv1w5ZjfHpjVEbQwtFQiA6LAWHbiHCGUI=
+github.com/kcp-dev/multicluster-provider v0.9.0 h1:LpjZaQH7c2HrVADtm1OtuptHj8hZAGsor8T5VC/lvTM=
+github.com/kcp-dev/multicluster-provider v0.9.0/go.mod h1:DHaeprSRpuSGgzW0QJyY67IaKiCtpm2WtsT8n5Ird3o=
 github.com/kcp-dev/sdk v0.34.1 h1:UrUSnDo2oGYeDY7Mw42DAwOGm39XZWSIVyGpPDTaMMo=
 github.com/kcp-dev/sdk v0.34.1/go.mod h1:zoBJ+B/X86Em+GuWMmECWFCOKnD8SkYTnl4O6wZKmyU=
 github.com/kcp-dev/virtual-workspace-framework v0.34.1 h1:HLQf/WW5ejucr4gBEOE1wBX0jx5cCmphhlkiC4VBiY4=

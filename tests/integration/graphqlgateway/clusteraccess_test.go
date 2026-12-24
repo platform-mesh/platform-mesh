@@ -20,9 +20,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -41,6 +43,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/kube-openapi/pkg/spec3"
 	"k8s.io/utils/ptr"
@@ -535,6 +538,90 @@ func (suite *ClusterAccessControllerTestSuite) TestTokenAuth() {
 
 	// Verify schema metadata
 	suite.verifySchemaMetadata(raw, pmgatewayv1alpha1.AuthTypeToken)
+}
+
+// createTokenSecret creates a ServiceAccount with cluster-admin and a secret
+// holding a token for it.
+func (suite *ClusterAccessControllerTestSuite) createTokenSecret(saName, secretName string) {
+	sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: saName, Namespace: clusterAccessNamespace}}
+	suite.Require().NoError(suite.client.Create(context.Background(), sa), "failed to create service account")
+	suite.grantClusterAdminToSA(saName, clusterAccessNamespace)
+
+	tokenRequest := &authenticationv1.TokenRequest{Spec: authenticationv1.TokenRequestSpec{ExpirationSeconds: ptr.To[int64](3600)}}
+	suite.Require().NoError(suite.client.SubResource("token").Create(context.Background(), sa, tokenRequest), "failed to create token request")
+	suite.Require().NotEmpty(tokenRequest.Status.Token)
+
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: secretName, Namespace: clusterAccessNamespace},
+		Data:       map[string][]byte{corev1.ServiceAccountTokenKey: []byte(tokenRequest.Status.Token)},
+	}
+	suite.Require().NoError(suite.client.Create(context.Background(), secret), "failed to create token secret")
+}
+
+func (suite *ClusterAccessControllerTestSuite) tokenClusterAccess(name, host, secretName string) *pmgatewayv1alpha1.ClusterAccess {
+	return &pmgatewayv1alpha1.ClusterAccess{
+		ObjectMeta: metav1.ObjectMeta{Name: name},
+		Spec: pmgatewayv1alpha1.ClusterAccessSpec{
+			Host: host,
+			Auth: &pmgatewayv1alpha1.AuthConfig{TokenSecretRef: &pmgatewayv1alpha1.SecretKeyRef{
+				SecretReference: corev1.SecretReference{Name: secretName, Namespace: clusterAccessNamespace},
+				Key:             corev1.ServiceAccountTokenKey,
+			}},
+		},
+	}
+}
+
+// TestTokenAuthWithoutCAOnListenerServer: a ClusterAccess without spec.ca
+// for the server the listener itself talks to is verified with the
+// listener's CA, and that CA is passed to the gateway.
+func (suite *ClusterAccessControllerTestSuite) TestTokenAuthWithoutCAOnListenerServer() {
+	suite.createTokenSecret("tls-fallback-sa", "tls-fallback-token")
+	suite.Require().NoError(suite.client.Create(context.Background(),
+		suite.tokenClusterAccess("tls-fallback-test", suite.targetHost, "tls-fallback-token")))
+
+	raw := suite.waitForSchemaFile("single-tls-fallback-test")
+	metadata, err := reconciler.ExtractClusterMetadataFromSchema(raw)
+	suite.Require().NoError(err)
+	suite.Require().NotNil(metadata.InsecureSkipTLSVerify, "metadata must carry an explicit TLS policy")
+	suite.False(*metadata.InsecureSkipTLSVerify)
+	suite.Require().NotNil(metadata.CA, "the listener's CA must be passed on")
+
+	gatewayCfg, err := pmgatewayv1alpha1.BuildRestConfigFromMetadata(*metadata)
+	suite.Require().NoError(err)
+	suite.False(gatewayCfg.Insecure, "the gateway must verify the server certificate")
+	suite.Equal(suite.targetCAData, gatewayCfg.CAData)
+}
+
+// TestTokenAuthWithoutCAOnOtherServer: without spec.ca, a host that is not
+// the listener's own server is verified against the system roots, which do
+// not trust kcp's CA, so the ClusterAccess fails instead of connecting
+// unverified.
+func (suite *ClusterAccessControllerTestSuite) TestTokenAuthWithoutCAOnOtherServer() {
+	u, err := url.Parse(suite.targetHost)
+	suite.Require().NoError(err)
+	// The same kcp under another name: not "the same server" for the fallback.
+	switch u.Hostname() {
+	case "localhost":
+		u.Host = strings.Replace(u.Host, "localhost", "127.0.0.1", 1)
+	default:
+		u.Host = strings.Replace(u.Host, u.Hostname(), "localhost", 1)
+	}
+
+	suite.createTokenSecret("tls-remote-sa", "tls-remote-token")
+	suite.Require().NoError(suite.client.Create(context.Background(),
+		suite.tokenClusterAccess("tls-remote-test", u.String(), "tls-remote-token")))
+
+	suite.Eventually(func() bool {
+		ca := &pmgatewayv1alpha1.ClusterAccess{}
+		if err := suite.client.Get(context.Background(), ctrlruntimeclient.ObjectKey{Name: "tls-remote-test"}, ca); err != nil {
+			return false
+		}
+		cond := meta.FindStatusCondition(ca.Status.Conditions, clusteraccess.ConditionTypeReady)
+		return cond != nil && cond.Status == metav1.ConditionFalse && strings.Contains(cond.Message, "certificate")
+	}, 20*time.Second, 500*time.Millisecond, "expected Ready=False with a certificate error")
+
+	_, err = os.Stat(filepath.Join(suite.listenerCfg.Options.SchemasDir, "single-tls-remote-test"))
+	suite.True(os.IsNotExist(err), "no schema may be generated for an unverified server")
 }
 
 // TestClientCertAuth tests ClusterAccess with client certificate authentication

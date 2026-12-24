@@ -5,7 +5,6 @@ image:
 gateway:
   healthCheck:
     port: 3389
-  shouldImpersonate: true
 
 listener:
   healthCheck:

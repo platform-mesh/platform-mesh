@@ -18,6 +18,7 @@ package queryvalidation
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/graphql-go/graphql/language/ast"
 	"github.com/graphql-go/graphql/language/parser"
@@ -53,7 +54,11 @@ func Validate(query string, cfg Config) error {
 		return fmt.Errorf("failed to parse query: %w", err)
 	}
 
-	w := &walker{cfg: cfg, fragments: make(map[string]*ast.FragmentDefinition)}
+	w := &walker{
+		fragments: make(map[string]*ast.FragmentDefinition),
+		memo:      make(map[string]cost),
+		visiting:  make(map[string]bool),
+	}
 	for _, def := range doc.Definitions {
 		if frag, ok := def.(*ast.FragmentDefinition); ok {
 			w.fragments[frag.Name.Value] = frag
@@ -63,12 +68,11 @@ func Validate(query string, cfg Config) error {
 	var maxDepth, totalComplexity int
 	for _, def := range doc.Definitions {
 		if op, ok := def.(*ast.OperationDefinition); ok && op.SelectionSet != nil {
-			w.visiting = make(map[string]bool)
-			depth, complexity := w.walk(op.SelectionSet, 1)
-			if depth > maxDepth {
-				maxDepth = depth
+			c := w.selectionSet(op.SelectionSet)
+			if c.depth > maxDepth {
+				maxDepth = c.depth
 			}
-			totalComplexity += complexity
+			totalComplexity = satAdd(totalComplexity, c.complexity)
 		}
 	}
 
@@ -82,74 +86,91 @@ func Validate(query string, cfg Config) error {
 	return nil
 }
 
-// walker holds shared state for recursive AST traversal.
-type walker struct {
-	cfg       Config
-	fragments map[string]*ast.FragmentDefinition
-	visiting  map[string]bool // per-operation cycle detection for fragment spreads
+// cost is the depth (number of field nesting levels, at least 1) and the
+// complexity (number of field selections) of a selection set.
+type cost struct {
+	depth      int
+	complexity int
 }
 
-// walk recursively traverses a selection set and returns the maximum depth
-// and total field complexity. Exits early when configured limits are exceeded.
-func (w *walker) walk(selSet *ast.SelectionSet, depth int) (int, int) {
-	maxDepth := depth
-	var complexity int
+// walker computes the cost of a document's selection sets.
+//
+// The cost of every named fragment is computed once and memoized, so the work
+// is linear in the size of the document. Re-expanding fragments on every
+// spread would make acyclic fragment DAGs (fragment F0 { ...F1 ...F1 },
+// fragment F1 { ...F2 ...F2 }, ...) cost exponential time while still
+// counting exponential complexity.
+type walker struct {
+	fragments map[string]*ast.FragmentDefinition
+	memo      map[string]cost
+	visiting  map[string]bool // cycle detection for fragment spreads
+}
 
-	if w.cfg.MaxDepth > 0 && depth > w.cfg.MaxDepth {
-		return maxDepth, complexity
+func (w *walker) selectionSet(selSet *ast.SelectionSet) cost {
+	res := cost{depth: 1}
+	if selSet == nil {
+		return res
 	}
 
 	for _, sel := range selSet.Selections {
 		switch s := sel.(type) {
 		case *ast.Field:
-			complexity++
-			if w.cfg.MaxComplexity > 0 && complexity > w.cfg.MaxComplexity {
-				return maxDepth, complexity
-			}
+			res.complexity = satAdd(res.complexity, 1)
 			if s.SelectionSet != nil {
-				childDepth, childComplexity := w.walk(s.SelectionSet, depth+1)
-				if childDepth > maxDepth {
-					maxDepth = childDepth
-				}
-				complexity += childComplexity
-				if w.cfg.MaxComplexity > 0 && complexity > w.cfg.MaxComplexity {
-					return maxDepth, complexity
-				}
+				child := w.selectionSet(s.SelectionSet)
+				res.depth = max(res.depth, satAdd(child.depth, 1))
+				res.complexity = satAdd(res.complexity, child.complexity)
 			}
 
 		case *ast.InlineFragment:
 			// Inline fragments don't increase depth — they narrow the type, not the nesting.
 			if s.SelectionSet != nil {
-				childDepth, childComplexity := w.walk(s.SelectionSet, depth)
-				if childDepth > maxDepth {
-					maxDepth = childDepth
-				}
-				complexity += childComplexity
-				if w.cfg.MaxComplexity > 0 && complexity > w.cfg.MaxComplexity {
-					return maxDepth, complexity
-				}
+				child := w.selectionSet(s.SelectionSet)
+				res.depth = max(res.depth, child.depth)
+				res.complexity = satAdd(res.complexity, child.complexity)
 			}
 
 		case *ast.FragmentSpread:
-			name := s.Name.Value
-			if w.visiting[name] {
-				continue // cycle detected, skip
-			}
-			frag, ok := w.fragments[name]
+			child, ok := w.fragment(s.Name.Value)
 			if !ok {
-				continue // unknown fragment, graphql validation will catch this
+				continue
 			}
-			w.visiting[name] = true
-			if frag.SelectionSet != nil {
-				childDepth, childComplexity := w.walk(frag.SelectionSet, depth)
-				if childDepth > maxDepth {
-					maxDepth = childDepth
-				}
-				complexity += childComplexity
-			}
-			delete(w.visiting, name)
+			res.depth = max(res.depth, child.depth)
+			res.complexity = satAdd(res.complexity, child.complexity)
 		}
 	}
 
-	return maxDepth, complexity
+	return res
+}
+
+// fragment returns the memoized cost of the named fragment. Unknown fragments
+// and spreads that would close a cycle are skipped; graphql validation rejects
+// both before execution.
+func (w *walker) fragment(name string) (cost, bool) {
+	if c, ok := w.memo[name]; ok {
+		return c, true
+	}
+	if w.visiting[name] {
+		return cost{}, false
+	}
+	frag, ok := w.fragments[name]
+	if !ok || frag.SelectionSet == nil {
+		return cost{}, false
+	}
+
+	w.visiting[name] = true
+	c := w.selectionSet(frag.SelectionSet)
+	delete(w.visiting, name)
+
+	w.memo[name] = c
+	return c, true
+}
+
+// satAdd adds two non-negative ints, saturating at math.MaxInt instead of
+// overflowing.
+func satAdd(a, b int) int {
+	if a > math.MaxInt-b {
+		return math.MaxInt
+	}
+	return a + b
 }

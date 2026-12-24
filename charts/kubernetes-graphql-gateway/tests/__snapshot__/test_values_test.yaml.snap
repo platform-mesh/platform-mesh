@@ -108,7 +108,11 @@ match the Snapshot:
                         - message: only one of tokenSecretRef, kubeconfigSecretRef, clientCertificateRef, or serviceAccountRef can be set
                           rule: '(has(self.tokenSecretRef) ? 1 : 0) + (has(self.kubeconfigSecretRef) ? 1 : 0) + (has(self.clientCertificateRef) ? 1 : 0) + (has(self.serviceAccountRef) ? 1 : 0) <= 1'
                     ca:
-                      description: CA configuration for the cluster
+                      description: |-
+                        CA configuration for the cluster. When omitted, the server certificate is
+                        verified against the CA of a kubeconfig used for auth, against the
+                        listener's own CA if Host is the listener's own API server, or else
+                        against the system root CAs.
                       properties:
                         secretRef:
                           description: SecretRef points to a secret containing CA data
@@ -128,6 +132,12 @@ match the Snapshot:
                     host:
                       description: Host is the URL for the cluster. If not set and kubeconfig auth is used, the host from the kubeconfig is used.
                       type: string
+                    insecureSkipTLSVerify:
+                      description: |-
+                        InsecureSkipTLSVerify disables verification of the cluster's serving
+                        certificate and allows a plain http Host. Callers' bearer tokens are then
+                        sent to whichever server answers, in cleartext over http. Development only.
+                      type: boolean
                     introspectionPath:
                       description: |-
                         IntrospectionPath is an optional path suffix appended to Host when the listener
@@ -179,6 +189,11 @@ match the Snapshot:
                       required:
                         - include
                       type: object
+                    tlsServerName:
+                      description: |-
+                        TLSServerName overrides the server name used to verify the cluster's
+                        serving certificate, e.g. when Host is an IP address.
+                      type: string
                   type: object
                   x-kubernetes-validations:
                     - message: host is required unless kubeconfigSecretRef auth is used
@@ -257,19 +272,6 @@ match the Snapshot:
       name: platform-mesh-kubernetes-graphql-gateway
       namespace: platform-mesh-system
     rules:
-      - apiGroups:
-          - ""
-        resources:
-          - users
-          - serviceaccounts
-        verbs:
-          - impersonate
-      - apiGroups:
-          - '*'
-        resources:
-          - '*'
-        verbs:
-          - '*'
       - apiGroups:
           - apiextensions.k8s.io
         resources:
@@ -351,14 +353,39 @@ match the Snapshot:
         metadata:
           labels:
             app: platform-mesh-kubernetes-graphql-gateway
+            role.platform-mesh.io/gateway: platform-mesh-kubernetes-graphql-gateway
+            role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
             version: 1.0.0
         spec:
           containers:
             - args:
-                - gateway
+                - server
+                - --roles=listener
+                - --roles=gateway
                 - --schema-handler=grpc
-                - --grpc-listener-address=platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system.svc.cluster.local:50051
+                - --grpc-listener-address=localhost:50051
+                - --grpc-listen-addr=:50051
+                - --grpc-max-send-msg-size=4194304
                 - --grpc-max-recv-msg-size=4194304
+                - --grpc-server-tls-cert-file=/app/grpc-tls/server/tls.crt
+                - --grpc-server-tls-key-file=/app/grpc-tls/server/tls.key
+                - --grpc-server-tls-client-ca-file=/app/grpc-tls/server/ca.crt
+                - --grpc-client-tls-cert-file=/app/grpc-tls/client/tls.crt
+                - --grpc-client-tls-key-file=/app/grpc-tls/client/tls.key
+                - --grpc-client-tls-ca-file=/app/grpc-tls/client/ca.crt
+                - --multicluster-runtime-provider=multi
+                - --kubeconfig=/app/kubeconfig/kubeconfig
+                - --apiexport-endpoint-slice-name=core.platform-mesh.io
+                - --workspace-schema-kubeconfig-override=/app/kubeconfig/kubeconfig
+                - --anchor-resource=true
+                - --reconciler-gvr=apibindings.v1alpha2.apis.kcp.io
+                - --additional-path-annotation-key=kcp.io/path
+                - --metrics-bind-address=:8091
+                - --enable-resource-controller=true
+                - --enable-clusteraccess-controller=true
+                - --single-kubeconfig=/app/single-kubeconfig/kubeconfig
+                - --resource-controller-providers=kcp
+                - --clusteraccess-controller-providers=single
               env:
                 - name: KUBECONFIG
                   value: /app/kubeconfig/kubeconfig
@@ -380,6 +407,12 @@ match the Snapshot:
                   protocol: TCP
                 - containerPort: 8080
                   name: service-port
+                  protocol: TCP
+                - containerPort: 50051
+                  name: grpc
+                  protocol: TCP
+                - containerPort: 8091
+                  name: listen-metrics
                   protocol: TCP
               readinessProbe:
                 httpGet:
@@ -407,107 +440,14 @@ match the Snapshot:
               volumeMounts:
                 - mountPath: /app/kubeconfig
                   name: kubeconfig-volume
-          serviceAccountName: platform-mesh-kubernetes-graphql-gateway
-          volumes:
-            - name: kubeconfig-volume
-              secret:
-                secretName: kcp-root-kubeconfig
-  5: |
-    apiVersion: apps/v1
-    kind: Deployment
-    metadata:
-      labels:
-        app: platform-mesh-kubernetes-graphql-gateway-listener
-      name: platform-mesh-kubernetes-graphql-gateway-listener
-      namespace: platform-mesh-system
-    spec:
-      replicas: 1
-      revisionHistoryLimit: 3
-      selector:
-        matchLabels:
-          app: platform-mesh-kubernetes-graphql-gateway-listener
-      strategy:
-        rollingUpdate:
-          maxSurge: 5
-          maxUnavailable: 0
-      template:
-        metadata:
-          labels:
-            app: platform-mesh-kubernetes-graphql-gateway-listener
-            version: 1.0.0
-        spec:
-          containers:
-            - args:
-                - listener
-                - --schema-handler=grpc
-                - --grpc-listen-addr=:50051
-                - --grpc-max-send-msg-size=4194304
-                - --multicluster-runtime-provider=multi
-                - --kubeconfig=/app/kubeconfig/kubeconfig
-                - --apiexport-endpoint-slice-name=core.platform-mesh.io
-                - --workspace-schema-kubeconfig-override=/app/kubeconfig/kubeconfig
-                - --anchor-resource=true
-                - --reconciler-gvr=apibindings.v1alpha2.apis.kcp.io
-                - --additional-path-annotation-key=kcp.io/path
-                - --metrics-bind-address=:8091
-                - --enable-resource-controller=true
-                - --enable-clusteraccess-controller=true
-                - --single-kubeconfig=/app/single-kubeconfig/kubeconfig
-                - --resource-controller-providers=kcp
-                - --clusteraccess-controller-providers=single
-              env:
-                - name: KUBECONFIG
-                  value: /app/kubeconfig/kubeconfig
-              image: ghcr.io/openmfp/kubernetes-graphql-gateway:1.0.0
-              imagePullPolicy: IfNotPresent
-              livenessProbe:
-                failureThreshold: 1
-                httpGet:
-                  path: /healthz
-                  port: 3390
-                periodSeconds: 10
-              name: listener
-              ports:
-                - containerPort: 50051
-                  name: grpc
-                  protocol: TCP
-                - containerPort: 8091
-                  name: metrics
-                  protocol: TCP
-                - containerPort: 3390
-                  name: health-port
-                  protocol: TCP
-                - containerPort: 8090
-                  name: service-port
-                  protocol: TCP
-              readinessProbe:
-                httpGet:
-                  path: /readyz
-                  port: 3390
-                initialDelaySeconds: 5
-                periodSeconds: 10
-              resources:
-                limits:
-                  memory: 600Mi
-                requests:
-                  cpu: 250m
-                  memory: 500Mi
-              securityContext:
-                readOnlyRootFilesystem: true
-                runAsNonRoot: true
-                seccompProfile:
-                  type: RuntimeDefault
-              startupProbe:
-                failureThreshold: 30
-                httpGet:
-                  path: /readyz
-                  port: 3390
-                periodSeconds: 10
-              volumeMounts:
-                - mountPath: /app/kubeconfig
-                  name: kubeconfig-volume
                 - mountPath: /app/single-kubeconfig
                   name: single-kubeconfig-volume
+                - mountPath: /app/grpc-tls/server
+                  name: grpc-server-tls
+                  readOnly: true
+                - mountPath: /app/grpc-tls/client
+                  name: grpc-client-tls
+                  readOnly: true
           serviceAccountName: platform-mesh-kubernetes-graphql-gateway
           volumes:
             - name: kubeconfig-volume
@@ -516,7 +456,96 @@ match the Snapshot:
             - name: single-kubeconfig-volume
               secret:
                 secretName: single-kubeconfig
+            - name: grpc-server-tls
+              secret:
+                secretName: platform-mesh-kubernetes-graphql-gateway-grpc-server-tls
+            - name: grpc-client-tls
+              secret:
+                secretName: platform-mesh-kubernetes-graphql-gateway-grpc-client-tls
+  5: |
+    apiVersion: cert-manager.io/v1
+    kind: Issuer
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-selfsigned
+      namespace: platform-mesh-system
+    spec:
+      selfSigned: {}
   6: |
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      namespace: platform-mesh-system
+    spec:
+      commonName: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      duration: 87600h
+      isCA: true
+      issuerRef:
+        kind: Issuer
+        name: platform-mesh-kubernetes-graphql-gateway-grpc-selfsigned
+      privateKey:
+        algorithm: ECDSA
+        size: 256
+      renewBefore: 720h
+      secretName: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+  7: |
+    apiVersion: cert-manager.io/v1
+    kind: Issuer
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      namespace: platform-mesh-system
+    spec:
+      ca:
+        secretName: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+  8: |
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-server
+      namespace: platform-mesh-system
+    spec:
+      commonName: platform-mesh-kubernetes-graphql-gateway-listener
+      dnsNames:
+        - localhost
+        - platform-mesh-kubernetes-graphql-gateway-listener
+        - platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system
+        - platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system.svc
+        - platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system.svc.cluster.local
+      duration: 2160h
+      issuerRef:
+        kind: Issuer
+        name: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      privateKey:
+        algorithm: ECDSA
+        rotationPolicy: Always
+        size: 256
+      renewBefore: 360h
+      secretName: platform-mesh-kubernetes-graphql-gateway-grpc-server-tls
+      usages:
+        - digital signature
+        - server auth
+  9: |
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-client
+      namespace: platform-mesh-system
+    spec:
+      commonName: platform-mesh-kubernetes-graphql-gateway-gateway
+      duration: 2160h
+      issuerRef:
+        kind: Issuer
+        name: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      privateKey:
+        algorithm: ECDSA
+        rotationPolicy: Always
+        size: 256
+      renewBefore: 360h
+      secretName: platform-mesh-kubernetes-graphql-gateway-grpc-client-tls
+      usages:
+        - digital signature
+        - client auth
+  10: |
     apiVersion: gateway.networking.k8s.io/v1
     kind: HTTPRoute
     metadata:
@@ -543,13 +572,53 @@ match the Snapshot:
             - path:
                 type: PathPrefix
                 value: /gateway/api/clusters/
-  7: |
+  11: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-listener
+      namespace: platform-mesh-system
+    spec:
+      ingress:
+        - from:
+            - podSelector:
+                matchLabels:
+                  role.platform-mesh.io/gateway: platform-mesh-kubernetes-graphql-gateway
+          ports:
+            - port: 50051
+              protocol: TCP
+        - ports:
+            - port: 8091
+              protocol: TCP
+            - port: 3390
+              protocol: TCP
+            - port: 8090
+              protocol: TCP
+            - port: 8080
+              protocol: TCP
+            - port: 8081
+              protocol: TCP
+            - port: 3389
+              protocol: TCP
+      podSelector:
+        matchLabels:
+          role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
+      policyTypes:
+        - Ingress
+  12: |
     apiVersion: v1
     kind: ServiceAccount
     metadata:
       name: platform-mesh-kubernetes-graphql-gateway
       namespace: platform-mesh-system
-  8: |
+  13: |
+    apiVersion: v1
+    automountServiceAccountToken: false
+    kind: ServiceAccount
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-gateway
+      namespace: platform-mesh-system
+  14: |
     apiVersion: v1
     kind: Service
     metadata:
@@ -570,9 +639,9 @@ match the Snapshot:
           protocol: TCP
           targetPort: 8081
       selector:
-        app: platform-mesh-kubernetes-graphql-gateway
+        role.platform-mesh.io/gateway: platform-mesh-kubernetes-graphql-gateway
       type: ClusterIP
-  9: |
+  15: |
     apiVersion: v1
     kind: Service
     metadata:
@@ -593,9 +662,9 @@ match the Snapshot:
           protocol: TCP
           targetPort: 3390
       selector:
-        app: platform-mesh-kubernetes-graphql-gateway-listener
+        role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
       type: ClusterIP
-  10: |
+  16: |
     apiVersion: v1
     kind: Secret
     metadata:
@@ -731,7 +800,11 @@ match the Snapshot with crds:
                         - message: only one of tokenSecretRef, kubeconfigSecretRef, clientCertificateRef, or serviceAccountRef can be set
                           rule: '(has(self.tokenSecretRef) ? 1 : 0) + (has(self.kubeconfigSecretRef) ? 1 : 0) + (has(self.clientCertificateRef) ? 1 : 0) + (has(self.serviceAccountRef) ? 1 : 0) <= 1'
                     ca:
-                      description: CA configuration for the cluster
+                      description: |-
+                        CA configuration for the cluster. When omitted, the server certificate is
+                        verified against the CA of a kubeconfig used for auth, against the
+                        listener's own CA if Host is the listener's own API server, or else
+                        against the system root CAs.
                       properties:
                         secretRef:
                           description: SecretRef points to a secret containing CA data
@@ -751,6 +824,12 @@ match the Snapshot with crds:
                     host:
                       description: Host is the URL for the cluster. If not set and kubeconfig auth is used, the host from the kubeconfig is used.
                       type: string
+                    insecureSkipTLSVerify:
+                      description: |-
+                        InsecureSkipTLSVerify disables verification of the cluster's serving
+                        certificate and allows a plain http Host. Callers' bearer tokens are then
+                        sent to whichever server answers, in cleartext over http. Development only.
+                      type: boolean
                     introspectionPath:
                       description: |-
                         IntrospectionPath is an optional path suffix appended to Host when the listener
@@ -802,6 +881,11 @@ match the Snapshot with crds:
                       required:
                         - include
                       type: object
+                    tlsServerName:
+                      description: |-
+                        TLSServerName overrides the server name used to verify the cluster's
+                        serving certificate, e.g. when Host is an IP address.
+                      type: string
                   type: object
                   x-kubernetes-validations:
                     - message: host is required unless kubeconfigSecretRef auth is used
@@ -880,19 +964,6 @@ match the Snapshot with crds:
       name: platform-mesh-kubernetes-graphql-gateway
       namespace: platform-mesh-system
     rules:
-      - apiGroups:
-          - ""
-        resources:
-          - users
-          - serviceaccounts
-        verbs:
-          - impersonate
-      - apiGroups:
-          - '*'
-        resources:
-          - '*'
-        verbs:
-          - '*'
       - apiGroups:
           - apiextensions.k8s.io
         resources:
@@ -974,14 +1045,39 @@ match the Snapshot with crds:
         metadata:
           labels:
             app: platform-mesh-kubernetes-graphql-gateway
+            role.platform-mesh.io/gateway: platform-mesh-kubernetes-graphql-gateway
+            role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
             version: 1.0.0
         spec:
           containers:
             - args:
-                - gateway
+                - server
+                - --roles=listener
+                - --roles=gateway
                 - --schema-handler=grpc
-                - --grpc-listener-address=platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system.svc.cluster.local:50051
+                - --grpc-listener-address=localhost:50051
+                - --grpc-listen-addr=:50051
+                - --grpc-max-send-msg-size=4194304
                 - --grpc-max-recv-msg-size=4194304
+                - --grpc-server-tls-cert-file=/app/grpc-tls/server/tls.crt
+                - --grpc-server-tls-key-file=/app/grpc-tls/server/tls.key
+                - --grpc-server-tls-client-ca-file=/app/grpc-tls/server/ca.crt
+                - --grpc-client-tls-cert-file=/app/grpc-tls/client/tls.crt
+                - --grpc-client-tls-key-file=/app/grpc-tls/client/tls.key
+                - --grpc-client-tls-ca-file=/app/grpc-tls/client/ca.crt
+                - --multicluster-runtime-provider=multi
+                - --kubeconfig=/app/kubeconfig/kubeconfig
+                - --apiexport-endpoint-slice-name=core.platform-mesh.io
+                - --workspace-schema-kubeconfig-override=/app/kubeconfig/kubeconfig
+                - --anchor-resource=true
+                - --reconciler-gvr=apibindings.v1alpha2.apis.kcp.io
+                - --additional-path-annotation-key=kcp.io/path
+                - --metrics-bind-address=:8091
+                - --enable-resource-controller=true
+                - --enable-clusteraccess-controller=true
+                - --single-kubeconfig=/app/single-kubeconfig/kubeconfig
+                - --resource-controller-providers=kcp
+                - --clusteraccess-controller-providers=single
               env:
                 - name: KUBECONFIG
                   value: /app/kubeconfig/kubeconfig
@@ -1003,6 +1099,12 @@ match the Snapshot with crds:
                   protocol: TCP
                 - containerPort: 8080
                   name: service-port
+                  protocol: TCP
+                - containerPort: 50051
+                  name: grpc
+                  protocol: TCP
+                - containerPort: 8091
+                  name: listen-metrics
                   protocol: TCP
               readinessProbe:
                 httpGet:
@@ -1030,107 +1132,14 @@ match the Snapshot with crds:
               volumeMounts:
                 - mountPath: /app/kubeconfig
                   name: kubeconfig-volume
-          serviceAccountName: platform-mesh-kubernetes-graphql-gateway
-          volumes:
-            - name: kubeconfig-volume
-              secret:
-                secretName: kcp-root-kubeconfig
-  5: |
-    apiVersion: apps/v1
-    kind: Deployment
-    metadata:
-      labels:
-        app: platform-mesh-kubernetes-graphql-gateway-listener
-      name: platform-mesh-kubernetes-graphql-gateway-listener
-      namespace: platform-mesh-system
-    spec:
-      replicas: 1
-      revisionHistoryLimit: 3
-      selector:
-        matchLabels:
-          app: platform-mesh-kubernetes-graphql-gateway-listener
-      strategy:
-        rollingUpdate:
-          maxSurge: 5
-          maxUnavailable: 0
-      template:
-        metadata:
-          labels:
-            app: platform-mesh-kubernetes-graphql-gateway-listener
-            version: 1.0.0
-        spec:
-          containers:
-            - args:
-                - listener
-                - --schema-handler=grpc
-                - --grpc-listen-addr=:50051
-                - --grpc-max-send-msg-size=4194304
-                - --multicluster-runtime-provider=multi
-                - --kubeconfig=/app/kubeconfig/kubeconfig
-                - --apiexport-endpoint-slice-name=core.platform-mesh.io
-                - --workspace-schema-kubeconfig-override=/app/kubeconfig/kubeconfig
-                - --anchor-resource=true
-                - --reconciler-gvr=apibindings.v1alpha2.apis.kcp.io
-                - --additional-path-annotation-key=kcp.io/path
-                - --metrics-bind-address=:8091
-                - --enable-resource-controller=true
-                - --enable-clusteraccess-controller=true
-                - --single-kubeconfig=/app/single-kubeconfig/kubeconfig
-                - --resource-controller-providers=kcp
-                - --clusteraccess-controller-providers=single
-              env:
-                - name: KUBECONFIG
-                  value: /app/kubeconfig/kubeconfig
-              image: ghcr.io/openmfp/kubernetes-graphql-gateway:1.0.0
-              imagePullPolicy: IfNotPresent
-              livenessProbe:
-                failureThreshold: 1
-                httpGet:
-                  path: /healthz
-                  port: 3390
-                periodSeconds: 10
-              name: listener
-              ports:
-                - containerPort: 50051
-                  name: grpc
-                  protocol: TCP
-                - containerPort: 8091
-                  name: metrics
-                  protocol: TCP
-                - containerPort: 3390
-                  name: health-port
-                  protocol: TCP
-                - containerPort: 8090
-                  name: service-port
-                  protocol: TCP
-              readinessProbe:
-                httpGet:
-                  path: /readyz
-                  port: 3390
-                initialDelaySeconds: 5
-                periodSeconds: 10
-              resources:
-                limits:
-                  memory: 600Mi
-                requests:
-                  cpu: 250m
-                  memory: 500Mi
-              securityContext:
-                readOnlyRootFilesystem: true
-                runAsNonRoot: true
-                seccompProfile:
-                  type: RuntimeDefault
-              startupProbe:
-                failureThreshold: 30
-                httpGet:
-                  path: /readyz
-                  port: 3390
-                periodSeconds: 10
-              volumeMounts:
-                - mountPath: /app/kubeconfig
-                  name: kubeconfig-volume
                 - mountPath: /app/single-kubeconfig
                   name: single-kubeconfig-volume
+                - mountPath: /app/grpc-tls/server
+                  name: grpc-server-tls
+                  readOnly: true
+                - mountPath: /app/grpc-tls/client
+                  name: grpc-client-tls
+                  readOnly: true
           serviceAccountName: platform-mesh-kubernetes-graphql-gateway
           volumes:
             - name: kubeconfig-volume
@@ -1139,7 +1148,96 @@ match the Snapshot with crds:
             - name: single-kubeconfig-volume
               secret:
                 secretName: single-kubeconfig
+            - name: grpc-server-tls
+              secret:
+                secretName: platform-mesh-kubernetes-graphql-gateway-grpc-server-tls
+            - name: grpc-client-tls
+              secret:
+                secretName: platform-mesh-kubernetes-graphql-gateway-grpc-client-tls
+  5: |
+    apiVersion: cert-manager.io/v1
+    kind: Issuer
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-selfsigned
+      namespace: platform-mesh-system
+    spec:
+      selfSigned: {}
   6: |
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      namespace: platform-mesh-system
+    spec:
+      commonName: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      duration: 87600h
+      isCA: true
+      issuerRef:
+        kind: Issuer
+        name: platform-mesh-kubernetes-graphql-gateway-grpc-selfsigned
+      privateKey:
+        algorithm: ECDSA
+        size: 256
+      renewBefore: 720h
+      secretName: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+  7: |
+    apiVersion: cert-manager.io/v1
+    kind: Issuer
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      namespace: platform-mesh-system
+    spec:
+      ca:
+        secretName: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+  8: |
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-server
+      namespace: platform-mesh-system
+    spec:
+      commonName: platform-mesh-kubernetes-graphql-gateway-listener
+      dnsNames:
+        - localhost
+        - platform-mesh-kubernetes-graphql-gateway-listener
+        - platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system
+        - platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system.svc
+        - platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system.svc.cluster.local
+      duration: 2160h
+      issuerRef:
+        kind: Issuer
+        name: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      privateKey:
+        algorithm: ECDSA
+        rotationPolicy: Always
+        size: 256
+      renewBefore: 360h
+      secretName: platform-mesh-kubernetes-graphql-gateway-grpc-server-tls
+      usages:
+        - digital signature
+        - server auth
+  9: |
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-client
+      namespace: platform-mesh-system
+    spec:
+      commonName: platform-mesh-kubernetes-graphql-gateway-gateway
+      duration: 2160h
+      issuerRef:
+        kind: Issuer
+        name: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      privateKey:
+        algorithm: ECDSA
+        rotationPolicy: Always
+        size: 256
+      renewBefore: 360h
+      secretName: platform-mesh-kubernetes-graphql-gateway-grpc-client-tls
+      usages:
+        - digital signature
+        - client auth
+  10: |
     apiVersion: gateway.networking.k8s.io/v1
     kind: HTTPRoute
     metadata:
@@ -1166,13 +1264,53 @@ match the Snapshot with crds:
             - path:
                 type: PathPrefix
                 value: /gateway/api/clusters/
-  7: |
+  11: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-listener
+      namespace: platform-mesh-system
+    spec:
+      ingress:
+        - from:
+            - podSelector:
+                matchLabels:
+                  role.platform-mesh.io/gateway: platform-mesh-kubernetes-graphql-gateway
+          ports:
+            - port: 50051
+              protocol: TCP
+        - ports:
+            - port: 8091
+              protocol: TCP
+            - port: 3390
+              protocol: TCP
+            - port: 8090
+              protocol: TCP
+            - port: 8080
+              protocol: TCP
+            - port: 8081
+              protocol: TCP
+            - port: 3389
+              protocol: TCP
+      podSelector:
+        matchLabels:
+          role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
+      policyTypes:
+        - Ingress
+  12: |
     apiVersion: v1
     kind: ServiceAccount
     metadata:
       name: platform-mesh-kubernetes-graphql-gateway
       namespace: platform-mesh-system
-  8: |
+  13: |
+    apiVersion: v1
+    automountServiceAccountToken: false
+    kind: ServiceAccount
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-gateway
+      namespace: platform-mesh-system
+  14: |
     apiVersion: v1
     kind: Service
     metadata:
@@ -1193,9 +1331,9 @@ match the Snapshot with crds:
           protocol: TCP
           targetPort: 8081
       selector:
-        app: platform-mesh-kubernetes-graphql-gateway
+        role.platform-mesh.io/gateway: platform-mesh-kubernetes-graphql-gateway
       type: ClusterIP
-  9: |
+  15: |
     apiVersion: v1
     kind: Service
     metadata:
@@ -1216,9 +1354,9 @@ match the Snapshot with crds:
           protocol: TCP
           targetPort: 3390
       selector:
-        app: platform-mesh-kubernetes-graphql-gateway-listener
+        role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
       type: ClusterIP
-  10: |
+  16: |
     apiVersion: v1
     kind: Secret
     metadata:

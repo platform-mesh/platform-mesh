@@ -39,7 +39,9 @@ tasks:
     cmds:
       - task: tools:generate-crds
         vars:
-          PATH: /providers/...
+          # v1alpha1 only: apis/providers/remote holds the remote-side CRDs,
+          # which ship in the remote-providers-agent-crds chart instead.
+          PATH: /providers/v1alpha1/...
           OUTPUT: '{{.CRD_DIRECTORY}}'
       # ManagedProviders live on the runtime cluster only (see the
       # platform-mesh-operator-crds chart), not in kcp.
@@ -51,6 +53,11 @@ tasks:
     cmds:
       - task: manifests
       - "{{.APIGEN}} --input-dir {{.CRD_DIRECTORY}} --output-dir {{.TOPLEVEL}}/apis/static-assets/resources/provider-operator --header-file {{.HACK}}/boilerplate/boilerplate.yaml.txt"
+      # Connections are served by an APIExport of their own,
+      # connections.providers.platform-mesh.io, curated by hand in
+      # apis/static-assets/components/provider-operator. apigen puts every
+      # resource of the group into the providers export: take them out again.
+      - "{{.YQ}} -i 'del(.spec.resources[] | select(.name == \"connections\"))' {{.TOPLEVEL}}/apis/static-assets/resources/provider-operator/apiexport-providers.platform-mesh.io.yaml"
       # The deployed export's permission claims, copied so the generated
       # export matches what the platform-mesh-operator installs.
       - YQ={{.YQ}} {{.HACK}}/sync-export-claims.sh {{.TOPLEVEL}}/apis/static-assets/resources/provider-operator/apiexport-providers.platform-mesh.io.yaml {{.TOPLEVEL}}/apis/static-assets/components/provider-operator/manifests/01-platform-mesh-system/apiexport-providers.platform-mesh.io.yaml

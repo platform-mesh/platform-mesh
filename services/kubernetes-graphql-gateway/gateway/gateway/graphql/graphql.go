@@ -70,11 +70,7 @@ func (s *GraphQLServer) HandleSubscription(w http.ResponseWriter, r *http.Reques
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 
-	var params struct {
-		Query         string         `json:"query"`
-		OperationName string         `json:"operationName"`
-		Variables     map[string]any `json:"variables"`
-	}
+	var params subscriptionParams
 
 	if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
 		http.Error(w, "Error parsing JSON request body", http.StatusBadRequest)

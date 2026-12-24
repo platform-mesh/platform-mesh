@@ -76,6 +76,8 @@ func New() *Runner {
 		orgsDefaultBindings{},
 		keycloakAPIGroupSplit{},
 		openfgaAPIGroupSplit{},
+		// Must stay last, see removeDropped.
+		removeDropped{},
 	}}
 }
 

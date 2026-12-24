@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"context"
 	stderrors "errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"path/filepath"
@@ -275,10 +276,115 @@ func featureToggleConflicts(inst *pmcorev1alpha1.PlatformMesh, services map[stri
 			if err != nil || !found || isZeroValue(value) {
 				continue
 			}
+			if toggle.Name == FeatureDisableKeycloak && iamAllowedWithoutKeycloak(services, path[0]) {
+				continue
+			}
 			conflicts = append(conflicts, toggle.Name+": services."+strings.Join(path, "."))
 		}
 	}
 	slices.Sort(conflicts)
+	return conflicts
+}
+
+// iamAllowedWithoutKeycloak reports whether an enabled IAM service or UI may
+// run with FeatureDisableKeycloak because iam-service is configured with a
+// directory provider that does not use Keycloak (idm.provider == "none").
+func iamAllowedWithoutKeycloak(services map[string]any, service string) bool {
+	if service != "iam-service" && service != "iam-ui" {
+		return false
+	}
+	enabled, found, err := unstructured.NestedFieldNoCopy(services, "iam-service", "enabled")
+	if err != nil || !found || isZeroValue(enabled) {
+		return false
+	}
+	provider, found, err := unstructured.NestedString(services, "iam-service", "values", "idm", "provider")
+	return err == nil && found && provider == "none"
+}
+
+// kcpOIDCPath is where the infra chart takes kcp's OIDC settings from.
+var kcpOIDCPath = []string{"infra", "values", "kcp", "auth", "oidc"}
+
+// kcpUsernameFlags are the kcp flags that change how kcp names OIDC users,
+// besides what the infra chart renders from kcpOIDCPath.
+var kcpUsernameFlags = []string{"--oidc-username-claim", "--oidc-username-prefix", "--authentication-config"}
+
+// iamUsernameConflicts returns "services.<path> <reason>" for every kcp
+// setting in services that makes kcp name users other than by their plain
+// email address while iam-service runs without Keycloak, sorted.
+//
+// With idm.provider none, iam-service stores the roles it assigns as
+// user:<email>, and the authorization webhook checks user:<kcp username>.
+// Another username claim or a prefix makes them differ: every role assigned
+// through iam-service is then ignored, and so is the owner role of every
+// organization created while kcp named users by email.
+// A setting that is absent or null falls back to the infra chart's default
+// (usernameClaim email, no prefix), which matches. A null claim does not:
+// the chart then renders it empty and kcp falls back to sub.
+func iamUsernameConflicts(inst *pmcorev1alpha1.PlatformMesh, services map[string]any) []string {
+	if !HasFeatureToggle(inst, FeatureDisableKeycloak) || !iamAllowedWithoutKeycloak(services, "iam-service") {
+		return nil
+	}
+	oidcField := func(name string) (any, bool, error) {
+		return unstructured.NestedFieldNoCopy(services, append(slices.Clone(kcpOIDCPath), name)...)
+	}
+	fieldPath := func(name string) string {
+		return "services." + strings.Join(kcpOIDCPath, ".") + "." + name
+	}
+
+	enabled, found, err := oidcField("enabled")
+	if err != nil || !found || isZeroValue(enabled) {
+		return nil
+	}
+
+	var conflicts []string
+	if claim, found, err := oidcField("usernameClaim"); err != nil || (found && claim != "email") {
+		conflicts = append(conflicts, fieldPath("usernameClaim")+" must be email")
+	}
+	if prefix, found, err := oidcField("usernamePrefix"); err != nil || (found && prefix != nil && prefix != "" && prefix != "-") {
+		conflicts = append(conflicts, fieldPath("usernamePrefix")+` must be empty or "-"`)
+	}
+	conflicts = append(conflicts, kcpUsernameFlagConflicts(services)...)
+	slices.Sort(conflicts)
+	return conflicts
+}
+
+// kcpUsernameFlagConflicts returns "services.<path> must not set <flag>" for
+// every kcpUsernameFlags entry in the extraArgs of kcp's front-proxy, root
+// shard and shards. kcp-operator passes them next to the flags it derives
+// from the OIDC settings, so they could override those.
+func kcpUsernameFlagConflicts(services map[string]any) []string {
+	lists := map[string][]any{}
+	for _, component := range []string{"frontProxy", "rootShard"} {
+		if args, found, err := unstructured.NestedSlice(services, "infra", "values", "kcp", component, "extraArgs"); err == nil && found {
+			lists["services.infra.values.kcp."+component+".extraArgs"] = args
+		}
+	}
+	if shards, found, err := unstructured.NestedSlice(services, "infra", "values", "kcp", "shards"); err == nil && found {
+		for i, shard := range shards {
+			shardMap, ok := shard.(map[string]any)
+			if !ok {
+				continue
+			}
+			if args, found, err := unstructured.NestedSlice(shardMap, "spec", "extraArgs"); err == nil && found {
+				lists[fmt.Sprintf("services.infra.values.kcp.shards[%d].spec.extraArgs", i)] = args
+			}
+		}
+	}
+
+	var conflicts []string
+	for path, args := range lists {
+		for _, arg := range args {
+			s, ok := arg.(string)
+			if !ok {
+				continue
+			}
+			for _, flag := range kcpUsernameFlags {
+				if s == flag || strings.HasPrefix(s, flag+"=") {
+					conflicts = append(conflicts, path+" must not set "+flag)
+				}
+			}
+		}
+	}
 	return conflicts
 }
 
@@ -316,22 +422,25 @@ func pruneDisabledDependencies(services map[string]any, disabled map[string]stru
 	}
 }
 
-// pruneHelmReleases deletes the operator-created HelmReleases in both namespaces
-// that were not rendered.
-// infraRendered and componentsRendered hold "namespace/name" keys.
+// renderedReleases is what one render pass produced: the namespace its
+// HelmReleases are rendered into and their "namespace/name" keys.
+type renderedReleases struct {
+	namespace string
+	keys      map[string]struct{}
+}
+
+// pruneHelmReleases deletes the operator-created HelmReleases in the infra and
+// components namespaces that were not rendered.
 func pruneHelmReleases(
 	ctx context.Context,
 	infraClient ctrlruntimeclient.Client,
-	infraNamespace string,
-	infraRendered map[string]struct{},
-	componentsNamespace string,
-	componentsRendered map[string]struct{},
+	infra, components renderedReleases,
 	log *logger.Logger,
 ) error {
 	// Both namespaces default to the same one, so each set alone would prune the other's releases.
 	keep := make(map[string]struct{})
-	maps.Copy(keep, infraRendered)
-	maps.Copy(keep, componentsRendered)
+	maps.Copy(keep, infra.keys)
+	maps.Copy(keep, components.keys)
 
 	// Nothing rendered means ArgoCD or invalid configuration, neither may uninstall a live stack.
 	if len(keep) == 0 {
@@ -339,11 +448,11 @@ func pruneHelmReleases(
 	}
 
 	// An empty namespace lists, and would prune, cluster-wide.
-	if infraNamespace == "" || componentsNamespace == "" {
+	if infra.namespace == "" || components.namespace == "" {
 		return errors.New("refusing to prune HelmReleases without a namespace")
 	}
 
-	for _, namespace := range slices.Compact([]string{infraNamespace, componentsNamespace}) {
+	for _, namespace := range slices.Compact([]string{infra.namespace, components.namespace}) {
 		list := &unstructured.UnstructuredList{}
 		list.SetGroupVersionKind(schema.GroupVersionKind{
 			Group:   "helm.toolkit.fluxcd.io",
@@ -524,9 +633,10 @@ func deploymentTechFileFilter(deploymentTech string, log *logger.Logger) func(fi
 
 // infraManifestPostProcess returns a post-process function that adjusts rendered infra manifests
 // before they are applied to the cluster. For ArgoCD Applications it preserves source fields set by
-// ResourceSubroutine; for FluxCD HelmReleases it merges Resource-managed image versions and respects
-// unsuspend state.
-func (r *DeploymentSubroutine) infraManifestPostProcess(ctx context.Context, log *logger.Logger, rendered map[string]struct{}) func(ctx context.Context, obj *unstructured.Unstructured) error {
+// ResourceSubroutine. For FluxCD HelmReleases it records the release as rendered and, with a gate,
+// writes the chart and image coordinates of the target release into it, or skips it while they
+// are not resolved, so the deployed release keeps its matching set (see rollout.go).
+func (r *DeploymentSubroutine) infraManifestPostProcess(ctx context.Context, log *logger.Logger, rendered map[string]struct{}, gate *rolloutGate) func(ctx context.Context, obj *unstructured.Unstructured) error {
 	return func(ctx context.Context, obj *unstructured.Unstructured) error {
 		if obj.GetKind() == "Application" && obj.GetAPIVersion() == "argoproj.io/v1alpha1" {
 			// preserveExistingArgoSourceFields strips placeholder values from the patch when the
@@ -538,20 +648,18 @@ func (r *DeploymentSubroutine) infraManifestPostProcess(ctx context.Context, log
 			r.mergeImageVersionsIntoHelmValues(obj.Object, obj.GetName(), obj.GetNamespace(), log)
 		}
 		if obj.GetKind() == "HelmRelease" && obj.GetAPIVersion() == "helm.toolkit.fluxcd.io/v2" {
+			// Recorded before the gate: a held-back release must not be pruned.
 			rendered[helmReleaseKey(obj.GetNamespace(), obj.GetName())] = struct{}{}
-			r.mergeImageVersionsIntoHelmReleaseValues(obj, obj.GetName(), obj.GetNamespace(), log)
-
-			// Diagnostic logging for suspended HelmReleases waiting on image injection
-			suspended, found, _ := unstructured.NestedBool(obj.Object, "spec", "suspend")
-			if found && suspended && r.imageVersionStore != nil {
-				// Check if this HelmRelease has been unsuspended by ResourceSubroutine
-				if !r.imageVersionStore.IsUnsuspended(obj.GetNamespace(), obj.GetName()) {
-					// HelmRelease is suspended and has not been unsuspended yet - likely waiting for image injection
-					log.Warn().
-						Str("helmRelease", obj.GetName()).
-						Str("namespace", obj.GetNamespace()).
-						Msg("HelmRelease created in suspended state. It will remain suspended until ResourceSubroutine processes OCM imageResources and sets suspend=false. If this HelmRelease never starts, verify that its imageResources configuration includes an entry with 'unsuspend: \"true\"' annotation.")
-				}
+			if gate == nil {
+				return nil
+			}
+			apply, err := gate.prepare(obj)
+			if err != nil {
+				return err
+			}
+			if !apply {
+				log.Debug().Str("helmRelease", obj.GetName()).Str("reason", gate.pending[helmReleaseKey(obj.GetNamespace(), obj.GetName())]).Msg("Held back HelmRelease until its inputs are resolved")
+				return errSkipObject
 			}
 		}
 		return nil

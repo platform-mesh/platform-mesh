@@ -82,6 +82,7 @@ func All() []Scenario {
 		Provider(),
 		Platform(),
 		Extensions(),
+		Removals(),
 	}
 }
 

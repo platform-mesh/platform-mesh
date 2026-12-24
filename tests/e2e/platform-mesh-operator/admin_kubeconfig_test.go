@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+	"go.platform-mesh.io/platform-mesh/tests/framework/e2e"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/tools/clientcmd"
@@ -37,6 +38,7 @@ import (
 // kubeconfig-kcp-admin whose CA bundle forms a chain and which can list
 // core.platform-mesh.io Accounts.
 func TestAdminKubeconfigSelfContained(t *testing.T) {
+	e2e.Suite(t, e2e.Parallel)
 	const (
 		secretName    = "kind-e2e-admin-kubeconfig"
 		workspacePath = "root:platform-mesh-system"

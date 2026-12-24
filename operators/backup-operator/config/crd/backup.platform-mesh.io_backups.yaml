@@ -78,6 +78,11 @@ spec:
                     type: string
                 type: object
                 x-kubernetes-map-type: atomic
+              timeout:
+                description: |-
+                  Timeout is the time after the start when a backup that is not finished fails.
+                  When not set, the --backup-timeout of the operator is used. 0s means no timeout.
+                type: string
             required:
             - storageRef
             type: object

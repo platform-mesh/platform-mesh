@@ -1,0 +1,34 @@
+matches the Snapshot:
+  1: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-listener
+      namespace: platform-mesh-system
+    spec:
+      ingress:
+        - from:
+            - podSelector:
+                matchLabels:
+                  role.platform-mesh.io/gateway: platform-mesh-kubernetes-graphql-gateway
+          ports:
+            - port: 50051
+              protocol: TCP
+        - ports:
+            - port: 8091
+              protocol: TCP
+            - port: 3390
+              protocol: TCP
+            - port: 8090
+              protocol: TCP
+            - port: 8080
+              protocol: TCP
+            - port: 8081
+              protocol: TCP
+            - port: 8080
+              protocol: TCP
+      podSelector:
+        matchLabels:
+          role.platform-mesh.io/listener: platform-mesh-kubernetes-graphql-gateway
+      policyTypes:
+        - Ingress

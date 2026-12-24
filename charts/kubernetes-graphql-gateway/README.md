@@ -33,7 +33,6 @@ kubeConfig:
 | gateway.resources.limits.memory | string | `"1200Mi"` |  |
 | gateway.resources.requests.cpu | string | `"250m"` |  |
 | gateway.resources.requests.memory | string | `"1000Mi"` |  |
-| gateway.shouldImpersonate | bool | `false` |  |
 | gatewayApi.httpRoute | object | `{"enabled":true,"filters":[{"type":"URLRewrite","urlRewrite":{"path":{"replacePrefixMatch":"/api/clusters/","type":"ReplacePrefixMatch"}}}],"hostnames":[],"parentRefs":[{"name":"k8sapi-gateway"}],"pathPrefix":"/gateway/api/clusters/"}` | configuration for the HTTPRoute resource |
 | gatewayApi.httpRoute.filters | list | `[{"type":"URLRewrite","urlRewrite":{"path":{"replacePrefixMatch":"/api/clusters/","type":"ReplacePrefixMatch"}}}]` | list of HTTPRoute filters (default: URLRewrite only, no CORS) |
 | gatewayApi.httpRoute.hostnames | list | `[]` | hostnames for the HTTPRoute. Empty derives the base domain and wildcard, or matches all hostnames without a contract. |
@@ -68,9 +67,19 @@ kubeConfig:
 | listener.extraArgs | list | `[]` |  |
 | listener.grpcMaxSendMsgSize | int | `4194304` |  |
 | listener.grpcPort | int | `50051` |  |
+| listener.grpcTLS.certManager.caDuration | string | `"87600h"` | Lifetime of the CA. Certificates signed by a replaced CA are only trusted again once they are renewed, so keep it long. |
+| listener.grpcTLS.certManager.caRenewBefore | string | `"720h"` |  |
+| listener.grpcTLS.certManager.certDuration | string | `"2160h"` | Lifetime of the listener and gateway certificates; they are reloaded without a restart. |
+| listener.grpcTLS.certManager.certRenewBefore | string | `"360h"` |  |
+| listener.grpcTLS.certManager.enabled | bool | `true` | Issue the certificates with cert-manager from a CA created by this chart. |
+| listener.grpcTLS.enabled | bool | `true` | Mutual TLS for the gRPC schema stream (schemaHandler.type=grpc): the listener requires a client certificate from the gateway and the gateway verifies the listener's server certificate. The stream carries cluster credentials. |
+| listener.grpcTLS.existingSecrets.client | string | `""` | kubernetes.io/tls secret (tls.crt, tls.key, ca.crt) with the gateway's client certificate, when certManager.enabled is false. ca.crt must sign the listener's server certificate. |
+| listener.grpcTLS.existingSecrets.server | string | `""` | kubernetes.io/tls secret (tls.crt, tls.key, ca.crt) with the listener's server certificate, when certManager.enabled is false. ca.crt must sign the gateway's client certificate. The certificate must be valid for the listener Service name and for localhost. |
 | listener.healthCheck.enabled | bool | `false` |  |
 | listener.healthCheck.port | int | `3390` |  |
 | listener.metricsPort | int | `8091` |  |
+| listener.networkPolicy.additionalGrpcFrom | list | `[]` | Additional NetworkPolicy peers (podSelector/namespaceSelector/ipBlock entries) allowed to reach the listener's gRPC port, e.g. an externally deployed gateway. With listener.grpcTLS, such a gateway also needs a client certificate signed by the listener's CA. |
+| listener.networkPolicy.enabled | bool | `true` | Create a NetworkPolicy that only allows the gateway pods of this release to reach the listener's gRPC schema port (schemaHandler.type=grpc). The schema stream carries cluster credentials. Other listener ports stay open. Requires a CNI that enforces NetworkPolicy. |
 | listener.port | int | `8090` |  |
 | listener.provider | string | `"multi"` | Multicluster runtime provider: "single", "kcp", or "multi" (default). "single" watches only the local cluster. "kcp" watches only kcp workspaces. "multi" composes both kcp + single providers. |
 | listener.reconcilerGvr | string | `"apibindings.v1alpha2.apis.kcp.io"` | GroupVersionResource for the reconciler to watch |
@@ -79,12 +88,17 @@ kubeConfig:
 | listener.resources.requests.cpu | string | `"250m"` |  |
 | listener.resources.requests.memory | string | `"500Mi"` |  |
 | listener.workspaceSchemaKubeconfigOverride | string | `""` |  |
+| log.noJson | bool | `false` |  |
 | rbac.enabled | bool | `true` |  |
+| roles | object | `{"gateway":"shared","listener":"shared"}` | Where each role runs: `shared` in the shared Deployment together with every other shared role, `standalone` in a Deployment of its own, `disabled` not at all. The shared Deployment is sized by `gateway.resources` and scaled by `gateway.deployment`: every replica of it then runs a listener of its own |
+| roles.gateway | string | `"shared"` | Serves GraphQL from the schemas of the listener |
+| roles.listener | string | `"shared"` | Watches the clusters and generates their GraphQL schemas |
 | schemaHandler | object | `{"schemasDir":"/app/schemas","sharedVolume":{"accessMode":"ReadWriteOnce","size":"500Mi","storageClassName":""},"type":"grpc"}` | Schema handler type: "grpc" or "file" |
 | schemaHandler.schemasDir | string | `"/app/schemas"` | Directory path for schema files (used when type is "file") |
 | schemaHandler.sharedVolume | object | `{"accessMode":"ReadWriteOnce","size":"500Mi","storageClassName":""}` | Shared volume configuration (used when type is "file") |
 | singleKubeConfig | object | `{"createInClusterSecret":true,"enabled":true,"path":"/app/single-kubeconfig/kubeconfig","secretName":"single-kubeconfig"}` | Single-provider kubeconfig. Used when listener.provider=multi. |
 | singleKubeConfig.createInClusterSecret | bool | `true` | Auto-generate an in-cluster kubeconfig using the pod's service account. Set to false if providing your own secret via secretName. |
+| tracing.collector.endpoint | string | `"observability-opentelemetry-collector.platform-mesh-observability.svc.cluster.local:4317"` |  |
 
 ## Overriding Values
 

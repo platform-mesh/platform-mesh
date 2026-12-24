@@ -16,17 +16,24 @@ limitations under the License.
 
 package config
 
-import "github.com/spf13/pflag"
+import (
+	"time"
+
+	"github.com/spf13/pflag"
+)
 
 type OperatorConfig struct {
 	// Namespace is the namespace with kcp, the etcd clusters and the Backup objects.
 	Namespace string
+	// BackupTimeout is the timeout of a Backup without spec.timeout.
+	BackupTimeout time.Duration
 }
 
 func NewOperatorConfig() OperatorConfig {
-	return OperatorConfig{Namespace: "platform-mesh-system"}
+	return OperatorConfig{Namespace: "platform-mesh-system", BackupTimeout: time.Hour}
 }
 
 func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.Namespace, "namespace", c.Namespace, "Namespace with kcp, the etcd clusters and the Backup objects")
+	fs.DurationVar(&c.BackupTimeout, "backup-timeout", c.BackupTimeout, "A Backup without spec.timeout fails when it is not finished after this time, 0 means no timeout")
 }

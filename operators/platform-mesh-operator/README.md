@@ -187,6 +187,30 @@ The issuer's certificate authority is `kcp.auth.oidc.caFileRef` of the infra cha
 `spec.authentication.oidc` without `feature-disable-keycloak` is refused:
 Keycloak and an external issuer are alternatives.
 
+To retain member and role management without Keycloak, enable `iam-service` and `iam-ui` with `idm.provider: none`:
+
+```yaml
+spec:
+  services:
+    iam-service:
+      enabled: true
+    iam-ui:
+      enabled: true
+  values:
+    iam-service:
+      values:
+        idm:
+          provider: none
+```
+
+Without a user directory, users are identified by email only, `knownUsers` only lists existing role assignees and the caller, user names are not enriched, and role assignments do not trigger invitations or user provisioning.
+An "Invite" in the IAM UI only records the role for that email address: no email is sent, and the role applies once the user logs in.
+
+Role assignments are stored for the email address, and kcp's authorization checks them against the kcp username, so kcp must name users by their plain email address.
+With kcp's OIDC enabled, the operator therefore refuses any `usernameClaim` other than `email` and any `usernamePrefix` other than empty or `-`, both in `spec.authentication.oidc` and in `infra.values.kcp.auth.oidc`, as well as `--oidc-username-claim`, `--oidc-username-prefix` and `--authentication-config` in the `extraArgs` of kcp's front-proxy, root shard and shards.
+With another claim or a prefix, every role assigned through iam-service would be ignored, and so would the owner role of every organization created while kcp named users by email.
+The operator cannot check identity providers configured elsewhere, such as a WorkspaceAuthenticationConfiguration: they must also map users to their email address.
+
 ### Feature Toggles
 
 Certain features can be enabled or disabled using feature toggles in the PlatformMesh resource specification:
@@ -217,7 +241,7 @@ the configured Helm values or chart defaults apply.
 | `feature-disable-contentconfigurations` | Disables loading of all ContentConfiguration manifests during KCP setup |
 | `feature-disable-idp-webhook` | - Disables the IDP validating webhook. This removes important security validation for IdentityProviderConfiguration resources. Production deployments should run with this webhook enabled. With `--subroutines-kcp-setup-components-init` the pm-keycloak-operator registers the webhook itself: set `webhooks.enabled=false` on its chart instead, this toggle then has no effect. |
 | `feature-disable-openfga` | Runs Platform Mesh without OpenFGA: the `openfga`/`provider-openfga` APIExports and bindings, the `orgs` Store, the `openfga` WorkspaceType on organizations and accounts and the ReBAC authorization webhook kubeconfig are not applied. Explicitly enabled `openfga`, `pm-openfga-operator`, `pm-openfga-authz-webhook`, `iam-service`, `iam-ui` or kcp's authorization webhook cause deployment refusal. Omitted chart flags are disabled automatically. Disabling the `openfga` service removes its HelmRelease only, the CNPG `openfga` role and database keep the data. |
-| `feature-disable-keycloak` | Runs Platform Mesh without the Keycloak identity provider: the `welcome` IdentityProviderConfiguration, the `orgs-authentication` WorkspaceAuthenticationConfiguration and the IDP validating webhook are not applied. Platform Mesh then neither configures nor maintains an identity provider, users authenticate through the external IdPs configured on the instance. Explicitly enabled `pm-keycloak-operator`, `iam-service`, `iam-ui` or Keycloak instance cause deployment refusal. Omitted chart flags are disabled automatically. Disabling the instance removes the Keycloak CR only, the CNPG `keycloak` role and database keep the data. |
+| `feature-disable-keycloak` | Runs Platform Mesh without the Keycloak identity provider: the `welcome` IdentityProviderConfiguration, the `orgs-authentication` WorkspaceAuthenticationConfiguration and the IDP validating webhook are not applied. Platform Mesh then neither configures nor maintains an identity provider, users authenticate through the external IdPs configured on the instance. Explicitly enabled `pm-keycloak-operator`, `iam-service` (unless `values.idm.provider` is `none`), `iam-ui` (when `iam-service` is disabled or uses Keycloak) or Keycloak instance cause deployment refusal. Omitted chart flags are disabled automatically. Disabling the instance removes the Keycloak CR only, the CNPG `keycloak` role and database keep the data. |
 
 ### Wait Configuration
 
@@ -705,9 +729,9 @@ The Wait subroutine ensures specified resources are ready before marking reconci
 The Resource subroutine (in `pkg/subroutines/resource/`) manages OCM Resource objects for the deployment:
 
 - Watches OCM Resource objects and reconciles them based on deployment technology
-- For FluxCD: creates OCIRepository → HelmRelease chain with chartRef
+- For FluxCD: creates the chart sources (one pinned `OCIRepository` per chart version, a `GitRepository` or a `HelmRepository`). It never writes a `HelmRelease`; see [Release rollout (FluxCD)](#release-rollout-fluxcd)
 - For ArgoCD: updates Application objects with resolved OCI repository URLs from OCM Resources
-- Manages image version extraction and stores versions in the ImageVersionStore
+- For ArgoCD: manages image version extraction and stores versions in the ImageVersionStore
 
 #### Behavior selection: `repo` / `artifact`
 
@@ -715,16 +739,16 @@ Each OCM `Resource` declares what it represents via a `repo` and `artifact` valu
 
 | `repo` | `artifact` | Behavior |
 |--------|-----------|----------|
-| `oci` | `chart` | Create/update an `OCIRepository` |
+| `oci` | `chart` | Create an `OCIRepository` named `<release>-<hash of the chart>`, labelled `platform-mesh.io/chart-for: <release>` |
 | `git` | `chart` | Create/update a `GitRepository` |
-| `helm` | `chart` | Create/update a `HelmRepository` + the target `HelmRelease`'s `chartRef` |
-| `oci` or `helm` | `image` | Inject the image location into the target `HelmRelease`'s `spec.values` (see below) |
+| `helm` | `chart` | Create/update a `HelmRepository` |
+| `oci` or `helm` | `image` | Nothing for FluxCD: the DeploymentSubroutine writes the image location (see below) |
 
 For ArgoCD, `artifact: chart` updates the Application's `targetRevision`/`repoURL`, and `artifact: image` updates the Application's Helm values instead.
 
 #### Image localization
 
-For `artifact: image` Resources, the subroutine writes the image's registry/repository/tag/digest into the target `HelmRelease`'s Helm values, sourced from the OCM component version's access information — never from chart defaults. This keeps air-gapped deployments pinned to the internal registry instead of falling back to a chart's public-registry default.
+For `artifact: image` Resources, the image's registry/repository/tag/digest are written into the target `HelmRelease`'s Helm values (by the DeploymentSubroutine for FluxCD, by this subroutine for ArgoCD), sourced from the OCM component version's access information — never from chart defaults. This keeps air-gapped deployments pinned to the internal registry instead of falling back to a chart's public-registry default.
 
 The OCM Resource must declare `spec.additionalStatusFields` with CEL expressions that resolve the image's OCI coordinates onto `status.additional.*`:
 
@@ -761,7 +785,16 @@ Relevant annotations (all optional unless noted):
 | `path` | `image.tag` | Dot-path under `spec.values` where the tag is written |
 | `version-path` | `status.resource.version` | Dot-path on the Resource to fall back to when no localized tag is present |
 | `image-ref` | _(split)_ | Set to `combined` for charts expecting a single host-qualified `repository` instead of separate `registry`/`repository` |
-| `unsuspend` | _(none)_ | Set to `true` to clear `spec.suspend` on the target `HelmRelease` |
+| `unsuspend` | _(none)_ | Deprecated. HelmReleases are no longer suspended to wait for their images; `true` still lifts an explicit `suspend: true` once the image is resolved, with a warning |
+
+#### Release rollout (FluxCD)
+
+A `HelmRelease` has three inputs that change on an upgrade: the values, the chart and the image coordinates. Flux upgrades a release whenever one of them changes, so writing them one at a time let it upgrade with the values of the new platform version and the chart or image of the old one (platform-mesh#894). The DeploymentSubroutine therefore is the only writer of `HelmRelease`s and writes all three in one apply:
+
+1. It reads the target release from the OCM `Component` (`status.component.version`, once `Ready` for its current generation). While the Component has not resolved it, the OCM `Resource`s are not re-applied and every `HelmRelease` they feed is held back; everything else is still applied.
+2. It applies every OCM `Resource` first, with the target release as an additional status field: `spec.additionalStatusFields.releaseFence: "'<release>'"`. A Resource reporting `status.additional.releaseFence` equal to the target release, `Ready` for its current generation, was resolved against that release.
+3. For each `HelmRelease`, it waits until the chart Resource and every image Resource feeding it (by `for`, or by name) report the target release. It then sets `chartRef` to the pinned `OCIRepository` of that chart (or `chart.spec.version` for a `HelmRepository` chart), the image coordinates and the annotation `platform-mesh.io/release: <release>`, and applies it. Until then it does not apply the `HelmRelease` at all, so the deployed release keeps its matching set. The subroutine reports `Pending` with the releases it is waiting for and requeues; the subroutines after it still run. A `HelmRelease` taking its chart from an `OCIRepository` or `HelmRepository` that no chart Resource feeds is held back too, since nothing would create or version its source. An explicit `suspend: true` is kept, unless an image Resource of the release carries the deprecated `unsuspend: "true"`, which still lifts it (with a warning).
+4. Once a `HelmRelease` points at a new pinned `OCIRepository`, the ones of other chart versions, and the unpinned one of earlier operators, are deleted.
 
 ## Provider Bootstrap
 
