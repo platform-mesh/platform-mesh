@@ -62,19 +62,12 @@ const (
 )
 
 // NewManager returns a manager with the policy controller. cfg has to point at the workspace
-// that holds the marketplace APIExportEndpointSlices. The scheme in options is replaced.
+// that holds the marketplace APIExportEndpointSlices.
+// The kinds the controller needs are added to the scheme in options.
 func NewManager(cfg *rest.Config, options manager.Options) (mcmanager.Manager, error) {
-	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{
-		clientgoscheme.AddToScheme,
-		kcpapisv1alpha1.AddToScheme,
-		kcpapisv1alpha2.AddToScheme,
-		kcpcorev1alpha1.AddToScheme,
-		pmmarketplacev1alpha1.AddToScheme,
-	} {
-		if err := add(scheme); err != nil {
-			return nil, fmt.Errorf("building the scheme: %w", err)
-		}
+	scheme, err := schemeFrom(options.Scheme)
+	if err != nil {
+		return nil, fmt.Errorf("building the scheme: %w", err)
 	}
 
 	policies, err := apiexport.New(cfg, policiesEndpointSlice, apiexport.Options{Scheme: scheme})
@@ -137,6 +130,25 @@ func NewManager(cfg *rest.Config, options manager.Options) (mcmanager.Manager, e
 		return nil, fmt.Errorf("building the controller: %w", err)
 	}
 	return mgr, nil
+}
+
+// schemeFrom adds the controller's kinds to the caller's scheme.
+func schemeFrom(scheme *runtime.Scheme) (*runtime.Scheme, error) {
+	if scheme == nil {
+		scheme = runtime.NewScheme()
+	}
+	for _, add := range []func(*runtime.Scheme) error{
+		clientgoscheme.AddToScheme,
+		kcpapisv1alpha1.AddToScheme,
+		kcpapisv1alpha2.AddToScheme,
+		kcpcorev1alpha1.AddToScheme,
+		pmmarketplacev1alpha1.AddToScheme,
+	} {
+		if err := add(scheme); err != nil {
+			return nil, err
+		}
+	}
+	return scheme, nil
 }
 
 // sameRequest turns every event into the same request, whatever its workspace and object.
