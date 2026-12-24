@@ -62,6 +62,8 @@ type env struct {
 	x      *archive.Extracted
 	// wait is called between the checks of a step, after kubelet and druid were played.
 	wait func()
+	// kcpOperatorNamespace is passed as Options.KcpOperatorNamespace.
+	kcpOperatorNamespace string
 }
 
 // newEnv takes a backup "daily" with snapshots at revision 100, then writes newer snapshots at
@@ -110,6 +112,7 @@ func (e *env) run(parts ...restore.Part) error {
 	return restore.New(e.cl, e.stores, e.x, restore.Options{
 		Namespace:            ns,
 		KcpOperator:          testfixtures.KcpOperator,
+		KcpOperatorNamespace: e.kcpOperatorNamespace,
 		PlatformMeshOperator: pmOperator,
 		Parts:                parts,
 		SettleTime:           time.Millisecond,
@@ -252,6 +255,59 @@ func TestRestoreAll(t *testing.T) {
 		assert.Equal(t, want, e.replicas(name), name)
 	}
 	e.noAnnotations()
+}
+
+// moveKcpOperator moves kcp-operator into its own namespace, like the default profile installs it.
+func (e *env) moveKcpOperator(namespace string) {
+	e.t.Helper()
+	d := e.deployment(testfixtures.KcpOperator)
+	require.NoError(e.t, e.cl.Delete(e.ctx, d))
+	require.NoError(e.t, e.cl.Create(e.ctx, &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: d.Name, Namespace: namespace},
+		Spec:       d.Spec,
+	}))
+	e.simulateKubelet()
+}
+
+func (e *env) replicasIn(namespace, name string) int32 {
+	d := &appsv1.Deployment{}
+	require.NoError(e.t, e.cl.Get(e.ctx, types.NamespacedName{Namespace: namespace, Name: name}, d))
+	return ptr.Deref(d.Spec.Replicas, 1)
+}
+
+func TestRestoreKcpOperatorInOtherNamespace(t *testing.T) {
+	const kcpOperatorNS = "kcp-operator"
+	e := newEnv(t)
+	e.moveKcpOperator(kcpOperatorNS)
+	e.setSecret("root-ca", "new-ca")
+
+	t.Run("fails without the namespace of kcp-operator", func(t *testing.T) {
+		err := e.run()
+		require.ErrorContains(t, err, "kcp-operator deployment")
+		assert.Equal(t, "new-ca", e.secretData("root-ca"), "nothing is restored")
+	})
+
+	t.Run("stops and starts kcp-operator in its namespace", func(t *testing.T) {
+		e.kcpOperatorNamespace = kcpOperatorNS
+		// kcp-operator is stopped while the secrets are written, and kcp starts before its clients
+		stopped, kcpFirst := false, false
+		e.wait = func() {
+			kcpOperator := e.replicasIn(kcpOperatorNS, testfixtures.KcpOperator)
+			if kcpOperator == 0 && e.replicas("root-kcp") == 0 {
+				stopped = true
+			}
+			if kcpOperator == 1 && e.replicas("root-kcp") == 1 &&
+				e.replicas(testfixtures.KcpClient) == 0 && e.replicas(pmOperator) == 0 {
+				kcpFirst = true
+			}
+		}
+		require.NoError(t, e.run())
+		assert.True(t, stopped, "kcp-operator is stopped during the restore")
+		assert.True(t, kcpFirst, "kcp-operator starts with kcp, before the kcp clients")
+		assert.Equal(t, "crt-root-ca", e.secretData("root-ca"))
+		assert.Equal(t, int32(1), e.replicasIn(kcpOperatorNS, testfixtures.KcpOperator))
+		e.noAnnotations()
+	})
 }
 
 func TestRestoreOnlySecrets(t *testing.T) {

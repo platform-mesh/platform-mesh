@@ -36,6 +36,7 @@ var (
 	restoreOpts struct {
 		Only                 []string
 		KcpOperator          string
+		KcpOperatorNamespace string
 		PlatformMeshOperator string
 		Timeout              time.Duration
 	}
@@ -88,6 +89,7 @@ certificates and etcd, and starts everything again. It can run again after a fai
 		return restore.New(cl, storage.S3Factory{EtcdEndpoint: restoreCfg.EtcdEndpoint}, x, restore.Options{
 			Namespace:            restoreCfg.Namespace,
 			KcpOperator:          restoreOpts.KcpOperator,
+			KcpOperatorNamespace: restoreOpts.KcpOperatorNamespace,
 			PlatformMeshOperator: restoreOpts.PlatformMeshOperator,
 			Parts:                parts,
 			Timeout:              restoreOpts.Timeout,
@@ -101,6 +103,7 @@ func init() {
 	fs := restoreCmd.Flags()
 	fs.StringSliceVar(&restoreOpts.Only, "only", nil, "parts to restore: secrets, certificates, etcd. Default is all")
 	fs.StringVar(&restoreOpts.KcpOperator, "kcp-operator-deployment", "kcp-operator", "name of the kcp-operator Deployment")
+	fs.StringVar(&restoreOpts.KcpOperatorNamespace, "kcp-operator-namespace", "", "namespace of the kcp-operator Deployment, default is --namespace")
 	fs.StringVar(&restoreOpts.PlatformMeshOperator, "platform-mesh-operator-deployment", "platform-mesh-operator", "name of the platform-mesh-operator Deployment")
 	fs.DurationVar(&restoreOpts.Timeout, "timeout", 30*time.Minute, "timeout of each step")
 }
