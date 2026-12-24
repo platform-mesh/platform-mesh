@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
+	"go.platform-mesh.io/platform-mesh/tests/framework/e2e"
 	"go.platform-mesh.io/platform-mesh/tests/framework/pm"
 	"go.platform-mesh.io/platform-mesh/tests/framework/wait"
 
@@ -42,6 +43,7 @@ const tokenExpiresAtAnnotation = "providers.platform-mesh.io/token-expires-at"
 // TestProviderShortLivedToken checks that the Provider kubeconfig carries a token
 // that expires, that it works, and that the Provider controller renews it.
 func TestProviderShortLivedToken(t *testing.T) {
+	e2e.Suite(t, e2e.Parallel)
 	ctx := t.Context()
 	cl := newProviderWorkspace(t)
 	provider := createReadyProvider(t, cl, &pmprovidersv1alpha1.Provider{ObjectMeta: metav1.ObjectMeta{Name: "e2e-token"}})
