@@ -17,6 +17,7 @@ A Helm chart for Kubernetes
 | exposure.normalizedPort | string | `""` | URL port string derived by the platform-mesh operator from protocol and port: empty for HTTP/80 or HTTPS/443, otherwise ":<port>". |
 | exposure.port | int | `443` | Public port. |
 | exposure.protocol | string | `"https"` |  |
+| externalResources.enabled | bool | `false` |  |
 | gatewayApi.httpRoute.filters | list | `[{"type":"URLRewrite","urlRewrite":{"path":{"replacePrefixMatch":"/graphql","type":"ReplacePrefixMatch"}}}]` | list of HTTPRoute filters (default: URLRewrite only, no CORS) |
 | gatewayApi.httpRoute.hostnames | list | `[]` | Explicit route hostnames; empty uses exposure.baseDomain and its wildcard. |
 | gatewayApi.httpRoute.parentRefs[0].name | string | `"k8sapi-gateway"` |  |
@@ -44,13 +45,20 @@ A Helm chart for Kubernetes
 | roles.raw.roles[0].roles[1].description | string | `"Limited access to resources within the account. Can view and interact with resources but cannot administrate them."` |  |
 | roles.raw.roles[0].roles[1].displayName | string | `"Member"` |  |
 | roles.raw.roles[0].roles[1].id | string | `"member"` |  |
-| roles.raw.roles[1].groupResource | string | `"Namespace"` |  |
-| roles.raw.roles[1].roles[0].description | string | `"Full access to all resources within the account."` |  |
+| roles.raw.roles[1].groupResource | string | `"openfga.platform-mesh.io/ExternalResource"` |  |
+| roles.raw.roles[1].roles[0].description | string | `"Manage access to this external resource."` |  |
 | roles.raw.roles[1].roles[0].displayName | string | `"Owner"` |  |
 | roles.raw.roles[1].roles[0].id | string | `"owner"` |  |
-| roles.raw.roles[1].roles[1].description | string | `"Limited access to resources within the account. Can view and interact with resources but cannot administrate them."` |  |
+| roles.raw.roles[1].roles[1].description | string | `"View and interact with this external resource."` |  |
 | roles.raw.roles[1].roles[1].displayName | string | `"Member"` |  |
 | roles.raw.roles[1].roles[1].id | string | `"member"` |  |
+| roles.raw.roles[2].groupResource | string | `"Namespace"` |  |
+| roles.raw.roles[2].roles[0].description | string | `"Full access to all resources within the account."` |  |
+| roles.raw.roles[2].roles[0].displayName | string | `"Owner"` |  |
+| roles.raw.roles[2].roles[0].id | string | `"owner"` |  |
+| roles.raw.roles[2].roles[1].description | string | `"Limited access to resources within the account. Can view and interact with resources but cannot administrate them."` |  |
+| roles.raw.roles[2].roles[1].displayName | string | `"Member"` |  |
+| roles.raw.roles[2].roles[1].id | string | `"member"` |  |
 
 ## Overriding Values
 
