@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"context"
 	stderrors "errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"path/filepath"
@@ -298,6 +299,93 @@ func iamAllowedWithoutKeycloak(services map[string]any, service string) bool {
 	}
 	provider, found, err := unstructured.NestedString(services, "iam-service", "values", "idm", "provider")
 	return err == nil && found && provider == "none"
+}
+
+// kcpOIDCPath is where the infra chart takes kcp's OIDC settings from.
+var kcpOIDCPath = []string{"infra", "values", "kcp", "auth", "oidc"}
+
+// kcpUsernameFlags are the kcp flags that change how kcp names OIDC users,
+// besides what the infra chart renders from kcpOIDCPath.
+var kcpUsernameFlags = []string{"--oidc-username-claim", "--oidc-username-prefix", "--authentication-config"}
+
+// iamUsernameConflicts returns "services.<path> <reason>" for every kcp
+// setting in services that makes kcp name users other than by their plain
+// email address while iam-service runs without Keycloak, sorted.
+//
+// With idm.provider none, iam-service stores the roles it assigns as
+// user:<email>, and the authorization webhook checks user:<kcp username>.
+// Another username claim or a prefix makes them differ: every role assigned
+// through iam-service is then ignored, and so is the owner role of every
+// organization created while kcp named users by email.
+// A setting that is absent or null falls back to the infra chart's default
+// (usernameClaim email, no prefix), which matches. A null claim does not:
+// the chart then renders it empty and kcp falls back to sub.
+func iamUsernameConflicts(inst *pmcorev1alpha1.PlatformMesh, services map[string]any) []string {
+	if !HasFeatureToggle(inst, FeatureDisableKeycloak) || !iamAllowedWithoutKeycloak(services, "iam-service") {
+		return nil
+	}
+	oidcField := func(name string) (any, bool, error) {
+		return unstructured.NestedFieldNoCopy(services, append(slices.Clone(kcpOIDCPath), name)...)
+	}
+	fieldPath := func(name string) string {
+		return "services." + strings.Join(kcpOIDCPath, ".") + "." + name
+	}
+
+	enabled, found, err := oidcField("enabled")
+	if err != nil || !found || isZeroValue(enabled) {
+		return nil
+	}
+
+	var conflicts []string
+	if claim, found, err := oidcField("usernameClaim"); err != nil || (found && claim != "email") {
+		conflicts = append(conflicts, fieldPath("usernameClaim")+" must be email")
+	}
+	if prefix, found, err := oidcField("usernamePrefix"); err != nil || (found && prefix != nil && prefix != "" && prefix != "-") {
+		conflicts = append(conflicts, fieldPath("usernamePrefix")+` must be empty or "-"`)
+	}
+	conflicts = append(conflicts, kcpUsernameFlagConflicts(services)...)
+	slices.Sort(conflicts)
+	return conflicts
+}
+
+// kcpUsernameFlagConflicts returns "services.<path> must not set <flag>" for
+// every kcpUsernameFlags entry in the extraArgs of kcp's front-proxy, root
+// shard and shards. kcp-operator passes them next to the flags it derives
+// from the OIDC settings, so they could override those.
+func kcpUsernameFlagConflicts(services map[string]any) []string {
+	lists := map[string][]any{}
+	for _, component := range []string{"frontProxy", "rootShard"} {
+		if args, found, err := unstructured.NestedSlice(services, "infra", "values", "kcp", component, "extraArgs"); err == nil && found {
+			lists["services.infra.values.kcp."+component+".extraArgs"] = args
+		}
+	}
+	if shards, found, err := unstructured.NestedSlice(services, "infra", "values", "kcp", "shards"); err == nil && found {
+		for i, shard := range shards {
+			shardMap, ok := shard.(map[string]any)
+			if !ok {
+				continue
+			}
+			if args, found, err := unstructured.NestedSlice(shardMap, "spec", "extraArgs"); err == nil && found {
+				lists[fmt.Sprintf("services.infra.values.kcp.shards[%d].spec.extraArgs", i)] = args
+			}
+		}
+	}
+
+	var conflicts []string
+	for path, args := range lists {
+		for _, arg := range args {
+			s, ok := arg.(string)
+			if !ok {
+				continue
+			}
+			for _, flag := range kcpUsernameFlags {
+				if s == flag || strings.HasPrefix(s, flag+"=") {
+					conflicts = append(conflicts, path+" must not set "+flag)
+				}
+			}
+		}
+	}
+	return conflicts
 }
 
 // pruneDisabledDependencies drops dependsOn entries pointing at a disabled component. Flux

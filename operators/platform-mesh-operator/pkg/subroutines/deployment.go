@@ -475,6 +475,9 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 	if conflicts := featureToggleConflicts(inst, mergedServices); len(conflicts) > 0 {
 		return nil, nil, errors.New("Configuration enables what a feature toggle disables: %s", strings.Join(conflicts, ", "))
 	}
+	if conflicts := iamUsernameConflicts(inst, mergedServices); len(conflicts) > 0 {
+		return nil, nil, errors.New("iam-service with idm.provider none assigns roles to email addresses, so kcp must name users by email without a prefix (set by spec.authentication.oidc, spec.values or the services Secret): %s", strings.Join(conflicts, ", "))
+	}
 
 	// Inject operator-owned chart inputs.
 	mergedServices, err = injectHelmValues(mergedServices, buildHelmValues(inst, r.cfgOperator), log)
