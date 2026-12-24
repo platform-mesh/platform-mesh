@@ -190,7 +190,10 @@ func (r *Restore) until(ctx context.Context, name string, fn func(context.Contex
 			last = msg
 		}
 		if err := r.opts.Wait(ctx); err != nil {
-			return fmt.Errorf("timeout, last state: %s", last)
+			if errors.Is(err, context.DeadlineExceeded) {
+				err = fmt.Errorf("timeout: %w", err)
+			}
+			return fmt.Errorf("%w, last state: %s", err, last)
 		}
 	}
 }
