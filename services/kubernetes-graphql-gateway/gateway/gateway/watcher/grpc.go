@@ -20,10 +20,10 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"sync/atomic"
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 
 	"go.platform-mesh.io/kubernetes-graphql-gateway/sdk"
@@ -36,10 +36,10 @@ import (
 // GRPCWatcher watches for schema changes via gRPC streaming from a listener.
 // It implements the Watcher interface.
 type GRPCWatcher struct {
-	conn      *grpc.ClientConn
-	client    sdk.SchemaHandlerClient
-	handler   SchemaEventHandler
-	connected *atomic.Bool
+	conn    *grpc.ClientConn
+	client  sdk.SchemaHandlerClient
+	handler SchemaEventHandler
+	state   *StreamState
 }
 
 // GRPCWatcherConfig holds configuration for the gRPC watcher.
@@ -48,15 +48,20 @@ type GRPCWatcherConfig struct {
 	Address string
 	// MaxRecvMsgSize is the maximum message size in bytes the client can receive.
 	MaxRecvMsgSize int
+	// TransportCredentials secures the connection; nil means plaintext.
+	TransportCredentials credentials.TransportCredentials
 }
 
 // NewGRPCWatcher creates a new gRPC watcher that connects to the given address
 // and notifies the handler when schemas change.
-func NewGRPCWatcher(config GRPCWatcherConfig, handler SchemaEventHandler, connected *atomic.Bool) (*GRPCWatcher, error) {
-	// TODO: Add proper TLS configuration for production
+func NewGRPCWatcher(config GRPCWatcherConfig, handler SchemaEventHandler, state *StreamState) (*GRPCWatcher, error) {
+	creds := config.TransportCredentials
+	if creds == nil {
+		creds = insecure.NewCredentials()
+	}
 	conn, err := grpc.NewClient(
 		config.Address,
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithTransportCredentials(creds),
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(config.MaxRecvMsgSize)),
 	)
 	if err != nil {
@@ -66,10 +71,10 @@ func NewGRPCWatcher(config GRPCWatcherConfig, handler SchemaEventHandler, connec
 	client := sdk.NewSchemaHandlerClient(conn)
 
 	return &GRPCWatcher{
-		conn:      conn,
-		client:    client,
-		handler:   handler,
-		connected: connected,
+		conn:    conn,
+		client:  client,
+		handler: handler,
+		state:   state,
 	}, nil
 }
 
@@ -124,8 +129,8 @@ func (w *GRPCWatcher) subscribe(ctx context.Context) error {
 	}
 
 	logger.Info("Connected to gRPC schema handler, waiting for updates")
-	w.connected.Store(true)
-	defer w.connected.Store(false)
+	w.state.SetConnected(true)
+	defer w.state.SetConnected(false)
 
 	for {
 		res, err := stream.Recv()
@@ -138,6 +143,8 @@ func (w *GRPCWatcher) subscribe(ctx context.Context) error {
 			}
 			return fmt.Errorf("error receiving from stream: %w", err)
 		}
+
+		w.state.MarkSynced()
 
 		switch res.EventType {
 		case sdk.SubscribeResponse_CREATED, sdk.SubscribeResponse_UPDATED:

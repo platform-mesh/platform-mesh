@@ -1,0 +1,84 @@
+issues the PKI with cert-manager by default:
+  1: |
+    apiVersion: cert-manager.io/v1
+    kind: Issuer
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-selfsigned
+      namespace: platform-mesh-system
+    spec:
+      selfSigned: {}
+  2: |
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      namespace: platform-mesh-system
+    spec:
+      commonName: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      duration: 87600h
+      isCA: true
+      issuerRef:
+        kind: Issuer
+        name: platform-mesh-kubernetes-graphql-gateway-grpc-selfsigned
+      privateKey:
+        algorithm: ECDSA
+        size: 256
+      renewBefore: 720h
+      secretName: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+  3: |
+    apiVersion: cert-manager.io/v1
+    kind: Issuer
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      namespace: platform-mesh-system
+    spec:
+      ca:
+        secretName: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+  4: |
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-server
+      namespace: platform-mesh-system
+    spec:
+      commonName: platform-mesh-kubernetes-graphql-gateway-listener
+      dnsNames:
+        - localhost
+        - platform-mesh-kubernetes-graphql-gateway-listener
+        - platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system
+        - platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system.svc
+        - platform-mesh-kubernetes-graphql-gateway-listener.platform-mesh-system.svc.cluster.local
+      duration: 2160h
+      issuerRef:
+        kind: Issuer
+        name: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      privateKey:
+        algorithm: ECDSA
+        rotationPolicy: Always
+        size: 256
+      renewBefore: 360h
+      secretName: platform-mesh-kubernetes-graphql-gateway-grpc-server-tls
+      usages:
+        - digital signature
+        - server auth
+  5: |
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: platform-mesh-kubernetes-graphql-gateway-grpc-client
+      namespace: platform-mesh-system
+    spec:
+      commonName: platform-mesh-kubernetes-graphql-gateway-gateway
+      duration: 2160h
+      issuerRef:
+        kind: Issuer
+        name: platform-mesh-kubernetes-graphql-gateway-grpc-ca
+      privateKey:
+        algorithm: ECDSA
+        rotationPolicy: Always
+        size: 256
+      renewBefore: 360h
+      secretName: platform-mesh-kubernetes-graphql-gateway-grpc-client-tls
+      usages:
+        - digital signature
+        - client auth
