@@ -212,7 +212,7 @@ Infrastructure dependencies for a Platform Mesh installation (kcp, Keycloak, cer
 | keycloak.operator.image.digest | string | `""` | Keycloak image digest (when set, overrides tag: registry/repository@digest) |
 | keycloak.operator.image.registry | string | `"ghcr.io"` | Keycloak image registry |
 | keycloak.operator.image.repository | string | `"platform-mesh/custom-images/keycloak"` | Keycloak image repository (without registry) |
-| keycloak.operator.image.tag | string | `"v26.8.1"` | Keycloak image tag (defaults to appVersion) |
+| keycloak.operator.image.tag | string | `"v26.8.3"` | Keycloak image tag (defaults to appVersion) |
 | keycloak.operator.instances | int | `1` | Number of Keycloak instances |
 | keycloak.operator.resources | object | `{}` | Optional Keycloak server resources, applied through the supported spec.resources field. Leave empty to use the Keycloak operator's defaults. |
 | keycloak.operator.scheduling | object | `{}` | Placement of the Keycloak pods, passed to the Keycloak spec.scheduling (affinity, topologySpreadConstraints, tolerations, priorityClassName). |

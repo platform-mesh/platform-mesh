@@ -20,7 +20,6 @@ import (
 	"context"
 	"net"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -71,12 +70,12 @@ func TestGRPCWatcher_ConnectsAndReceives(t *testing.T) {
 	t.Cleanup(func() { srv.GracefulStop() })
 
 	handler := newFakeHandler()
-	var connected atomic.Bool
+	var state watcher.StreamState
 
 	gw, err := watcher.NewGRPCWatcher(watcher.GRPCWatcherConfig{
 		Address:        lis.Addr().String(),
 		MaxRecvMsgSize: defaults.DefaultGRPCMaxMsgSize,
-	}, handler, &connected)
+	}, handler, &state)
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -90,7 +89,7 @@ func TestGRPCWatcher_ConnectsAndReceives(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for subscribe")
 	}
-	assert.True(t, connected.Load())
+	assert.True(t, state.Connected())
 
 	// Send a schema update and verify it arrives
 	require.NoError(t, fake.send(&proto.SubscribeResponse{

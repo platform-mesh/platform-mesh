@@ -25,6 +25,7 @@ import (
 	pmgatewayv1alpha1 "go.platform-mesh.io/apis/gateway/v1alpha1"
 	commonsconfig "go.platform-mesh.io/golang-commons/config"
 	"go.platform-mesh.io/kubernetes-graphql-gateway/defaults"
+	"go.platform-mesh.io/kubernetes-graphql-gateway/internal/grpctls"
 	providerkcp "go.platform-mesh.io/kubernetes-graphql-gateway/providers/kcp/options"
 
 	"k8s.io/apimachinery/pkg/labels"
@@ -74,6 +75,12 @@ type ExtraOptions struct {
 	GRPCListenAddr string
 	// GRPCMaxSendMsgSize is the maximum gRPC message size in bytes the server will send.
 	GRPCMaxSendMsgSize int
+	// GRPCTLSCertFile, GRPCTLSKeyFile and GRPCTLSClientCAFile enable mutual
+	// TLS for the schema stream: the listener's server certificate and key,
+	// and the CA that signs the gateways' client certificates.
+	GRPCTLSCertFile     string
+	GRPCTLSKeyFile      string
+	GRPCTLSClientCAFile string
 
 	AdditionalPathAnnotationKey string
 
@@ -159,6 +166,9 @@ func (options *Options) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&options.SchemasDir, "schemas-dir", options.SchemasDir, "SchemasDir is the directory to store schema files. Only required if using file schema handler")
 	fs.StringVar(&options.GRPCListenAddr, "grpc-listen-addr", options.GRPCListenAddr, "The gRPC server listener address (only used if SchemaHandler is 'grpc')")
 	fs.IntVar(&options.GRPCMaxSendMsgSize, "grpc-max-send-msg-size", options.GRPCMaxSendMsgSize, "maximum gRPC send message size in bytes (used with --schema-handler=grpc)")
+	fs.StringVar(&options.GRPCTLSCertFile, "grpc-server-tls-cert-file", options.GRPCTLSCertFile, "server certificate for mutual TLS on the gRPC schema stream (requires --grpc-server-tls-key-file and --grpc-server-tls-client-ca-file)")
+	fs.StringVar(&options.GRPCTLSKeyFile, "grpc-server-tls-key-file", options.GRPCTLSKeyFile, "server key for mutual TLS on the gRPC schema stream")
+	fs.StringVar(&options.GRPCTLSClientCAFile, "grpc-server-tls-client-ca-file", options.GRPCTLSClientCAFile, "CA that signs the gateways' client certificates; clients without one are rejected")
 
 	fs.StringVar(&options.AnchorResource, "anchor-resource", options.AnchorResource, "Resource to watch as anchor for kubernetes provider (default: default)")
 	fs.StringVar(&options.ResourceGVR, "reconciler-gvr", options.ResourceGVR, "The GroupVersionResource which the reconciler will be watching (default: namespaces.v1)")
@@ -253,6 +263,9 @@ func (options *CompletedOptions) Validate() error {
 		if options.GRPCMaxSendMsgSize <= 0 {
 			return fmt.Errorf("--grpc-max-send-msg-size must be a positive value")
 		}
+		if err := options.GRPCTLSFiles().Validate(); err != nil {
+			return err
+		}
 	}
 
 	if options.SchemaHandler == "file" {
@@ -288,4 +301,9 @@ func validateProviderNames(names string, flagName string) error {
 		}
 	}
 	return nil
+}
+
+// GRPCTLSFiles returns the configured mutual TLS files for the schema stream.
+func (options *ExtraOptions) GRPCTLSFiles() grpctls.Files {
+	return grpctls.Files{CertFile: options.GRPCTLSCertFile, KeyFile: options.GRPCTLSKeyFile, CAFile: options.GRPCTLSClientCAFile}
 }

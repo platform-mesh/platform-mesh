@@ -36,6 +36,7 @@ import (
 	"go.platform-mesh.io/backup-operator/pkg/druid"
 	"go.platform-mesh.io/backup-operator/pkg/pki"
 	"go.platform-mesh.io/backup-operator/pkg/restore"
+	"go.platform-mesh.io/platform-mesh/tests/framework/e2e"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -56,9 +57,10 @@ var (
 // backup command. Then it loses and restores etcd, secrets, certificates and everything, one after
 // the other, with the restore command. After each restore Platform Mesh must work like before.
 func TestBackupRestore(t *testing.T) {
-	if os.Getenv("E2E_BACKUP") != "true" {
-		t.Skip("stops kcp and restores etcd, so it does not run next to the other suites; run it with task tests:e2e:backup")
-	}
+	// It stops kcp and restores etcd, so it runs alone: task tests:e2e:backup.
+	e2e.Suite(t, e2e.Serial)
+	// The data it backs up and restores lives on the root and the triton shard.
+	e2e.RequireShards(t, 2)
 	e := newEnv(t)
 	e.waitHealthy(20 * time.Minute)
 	store := e.prepareStorage(t.TempDir())

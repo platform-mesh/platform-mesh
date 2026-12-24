@@ -21,12 +21,16 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/url"
+	"os"
+	"strings"
 
 	authenticationv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/kube-openapi/pkg/spec3"
+	"k8s.io/utils/ptr"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -62,6 +66,15 @@ type ClusterMetadata struct {
 	RequestIdentityMode RequestIdentityMode `json:"requestIdentityMode,omitempty"`
 	Auth                *AuthMetadata       `json:"auth,omitempty"`
 	CA                  *CAMetadata         `json:"ca,omitempty"`
+	// TLSServerName overrides the server name used to verify the serving
+	// certificate.
+	TLSServerName string `json:"tlsServerName,omitempty"`
+	// InsecureSkipTLSVerify is the TLS policy decided by the listener. When
+	// set, the gateway verifies the serving certificate (against CA, or the
+	// system roots without CA) unless it is true. nil marks metadata from
+	// listeners that predate the field; the legacy behaviour (unverified
+	// unless a CA is given) is kept for them so mixed-version rollouts work.
+	InsecureSkipTLSVerify *bool `json:"insecureSkipTLSVerify,omitempty"`
 }
 
 type AuthenticationType string
@@ -109,6 +122,9 @@ func buildClusterMetadataFromClusterAccess(ctx context.Context, ca ClusterAccess
 		RequestPathTemplate: ca.Spec.RequestPathTemplate,
 		IntrospectionPath:   ca.Spec.IntrospectionPath,
 		RequestIdentityMode: ca.Spec.RequestIdentityMode,
+		TLSServerName:       ca.Spec.TLSServerName,
+		// Always set: marks the metadata as carrying an explicit TLS policy.
+		InsecureSkipTLSVerify: ptr.To(ca.Spec.InsecureSkipTLSVerify),
 	}
 
 	// Handle CA configuration
@@ -287,52 +303,9 @@ func buildConfigFromMetadata(metadata ClusterMetadata) (*rest.Config, error) {
 		config.Insecure = false
 	}
 
-	// Handle authentication based on type if we have it
-	if metadata.Auth == nil {
-		return config, nil
-	}
-
-	switch metadata.Auth.Type {
-	case AuthTypeToken:
-		if metadata.Auth.Token != "" {
-			tokenData, err := base64.StdEncoding.DecodeString(metadata.Auth.Token)
-			if err != nil {
-				return nil, fmt.Errorf("failed to decode token: %w", err)
-			}
-			config.BearerToken = string(tokenData)
-		}
-	case AuthTypeKubeconfig:
-		if metadata.Auth.Kubeconfig != "" {
-			kubeconfigData, err := base64.StdEncoding.DecodeString(metadata.Auth.Kubeconfig)
-			if err != nil {
-				return nil, fmt.Errorf("failed to decode kubeconfig: %w", err)
-			}
-
-			if err := configureFromKubeconfig(config, kubeconfigData); err != nil {
-				return nil, fmt.Errorf("failed to configure from kubeconfig: %w", err)
-			}
-		}
-	case AuthTypeClientCert:
-		if metadata.Auth.CertData != "" && metadata.Auth.KeyData != "" {
-			decodedCert, err := base64.StdEncoding.DecodeString(metadata.Auth.CertData)
-			if err != nil {
-				return nil, fmt.Errorf("failed to decode cert data: %w", err)
-			}
-			decodedKey, err := base64.StdEncoding.DecodeString(metadata.Auth.KeyData)
-			if err != nil {
-				return nil, fmt.Errorf("failed to decode key data: %w", err)
-			}
-			config.CertData = decodedCert
-			config.KeyData = decodedKey
-		}
-	case AuthTypeServiceAccount:
-		// ServiceAccount auth stores a generated token for API access
-		if metadata.Auth.Token != "" {
-			tokenData, err := base64.StdEncoding.DecodeString(metadata.Auth.Token)
-			if err != nil {
-				return nil, fmt.Errorf("failed to decode service account token: %w", err)
-			}
-			config.BearerToken = string(tokenData)
+	if metadata.Auth != nil {
+		if err := applyAuthMetadata(config, *metadata.Auth); err != nil {
+			return nil, err
 		}
 	}
 
@@ -344,7 +317,129 @@ func buildConfigFromMetadata(metadata ClusterMetadata) (*rest.Config, error) {
 		return nil, errors.New("host must be set either in spec or derived from kubeconfig")
 	}
 
+	if err := applyTLSPolicy(config, metadata); err != nil {
+		return nil, err
+	}
+
 	return config, nil
+}
+
+// applyAuthMetadata configures authentication on config. Kubeconfig auth
+// replaces config entirely with the kubeconfig's settings.
+func applyAuthMetadata(config *rest.Config, auth AuthMetadata) error {
+	switch auth.Type {
+	case AuthTypeToken:
+		if auth.Token != "" {
+			tokenData, err := base64.StdEncoding.DecodeString(auth.Token)
+			if err != nil {
+				return fmt.Errorf("failed to decode token: %w", err)
+			}
+			config.BearerToken = string(tokenData)
+		}
+	case AuthTypeKubeconfig:
+		if auth.Kubeconfig != "" {
+			kubeconfigData, err := base64.StdEncoding.DecodeString(auth.Kubeconfig)
+			if err != nil {
+				return fmt.Errorf("failed to decode kubeconfig: %w", err)
+			}
+
+			if err := configureFromKubeconfig(config, kubeconfigData); err != nil {
+				return fmt.Errorf("failed to configure from kubeconfig: %w", err)
+			}
+		}
+	case AuthTypeClientCert:
+		if auth.CertData != "" && auth.KeyData != "" {
+			decodedCert, err := base64.StdEncoding.DecodeString(auth.CertData)
+			if err != nil {
+				return fmt.Errorf("failed to decode cert data: %w", err)
+			}
+			decodedKey, err := base64.StdEncoding.DecodeString(auth.KeyData)
+			if err != nil {
+				return fmt.Errorf("failed to decode key data: %w", err)
+			}
+			config.CertData = decodedCert
+			config.KeyData = decodedKey
+		}
+	case AuthTypeServiceAccount:
+		// ServiceAccount auth stores a generated token for API access
+		if auth.Token != "" {
+			tokenData, err := base64.StdEncoding.DecodeString(auth.Token)
+			if err != nil {
+				return fmt.Errorf("failed to decode service account token: %w", err)
+			}
+			config.BearerToken = string(tokenData)
+		}
+	}
+	return nil
+}
+
+// applyTLSPolicy applies the explicit TLS settings of metadata to config.
+//
+// Without a policy (InsecureSkipTLSVerify == nil, metadata from listeners
+// that predate it), config is left as built above: unverified unless a CA
+// is given. With a policy, the serving certificate is verified against the
+// CA from metadata, the CA from the kubeconfig used for auth, or — without
+// any CA — the system roots, unless verification is explicitly disabled by
+// the policy or by the kubeconfig itself. With a policy, the host must use
+// https unless verification is disabled.
+func applyTLSPolicy(config *rest.Config, metadata ClusterMetadata) error {
+	if metadata.TLSServerName != "" {
+		config.ServerName = metadata.TLSServerName
+	}
+	if metadata.InsecureSkipTLSVerify == nil {
+		return nil
+	}
+
+	var caData []byte
+	if metadata.CA != nil && metadata.CA.Data != "" {
+		decoded, err := base64.StdEncoding.DecodeString(metadata.CA.Data)
+		if err != nil {
+			return fmt.Errorf("failed to decode CA data: %w", err)
+		}
+		caData = decoded
+	}
+
+	insecure := *metadata.InsecureSkipTLSVerify
+	if usesKubeconfig(metadata) {
+		// The kubeconfig brings its own TLS settings; keep them, including an
+		// explicit insecure-skip-tls-verify, and only fill in a missing CA.
+		insecure = insecure || config.Insecure
+		if len(config.CAData) == 0 && config.CAFile == "" {
+			config.CAData = caData
+		}
+	} else {
+		config.CAData = caData
+	}
+
+	config.Insecure = insecure
+	if insecure {
+		// client-go rejects a root CA combined with insecure.
+		config.CAData = nil
+		config.CAFile = ""
+	}
+	return enforceHTTPS(config)
+}
+
+// enforceHTTPS defaults a host without a scheme to https and rejects plain
+// http unless Insecure is set. client-go would otherwise default to http://
+// when there is no CA, client cert or Insecure, leaking bearer tokens.
+func enforceHTTPS(config *rest.Config) error {
+	if !strings.Contains(config.Host, "://") {
+		config.Host = "https://" + config.Host
+		return nil
+	}
+	u, err := url.Parse(config.Host)
+	if err != nil {
+		return fmt.Errorf("invalid host %q: %w", config.Host, err)
+	}
+	if u.Scheme == "http" && !config.Insecure {
+		return fmt.Errorf("host %q uses plain http; use https or set insecureSkipTLSVerify (development only)", config.Host)
+	}
+	return nil
+}
+
+func usesKubeconfig(metadata ClusterMetadata) bool {
+	return metadata.Auth != nil && metadata.Auth.Type == AuthTypeKubeconfig && metadata.Auth.Kubeconfig != ""
 }
 
 // configureFromKubeconfig configures authentication from kubeconfig data
@@ -378,12 +473,22 @@ func BuildClusterMetadataFromConfig(config *rest.Config) (*ClusterMetadata, erro
 		Host: config.Host,
 	}
 
-	// Handle CA data
-	if len(config.CAData) > 0 {
+	// The gateway has no access to the listener's files: inline a CA file.
+	caData := config.CAData
+	if len(caData) == 0 && config.CAFile != "" {
+		data, err := os.ReadFile(config.CAFile)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read CA file: %w", err)
+		}
+		caData = data
+	}
+	if len(caData) > 0 {
 		metadata.CA = &CAMetadata{
-			Data: base64.StdEncoding.EncodeToString(config.CAData),
+			Data: base64.StdEncoding.EncodeToString(caData),
 		}
 	}
+	metadata.TLSServerName = config.ServerName
+	metadata.InsecureSkipTLSVerify = ptr.To(config.Insecure)
 
 	// Determine authentication type and populate auth metadata
 	switch {

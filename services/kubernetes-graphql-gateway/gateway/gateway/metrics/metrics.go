@@ -97,6 +97,9 @@ func NewSubscriptionMetrics(reg prometheus.Registerer) *SubscriptionMetrics {
 type EndpointMetrics struct {
 	RequestsTotal   *prometheus.CounterVec
 	RequestDuration *prometheus.HistogramVec
+	// BackendTLSInsecure is 1 for clusters whose backend connection does not
+	// verify the server certificate.
+	BackendTLSInsecure *prometheus.GaugeVec
 }
 
 func NewEndpointMetrics(reg prometheus.Registerer) *EndpointMetrics {
@@ -110,9 +113,27 @@ func NewEndpointMetrics(reg prometheus.Registerer) *EndpointMetrics {
 			Help:    "Duration of GraphQL requests in seconds by cluster and operation.",
 			Buckets: prometheus.DefBuckets,
 		}, []string{"cluster", "operation"}),
+		BackendTLSInsecure: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "kubernetes_graphql_gateway_backend_tls_insecure",
+			Help: "1 if the connection to the cluster's API server does not verify the server certificate, 0 otherwise.",
+		}, []string{"cluster"}),
 	}
-	reg.MustRegister(m.RequestsTotal, m.RequestDuration)
+	reg.MustRegister(m.RequestsTotal, m.RequestDuration, m.BackendTLSInsecure)
 	return m
+}
+
+// SetBackendTLSInsecure records whether the cluster's backend TLS is unverified.
+func (m *EndpointMetrics) SetBackendTLSInsecure(cluster string, insecure bool) {
+	v := 0.0
+	if insecure {
+		v = 1
+	}
+	m.BackendTLSInsecure.WithLabelValues(cluster).Set(v)
+}
+
+// DeleteCluster removes the per-cluster series of a removed endpoint.
+func (m *EndpointMetrics) DeleteCluster(cluster string) {
+	m.BackendTLSInsecure.DeleteLabelValues(cluster)
 }
 
 // Record increments the requests counter and observes the duration.

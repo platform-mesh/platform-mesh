@@ -26,6 +26,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -162,9 +163,33 @@ func (repo OCMRepository) Sign(ctx context.Context, cvs []string) error {
 		}
 
 		log.Printf("signing %s", cv)
-		_, err = ocmCall{
-			Args: []string{"sign", "component-version", "--signature", repo.Signature, ref},
-		}.run(ctx)
+		if strings.HasPrefix(repo.Repo, CTFPrefix) {
+			_, err = ocmCall{
+				Args: []string{"sign", "component-version", "--signature", repo.Signature, ref},
+			}.run(ctx)
+			if err != nil {
+				return fmt.Errorf("signing %s: %w", cv, err)
+			}
+			continue
+		}
+
+		tmp, err := os.MkdirTemp("", "ocm-sign-")
+		if err != nil {
+			return fmt.Errorf("creating signing directory: %w", err)
+		}
+		ctf := OCMRepository{Repo: CTFPrefix + filepath.Join(tmp, "sign.ctf")}
+		err = func() error {
+			defer func() { _ = os.RemoveAll(tmp) }()
+			if err := repo.Transfer(ctx, cv, ctf.Repo); err != nil {
+				return err
+			}
+			if _, err := (ocmCall{
+				Args: []string{"sign", "component-version", "--signature", repo.Signature, ctf.Repo + "//" + cv},
+			}).run(ctx); err != nil {
+				return err
+			}
+			return ctf.Transfer(ctx, cv, repo.Repo)
+		}()
 		if err != nil {
 			return fmt.Errorf("signing %s: %w", cv, err)
 		}

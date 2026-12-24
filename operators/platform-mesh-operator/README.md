@@ -187,6 +187,30 @@ The issuer's certificate authority is `kcp.auth.oidc.caFileRef` of the infra cha
 `spec.authentication.oidc` without `feature-disable-keycloak` is refused:
 Keycloak and an external issuer are alternatives.
 
+To retain member and role management without Keycloak, enable `iam-service` and `iam-ui` with `idm.provider: none`:
+
+```yaml
+spec:
+  services:
+    iam-service:
+      enabled: true
+    iam-ui:
+      enabled: true
+  values:
+    iam-service:
+      values:
+        idm:
+          provider: none
+```
+
+Without a user directory, users are identified by email only, `knownUsers` only lists existing role assignees and the caller, user names are not enriched, and role assignments do not trigger invitations or user provisioning.
+An "Invite" in the IAM UI only records the role for that email address: no email is sent, and the role applies once the user logs in.
+
+Role assignments are stored for the email address, and kcp's authorization checks them against the kcp username, so kcp must name users by their plain email address.
+With kcp's OIDC enabled, the operator therefore refuses any `usernameClaim` other than `email` and any `usernamePrefix` other than empty or `-`, both in `spec.authentication.oidc` and in `infra.values.kcp.auth.oidc`, as well as `--oidc-username-claim`, `--oidc-username-prefix` and `--authentication-config` in the `extraArgs` of kcp's front-proxy, root shard and shards.
+With another claim or a prefix, every role assigned through iam-service would be ignored, and so would the owner role of every organization created while kcp named users by email.
+The operator cannot check identity providers configured elsewhere, such as a WorkspaceAuthenticationConfiguration: they must also map users to their email address.
+
 ### Feature Toggles
 
 Certain features can be enabled or disabled using feature toggles in the PlatformMesh resource specification:
@@ -217,7 +241,7 @@ the configured Helm values or chart defaults apply.
 | `feature-disable-contentconfigurations` | Disables loading of all ContentConfiguration manifests during KCP setup |
 | `feature-disable-idp-webhook` | - Disables the IDP validating webhook. This removes important security validation for IdentityProviderConfiguration resources. Production deployments should run with this webhook enabled. With `--subroutines-kcp-setup-components-init` the pm-keycloak-operator registers the webhook itself: set `webhooks.enabled=false` on its chart instead, this toggle then has no effect. |
 | `feature-disable-openfga` | Runs Platform Mesh without OpenFGA: the `openfga`/`provider-openfga` APIExports and bindings, the `orgs` Store, the `openfga` WorkspaceType on organizations and accounts and the ReBAC authorization webhook kubeconfig are not applied. Explicitly enabled `openfga`, `pm-openfga-operator`, `pm-openfga-authz-webhook`, `iam-service`, `iam-ui` or kcp's authorization webhook cause deployment refusal. Omitted chart flags are disabled automatically. Disabling the `openfga` service removes its HelmRelease only, the CNPG `openfga` role and database keep the data. |
-| `feature-disable-keycloak` | Runs Platform Mesh without the Keycloak identity provider: the `welcome` IdentityProviderConfiguration, the `orgs-authentication` WorkspaceAuthenticationConfiguration and the IDP validating webhook are not applied. Platform Mesh then neither configures nor maintains an identity provider, users authenticate through the external IdPs configured on the instance. Explicitly enabled `pm-keycloak-operator`, `iam-service`, `iam-ui` or Keycloak instance cause deployment refusal. Omitted chart flags are disabled automatically. Disabling the instance removes the Keycloak CR only, the CNPG `keycloak` role and database keep the data. |
+| `feature-disable-keycloak` | Runs Platform Mesh without the Keycloak identity provider: the `welcome` IdentityProviderConfiguration, the `orgs-authentication` WorkspaceAuthenticationConfiguration and the IDP validating webhook are not applied. Platform Mesh then neither configures nor maintains an identity provider, users authenticate through the external IdPs configured on the instance. Explicitly enabled `pm-keycloak-operator`, `iam-service` (unless `values.idm.provider` is `none`), `iam-ui` (when `iam-service` is disabled or uses Keycloak) or Keycloak instance cause deployment refusal. Omitted chart flags are disabled automatically. Disabling the instance removes the Keycloak CR only, the CNPG `keycloak` role and database keep the data. |
 
 ### Wait Configuration
 

@@ -288,6 +288,53 @@ func Test_featureToggleConflicts(t *testing.T) {
 		}}
 		assert.Empty(t, featureToggleConflicts(inst, map[string]any{"infra": map[string]any{"values": "broken"}}))
 	})
+
+	t.Run("iam-service and iam-ui allowed without keycloak when idm.provider is none", func(t *testing.T) {
+		inst := &pmcorev1alpha1.PlatformMesh{Spec: pmcorev1alpha1.PlatformMeshSpec{
+			FeatureToggles: []pmcorev1alpha1.FeatureToggle{{Name: FeatureDisableKeycloak}},
+		}}
+		svc := map[string]any{
+			"iam-service": map[string]any{
+				"enabled": true,
+				"values":  map[string]any{"idm": map[string]any{"provider": "none"}},
+			},
+			"iam-ui": map[string]any{"enabled": true},
+		}
+		assert.Empty(t, featureToggleConflicts(inst, svc))
+	})
+
+	t.Run("iam-service with idm.provider none still conflicts with openfga disabled", func(t *testing.T) {
+		inst := &pmcorev1alpha1.PlatformMesh{Spec: pmcorev1alpha1.PlatformMeshSpec{
+			FeatureToggles: []pmcorev1alpha1.FeatureToggle{{Name: FeatureDisableKeycloak}, {Name: FeatureDisableOpenFGA}},
+		}}
+		svc := map[string]any{
+			"iam-service": map[string]any{
+				"enabled": true,
+				"values":  map[string]any{"idm": map[string]any{"provider": "none"}},
+			},
+			"iam-ui": map[string]any{"enabled": true},
+		}
+		assert.Equal(t, []string{
+			FeatureDisableOpenFGA + ": services.iam-service.enabled",
+			FeatureDisableOpenFGA + ": services.iam-ui.enabled",
+		}, featureToggleConflicts(inst, svc))
+	})
+
+	t.Run("iam-ui still conflicts without keycloak when iam-service is disabled", func(t *testing.T) {
+		inst := &pmcorev1alpha1.PlatformMesh{Spec: pmcorev1alpha1.PlatformMeshSpec{
+			FeatureToggles: []pmcorev1alpha1.FeatureToggle{{Name: FeatureDisableKeycloak}},
+		}}
+		svc := map[string]any{
+			"iam-service": map[string]any{
+				"enabled": false,
+				"values":  map[string]any{"idm": map[string]any{"provider": "none"}},
+			},
+			"iam-ui": map[string]any{"enabled": true},
+		}
+		assert.Equal(t, []string{
+			FeatureDisableKeycloak + ": services.iam-ui.enabled",
+		}, featureToggleConflicts(inst, svc))
+	})
 }
 
 func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_RefusesTogglesConflictingWithServices() {

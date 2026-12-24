@@ -12,9 +12,9 @@
 {{- fail (printf "%s (%d) must differ from listener.grpcPort: the NetworkPolicy opens it to all peers, which would expose the gRPC schema stream" $name (int $port)) }}
 {{- end }}
 {{- end }}
-# The listener's gRPC schema stream is unauthenticated and carries cluster
-# connection metadata (including credentials). Restrict it to the gateway
-# pods of this release. All other ports of the listener pods keep their
+# The listener's gRPC schema stream carries cluster connection metadata
+# (including credentials). Besides mutual TLS (listener.grpcTLS), restrict it
+# to the gateway pods of this release. All other ports of the listener pods keep their
 # previous, unrestricted reachability (metrics scraping, health checks and,
 # when the gateway shares the pod, the GraphQL endpoint).
 apiVersion: networking.k8s.io/v1

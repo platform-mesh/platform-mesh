@@ -273,6 +273,7 @@ func bindingWithCluster(name, path, cluster string) *kcpapisv1alpha2.APIBinding 
 		b.Annotations = make(map[string]string)
 	}
 	b.Annotations["kcp.io/cluster"] = cluster
+	b.UID = types.UID("uid-" + cluster + "-" + name)
 	return b
 }
 
@@ -314,6 +315,10 @@ func TestAuthorizationModelGeneration_Process(t *testing.T) {
 		mockSetup   func(*mocks.MockManager, *mocks.MockLister, *mocks.MockCluster, *mocks.MockClient)
 		expectError bool
 	}{
+		{
+			name:    "binding without export reference is ignored in Process",
+			binding: &kcpapisv1alpha2.APIBinding{},
+		},
 		{
 			name:    "error on ClusterFromContext in Process",
 			binding: newApiBinding("foo", "bar"),
@@ -751,8 +756,6 @@ func TestAuthorizationModelGeneration_Finalize(t *testing.T) {
 			mockSetup: func(manager *mocks.MockManager, lister *mocks.MockLister, binding *kcpapisv1alpha2.APIBinding) {
 				bindingCluster := mocks.NewMockCluster(t)
 				bindingClient := mocks.NewMockClient(t)
-				bindingWsCluster := mocks.NewMockCluster(t)
-				bindingWsClient := mocks.NewMockClient(t)
 				apiExportCluster := mocks.NewMockCluster(t)
 				apiExportClient := mocks.NewMockClient(t)
 
@@ -760,20 +763,12 @@ func TestAuthorizationModelGeneration_Finalize(t *testing.T) {
 				bindingCluster.EXPECT().GetClient().Return(bindingClient)
 				lister.EXPECT().List(mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, ol ctrlruntimeclient.ObjectList, lo ...ctrlruntimeclient.ListOption) error {
 					list := ol.(*kcpapisv1alpha2.APIBindingList)
-					b1 := bindingWithCluster("foo", "bar", "cluster1")
+					b1 := binding.DeepCopy()
 					b2 := bindingWithCluster("other", "other", "cluster2")
 					list.Items = []kcpapisv1alpha2.APIBinding{*b1, *b2}
 					return nil
 				})
 				bindingClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "account"}, mock.Anything).RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-					acc := o.(*pmcorev1alpha1.AccountInfo)
-					acc.Spec.Organization.Name = "org"
-					acc.Spec.Organization.GeneratedClusterId = "org-id"
-					return nil
-				})
-				manager.EXPECT().GetCluster(mock.Anything, config.MultiProviderName(config.CoreProviderName, "cluster1")).Return(bindingWsCluster, nil)
-				bindingWsCluster.EXPECT().GetClient().Return(bindingWsClient)
-				bindingWsClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "account"}, mock.Anything).RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
 					acc := o.(*pmcorev1alpha1.AccountInfo)
 					acc.Spec.Organization.Name = "org"
 					acc.Spec.Organization.GeneratedClusterId = "org-id"
@@ -858,13 +853,6 @@ func TestAuthorizationModelGeneration_Finalize(t *testing.T) {
 					acc.Spec.Organization.GeneratedClusterId = "org-id"
 					return nil
 				})
-				manager.EXPECT().GetCluster(mock.Anything, config.MultiProviderName(config.CoreProviderName, "cluster1")).Return(bindingCluster, nil)
-				bindingClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "account"}, mock.Anything).RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-					acc := o.(*pmcorev1alpha1.AccountInfo)
-					acc.Spec.Organization.Name = "org"
-					acc.Spec.Organization.GeneratedClusterId = "org-id"
-					return nil
-				})
 				manager.EXPECT().GetCluster(mock.Anything, config.MultiProviderName(config.CoreProviderName, "export-cluster")).Return(apiExportCluster, nil)
 				apiExportCluster.EXPECT().GetClient().Return(apiExportClient)
 				modelCluster := mocks.NewMockCluster(t)
@@ -929,13 +917,77 @@ func TestAuthorizationModelGeneration_Finalize(t *testing.T) {
 			},
 		},
 		{
+			name:    "skip Finalize if other binding references the same export by a different path form",
+			binding: providerBoundBinding("foo", "35nom77mu1mzdr2u", "cluster2", "export-cluster"),
+			mockSetup: func(manager *mocks.MockManager, lister *mocks.MockLister, binding *kcpapisv1alpha2.APIBinding) {
+				bindingCluster := mocks.NewMockCluster(t)
+				bindingClient := mocks.NewMockClient(t)
+
+				manager.EXPECT().ClusterFromContext(mock.Anything).Return(bindingCluster, nil)
+				bindingCluster.EXPECT().GetClient().Return(bindingClient)
+				lister.EXPECT().List(mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, ol ctrlruntimeclient.ObjectList, lo ...ctrlruntimeclient.ListOption) error {
+					list := ol.(*kcpapisv1alpha2.APIBindingList)
+					b1 := providerBoundBinding("foo", "root:providers:example", "cluster1", "export-cluster")
+					list.Items = []kcpapisv1alpha2.APIBinding{*b1, *binding}
+					return nil
+				})
+				orgAccount := func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
+					acc := o.(*pmcorev1alpha1.AccountInfo)
+					acc.Spec.Organization.Name = "org"
+					acc.Spec.Organization.GeneratedClusterId = "org-id"
+					return nil
+				}
+				bindingClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "account"}, mock.Anything).RunAndReturn(orgAccount)
+				wsCluster := mocks.NewMockCluster(t)
+				wsClient := mocks.NewMockClient(t)
+				manager.EXPECT().GetCluster(mock.Anything, config.MultiProviderName(config.CoreProviderName, "cluster1")).Return(wsCluster, nil)
+				wsCluster.EXPECT().GetClient().Return(wsClient)
+				wsClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "account"}, mock.Anything).RunAndReturn(orgAccount)
+			},
+		},
+		{
+			name:    "binding without export reference is ignored in Finalize",
+			binding: &kcpapisv1alpha2.APIBinding{},
+		},
+		{
+			name:    "unbound binding without export cluster is ignored in Finalize",
+			binding: bindingWithApiExportCluster("foo", "bar", ""),
+		},
+		{
+			name:    "bindings without export reference are skipped in Finalize",
+			binding: bindingWithApiExportCluster("foo", "bar", "export-cluster"),
+			mockSetup: func(manager *mocks.MockManager, lister *mocks.MockLister, binding *kcpapisv1alpha2.APIBinding) {
+				other := bindingWithCluster("foo", "bar", "cluster1")
+				other.Spec.Reference.Export = nil
+				expectFinalizeListing(t, manager, lister, *binding, *other)
+				expectModelDeletion(t, manager)
+			},
+		},
+		{
+			name:    "bindings to a same-named export in another cluster are skipped in Finalize",
+			binding: bindingWithApiExportCluster("foo", "bar", "export-cluster"),
+			mockSetup: func(manager *mocks.MockManager, lister *mocks.MockLister, binding *kcpapisv1alpha2.APIBinding) {
+				other := providerBoundBinding("foo", "bar", "cluster1", "other-export-cluster")
+				expectFinalizeListing(t, manager, lister, *binding, *other)
+				expectModelDeletion(t, manager)
+			},
+		},
+		{
+			name:    "terminating bindings are not counted in Finalize",
+			binding: bindingWithApiExportCluster("foo", "bar", "export-cluster"),
+			mockSetup: func(manager *mocks.MockManager, lister *mocks.MockLister, binding *kcpapisv1alpha2.APIBinding) {
+				other := bindingWithCluster("foo", "bar", "cluster1")
+				other.DeletionTimestamp = &metav1.Time{}
+				expectFinalizeListing(t, manager, lister, *binding, *other)
+				expectModelDeletion(t, manager)
+			},
+		},
+		{
 			name:    "delete model in Finalize if last binding",
 			binding: bindingWithApiExportCluster("foo", "bar", "export-cluster"),
 			mockSetup: func(manager *mocks.MockManager, lister *mocks.MockLister, binding *kcpapisv1alpha2.APIBinding) {
 				bindingCluster := mocks.NewMockCluster(t)
 				bindingClient := mocks.NewMockClient(t)
-				bindingWsCluster := mocks.NewMockCluster(t)
-				bindingWsClient := mocks.NewMockClient(t)
 				apiExportCluster := mocks.NewMockCluster(t)
 				apiExportClient := mocks.NewMockClient(t)
 
@@ -952,14 +1004,6 @@ func TestAuthorizationModelGeneration_Finalize(t *testing.T) {
 					return nil
 				})
 				bindingClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "account"}, mock.Anything).RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-					acc := o.(*pmcorev1alpha1.AccountInfo)
-					acc.Spec.Organization.Name = "org"
-					acc.Spec.Organization.GeneratedClusterId = "org-id"
-					return nil
-				})
-				manager.EXPECT().GetCluster(mock.Anything, config.MultiProviderName(config.CoreProviderName, "cluster1")).Return(bindingWsCluster, nil)
-				bindingWsCluster.EXPECT().GetClient().Return(bindingWsClient)
-				bindingWsClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "account"}, mock.Anything).RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
 					acc := o.(*pmcorev1alpha1.AccountInfo)
 					acc.Spec.Organization.Name = "org"
 					acc.Spec.Organization.GeneratedClusterId = "org-id"
@@ -990,8 +1034,6 @@ func TestAuthorizationModelGeneration_Finalize(t *testing.T) {
 			mockSetup: func(manager *mocks.MockManager, lister *mocks.MockLister, binding *kcpapisv1alpha2.APIBinding) {
 				bindingCluster := mocks.NewMockCluster(t)
 				bindingClient := mocks.NewMockClient(t)
-				bindingWsCluster := mocks.NewMockCluster(t)
-				bindingWsClient := mocks.NewMockClient(t)
 				apiExportCluster := mocks.NewMockCluster(t)
 				apiExportClient := mocks.NewMockClient(t)
 
@@ -1008,14 +1050,6 @@ func TestAuthorizationModelGeneration_Finalize(t *testing.T) {
 					return nil
 				})
 				bindingClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "account"}, mock.Anything).RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-					acc := o.(*pmcorev1alpha1.AccountInfo)
-					acc.Spec.Organization.Name = "org"
-					acc.Spec.Organization.GeneratedClusterId = "org-id"
-					return nil
-				})
-				manager.EXPECT().GetCluster(mock.Anything, config.MultiProviderName(config.CoreProviderName, "cluster1")).Return(bindingWsCluster, nil)
-				bindingWsCluster.EXPECT().GetClient().Return(bindingWsClient)
-				bindingWsClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "account"}, mock.Anything).RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
 					acc := o.(*pmcorev1alpha1.AccountInfo)
 					acc.Spec.Organization.Name = "org"
 					acc.Spec.Organization.GeneratedClusterId = "org-id"
@@ -1089,8 +1123,6 @@ func TestAuthorizationModelGeneration_Finalize(t *testing.T) {
 			mockSetup: func(manager *mocks.MockManager, lister *mocks.MockLister, binding *kcpapisv1alpha2.APIBinding) {
 				bindingCluster := mocks.NewMockCluster(t)
 				bindingClient := mocks.NewMockClient(t)
-				bindingWsCluster1 := mocks.NewMockCluster(t)
-				bindingWsClient1 := mocks.NewMockClient(t)
 				bindingWsCluster2 := mocks.NewMockCluster(t)
 				bindingWsClient2 := mocks.NewMockClient(t)
 				apiExportCluster := mocks.NewMockCluster(t)
@@ -1100,20 +1132,12 @@ func TestAuthorizationModelGeneration_Finalize(t *testing.T) {
 				bindingCluster.EXPECT().GetClient().Return(bindingClient)
 				lister.EXPECT().List(mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, ol ctrlruntimeclient.ObjectList, lo ...ctrlruntimeclient.ListOption) error {
 					list := ol.(*kcpapisv1alpha2.APIBindingList)
-					b1 := bindingWithCluster("foo", "bar", "cluster1")
+					b1 := binding.DeepCopy()
 					b2 := bindingWithCluster("foo", "bar", "cluster2")
 					list.Items = []kcpapisv1alpha2.APIBinding{*b1, *b2}
 					return nil
 				})
 				bindingClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "account"}, mock.Anything).RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-					acc := o.(*pmcorev1alpha1.AccountInfo)
-					acc.Spec.Organization.Name = "org"
-					acc.Spec.Organization.GeneratedClusterId = "org-id"
-					return nil
-				})
-				manager.EXPECT().GetCluster(mock.Anything, config.MultiProviderName(config.CoreProviderName, "cluster1")).Return(bindingWsCluster1, nil)
-				bindingWsCluster1.EXPECT().GetClient().Return(bindingWsClient1)
-				bindingWsClient1.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "account"}, mock.Anything).RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
 					acc := o.(*pmcorev1alpha1.AccountInfo)
 					acc.Spec.Organization.Name = "org"
 					acc.Spec.Organization.GeneratedClusterId = "org-id"
@@ -1255,26 +1279,20 @@ func TestAuthorizationModelGeneration_Finalize(t *testing.T) {
 			mockSetup: func(manager *mocks.MockManager, lister *mocks.MockLister, binding *kcpapisv1alpha2.APIBinding) {
 				bindingCluster := mocks.NewMockCluster(t)
 				bindingClient := mocks.NewMockClient(t)
-				bindingWsCluster := mocks.NewMockCluster(t)
-				bindingWsClient := mocks.NewMockClient(t)
 
 				manager.EXPECT().ClusterFromContext(mock.Anything).Return(bindingCluster, nil)
 				bindingCluster.EXPECT().GetClient().Return(bindingClient)
 				lister.EXPECT().List(mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, ol ctrlruntimeclient.ObjectList, lo ...ctrlruntimeclient.ListOption) error {
 					list := ol.(*kcpapisv1alpha2.APIBindingList)
-					b := bindingWithCluster("foo", "bar", "cluster1")
+					b := binding.DeepCopy()
+					if b.Annotations == nil {
+						b.Annotations = make(map[string]string)
+					}
+					b.Annotations["kcp.io/cluster"] = "cluster1"
 					list.Items = []kcpapisv1alpha2.APIBinding{*b}
 					return nil
 				})
 				bindingClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "account"}, mock.Anything).RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-					acc := o.(*pmcorev1alpha1.AccountInfo)
-					acc.Spec.Organization.Name = "org"
-					acc.Spec.Organization.GeneratedClusterId = "org-id"
-					return nil
-				})
-				manager.EXPECT().GetCluster(mock.Anything, config.MultiProviderName(config.CoreProviderName, "cluster1")).Return(bindingWsCluster, nil)
-				bindingWsCluster.EXPECT().GetClient().Return(bindingWsClient)
-				bindingWsClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "account"}, mock.Anything).RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
 					acc := o.(*pmcorev1alpha1.AccountInfo)
 					acc.Spec.Organization.Name = "org"
 					acc.Spec.Organization.GeneratedClusterId = "org-id"
@@ -1290,8 +1308,6 @@ func TestAuthorizationModelGeneration_Finalize(t *testing.T) {
 			mockSetup: func(manager *mocks.MockManager, lister *mocks.MockLister, binding *kcpapisv1alpha2.APIBinding) {
 				bindingCluster := mocks.NewMockCluster(t)
 				bindingClient := mocks.NewMockClient(t)
-				bindingWsCluster := mocks.NewMockCluster(t)
-				bindingWsClient := mocks.NewMockClient(t)
 				apiExportCluster := mocks.NewMockCluster(t)
 				apiExportClient := mocks.NewMockClient(t)
 
@@ -1299,19 +1315,15 @@ func TestAuthorizationModelGeneration_Finalize(t *testing.T) {
 				bindingCluster.EXPECT().GetClient().Return(bindingClient)
 				lister.EXPECT().List(mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, ol ctrlruntimeclient.ObjectList, lo ...ctrlruntimeclient.ListOption) error {
 					list := ol.(*kcpapisv1alpha2.APIBindingList)
-					b := bindingWithCluster("foo", "bar", "cluster1")
+					b := binding.DeepCopy()
+					if b.Annotations == nil {
+						b.Annotations = make(map[string]string)
+					}
+					b.Annotations["kcp.io/cluster"] = "cluster1"
 					list.Items = []kcpapisv1alpha2.APIBinding{*b}
 					return nil
 				})
 				bindingClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "account"}, mock.Anything).RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-					acc := o.(*pmcorev1alpha1.AccountInfo)
-					acc.Spec.Organization.Name = "org"
-					acc.Spec.Organization.GeneratedClusterId = "org-id"
-					return nil
-				})
-				manager.EXPECT().GetCluster(mock.Anything, config.MultiProviderName(config.CoreProviderName, "cluster1")).Return(bindingWsCluster, nil)
-				bindingWsCluster.EXPECT().GetClient().Return(bindingWsClient)
-				bindingWsClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "account"}, mock.Anything).RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
 					acc := o.(*pmcorev1alpha1.AccountInfo)
 					acc.Spec.Organization.Name = "org"
 					acc.Spec.Organization.GeneratedClusterId = "org-id"
@@ -1332,8 +1344,6 @@ func TestAuthorizationModelGeneration_Finalize(t *testing.T) {
 			mockSetup: func(manager *mocks.MockManager, lister *mocks.MockLister, binding *kcpapisv1alpha2.APIBinding) {
 				bindingCluster := mocks.NewMockCluster(t)
 				bindingClient := mocks.NewMockClient(t)
-				bindingWsCluster := mocks.NewMockCluster(t)
-				bindingWsClient := mocks.NewMockClient(t)
 				apiExportCluster := mocks.NewMockCluster(t)
 				apiExportClient := mocks.NewMockClient(t)
 
@@ -1341,19 +1351,15 @@ func TestAuthorizationModelGeneration_Finalize(t *testing.T) {
 				bindingCluster.EXPECT().GetClient().Return(bindingClient)
 				lister.EXPECT().List(mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, ol ctrlruntimeclient.ObjectList, lo ...ctrlruntimeclient.ListOption) error {
 					list := ol.(*kcpapisv1alpha2.APIBindingList)
-					b := bindingWithCluster("foo", "bar", "cluster1")
+					b := binding.DeepCopy()
+					if b.Annotations == nil {
+						b.Annotations = make(map[string]string)
+					}
+					b.Annotations["kcp.io/cluster"] = "cluster1"
 					list.Items = []kcpapisv1alpha2.APIBinding{*b}
 					return nil
 				})
 				bindingClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "account"}, mock.Anything).RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
-					acc := o.(*pmcorev1alpha1.AccountInfo)
-					acc.Spec.Organization.Name = "org"
-					acc.Spec.Organization.GeneratedClusterId = "org-id"
-					return nil
-				})
-				manager.EXPECT().GetCluster(mock.Anything, config.MultiProviderName(config.CoreProviderName, "cluster1")).Return(bindingWsCluster, nil)
-				bindingWsCluster.EXPECT().GetClient().Return(bindingWsClient)
-				bindingWsClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "account"}, mock.Anything).RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
 					acc := o.(*pmcorev1alpha1.AccountInfo)
 					acc.Spec.Organization.Name = "org"
 					acc.Spec.Organization.GeneratedClusterId = "org-id"
@@ -1377,6 +1383,10 @@ func TestAuthorizationModelGeneration_Finalize(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			manager := mocks.NewMockManager(t)
 			lister := mocks.NewMockLister(t)
+
+			if test.binding.UID == "" {
+				test.binding.UID = "binding-to-delete"
+			}
 
 			expectNoLegacyModelCluster(manager)
 			if test.mockSetup != nil {
@@ -1445,6 +1455,43 @@ func TestAuthorizationModelGeneration_Finalizers(t *testing.T) {
 func TestAuthorizationModelGenerationSubroutine_GetName(t *testing.T) {
 	sub := subroutine.NewAuthorizationModelGenerationSubroutine(nil, mocks.NewMockLister(t))
 	assert.Equal(t, "AuthorizationModelGeneration", sub.GetName())
+}
+
+func expectFinalizeListing(t *testing.T, manager *mocks.MockManager, lister *mocks.MockLister, items ...kcpapisv1alpha2.APIBinding) {
+	bindingCluster := mocks.NewMockCluster(t)
+	bindingClient := mocks.NewMockClient(t)
+	manager.EXPECT().ClusterFromContext(mock.Anything).Return(bindingCluster, nil)
+	bindingCluster.EXPECT().GetClient().Return(bindingClient)
+	lister.EXPECT().List(mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, ol ctrlruntimeclient.ObjectList, lo ...ctrlruntimeclient.ListOption) error {
+		ol.(*kcpapisv1alpha2.APIBindingList).Items = items
+		return nil
+	})
+	bindingClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "account"}, mock.Anything).RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
+		acc := o.(*pmcorev1alpha1.AccountInfo)
+		acc.Spec.Organization.Name = "org"
+		acc.Spec.Organization.GeneratedClusterId = "org-id"
+		return nil
+	})
+}
+
+func expectModelDeletion(t *testing.T, manager *mocks.MockManager) {
+	apiExportCluster := mocks.NewMockCluster(t)
+	apiExportClient := mocks.NewMockClient(t)
+	modelCluster := mocks.NewMockCluster(t)
+	modelClient := mocks.NewMockClient(t)
+	manager.EXPECT().GetCluster(mock.Anything, config.MultiProviderName(config.CoreProviderName, "export-cluster")).Return(apiExportCluster, nil)
+	apiExportCluster.EXPECT().GetClient().Return(apiExportClient)
+	manager.EXPECT().GetCluster(mock.Anything, config.MultiProviderName(config.ProviderOpenfgaProviderName, "export-cluster")).Return(modelCluster, nil)
+	modelCluster.EXPECT().GetClient().Return(modelClient)
+	apiExportClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "foo"}, mock.Anything).RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
+		o.(*kcpapisv1alpha2.APIExport).Spec.Resources = []kcpapisv1alpha2.ResourceSchema{{Schema: "schema1"}}
+		return nil
+	})
+	apiExportClient.EXPECT().Get(mock.Anything, types.NamespacedName{Name: "schema1"}, mock.Anything).RunAndReturn(func(ctx context.Context, nn types.NamespacedName, o ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
+		o.(*kcpapisv1alpha1.APIResourceSchema).Spec.Names.Plural = "foos"
+		return nil
+	})
+	modelClient.EXPECT().Delete(mock.Anything, mock.Anything).Return(nil)
 }
 
 // expectNoLegacyModelCluster: provider workspaces bind provider-openfga only.

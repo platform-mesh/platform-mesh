@@ -99,7 +99,7 @@ func (r *Registry) OnSchemaDeleted(ctx context.Context, clusterName string) {
 		return
 	}
 
-	old.Close()
+	old.Remove()
 	delete(r.endpoints, clusterName)
 	logger.Info("Successfully removed endpoint", "cluster", clusterName)
 }

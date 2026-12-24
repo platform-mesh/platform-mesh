@@ -78,6 +78,7 @@ spec:
         {{- if eq .Values.schemaHandler.type "grpc" }}
         - --grpc-listener-address={{ include "common.entity.name" . }}-listener.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.listener.grpcPort }}
         - --grpc-max-recv-msg-size={{ int .Values.gateway.grpcMaxRecvMsgSize }}
+        {{- with (include "kggw.grpcTLS.clientArgs" . | trim) }}{{ . | nindent 8 }}{{- end }}
         {{- else if eq .Values.schemaHandler.type "file" }}
         - --schemas-dir={{ .Values.schemaHandler.schemasDir }}
         {{- end }}
@@ -114,6 +115,7 @@ spec:
             mountPath: {{ .Values.schemaHandler.schemasDir }}
             readOnly: true
           {{- end }}
+          {{- with (include "kggw.grpcTLS.clientMount" . | trim) }}{{ . | nindent 10 }}{{- end }}
           {{- with .Values.extraVolumeMounts }}
             {{- toYaml . | nindent 10 }}
           {{- end }}
@@ -123,6 +125,7 @@ spec:
           persistentVolumeClaim:
             claimName: {{ include "common.entity.name" . }}-schemas
         {{- end }}
+        {{- with (include "kggw.grpcTLS.clientVolume" . | trim) }}{{ . | nindent 8 }}{{- end }}
         {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

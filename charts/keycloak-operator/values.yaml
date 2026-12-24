@@ -14,7 +14,7 @@ keycloakImage:
   # -- The Keycloak image repository path (without registry).
   repository: platform-mesh/custom-images/keycloak
   # -- The Keycloak image tag (defaults to appVersion)
-  tag: "v26.8.1"
+  tag: "v26.8.3"
   # -- The Keycloak image digest (when set, overrides tag: registry/repository@digest)
   digest: ""
 
