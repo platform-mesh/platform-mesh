@@ -61,6 +61,7 @@ it should render the application manifests:
           containers:
             - args:
                 - serve
+                - --enable-external-resources=false
                 - --openfga-addr=openfga.platform-mesh-system.svc.cluster.local:8081
                 - --health-probe-bind-address=:8081
                 - --webhook-cache-miss-max-retries=1
@@ -200,6 +201,7 @@ it should render the application manifests with service account:
           containers:
             - args:
                 - serve
+                - --enable-external-resources=false
                 - --openfga-addr=openfga.platform-mesh-system.svc.cluster.local:8081
                 - --health-probe-bind-address=:8081
                 - --webhook-cache-miss-max-retries=1
@@ -339,6 +341,7 @@ it should render the application manifests with service monitor:
           containers:
             - args:
                 - serve
+                - --enable-external-resources=false
                 - --openfga-addr=openfga.platform-mesh-system.svc.cluster.local:8081
                 - --health-probe-bind-address=:8081
                 - --webhook-cache-miss-max-retries=1
@@ -478,6 +481,7 @@ it should render the application manifests with useInClusterClient:
           containers:
             - args:
                 - serve
+                - --enable-external-resources=false
                 - --openfga-addr=openfga.platform-mesh-system.svc.cluster.local:8081
                 - --health-probe-bind-address=:8081
                 - --webhook-cache-miss-max-retries=1
@@ -617,6 +621,7 @@ it should render the cert-manager manifests with certManager enabled:
           containers:
             - args:
                 - serve
+                - --enable-external-resources=false
                 - --openfga-addr=openfga.platform-mesh-system.svc.cluster.local:8081
                 - --health-probe-bind-address=:8081
                 - --webhook-cache-miss-max-retries=1
