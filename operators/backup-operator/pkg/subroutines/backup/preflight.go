@@ -84,6 +84,11 @@ func (p *Preflight) Process(ctx context.Context, obj ctrlruntimeclient.Object) (
 	if err != nil {
 		return subroutines.OK(), err
 	}
+	for _, s := range shards {
+		if phase, _, _ := unstructured.NestedString(s.Object, "status", "phase"); phase != "Running" {
+			return fail(b, fmt.Sprintf("Shard %s is not running (phase %q)", s.GetName(), phase))
+		}
+	}
 	shardEtcds, err := etcdsOfShards(etcds.Items, append(rootShards, shards...))
 	if err != nil {
 		return fail(b, err.Error())
