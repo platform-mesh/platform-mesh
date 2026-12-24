@@ -102,6 +102,7 @@ spec:
         {{- if eq .Values.schemaHandler.type "grpc" }}
         - --grpc-listen-addr=:{{ .Values.listener.grpcPort }}
         - --grpc-max-send-msg-size={{ int .Values.listener.grpcMaxSendMsgSize }}
+        {{- with (include "kggw.grpcTLS.serverArgs" . | trim) }}{{ . | nindent 8 }}{{- end }}
         {{- else if eq .Values.schemaHandler.type "file" }}
         - --schemas-dir={{ .Values.schemaHandler.schemasDir }}
         {{- end }}
@@ -170,6 +171,7 @@ spec:
           - name: single-kubeconfig-volume
             mountPath: /app/single-kubeconfig
         {{- end }}
+        {{- with (include "kggw.grpcTLS.serverMount" . | trim) }}{{ . | nindent 10 }}{{- end }}
         {{- with .Values.extraVolumeMounts }}
           {{- toYaml . | nindent 10 }}
         {{- end }}
@@ -189,6 +191,7 @@ spec:
           secret:
             secretName: {{ .Values.singleKubeConfig.secretName }}
         {{- end }}
+        {{- with (include "kggw.grpcTLS.serverVolume" . | trim) }}{{ . | nindent 8 }}{{- end }}
         {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

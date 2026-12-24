@@ -83,6 +83,14 @@ func New(
 	if err != nil {
 		return nil, fmt.Errorf("failed to create cluster: %w", err)
 	}
+	insecureTLS := cl.RestConfig().Insecure
+	if insecureTLS {
+		log.FromContext(ctx).Error(nil, "TLS verification of the cluster's API server is disabled; "+
+			"set spec.ca on the ClusterAccess, or spec.insecureSkipTLSVerify to opt out explicitly", "cluster", name)
+	}
+	if endpointM != nil {
+		endpointM.SetBackendTLSInsecure(name, insecureTLS)
+	}
 
 	// When the caller injects a Validator, they own its lifecycle. Otherwise
 	// we build a per-endpoint TokenReviewValidator and own it ourselves.
@@ -261,10 +269,21 @@ func (e *Endpoint) Name() string {
 	return e.name
 }
 
+// Remove closes the endpoint for good and drops its per-cluster metric
+// series. Close alone is used when an endpoint is replaced by a newer one
+// for the same cluster, which keeps the series.
+func (e *Endpoint) Remove() {
+	if e.metrics != nil {
+		e.metrics.DeleteCluster(e.name)
+	}
+	e.Close()
+}
+
 func (e *Endpoint) Close() {
 	if e.cancelFunc != nil {
 		e.cancelFunc()
 	}
+
 	if e.cluster != nil {
 		e.cluster.Close()
 	}

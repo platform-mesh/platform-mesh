@@ -130,7 +130,7 @@ tests:
         image:
           registry: ghcr.io
           repository: platform-mesh/custom-images/keycloak
-          tag: "v26.8.1"
+          tag: "v26.8.3"
           digest: ""
   asserts:
   - matchSnapshot: {}

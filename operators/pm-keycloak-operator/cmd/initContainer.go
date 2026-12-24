@@ -95,6 +95,14 @@ var initContainerCmd = &cobra.Command{
 			return fmt.Errorf("admin role not found in master realm")
 		}
 
+		adminAPIScope, err := adminClient.GetClientScopeByName(ctx, keycloak.AdminAPIClientScope)
+		if err != nil {
+			return fmt.Errorf("failed to get %s client scope: %w", keycloak.AdminAPIClientScope, err)
+		}
+		if adminAPIScope == nil {
+			return fmt.Errorf("%s client scope not found in master realm (requires Keycloak >= 26.8.2)", keycloak.AdminAPIClientScope)
+		}
+
 		existingClients, err := adminClient.ListClients(ctx)
 		if err != nil {
 			return fmt.Errorf("failed to list existing clients: %w", err)
@@ -140,6 +148,10 @@ var initContainerCmd = &cobra.Command{
 
 			if err := adminClient.AssignRealmRoleToUser(ctx, serviceAccountUser.ID, *adminRole); err != nil {
 				return fmt.Errorf("failed to assign admin role to %q: %w", clientCfg.Name, err)
+			}
+
+			if err := adminClient.AddDefaultClientScope(ctx, clientUUID, adminAPIScope.ID); err != nil {
+				return fmt.Errorf("failed to assign %s client scope to %q: %w", keycloak.AdminAPIClientScope, clientCfg.Name, err)
 			}
 
 			secret := &corev1.Secret{

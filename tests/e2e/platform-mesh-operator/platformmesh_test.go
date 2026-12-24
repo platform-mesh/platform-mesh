@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+	"go.platform-mesh.io/platform-mesh/tests/framework/e2e"
 	"go.platform-mesh.io/platform-mesh/tests/framework/wait"
 
 	corev1 "k8s.io/api/core/v1"
@@ -36,6 +37,7 @@ import (
 
 // TestPlatformMeshReady: the deployed PlatformMesh reaches Ready.
 func TestPlatformMeshReady(t *testing.T) {
+	e2e.Suite(t, e2e.Parallel)
 	waitPlatformMeshReady(t, kubeClient(t))
 }
 
@@ -43,6 +45,7 @@ func TestPlatformMeshReady(t *testing.T) {
 // connection to it are reconciled, the operator writes the provider secret
 // and every condition stays True.
 func TestExtraWorkspaces(t *testing.T) {
+	e2e.Suite(t, e2e.Parallel)
 	const (
 		extraPath   = "root:orgs:extra1"
 		extraSecret = "extra1-kubeconfig"

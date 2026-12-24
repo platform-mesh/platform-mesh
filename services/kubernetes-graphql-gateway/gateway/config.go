@@ -47,6 +47,9 @@ func NewConfig(opts *options.CompletedOptions) (*Config, error) {
 		SchemaDirectory:    cfg.Options.SchemasDir,
 		GRPCAddress:        cfg.Options.GRPCListenerAddress,
 		GRPCMaxRecvMsgSize: cfg.Options.GRPCMaxRecvMsgSize,
+		GRPCTLS:            cfg.Options.GRPCTLSFiles(),
+
+		GRPCDisconnectReadyGrace: cfg.Options.GRPCDisconnectReadyGrace,
 		GraphQL: gatewayconfig.GraphQL{
 			Pretty:                     true,
 			PlaygroundEnabled:          cfg.Options.PlaygroundEnabled,
