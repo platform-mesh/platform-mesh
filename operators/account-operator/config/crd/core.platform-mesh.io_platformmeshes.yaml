@@ -160,6 +160,18 @@ spec:
                     - issuerURL
                     type: object
                 type: object
+              authorization:
+                description: Authorization selects the engine that enforces Platform
+                  Mesh permissions.
+                properties:
+                  backend:
+                    default: openfga
+                    description: Backend selects OpenFGA or native kcp RBAC.
+                    enum:
+                    - openfga
+                    - kube
+                    type: string
+                type: object
               exposure:
                 properties:
                   baseDomain:
@@ -334,13 +346,24 @@ spec:
                   Only entries with enabled=true are selected; omitted services are disabled.
                   An absent or empty object selects no component services. Service enablement
                   flags in spec.values are ignored.
-                  Available services: account-operator, extension-manager-operator,
+                  Available services: account-operator, authorization-controller, extension-manager-operator,
                   pm-keycloak-operator, pm-openfga-operator, provider-operator, infra, kubernetes-graphql-gateway,
                   iam-service, pm-openfga-authz-webhook, extension-manager-virtual-workspace,
                   marketplace, portal, marketplace-ui, iam-ui, openfga, kcp-operator,
                   keycloak-operator, cnpg-operator, terminal-controller-manager, observability.
                 properties:
                   account-operator:
+                    description: ServiceConfiguration configures one supported component
+                      service.
+                    properties:
+                      enabled:
+                        description: Enabled controls whether the service should be
+                          deployed.
+                        type: boolean
+                    required:
+                    - enabled
+                    type: object
+                  authorization-controller:
                     description: ServiceConfiguration configures one supported component
                       service.
                     properties:
@@ -635,6 +658,17 @@ spec:
           status:
             description: PlatformMeshStatus defines the observed state of PlatformMesh
             properties:
+              authorization:
+                description: AuthorizationStatus records the selected backend before
+                  deployment changes.
+                properties:
+                  backend:
+                    description: Backend identifies the engine that enforces Platform
+                      Mesh authorization.
+                    type: string
+                required:
+                - backend
+                type: object
               conditions:
                 items:
                   description: Condition contains details for one aspect of the current

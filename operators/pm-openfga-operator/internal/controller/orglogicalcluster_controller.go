@@ -49,9 +49,10 @@ import (
 
 // ControllerOptions configures optional lifecycle behaviour
 type ControllerOptions struct {
-	Name            string
-	InitializerName string
-	TerminatorName  string
+	ReadyMembershipOnly bool
+	Name                string
+	InitializerName     string
+	TerminatorName      string
 }
 
 type OrgLogicalClusterController struct {
@@ -68,9 +69,16 @@ func NewOrgLogicalClusterController(log *logger.Logger, kcpClientGetter iclient.
 		return nil, fmt.Errorf("creating RateLimiter: %w", err)
 	}
 
-	subs, err := orgSubroutines(cfg, mgr, kcpClientGetter, fgaClient, storeIDGetter)
-	if err != nil {
-		return nil, err
+	var subs []subroutines.Subroutine
+	if opts.ReadyMembershipOnly {
+		subs = []subroutines.Subroutine{&subroutine.WorkspaceMembership{
+			Enabled: cfg.AllowMemberTuplesEnabled, ClientGetter: kcpClientGetter,
+		}}
+	} else {
+		subs, err = orgSubroutines(cfg, mgr, kcpClientGetter, fgaClient, storeIDGetter)
+		if err != nil {
+			return nil, err
+		}
 	}
 	lc := lifecycle.New(mgr, opts.Name, func() ctrlruntimeclient.Object {
 		return &kcpcorev1alpha1.LogicalCluster{}
@@ -96,7 +104,7 @@ func orgSubroutines(cfg config.Config, mgr mcmanager.Manager, kcpClientGetter ic
 	var subs []subroutines.Subroutine
 
 	if cfg.Initializer.WorkspaceInitializerEnabled {
-		workspaceInitializer, err := subroutine.NewWorkspaceInitializer(cfg, mgr, kcpClientGetter, cfg.FGA.CreatorRelation, cfg.FGA.ObjectType, kcpClientGetter)
+		workspaceInitializer, err := subroutine.NewWorkspaceInitializer(cfg, mgr, kcpClientGetter)
 		if err != nil {
 			return nil, fmt.Errorf("creating workspace initializer: %w", err)
 		}

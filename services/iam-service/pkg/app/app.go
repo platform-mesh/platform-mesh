@@ -29,14 +29,11 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 	"github.com/rs/cors"
-	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"golang.org/x/sync/errgroup"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmkeycloakv1alpha1 "go.platform-mesh.io/apis/keycloak/v1alpha1"
 	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
@@ -48,7 +45,6 @@ import (
 	"go.platform-mesh.io/iam-service/pkg/accountinfo"
 	"go.platform-mesh.io/iam-service/pkg/config"
 	"go.platform-mesh.io/iam-service/pkg/directive"
-	"go.platform-mesh.io/iam-service/pkg/fga/store"
 	"go.platform-mesh.io/iam-service/pkg/graph"
 	"go.platform-mesh.io/iam-service/pkg/idm"
 	"go.platform-mesh.io/iam-service/pkg/idm/none"
@@ -62,6 +58,7 @@ import (
 	iamRouter "go.platform-mesh.io/iam-service/pkg/router"
 	"go.platform-mesh.io/iam-service/pkg/workspace"
 
+	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/client-go/rest"
@@ -73,6 +70,7 @@ import (
 	mcclient "github.com/kcp-dev/multicluster-provider/client"
 	pathaware "github.com/kcp-dev/multicluster-provider/path-aware"
 	kcpapisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
+	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 	kcpclientset "github.com/kcp-dev/sdk/client/clientset/versioned/cluster"
 )
@@ -103,11 +101,6 @@ type Deps struct {
 	// Logger is the logger of the service.
 	Logger *logger.Logger
 
-	// OpenFGA is the OpenFGA client. If nil, Run dials
-	// Config.Service.OpenFGA.GRPCAddr (insecure gRPC) and closes the connection
-	// on return.
-	OpenFGA openfgav1.OpenFGAServiceClient
-
 	// UserDirectory overrides the user directory selected by
 	// Config.Service.IDM.Provider.
 	UserDirectory idm.UserDirectory
@@ -120,9 +113,11 @@ type Deps struct {
 // NewScheme returns the scheme the service's manager and clients use.
 func NewScheme() *runtime.Scheme {
 	scheme := runtime.NewScheme()
+	utilruntime.Must(rbacv1.AddToScheme(scheme))
 	utilruntime.Must(pmcorev1alpha1.AddToScheme(scheme))
 	utilruntime.Must(pmkeycloakv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(pmprovidersv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(kcpcorev1alpha1.AddToScheme(scheme))
 	utilruntime.Must(kcptenancyv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(kcpapisv1alpha1.AddToScheme(scheme))
 	return scheme
@@ -170,20 +165,6 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg Config, deps Deps) error 
 		return err
 	}
 
-	fgaClient := deps.OpenFGA
-	if fgaClient == nil {
-		fgaConn, err := grpc.NewClient(serviceCfg.OpenFGA.GRPCAddr,
-			grpc.WithTransportCredentials(insecure.NewCredentials()),
-			grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
-		)
-		if err != nil {
-			return fmt.Errorf("failed to create grpc client to OpenFGA: %w", err)
-		}
-		defer fgaConn.Close() //nolint:errcheck
-
-		fgaClient = openfgav1.NewOpenFGAServiceClient(fgaConn)
-	}
-
 	rolesRetriever := deps.RolesRetriever
 	var runRolesRetriever func(context.Context) error
 	if rolesRetriever == nil {
@@ -193,12 +174,27 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg Config, deps Deps) error 
 		}
 	}
 
-	userDirectory, tenantRetriever, err := newIDM(ctx, serviceCfg, fgaClient, deps.UserDirectory, log)
+	assignmentProvider, err := pathaware.New(restCfg, pmauthorization.GroupName, apiexport.Options{Scheme: scheme})
+	if err != nil {
+		return fmt.Errorf("constructing authorization provider: %w", err)
+	}
+	accessProviders := []*pathaware.Provider{assignmentProvider}
+	assignmentClients := workspace.ProviderClients{Provider: assignmentProvider}
+	var inviteClients workspace.ClientFactory
+	if serviceCfg.IDM.Provider == "" || serviceCfg.IDM.Provider == idm.ProviderKeycloak {
+		inviteProvider, err := pathaware.New(restCfg, "keycloak.platform-mesh.io", apiexport.Options{Scheme: scheme})
+		if err != nil {
+			return fmt.Errorf("constructing invite provider: %w", err)
+		}
+		accessProviders = append(accessProviders, inviteProvider)
+		inviteClients = workspace.ProviderClients{Provider: inviteProvider}
+	}
+	userDirectory, tenantRetriever, err := newIDM(ctx, serviceCfg, deps.UserDirectory, workspace.NewClientFactory(mgr), assignmentClients, log)
 	if err != nil {
 		return err
 	}
 
-	router, err := newRouter(mgr, rootCfg, scheme, cfg, fgaClient, userDirectory, tenantRetriever, rolesRetriever, log)
+	router, err := newRouter(mgr, rootCfg, scheme, cfg, userDirectory, tenantRetriever, rolesRetriever, log, assignmentClients, inviteClients)
 	if err != nil {
 		return err
 	}
@@ -222,6 +218,9 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg Config, deps Deps) error 
 
 	g, gctx := errgroup.WithContext(ctx)
 
+	for _, provider := range accessProviders {
+		g.Go(func() error { return provider.Start(gctx, nil) })
+	}
 	if runRolesRetriever != nil {
 		g.Go(func() error { return runRolesRetriever(gctx) })
 	}
@@ -335,7 +334,7 @@ func newRolesRetriever(restCfg *rest.Config, scheme *runtime.Scheme, serviceCfg 
 
 // newIDM returns the user directory and the tenant retriever of the configured
 // identity provider.
-func newIDM(ctx context.Context, serviceCfg *config.ServiceConfig, fgaClient openfgav1.OpenFGAServiceClient, override idm.UserDirectory, log *logger.Logger) (idm.UserDirectory, idmmw.IDMTenantRetriever, error) {
+func newIDM(ctx context.Context, serviceCfg *config.ServiceConfig, override idm.UserDirectory, coreClients, assignmentClients workspace.ClientFactory, log *logger.Logger) (idm.UserDirectory, idmmw.IDMTenantRetriever, error) {
 	switch serviceCfg.IDM.Provider {
 	case idm.ProviderKeycloak, "":
 		if override != nil {
@@ -353,7 +352,7 @@ func newIDM(ctx context.Context, serviceCfg *config.ServiceConfig, fgaClient ope
 		if override != nil {
 			return override, none.TenantRetriever{}, nil
 		}
-		return none.New(fgaClient, store.NewFGAStoreHelper(serviceCfg.OpenFGA.StoreCacheTTL)), none.TenantRetriever{}, nil
+		return none.NewFromRoleAssignments(coreClients, assignmentClients), none.TenantRetriever{}, nil
 	default:
 		return nil, nil, fmt.Errorf("unknown idm provider %q, must be %q or %q", serviceCfg.IDM.Provider, idm.ProviderKeycloak, idm.ProviderNone)
 	}
@@ -364,11 +363,11 @@ func newRouter(
 	rootCfg *rest.Config,
 	scheme *runtime.Scheme,
 	cfg Config,
-	fgaClient openfgav1.OpenFGAServiceClient,
 	userDirectory idm.UserDirectory,
 	tenantRetriever idmmw.IDMTenantRetriever,
 	rolesRetriever roles.RolesRetriever,
 	log *logger.Logger,
+	assignmentClients, inviteClients workspace.ClientFactory,
 ) (*chi.Mux, error) {
 	serviceCfg := cfg.Service
 
@@ -407,6 +406,7 @@ func newRouter(
 	ad := directive.NewAuthorizedDirective(
 		accountInfoRetriever,
 		wsClient,
+		workspace.NewClientFactory(mgr),
 		rootCfg,
 		log,
 	)
@@ -415,7 +415,7 @@ func newRouter(
 	}
 
 	// create Resolver Service
-	svc := pm.NewResolverService(fgaClient, userDirectory, serviceCfg, mgr, rolesRetriever)
+	svc := pm.NewResolverService(userDirectory, serviceCfg, rolesRetriever, assignmentClients, inviteClients, workspace.NewDirectClientFactory(mgr))
 	res := resolver.New(svc, log.ComponentLogger("resolver"))
 
 	return iamRouter.CreateRouter(cfg.Common, serviceCfg, res, log, mws, dr), nil

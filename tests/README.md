@@ -32,11 +32,11 @@ code behind `pmctl migrate`: `--phase before` on the release, `--phase after`
 on the checkout. A change that needs a migration (data that moves, a resource
 that is renamed) adds one to `cmd/pmctl/app/migrate` with the release it
 becomes necessary in as its cut-off, and the test then runs it for every
-release older than that.
+supported release older than that. Authorization migration requires v26.11.x as the intermediate release.
 
 ```sh
 task test-upgrade                                  # from the latest release
-task test-upgrade UPGRADE_FROM=v26.10.2            # from another one
+task test-upgrade UPGRADE_FROM=v26.11.1            # from another one
 task test-upgrade UPGRADE_KEEP_CLUSTER=true        # keep the cluster afterwards
 ```
 
@@ -63,7 +63,7 @@ runs them.
 | Scenario | What the release has | What After does with it |
 |---|---|---|
 | `tenant` | An organization with its owner, an invited user, an account, an account nested in it, and data in both. Validate also pins that they are the same objects (UIDs, logical clusters, authorization store, OIDC client), and that the owner gets in logged in: kcp, IAM service, gateway. | Changes the data, invites a user, adds and deletes accounts. |
-| `roles` | A member role on an account, granted through the IAM service, and a guest without one. Both log in; kcp has to agree with what the IAM service reports. | Takes the role from the member, gives it to the guest, and back. |
+| `roles` | An account member, a namespace member in another account and a revoked creator. Both log in; kcp has to agree with what the IAM service reports. | Checks both imported bindings, then moves the account role to the guest and back. |
 | `isolation` | Two organizations. Neither owner gets into the other one, by role or by token. | |
 | `offboarding` | An organization like any other. | Deletes its account and then the organization; the realm has to go too. |
 | `provider` | A provider workspace exporting an API, an `APIExportPolicy`, and an account that bound the API and created an object. The owner lists it through kcp and the gateway; a guest does not. | Creates and deletes another object. |

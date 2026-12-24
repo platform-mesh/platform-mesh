@@ -25,6 +25,7 @@ ARG TARGETARCH
 WORKDIR /workspace
 
 # Local modules used by go.mod replace directives.
+COPY apis/ apis/
 COPY golang-commons/ golang-commons/
 COPY services/pm-openfga-authz-webhook/ services/pm-openfga-authz-webhook/
 

@@ -17,173 +17,101 @@ limitations under the License.
 package workspace
 
 import (
+	"bytes"
 	"context"
-	"fmt"
+	"encoding/json"
+	"io"
+	"net/http"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	accountmocks "go.platform-mesh.io/account-operator/pkg/subroutines/mocks"
-	"go.platform-mesh.io/golang-commons/logger"
-
+	rbacv1 "k8s.io/api/rbac/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/runtime/serializer"
 	"k8s.io/client-go/rest"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/cluster"
-	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 )
 
-// Provider is a test provider for the multicluster manager
-type Provider struct {
-	clusters map[multicluster.ClusterName]cluster.Cluster
+type testCluster struct {
+	cluster.Cluster
+	scheme     *runtime.Scheme
+	mapper     meta.RESTMapper
+	httpClient *http.Client
 }
 
-func (p *Provider) Get(ctx context.Context, clusterName multicluster.ClusterName) (cluster.Cluster, error) {
-	cluster, ok := p.clusters[clusterName]
-	if !ok {
-		return nil, fmt.Errorf("cluster not found: %s", clusterName)
-	}
-	return cluster, nil
+func (c testCluster) GetConfig() *rest.Config        { return &rest.Config{Host: "https://kcp.example"} }
+func (c testCluster) GetScheme() *runtime.Scheme     { return c.scheme }
+func (c testCluster) GetRESTMapper() meta.RESTMapper { return c.mapper }
+func (c testCluster) GetHTTPClient() *http.Client    { return c.httpClient }
+
+type testProvider struct {
+	multicluster.Provider
+	cluster cluster.Cluster
 }
 
-func (p *Provider) IndexField(ctx context.Context, obj ctrlruntimeclient.Object, field string, extractValue ctrlruntimeclient.IndexerFunc) error {
-	return nil
+func (p testProvider) Get(context.Context, multicluster.ClusterName) (cluster.Cluster, error) {
+	return p.cluster, nil
 }
 
-func TestNewClientFactory(t *testing.T) {
-	emptyConfig := &rest.Config{
-		Host: "https://test-host.example.com",
-	}
-	testProvider := &Provider{clusters: map[multicluster.ClusterName]cluster.Cluster{}}
+type roundTripFunc func(*http.Request) (*http.Response, error)
 
-	mgr, err := mcmanager.New(emptyConfig, testProvider, mcmanager.Options{})
-	require.NoError(t, err)
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
-	factory := NewClientFactory(mgr)
-
-	assert.NotNil(t, factory)
-	assert.Equal(t, mgr, factory.mgr)
-}
-
-func TestKCPClient_New_Success(t *testing.T) {
-	tests := []struct {
-		name        string
-		accountPath string
-	}{
-		{
-			name:        "valid account path",
-			accountPath: "root:org:account",
-		},
-		{
-			name:        "account path with special characters",
-			accountPath: "root:my-org:my-account-123",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			scheme := runtime.NewScheme()
-			fakeClient := fake.NewClientBuilder().WithScheme(scheme).Build()
-
-			mockCluster := accountmocks.NewCluster(t)
-			mockCluster.On("GetClient").Return(fakeClient)
-
-			testProvider := &Provider{
-				clusters: map[multicluster.ClusterName]cluster.Cluster{
-					multicluster.ClusterName(tt.accountPath): mockCluster,
-				},
-			}
-			emptyConfig := &rest.Config{
-				Host: "https://test-host.example.com",
-			}
-
-			mgr, err := mcmanager.New(emptyConfig, testProvider, mcmanager.Options{})
-			require.NoError(t, err)
-
-			log, err := logger.New(logger.Config{Level: "info"})
-			require.NoError(t, err)
-			ctx := logger.SetLoggerInContext(context.Background(), log)
-
-			factory := NewClientFactory(mgr)
-
-			result, err := factory.New(ctx, multicluster.ClusterName(tt.accountPath))
-
-			assert.NoError(t, err)
-			assert.NotNil(t, result)
-			assert.Equal(t, fakeClient, result)
-		})
-	}
-}
-
-func TestKCPClient_New_Error(t *testing.T) {
-	accountPath := "root:nonexistent:account"
-
-	testProvider := &Provider{
-		clusters: map[multicluster.ClusterName]cluster.Cluster{},
-	}
-	emptyConfig := &rest.Config{
-		Host: "https://test-host.example.com",
-	}
-
-	mgr, err := mcmanager.New(emptyConfig, testProvider, mcmanager.Options{})
-	require.NoError(t, err)
-
-	log, err := logger.New(logger.Config{Level: "info"})
-	require.NoError(t, err)
-	ctx := logger.SetLoggerInContext(context.Background(), log)
-
-	factory := NewClientFactory(mgr)
-
-	result, err := factory.New(ctx, multicluster.ClusterName(accountPath))
-
-	assert.Error(t, err)
-	assert.Nil(t, result)
-	assert.Contains(t, err.Error(), "cluster not found")
-}
-
-func TestKCPClient_New_MultipleClients(t *testing.T) {
+func TestProviderClientsReadCurrentBindingsAfterMutation(t *testing.T) {
 	scheme := runtime.NewScheme()
-	fakeClient1 := fake.NewClientBuilder().WithScheme(scheme).Build()
-	fakeClient2 := fake.NewClientBuilder().WithScheme(scheme).Build()
-
-	mockCluster1 := accountmocks.NewCluster(t)
-	mockCluster1.On("GetClient").Return(fakeClient1)
-
-	mockCluster2 := accountmocks.NewCluster(t)
-	mockCluster2.On("GetClient").Return(fakeClient2)
-
-	testProvider := &Provider{
-		clusters: map[multicluster.ClusterName]cluster.Cluster{
-			multicluster.ClusterName("root:org1:account1"): mockCluster1,
-			multicluster.ClusterName("root:org2:account2"): mockCluster2,
-		},
-	}
-	emptyConfig := &rest.Config{
-		Host: "https://test-host.example.com",
-	}
-
-	mgr, err := mcmanager.New(emptyConfig, testProvider, mcmanager.Options{})
+	require.NoError(t, rbacv1.AddToScheme(scheme))
+	mapper := meta.NewDefaultRESTMapper([]schema.GroupVersion{rbacv1.SchemeGroupVersion})
+	mapper.AddSpecific(rbacv1.SchemeGroupVersion.WithKind("ClusterRoleBinding"),
+		rbacv1.SchemeGroupVersion.WithResource("clusterrolebindings"), rbacv1.SchemeGroupVersion.WithResource("clusterrolebinding"), meta.RESTScopeRoot)
+	var objects []rbacv1.ClusterRoleBinding
+	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		var data any
+		switch req.Method {
+		case http.MethodPost:
+			var binding rbacv1.ClusterRoleBinding
+			body, err := io.ReadAll(req.Body)
+			if err != nil {
+				return nil, err
+			}
+			if _, _, err := serializer.NewCodecFactory(scheme).UniversalDeserializer().Decode(body, nil, &binding); err != nil {
+				return nil, err
+			}
+			objects = []rbacv1.ClusterRoleBinding{binding}
+			data = binding
+		case http.MethodDelete:
+			objects = nil
+			data = metav1.Status{TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"}, Status: metav1.StatusSuccess}
+		case http.MethodGet:
+			data = &rbacv1.ClusterRoleBindingList{
+				TypeMeta: metav1.TypeMeta{Kind: "ClusterRoleBindingList", APIVersion: rbacv1.SchemeGroupVersion.String()},
+				Items:    objects,
+			}
+		default:
+			t.Fatalf("unexpected method %s", req.Method)
+		}
+		body, err := json.Marshal(data)
+		if err != nil {
+			return nil, err
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewReader(body))}, nil
+	})
+	factory := ProviderClients{Provider: testProvider{cluster: testCluster{
+		scheme: scheme, mapper: mapper, httpClient: &http.Client{Transport: transport},
+	}}}
+	c, err := factory.New(t.Context(), "workspace")
 	require.NoError(t, err)
-
-	log, err := logger.New(logger.Config{Level: "info"})
-	require.NoError(t, err)
-	ctx := logger.SetLoggerInContext(context.Background(), log)
-
-	factory := NewClientFactory(mgr)
-
-	client1, err := factory.New(ctx, "root:org1:account1")
-	require.NoError(t, err)
-	require.NotNil(t, client1)
-
-	client2, err := factory.New(ctx, "root:org2:account2")
-	require.NoError(t, err)
-	require.NotNil(t, client2)
-
-	// Verify that both clients were created successfully and are different
-	assert.NotEqual(t, client1, client2)
-	assert.Equal(t, fakeClient1, client1)
-	assert.Equal(t, fakeClient2, client2)
+	binding := &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "assignment"}}
+	require.NoError(t, c.Create(t.Context(), binding))
+	var actual rbacv1.ClusterRoleBindingList
+	require.NoError(t, c.List(t.Context(), &actual, ctrlruntimeclient.MatchingLabels{"managed": "true"}))
+	require.Len(t, actual.Items, 1)
+	require.NoError(t, c.Delete(t.Context(), binding))
+	require.NoError(t, c.List(t.Context(), &actual))
+	require.Empty(t, actual.Items)
 }

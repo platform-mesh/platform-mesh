@@ -16,6 +16,7 @@ load("../../lib/component.Tiltfile", "component", "wait")
 load("../../lib/helpers.py", "render")
 load(
     "../../lib/settings.Tiltfile",
+    "AUTHORIZATION_BACKEND",
     "BASE_DOMAIN",
     "DEX_CLIENT_ID",
     "DEX_ISSUER",
@@ -28,12 +29,11 @@ load(
 # platform-mesh-operator skip their kcp manifests.
 _DISABLE = {
     "keycloak": "feature-disable-keycloak",
-    "openfga": "feature-disable-openfga",
 }
 
 
 def _deploy(c, ctx):
-    toggles = ["feature-accounts-in-accounts"] + [
+    toggles = ["feature-accounts-in-accounts", "feature-enable-provider-permissions"] + [
         toggle for backend, toggle in _DISABLE.items() if not ctx.selected(backend)
     ]
     if ctx.selected("keycloak"):
@@ -55,6 +55,7 @@ def _deploy(c, ctx):
     manifest = render(
         "manifests/platformmesh.yaml",
         {
+            "AUTHORIZATION_BACKEND": AUTHORIZATION_BACKEND,
             "BASE_DOMAIN": BASE_DOMAIN,
             "PORT": PORT,
             "HTTPBIN_NAMESPACE": HTTPBIN_NAMESPACE,

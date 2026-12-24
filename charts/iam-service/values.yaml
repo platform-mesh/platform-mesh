@@ -49,9 +49,6 @@ caSecret: "domain-certificate"
 hostAliases:
   enabled: false
 
-openfga:
-  endpoint: openfga.platform-mesh-system.svc.cluster.local:8081
-
 cors:
   # -- Origins that may call the service cross-origin, "*" in an entry is a wildcard (http://*.example.com). Empty leaves CORS handling off: behind the gateway the portal pages and the service share an origin.
   allowedOrigins: []

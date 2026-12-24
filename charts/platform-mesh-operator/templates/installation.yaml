@@ -91,6 +91,10 @@ spec:
     {{- range .Values.platformMesh.extraFeatureToggles }}
     - name: {{ . | quote }}
     {{- end }}
+  {{- with .Values.platformMesh.authorization }}
+  authorization:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   {{- with .Values.platformMesh.authentication }}
   authentication:
     {{- toYaml . | nindent 4 }}

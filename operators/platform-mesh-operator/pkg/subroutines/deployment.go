@@ -104,14 +104,6 @@ func (r *DeploymentSubroutine) GetName() string {
 	return DeploymentSubroutineName
 }
 
-func (r *DeploymentSubroutine) Finalize(_ context.Context, _ ctrlruntimeclient.Object) (subroutines.Result, error) {
-	return subroutines.OK(), nil
-}
-
-func (r *DeploymentSubroutine) Finalizers(instance ctrlruntimeclient.Object) []string { // coverage-ignore
-	return []string{}
-}
-
 func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlruntimeclient.Object) (res subroutines.Result, err error) {
 	start := time.Now()
 	defer func() {
@@ -123,6 +115,13 @@ func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlrunti
 		metrics.SubroutineDuration.WithLabelValues(r.GetName()).Observe(time.Since(start).Seconds())
 	}()
 	inst := runtimeObj.(*pmcorev1alpha1.PlatformMesh)
+	if err = validateAuthorizationBackend(inst); err != nil {
+		return subroutines.OK(), err
+	}
+	if authorizationControllerEnabled(inst) && inst.Status.Authorization == nil {
+		inst.Status.Authorization = &pmcorev1alpha1.AuthorizationStatus{Backend: inst.AuthorizationBackend()}
+		return subroutines.StopWithRequeue(DefaultRequeueInterval, "persisting installation authorization backend"), nil
+	}
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
 
@@ -468,6 +467,10 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 
 	mergedServices, err = applyServiceEnablement(mergedServices, inst.Spec.Services)
 	if err != nil {
+		return nil, nil, err
+	}
+
+	if err := configureAuthorization(inst, mergedServices); err != nil {
 		return nil, nil, err
 	}
 

@@ -22,6 +22,7 @@ import (
 	"context"
 	"slices"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	gcerrors "go.platform-mesh.io/golang-commons/errors"
 	"go.platform-mesh.io/golang-commons/logger"
@@ -63,6 +64,13 @@ func hasFeatureToggle(inst *pmcorev1alpha1.PlatformMesh, name string) bool {
 	})
 }
 
+func openFGADisabled(inst *pmcorev1alpha1.PlatformMesh) bool {
+	if status := inst.Status.Authorization; status != nil {
+		return status.Backend == pmauthorization.BackendKube
+	}
+	return inst.AuthorizationBackend() == pmauthorization.BackendKube
+}
+
 // Runner runs a fixed, ordered list of steps.
 type Runner struct {
 	steps []Step
@@ -76,6 +84,7 @@ func New() *Runner {
 		orgsDefaultBindings{},
 		keycloakAPIGroupSplit{},
 		openfgaAPIGroupSplit{},
+		authorizationBindings{},
 		// Must stay last, see removeDropped.
 		removeDropped{},
 	}}

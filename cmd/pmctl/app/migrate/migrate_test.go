@@ -177,3 +177,23 @@ func TestParseOpenFGACounts(t *testing.T) {
 func testStreams() genericiooptions.IOStreams {
 	return genericiooptions.NewTestIOStreamsDiscard()
 }
+
+func TestMigrationPrerequisites(t *testing.T) {
+	for _, tc := range []struct {
+		version string
+		count   int
+		blocked bool
+	}{
+		{"26.10.2", 2, true}, {"26.11.0-rc.1", 2, true}, {"26.11.0", 1, false}, {"26.11.1", 1, false}, {"26.12.0", 0, false},
+	} {
+		from := semver.MustParse(tc.version)
+		todo := pending(All(), from)
+		require.Len(t, todo, tc.count)
+		err := checkPrerequisites(todo, from)
+		if tc.blocked {
+			require.ErrorContains(t, err, "intermediate upgrade to v26.11")
+		} else {
+			require.NoError(t, err)
+		}
+	}
+}

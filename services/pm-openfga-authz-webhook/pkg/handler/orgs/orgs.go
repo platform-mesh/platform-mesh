@@ -23,6 +23,7 @@ import (
 
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	"go.platform-mesh.io/pm-openfga-authz-webhook/pkg/authorization"
 	"go.platform-mesh.io/pm-openfga-authz-webhook/pkg/util"
 
@@ -92,12 +93,16 @@ func (o *orgsAuthorizer) Handle(ctx context.Context, req authorization.Request) 
 	group := util.CapGroupToRelationLength(schema.GroupVersionResource{Group: attrs.Group, Version: attrs.Version, Resource: attrs.Resource}, 50)
 	group = strings.ReplaceAll(group, ".", "_")
 
+	principal, err := pmauthorization.OpenFGAUser(req.Spec.User)
+	if err != nil {
+		return authorization.NoOpinion()
+	}
 	res, err := o.fga.Check(ctx, &openfgav1.CheckRequest{
 		StoreId: o.orgsStoreID,
 		TupleKey: &openfgav1.CheckRequestTupleKey{
 			Object:   rootOrgName,
 			Relation: fmt.Sprintf("%s_%s_%s", attrs.Verb, group, attrs.Resource),
-			User:     fmt.Sprintf("user:%s", req.Spec.User),
+			User:     principal,
 		},
 	})
 	if err != nil {

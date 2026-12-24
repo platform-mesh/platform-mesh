@@ -1,0 +1,6 @@
+## Backend configuration
+
+The PlatformMesh operator installs this chart and sets `authorization.backend` to match
+`spec.authorization.backend` on the PlatformMesh instance. Tilt sets the same value in
+local development. The operator provisions both scoped kubeconfig secrets. The chart uses
+`openfga.endpoint` only with the OpenFGA backend.

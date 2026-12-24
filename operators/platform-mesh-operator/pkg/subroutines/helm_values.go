@@ -130,7 +130,7 @@ func injectHelmValues(services map[string]any, values helmValues, log *logger.Lo
 // An absent toggle leaves that branch out so Helm keeps its normal defaults.
 func buildInfraFeatureOverrides(inst *pmcorev1alpha1.PlatformMesh) infraFeatureOverrides {
 	var overrides infraFeatureOverrides
-	if HasFeatureToggle(inst, FeatureDisableOpenFGA) {
+	if openFGADisabled(inst) {
 		overrides.KCP = &kcpFeatureOverrides{
 			Webhook: enabledFlag{Enabled: false},
 		}

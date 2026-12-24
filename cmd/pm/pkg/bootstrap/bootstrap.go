@@ -38,6 +38,8 @@ import (
 	"text/template"
 	"time"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
+	authorizationkcp "go.platform-mesh.io/apis/authorization/kcp"
 	kcpmanifests "go.platform-mesh.io/apis/static-assets/kcp"
 	pmbootstrap "go.platform-mesh.io/golang-commons/bootstrap"
 
@@ -102,6 +104,7 @@ func newManifestData() map[string]any {
 
 // Options says what to install.
 type Options struct {
+	AuthorizationPolicies bool
 	// Resources are the APIResourceSchemas and APIExports of the components
 	// that run, applied into :root:platform-mesh-system.
 	Resources []fs.FS
@@ -326,6 +329,14 @@ func Install(ctx context.Context, cfg *rest.Config, o Options) (*Platform, error
 		}
 	}
 
+	if o.AuthorizationPolicies {
+		if err := poll(ctx, "authorization policy export", func(ctx context.Context) error {
+			return authorizationkcp.EnsurePolicyExport(ctx, systemClient, orgsClient, p.System.String())
+		}); err != nil {
+			return nil, err
+		}
+		served[pmauthorization.PolicyExportName] = true
+	}
 	for name := range served {
 		if err := waitEndpointSlice(ctx, systemClient, name); err != nil {
 			return nil, err
@@ -510,6 +521,16 @@ func apply(ctx context.Context, cl ctrlruntimeclient.Client, obj *unstructured.U
 		desired := obj.DeepCopy()
 		desired.SetResourceVersion(existing.GetResourceVersion())
 		desired.SetFinalizers(existing.GetFinalizers())
+		// kcp attaches replication metadata to roles and bindings after
+		// creation. Preserve it when refreshing the objects on restart.
+		annotations := make(map[string]string)
+		maps.Copy(annotations, existing.GetAnnotations())
+		maps.Copy(annotations, desired.GetAnnotations())
+		desired.SetAnnotations(annotations)
+		labels := make(map[string]string)
+		maps.Copy(labels, existing.GetLabels())
+		maps.Copy(labels, desired.GetLabels())
+		desired.SetLabels(labels)
 		return cl.Update(ctx, desired)
 	})
 }

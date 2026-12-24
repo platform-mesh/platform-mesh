@@ -10,7 +10,7 @@ tests:
       ocm.enabled: false
     asserts:
       - hasDocuments:
-          count: 20
+          count: 21
       - isKind:
           of: Secret
         documentIndex: 0
@@ -130,6 +130,19 @@ tests:
       - notMatchRegex:
           path: stringData["values.yaml"]
           pattern: '__GATEWAY_SERVICE_CLUSTER_IP__'
+  - it: gives the kind authorization controller host aliases for the gateway
+    values:
+      - ../files/kind-values.yaml
+    documentSelector:
+      path: metadata.name
+      value: values-authorization-controller
+    asserts:
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '(?s)hostAliases:\s+enabled: true'
+      - matchRegex:
+          path: stringData["values.yaml"]
+          pattern: '\{\{ \.gatewayServiceClusterIP \}\}'
   - it: gives the kind portal host aliases for the gateway
     values:
       - ../files/kind-values.yaml

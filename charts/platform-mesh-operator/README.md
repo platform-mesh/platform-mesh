@@ -73,8 +73,9 @@ This preserves existing overrides while applying the new chart defaults.
 | ocm.signingIssuer | string | `"https://token.actions.githubusercontent.com"` | OIDC issuer of `ocm.signingIdentity`. |
 | ocm.version | string | `"0.5.2"` | Platform Mesh OCM component version to reconcile. |
 | operator.leaderElect | bool | `true` |  |
-| platformMesh | object | `{"authentication":{},"extraFeatureToggles":[],"values":{}}` | Additions to the PlatformMesh resource (used when ocm.enabled=true). |
+| platformMesh | object | `{"authentication":{},"authorization":{},"extraFeatureToggles":[],"values":{}}` | Additions to the PlatformMesh resource (used when ocm.enabled=true). |
 | platformMesh.authentication | object | `{}` | `spec.authentication` of the PlatformMesh resource: the OIDC issuer kcp and the portal use instead of Keycloak. Needs the `feature-disable-keycloak` toggle. |
+| platformMesh.authorization | object | `{}` | Authorization backend for this installation. Defaults to openfga. |
 | platformMesh.extraFeatureToggles | list | `[]` | Feature toggles to set on the PlatformMesh resource, next to the ones the chart sets, e.g. `feature-disable-keycloak`. |
 | platformMesh.values | object | `{}` | `spec.values` of the PlatformMesh resource: component chart values and deployment settings merged over service values Secrets and built-in metadata. Set service enabled flags in the top-level services map; they become spec.services. |
 | remoteInfra.enabled | bool | `false` | Enables reconciliation of PlatformMesh resources on remote clusters |
@@ -87,6 +88,8 @@ This preserves existing overrides while applying the new chart defaults.
 | remoteRuntime.secretName | string | `"platform-mesh-secret"` | Name of the secret containing the kubeconfig for the cluster where the created Infra artifacts will be created. NOTE: target deployment will always be same as the cluster where the Platform Mesh resource lives. |
 | services.account-operator.enabled | bool | `true` |  |
 | services.account-operator.values | object | `{}` | Chart values stored in the values-account-operator Secret. |
+| services.authorization-controller.enabled | bool | `true` |  |
+| services.authorization-controller.values | object | `{}` | Chart values stored in the values-authorization-controller Secret. |
 | services.cnpg-operator.enabled | bool | `false` |  |
 | services.cnpg-operator.values | object | `{}` | Chart values stored in the values-cnpg-operator Secret. |
 | services.extension-manager-operator.enabled | bool | `true` |  |

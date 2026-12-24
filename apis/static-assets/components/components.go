@@ -21,6 +21,7 @@ package components
 
 import (
 	accountoperator "go.platform-mesh.io/apis/static-assets/components/account-operator"
+	authorizationcontroller "go.platform-mesh.io/apis/static-assets/components/authorization-controller"
 	extensionmanageroperator "go.platform-mesh.io/apis/static-assets/components/extension-manager-operator"
 	iamui "go.platform-mesh.io/apis/static-assets/components/iam-ui"
 	marketplaceui "go.platform-mesh.io/apis/static-assets/components/marketplace-ui"
@@ -37,6 +38,7 @@ import (
 func All() []pmbootstrap.Component {
 	return []pmbootstrap.Component{
 		accountoperator.Component,
+		authorizationcontroller.Component,
 		extensionmanageroperator.Component,
 		provideroperator.Component,
 		portal.Component,

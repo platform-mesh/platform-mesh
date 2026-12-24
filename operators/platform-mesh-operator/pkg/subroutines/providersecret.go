@@ -24,6 +24,7 @@ import (
 	"slices"
 	"time"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmconfig "go.platform-mesh.io/golang-commons/config"
 	gcerrors "go.platform-mesh.io/golang-commons/errors"
@@ -165,9 +166,9 @@ func (r *ProvidersecretSubroutine) Process(
 			AdminAuth: ptr.To(true),
 		})
 	}
-	if HasFeatureToggle(instance, FeatureDisableOpenFGA) {
+	if openFGADisabled(instance) {
 		providers = slices.DeleteFunc(slices.Clone(providers), func(pc pmcorev1alpha1.ProviderConnection) bool {
-			return pc.Secret == OpenfgaAuthzWebhookKubeconfigSecret
+			return pc.Secret == OpenfgaAuthzWebhookKubeconfigSecret || ((instance.Status.Authorization != nil || instance.Spec.Authorization != nil) && pc.Secret == AccessVWKubeconfigSecret)
 		})
 	}
 
@@ -182,6 +183,14 @@ func (r *ProvidersecretSubroutine) Process(
 	ownedByKcpSetup := componentKubeconfigSecrets(instance, &operatorCfg)
 	hasScoped := false
 	for _, pc := range providers {
+		if pc.Secret == authorizationWriterSecret {
+			pc.AdminAuth = ptr.To(false)
+			pc.EndpointSliceName = nil
+			pc.APIExportNames = []string{pmauthorization.GroupName}
+			if openFGADisabled(instance) {
+				pc.APIExportNames = append(pc.APIExportNames, pmauthorization.PolicyExportName)
+			}
+		}
 		if writtenByKcpSetup(ownedByKcpSetup, &operatorCfg, pc) {
 			hasScoped = true
 			continue

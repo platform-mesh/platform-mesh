@@ -21,6 +21,6 @@ COMPONENT = component(
     label="iam",
     # "gateway": the chart ships an HTTPRoute.
     needs=["platform-mesh-operator", "gateway"],
-    alongside=["platformmesh", "openfga"],
+    alongside=["platformmesh", "iam-service"],
     runtime=ui_service("iam-ui"),
 )

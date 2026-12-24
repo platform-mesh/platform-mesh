@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	authorizationkcp "go.platform-mesh.io/apis/authorization/kcp"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmkeycloakv1alpha1 "go.platform-mesh.io/apis/keycloak/v1alpha1"
 	pmkeycloakoperator "go.platform-mesh.io/apis/static-assets/components/pm-keycloak-operator"
@@ -83,7 +84,7 @@ func ComponentEnabled(inst *pmcorev1alpha1.PlatformMesh, component string) bool 
 	case pmkeycloakoperator.Name:
 		return !HasFeatureToggle(inst, FeatureDisableKeycloak)
 	case pmopenfgaoperator.Name:
-		return !HasFeatureToggle(inst, FeatureDisableOpenFGA)
+		return !openFGADisabled(inst)
 	case terminalcontrollermanager.Name:
 		return HasFeatureToggle(inst, FeatureEnableTerminalControllerManager)
 	}
@@ -136,6 +137,9 @@ func (r *KcpsetupSubroutine) Process(ctx context.Context, runtimeObj ctrlruntime
 	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
 
 	inst := runtimeObj.(*pmcorev1alpha1.PlatformMesh)
+	if err = validateAuthorizationBackend(inst); err != nil {
+		return subroutines.OK(), err
+	}
 	log.Debug().Str("subroutine", r.GetName()).Str("name", inst.Name).Msg("Processing Platform Mesh resource")
 
 	rootShard := &unstructured.Unstructured{}
@@ -168,6 +172,21 @@ func (r *KcpsetupSubroutine) Process(ctx context.Context, runtimeObj ctrlruntime
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to create kcp workspaces")
 		return subroutines.OK(), gcerrors.Wrap(err, "Failed to create kcp workspaces")
+	}
+
+	if openFGADisabled(inst) && authorizationControllerEnabled(inst) {
+		const publisher = "root:platform-mesh-system"
+		system, err := r.kcpHelper.NewKcpClient(rest.CopyConfig(cfg), publisher)
+		if err != nil {
+			return subroutines.OK(), err
+		}
+		orgs, err := r.kcpHelper.NewKcpClient(rest.CopyConfig(cfg), "root:orgs")
+		if err != nil {
+			return subroutines.OK(), err
+		}
+		if err := authorizationkcp.EnsurePolicyExport(ctx, system, orgs, publisher); err != nil {
+			return subroutines.OK(), err
+		}
 	}
 
 	// Relies on this reconciler only running on the leader (manager-level LeaderElection

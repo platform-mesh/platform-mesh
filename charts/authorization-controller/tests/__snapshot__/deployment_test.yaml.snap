@@ -1,0 +1,7 @@
+defaults to OpenFGA with scoped credentials and working probes:
+  1: |
+    - --authorization-backend=openfga
+    - --fga-target=openfga.platform-mesh-system.svc.cluster.local:8081
+    - --kcp-kubeconfig=/kcp/rw/kubeconfig
+    - --kcp-read-kubeconfig=/kcp/ro/kubeconfig
+    - --health-probe-bind-address=:8090

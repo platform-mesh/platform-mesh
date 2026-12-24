@@ -14,10 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 // Package iam talks to the IAM service of a deployed Platform Mesh: the
-// GraphQL API behind the members page of the portal. A role is granted on
-// an account, by a user who may manage its roles, and ends up as tuples in
-// the authorization store of the organization. Only the IAM service knows
-// these tuples: no operator holds a copy it could write them from again.
+// GraphQL API behind the members page of the portal. The same operations
+// exercise releases that store roles as tuples and those using RBAC bindings.
 //
 // Every function acts as a user, by the ID token of their login
 // (tenant.Login).
@@ -28,6 +26,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"go.platform-mesh.io/platform-mesh/tests/framework/graphql"
 	"go.platform-mesh.io/platform-mesh/tests/framework/pm"
@@ -46,8 +45,12 @@ const (
 // accountContext is the ResourceContext of the IAM service for the account
 // in the organization.
 func accountContext(org, account string) string {
+	// The resource is named in its parent workspace, including for nested accounts.
+	path := tenant.AccountPath(org, account)
+	split := strings.LastIndexByte(path, ':')
+	parent, name := path[:split], path[split+1:]
 	return fmt.Sprintf(`{group: "core.platform-mesh.io", kind: "Account", resource: {name: %s}, accountPath: %s}`,
-		strconv.Quote(account), strconv.Quote(tenant.OrganizationPath(org)))
+		strconv.Quote(name), strconv.Quote(parent))
 }
 
 // WhoAmI returns the email the IAM service of the organization takes the
@@ -63,6 +66,10 @@ func WhoAmI(ctx context.Context, inst pm.Installation, org, token string) (strin
 // Roles returns the roles the users of the account have, sorted, by the
 // email of the user.
 func Roles(ctx context.Context, inst pm.Installation, org, account, token string) (map[string][]string, error) {
+	return resourceRoles(ctx, inst, org, token, accountContext(org, account))
+}
+
+func resourceRoles(ctx context.Context, inst pm.Installation, org, token, resource string) (map[string][]string, error) {
 	var answer struct {
 		Users struct {
 			Users []struct {
@@ -71,9 +78,9 @@ func Roles(ctx context.Context, inst pm.Installation, org, account, token string
 			}
 		}
 	}
-	query := fmt.Sprintf(`{ users(context: %s, page: {limit: 100, page: 1}) { users { user { email } roles { id } } } }`, accountContext(org, account))
+	query := fmt.Sprintf(`{ users(context: %s, page: {limit: 100, page: 1}) { users { user { email } roles { id } } } }`, resource)
 	if err := graphql.Query(ctx, inst, org, path, token, query, &answer); err != nil {
-		return nil, fmt.Errorf("the users of account %s: %w", account, err)
+		return nil, fmt.Errorf("the users of %s: %w", resource, err)
 	}
 	roles := map[string][]string{}
 	for _, u := range answer.Users.Users {
@@ -88,7 +95,17 @@ func Roles(ctx context.Context, inst pm.Installation, org, account, token string
 // Grant grants the user with the email the role on the account, unless they
 // have it.
 func Grant(ctx context.Context, inst pm.Installation, org, account, token, email, role string) error {
-	roles, err := Roles(ctx, inst, org, account, token)
+	return grant(ctx, inst, org, accountContext(org, account), token, email, role)
+}
+
+// GrantNamespace grants a role in one namespace of the account workspace.
+func GrantNamespace(ctx context.Context, inst pm.Installation, org, account, namespace, token, email, role string) error {
+	resource := fmt.Sprintf(`{group: "", kind: "Namespace", resource: {name: %s}, accountPath: %s}`, strconv.Quote(namespace), strconv.Quote(tenant.AccountPath(org, account)))
+	return grant(ctx, inst, org, resource, token, email, role)
+}
+
+func grant(ctx context.Context, inst pm.Installation, org, resource, token, email, role string) error {
+	roles, err := resourceRoles(ctx, inst, org, token, resource)
 	if err != nil {
 		return err
 	}
@@ -102,12 +119,12 @@ func Grant(ctx context.Context, inst pm.Installation, org, account, token, email
 		}
 	}
 	mutation := fmt.Sprintf(`mutation { assignRolesToUsers(context: %s, changes: [{userId: %s, roles: [%s]}]) { success errors } }`,
-		accountContext(org, account), strconv.Quote(email), strconv.Quote(role))
+		resource, strconv.Quote(email), strconv.Quote(role))
 	if err := graphql.Query(ctx, inst, org, path, token, mutation, &answer); err != nil {
-		return fmt.Errorf("granting %s the role %s on account %s: %w", email, role, account, err)
+		return fmt.Errorf("granting %s the role %s on %s: %w", email, role, resource, err)
 	}
 	if !answer.AssignRolesToUsers.Success {
-		return fmt.Errorf("granting %s the role %s on account %s: %v", email, role, account, answer.AssignRolesToUsers.Errors)
+		return fmt.Errorf("granting %s the role %s on %s: %v", email, role, resource, answer.AssignRolesToUsers.Errors)
 	}
 	return nil
 }

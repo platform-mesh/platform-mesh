@@ -47,6 +47,7 @@ import (
 
 	"go.platform-mesh.io/account-operator/virtual-workspace/pkg/accessprovider"
 	"go.platform-mesh.io/account-operator/virtual-workspace/pkg/graph"
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/klog/v2"
@@ -161,6 +162,10 @@ func (r *Resolver) ClustersFor(ctx context.Context, id accessprovider.Identity, 
 				"/services/access/clusters/<workspace>/apis/access.platform-mesh.io/v1alpha1/selfclusteraccessreviews")
 	}
 
+	principal, err := pmauthorization.OpenFGAUser(id.Name)
+	if err != nil {
+		return nil, nil //nolint:nilerr // An unsupported username has no OpenFGA workspace memberships.
+	}
 	logger := klog.FromContext(ctx).WithValues("scope", cluster, "username", id.Name)
 
 	org, found, err := r.organization(ctx, cluster)
@@ -187,7 +192,7 @@ func (r *Resolver) ClustersFor(ctx context.Context, id accessprovider.Identity, 
 		StoreId:  storeID,
 		Type:     r.opts.ObjectType,
 		Relation: r.opts.Relation,
-		User:     fgaUser(id.Name),
+		User:     principal,
 	})
 	if err != nil {
 		logger.Error(err, "listing objects in OpenFGA", "organization", org, "store", storeID)
@@ -334,17 +339,6 @@ func (r *Resolver) account(ctx context.Context, parent, name string) (*graph.Acc
 	}
 
 	return account, nil
-}
-
-// fgaUser renders a kcp username the way Platform Mesh writes it into
-// tuples: OpenFGA allows one colon in a user, so colons become dots.
-//
-// The tuples are written by pm-openfga-operator, formatUser in
-// operators/pm-openfga-operator/internal/fga/tuples.go. That is another
-// module, so the convention is repeated here and has to follow it: if the two
-// differ, reviews come back empty.
-func fgaUser(name string) string {
-	return "user:" + strings.ReplaceAll(name, ":", ".")
 }
 
 // parseAccount splits the object <objectType>:<parent cluster>/<name>.

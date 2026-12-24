@@ -17,6 +17,8 @@ limitations under the License.
 package v1alpha1
 
 import (
+	pmauthorization "go.platform-mesh.io/apis/authorization"
+
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -35,7 +37,7 @@ type PlatformMeshSpec struct {
 	// Only entries with enabled=true are selected; omitted services are disabled.
 	// An absent or empty object selects no component services. Service enablement
 	// flags in spec.values are ignored.
-	// Available services: account-operator, extension-manager-operator,
+	// Available services: account-operator, authorization-controller, extension-manager-operator,
 	// pm-keycloak-operator, pm-openfga-operator, provider-operator, infra, kubernetes-graphql-gateway,
 	// iam-service, pm-openfga-authz-webhook, extension-manager-virtual-workspace,
 	// marketplace, portal, marketplace-ui, iam-ui, openfga, kcp-operator,
@@ -46,6 +48,10 @@ type PlatformMeshSpec struct {
 	// Authentication names the identity provider kcp and the portal use instead of Keycloak.
 	// +optional
 	Authentication *Authentication `json:"authentication,omitempty"`
+
+	// Authorization selects the engine that enforces Platform Mesh permissions.
+	// +optional
+	Authorization *Authorization `json:"authorization,omitempty"`
 }
 
 // ServiceName identifies a supported PlatformMesh component service.
@@ -53,6 +59,7 @@ type ServiceName string
 
 const (
 	AccountOperator                  ServiceName = "account-operator"
+	AuthorizationController          ServiceName = "authorization-controller"
 	ExtensionManagerOperator         ServiceName = "extension-manager-operator"
 	PMKeycloakOperator               ServiceName = "pm-keycloak-operator"
 	PMOpenFGAOperator                ServiceName = "pm-openfga-operator"
@@ -78,6 +85,8 @@ const (
 type ServicesConfiguration struct {
 	// +optional
 	AccountOperator *ServiceConfiguration `json:"account-operator,omitempty"`
+	// +optional
+	AuthorizationController *ServiceConfiguration `json:"authorization-controller,omitempty"`
 	// +optional
 	ExtensionManagerOperator *ServiceConfiguration `json:"extension-manager-operator,omitempty"`
 	// +optional
@@ -130,6 +139,22 @@ type Authentication struct {
 	// OIDC is an external OIDC issuer.
 	// +optional
 	OIDC *OIDCAuthentication `json:"oidc,omitempty"`
+}
+
+// Authorization configures the authorization backend.
+type Authorization struct {
+	// Backend selects OpenFGA or native kcp RBAC.
+	// +kubebuilder:validation:Enum=openfga;kube
+	// +kubebuilder:default=openfga
+	Backend pmauthorization.Backend `json:"backend,omitempty"`
+}
+
+// AuthorizationBackend returns the effective authorization backend.
+func (i *PlatformMesh) AuthorizationBackend() pmauthorization.Backend {
+	if i.Spec.Authorization == nil || i.Spec.Authorization.Backend == "" {
+		return pmauthorization.BackendOpenFGA
+	}
+	return i.Spec.Authorization.Backend
 }
 
 // OIDCAuthentication names one OIDC issuer with the flag-style settings of kube-apiserver.
@@ -303,10 +328,16 @@ type ProviderConnection struct {
 
 // PlatformMeshStatus defines the observed state of PlatformMesh
 type PlatformMeshStatus struct {
-	Conditions         []metav1.Condition `json:"conditions,omitempty"`
-	ObservedGeneration int64              `json:"observedGeneration,omitempty" protobuf:"varint,3,opt,name=observedGeneration"`
-	NextReconcileTime  metav1.Time        `json:"nextReconcileTime,omitempty"`
-	KcpWorkspaces      []KcpWorkspace     `json:"kcpWorkspaces,omitempty"`
+	Authorization      *AuthorizationStatus `json:"authorization,omitempty"`
+	Conditions         []metav1.Condition   `json:"conditions,omitempty"`
+	ObservedGeneration int64                `json:"observedGeneration,omitempty" protobuf:"varint,3,opt,name=observedGeneration"`
+	NextReconcileTime  metav1.Time          `json:"nextReconcileTime,omitempty"`
+	KcpWorkspaces      []KcpWorkspace       `json:"kcpWorkspaces,omitempty"`
+}
+
+// AuthorizationStatus records the selected backend before deployment changes.
+type AuthorizationStatus struct {
+	Backend pmauthorization.Backend `json:"backend"`
 }
 
 type KcpWorkspace struct {

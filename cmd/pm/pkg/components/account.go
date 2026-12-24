@@ -39,6 +39,14 @@ func AccountOperator() Component {
 		Name:      "account-operator",
 		Resources: accountresources.Resources,
 		Bindings:  []string{coreExport},
+		// Prefer the split core export used in an installed Platform Mesh.
+		// The generated resources also carry the legacy combined export.
+		Manifests: []string{
+			"01-platform-mesh-system/apiresourceschema-accounts.core.platform-mesh.io.yaml",
+			"01-platform-mesh-system/apiresourceschema-accountinfos.core.platform-mesh.io.yaml",
+			"01-platform-mesh-system/apiresourceschema-invites.core.platform-mesh.io.yaml",
+			"01-platform-mesh-system/apiexport-core.platform-mesh.io.yaml",
+		},
 		Run: func(ctx context.Context, env Env) error {
 			log, err := newLogger("account-operator", env.LogLevel)
 			if err != nil {

@@ -22,6 +22,8 @@ import (
 	"slices"
 	"strings"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
+
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 	mcruntime "sigs.k8s.io/multicluster-runtime"
@@ -83,7 +85,10 @@ func (v *AccountValidator) ValidateCreate(_ context.Context, account *Account) (
 	return nil, nil
 }
 
-func (v *AccountValidator) ValidateUpdate(_ context.Context, _, account *Account) (admission.Warnings, error) {
+func (v *AccountValidator) ValidateUpdate(_ context.Context, old, account *Account) (admission.Warnings, error) {
+	if old != nil && old.Annotations[pmauthorization.CreatorPublishedAnnotation] == "true" && account.Annotations[pmauthorization.CreatorPublishedAnnotation] != "true" {
+		return nil, fmt.Errorf("creator binding publication cannot be reset")
+	}
 	accountType := string(account.Spec.Type)
 
 	if !slices.Contains(v.AccountTypeAllowList, account.Spec.Type) {

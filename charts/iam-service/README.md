@@ -35,7 +35,6 @@ A Helm chart for Kubernetes
 | keycloak.client.secret.key | string | `"client_secret"` |  |
 | keycloak.client.secret.name | string | `"iam-client-secret"` |  |
 | log.noJson | bool | `true` | Disable JSON log formatting |
-| openfga.endpoint | string | `"openfga.platform-mesh-system.svc.cluster.local:8081"` |  |
 | port | int | `8080` |  |
 | roles.raw.roles[0].groupResource | string | `"core.platform-mesh.io/Account"` |  |
 | roles.raw.roles[0].roles[0].description | string | `"Full access to all resources within the account."` |  |

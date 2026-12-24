@@ -53,7 +53,6 @@ type FGAConfig struct {
 	Target          string
 	ObjectType      string
 	ParentRelation  string
-	CreatorRelation string
 	StoreIDCacheTTL time.Duration
 }
 
@@ -103,7 +102,6 @@ func NewConfig() Config {
 		FGA: FGAConfig{
 			ObjectType:      "core_platform-mesh_io_account",
 			ParentRelation:  "parent",
-			CreatorRelation: "owner",
 			StoreIDCacheTTL: 24 * time.Hour,
 		},
 		KCP: KCPConfig{
@@ -132,7 +130,6 @@ func (c *Config) AddFlags(fs *pflag.FlagSet) {
 	fs.DurationVar(&c.FGA.StoreIDCacheTTL, "fga-store-id-cache-ttl", c.FGA.StoreIDCacheTTL, "TTL for the OpenFGA store ID cache (e.g. 5m, 1h)")
 	fs.StringVar(&c.FGA.ObjectType, "fga-object-type", c.FGA.ObjectType, "Set the OpenFGA object type for account tuples")
 	fs.StringVar(&c.FGA.ParentRelation, "fga-parent-relation", c.FGA.ParentRelation, "Set the OpenFGA parent relation name")
-	fs.StringVar(&c.FGA.CreatorRelation, "fga-creator-relation", c.FGA.CreatorRelation, "Set the OpenFGA creator relation name")
 	fs.StringVar(&c.KCP.Workspace, "kcp-workspace", c.KCP.Workspace, "Workspace the component runs against in kcp, replacing the path of the kubeconfig; empty keeps the workspace the kubeconfig points at")
 	fs.StringVar(&c.KCP.Kubeconfig, "kcp-kubeconfig", c.KCP.Kubeconfig, "Set the kcp kubeconfig path")
 	fs.StringVar(&c.KCP.InitializerKubeconfig, "initializer-kcp-kubeconfig", c.KCP.InitializerKubeconfig, "Set the kcp kubeconfig path of the initializer role; empty uses --kcp-kubeconfig")
