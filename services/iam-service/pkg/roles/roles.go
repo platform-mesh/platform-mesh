@@ -52,6 +52,8 @@ type RolesRetriever interface {
 
 // FileBasedRolesRetriever implements RolesRetriever by reading from a YAML file
 type FileBasedRolesRetriever struct {
+	ExternalResourcesEnabled bool
+
 	filePath string
 	config   *RolesConfig
 }
@@ -85,6 +87,9 @@ func NewRolesRetrieverFromYAML(data []byte) (*FileBasedRolesRetriever, error) {
 
 // GetRoleDefinitions returns the full role definitions for a given group resource
 func (r *FileBasedRolesRetriever) GetRoleDefinitions(rctx graph.ResourceContext) ([]RoleDefinition, error) {
+	if rctx.Group == "openfga.platform-mesh.io" && rctx.Kind == "ExternalResource" && !r.ExternalResourcesEnabled {
+		return []RoleDefinition{}, nil
+	}
 	if r.config == nil {
 		return nil, errors.New("roles configuration not loaded")
 	}

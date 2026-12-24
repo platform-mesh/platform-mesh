@@ -143,6 +143,9 @@ func BuildCheckInput(
 // BuildResourceCheckInput resolves a named ExternalResource to its provider's
 // OpenFGA type while keeping API discovery and collection checks native.
 func BuildResourceCheckInput(ctx context.Context, attrs *authorizationv1.ResourceAttributes, user, clusterName string, clusterInfo clustercache.ClusterInfo, resourceClusters clustercache.ClusterGetter) (*CheckInput, error) {
+	if attrs.Group == pmopenfgav1alpha1.GroupName && attrs.Resource == "externalresources" && resourceClusters == nil {
+		return nil, fmt.Errorf("external resources are disabled")
+	}
 	input, err := BuildCheckInput(attrs, user, clusterName, clusterInfo)
 	if err != nil {
 		return nil, err

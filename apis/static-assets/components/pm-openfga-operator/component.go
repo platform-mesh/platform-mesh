@@ -32,6 +32,9 @@ var files embed.FS
 //go:embed coremodule.fga
 var CoreModule string
 
+//go:embed externalresources.fga
+var ExternalResourcesModule string
+
 // Name is the name of the component.
 const Name = "pm-openfga-operator"
 

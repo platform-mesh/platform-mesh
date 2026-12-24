@@ -73,6 +73,8 @@ type RolesConfig struct {
 }
 
 type ServiceConfig struct {
+	ExternalResourcesEnabled bool
+
 	Port int
 	// ListenAddress is the address (host:port) the HTTP server binds to. If
 	// empty the server binds to Port on all interfaces.
@@ -130,6 +132,7 @@ func NewServiceConfig() *ServiceConfig {
 }
 
 func (c *ServiceConfig) AddFlags(fs *pflag.FlagSet) {
+	fs.BoolVar(&c.ExternalResourcesEnabled, "enable-external-resources", c.ExternalResourcesEnabled, "Enable IAM for ExternalResource instances")
 	fs.IntVar(&c.Port, "port", c.Port, "Set the service port")
 	fs.StringVar(&c.ListenAddress, "listen-address", c.ListenAddress, "Set the address (host:port) the service binds to, overrides --port")
 	fs.StringVar(&c.KCPWorkspace, "kcp-workspace", c.KCPWorkspace, "Workspace the component runs against in kcp, replacing the path of the kubeconfig; empty keeps the workspace the kubeconfig points at")

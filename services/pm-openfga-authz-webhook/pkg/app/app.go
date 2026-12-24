@@ -202,13 +202,17 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, deps Deps
 	klog.InfoS("using OpenFGA store", "id", storeID)
 
 	extraAttrClusterKey := cfg.Webhook.ClusterKey
+	var resourceClusters clustercache.ClusterGetter
+	if cfg.ExternalResourcesEnabled {
+		resourceClusters = storeProvider
+	}
 	cacheMissTracker := retry.NewExpiringRetryTracker[string](ctx, cfg.Webhook.CacheMissMaxRetries, cfg.Webhook.CacheMissTTL)
 	mgr.GetWebhookServer().Register(AuthzPath, authorization.New(
 		log,
 		union.New(
 			nonresourceattributes.New(cfg.Webhook.AllowedNonResourcePrefixes...),
 			orgs.New(fga, mgr, extraAttrClusterKey, storeID),
-			contextual.New(fga, clusterCache, extraAttrClusterKey, cacheMissTracker, cfg.Webhook.CacheMissRetryAfter, storeProvider),
+			contextual.New(fga, clusterCache, extraAttrClusterKey, cacheMissTracker, cfg.Webhook.CacheMissRetryAfter, resourceClusters),
 		),
 	))
 
@@ -217,7 +221,7 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, deps Deps
 		fga,
 		clusterCache,
 		cfg.Webhook.ClusterPathKey,
-		storeProvider,
+		resourceClusters,
 	))
 
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {

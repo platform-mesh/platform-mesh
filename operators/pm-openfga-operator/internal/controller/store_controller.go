@@ -26,6 +26,7 @@ import (
 	"go.platform-mesh.io/golang-commons/controller/filter"
 	"go.platform-mesh.io/golang-commons/logger"
 	iclient "go.platform-mesh.io/pm-openfga-operator/internal/client"
+	"go.platform-mesh.io/pm-openfga-operator/internal/features"
 	"go.platform-mesh.io/pm-openfga-operator/internal/metrics"
 	"go.platform-mesh.io/pm-openfga-operator/internal/subroutine"
 	"go.platform-mesh.io/pm-openfga-operator/pkg/config"
@@ -61,11 +62,13 @@ type StoreReconciler struct {
 // NewStoreReconciler reconciles the Stores of kinds; lister lists the
 // AuthorizationModels of both groups that extend a Store's model.
 func NewStoreReconciler(ctx context.Context, log *logger.Logger, fga openfgav1.OpenFGAServiceClient, mcMgr mcmanager.Manager, cfg *config.Config, lister iclient.Lister, kinds Kinds) *StoreReconciler {
+	authorizationModel := subroutine.NewAuthorizationModelSubroutine(fga, mcMgr, lister, func(cfg *rest.Config) discovery.DiscoveryInterface {
+		return discovery.NewDiscoveryClientForConfigOrDie(cfg)
+	}, log)
+	authorizationModel.ExternalResourcesEnabled = cfg.FeatureEnabled(features.ExternalResources)
 	subs := chain(mcMgr, kinds.BeforeStore, kinds.WrapStore,
 		subroutine.NewStoreSubroutine(fga, mcMgr, lister),
-		subroutine.NewAuthorizationModelSubroutine(fga, mcMgr, lister, func(cfg *rest.Config) discovery.DiscoveryInterface {
-			return discovery.NewDiscoveryClientForConfigOrDie(cfg)
-		}, log),
+		authorizationModel,
 		subroutine.NewTupleSubroutine(fga, mcMgr),
 	)
 	lc := lifecycle.New(mcMgr, "StoreReconciler"+kinds.Suffix, kinds.NewStore, subs...).

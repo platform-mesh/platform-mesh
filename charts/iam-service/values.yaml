@@ -73,6 +73,9 @@ keycloak:
 jwt:
   userIdClaim: "email"
 
+externalResources:
+  enabled: false
+
 roles:
   raw:
     roles:
@@ -84,6 +87,14 @@ roles:
         - id: member
           displayName: Member
           description: Limited access to resources within the account. Can view and interact with resources but cannot administrate them.
+    - groupResource: openfga.platform-mesh.io/ExternalResource
+      roles:
+        - id: owner
+          displayName: Owner
+          description: Manage access to this external resource.
+        - id: member
+          displayName: Member
+          description: View and interact with this external resource.
     - groupResource: Namespace
       roles:
         - id: owner

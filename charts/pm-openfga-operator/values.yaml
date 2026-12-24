@@ -28,7 +28,7 @@ log:
   # -- Disable JSON log formatting
   noJson: true
 
-# -- Feature gates rendered into --feature-gates. Known gates: LegacyAPIs (default true; also serves the deprecated core.platform-mesh.io Stores, AuthorizationModels and APIExportPolicies).
+# -- Feature gates rendered into --feature-gates. Known gates: LegacyAPIs (default true) and ExternalResources (default false).
 featureGates: {}
 
 # -- The kubeconfig secret for operator and generator

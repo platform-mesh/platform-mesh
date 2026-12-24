@@ -56,6 +56,8 @@ import (
 type selfSubjectAccessReviewer func(ctx context.Context, workspacePath, authHeader string, attrs *authorizationv1.ResourceAttributes) (bool, error)
 
 type AuthorizedDirective struct {
+	ExternalResourcesEnabled bool
+
 	air      accountinfo.Retriever
 	wcClient workspace.ClientFactory
 	ssar     selfSubjectAccessReviewer
@@ -112,6 +114,9 @@ func (a AuthorizedDirective) Authorized(ctx context.Context, _ any, next graphql
 	}
 	if rctx == nil {
 		return nil, gqlerror.Errorf("resource context is nil")
+	}
+	if rctx.Group == pmopenfgav1alpha1.GroupName && rctx.Kind == "ExternalResource" && !a.ExternalResourcesEnabled {
+		return nil, gqlerror.Errorf("external resources are disabled")
 	}
 	a.log.Debug().
 		Str("group", rctx.Group).
