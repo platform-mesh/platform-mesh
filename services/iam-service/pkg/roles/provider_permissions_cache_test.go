@@ -218,3 +218,25 @@ func TestProviderPermissionsCache_GetRoles_NotFound(t *testing.T) {
 	roles := cache.GetRoles("non.existent.resource")
 	assert.Nil(t, roles)
 }
+
+func TestProviderPermissionsCache_GetRoles_Copy(t *testing.T) {
+	log, _ := logger.New(logger.DefaultConfig())
+	cache := NewProviderPermissionsCache(log)
+
+	const groupKind = "httpbin.orchestrate.platform-mesh.io"
+	pp := &pmprovidersv1alpha1.ProviderPermissions{
+		Spec: pmprovidersv1alpha1.ProviderPermissionsSpec{
+			Roles: []pmprovidersv1alpha1.ResourceRoles{{
+				GroupResource: groupKind,
+				Roles:         []pmprovidersv1alpha1.RoleDefinition{{ID: "admin"}, {ID: "viewer"}},
+			}},
+		},
+	}
+	cache.handleAdd(pp)
+
+	roles := cache.GetRoles(groupKind)
+	cache.handleDelete(pp)
+
+	assert.Equal(t, []RoleDefinition{{ID: "admin"}, {ID: "viewer"}}, roles, "a change of the cache must not reach roles already returned")
+	assert.Empty(t, cache.GetRoles(groupKind))
+}
