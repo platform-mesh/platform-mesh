@@ -131,7 +131,7 @@ func RunOperator(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, d
 		return err
 	}
 	defer closeFGAClient()
-	storeIDGetter := fga.NewCachingStoreIDGetter(ctx, fgaClient, cfg.FGA.StoreIDCacheTTL, log)
+	storeIDGetter := fga.NewStoreIDGetter(fgaClient)
 
 	for _, k := range kinds {
 		if err := controller.NewStoreReconciler(ctx, log, fgaClient, mgr, cfg, authorizationModelLister, k).

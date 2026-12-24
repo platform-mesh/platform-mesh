@@ -75,7 +75,7 @@ system:
 openfga:
   # -- OpenFGA gRPC endpoint (host:port)
   endpoint: openfga.platform-mesh-system.svc.cluster.local:8081
-  # -- TTL for the OpenFGA store ID cache (e.g. 5m, 1h). Empty uses app default (5m).
+  # -- Deprecated: has no effect, store IDs are not cached.
   storeIDCacheTTL: ""
   # -- Extra arguments passed to the fga binary
 

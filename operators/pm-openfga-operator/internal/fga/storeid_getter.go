@@ -20,15 +20,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
-	"github.com/jellydator/ttlcache/v3"
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/wrapperspb"
 
-	"go.platform-mesh.io/golang-commons/logger"
+	"go.platform-mesh.io/golang-commons/fga/store"
 )
 
 // ErrStoreNotFound is returned when an OpenFGA store name cannot be resolved.
@@ -50,109 +47,28 @@ type StoreIDGetter interface {
 	Get(ctx context.Context, storeName string) (string, error)
 }
 
-// CachingStoreIDGetter maps store names to IDs by listing stores in OpenFGA but keeps
-// a local cache to avoid frequent list calls.
-type CachingStoreIDGetter struct {
-	cache   *ttlcache.Cache[string, string]
-	fga     openfgav1.OpenFGAServiceClient
-	loadCtx context.Context
-	logger  *logger.Logger
+// OpenFGAStoreIDGetter looks store IDs up in OpenFGA on every call. The IDs must
+// not be cached: an organization re-created under the same name has a new store,
+// and OpenFGA accepts writes to the deleted one.
+type OpenFGAStoreIDGetter struct {
+	fga openfgav1.OpenFGAServiceClient
 }
 
-func NewCachingStoreIDGetter(loadCtx context.Context, fga openfgav1.OpenFGAServiceClient, ttl time.Duration, log *logger.Logger) *CachingStoreIDGetter {
-	cache := ttlcache.New(
-		ttlcache.WithTTL[string, string](ttl),
-	)
-	cache.OnInsertion(func(_ context.Context, item *ttlcache.Item[string, string]) {
-		log.Debug().
-			Str("store", item.Key()).
-			Str("id", item.Value()).
-			Msg("StoreID cache inserted item")
-	})
-	cache.OnUpdate(func(_ context.Context, item *ttlcache.Item[string, string]) {
-		log.Debug().
-			Str("store", item.Key()).
-			Str("id", item.Value()).
-			Msg("StoreID cache updated item")
-	})
-	cache.OnEviction(func(_ context.Context, reason ttlcache.EvictionReason, item *ttlcache.Item[string, string]) {
-		log.Debug().
-			Str("store", item.Key()).
-			Str("id", item.Value()).
-			Str("reason", fmt.Sprint(reason)).
-			Msg("StoreID cache evicted item")
-	})
-
-	return &CachingStoreIDGetter{
-		cache:   cache,
-		fga:     fga,
-		loadCtx: loadCtx,
-		logger:  log,
-	}
+func NewStoreIDGetter(fga openfgav1.OpenFGAServiceClient) *OpenFGAStoreIDGetter {
+	return &OpenFGAStoreIDGetter{fga: fga}
 }
 
 // Get returns the store ID for the given store name.
-func (m *CachingStoreIDGetter) Get(ctx context.Context, storeName string) (string, error) {
-	// The loader is of this call alone: ttlcache has no way to return an error
-	// from a load, so the loader keeps it, and a loader shared between calls
-	// would hand the error of one failed load to every later call, and to
-	// calls running at the same time.
-	loader := &storeIDLoader{fga: m.fga, loadCtx: m.loadCtx}
-	item := m.cache.Get(storeName, ttlcache.WithLoader[string, string](loader))
-	if err := loader.Err(); err != nil {
-		return "", fmt.Errorf("populating cache: %w", err)
+func (g *OpenFGAStoreIDGetter) Get(ctx context.Context, storeName string) (string, error) {
+	id, found, err := store.FindStoreIDByName(ctx, g.fga, storeName)
+	if err != nil {
+		return "", fmt.Errorf("listing stores in OpenFGA: %w", err)
+	}
+	if !found {
+		return "", fmt.Errorf("store %q not found: %w", storeName, ErrStoreNotFound)
 	}
 
-	if item != nil {
-		return item.Value(), nil
-	}
-
-	return "", fmt.Errorf("store %q not found: %w", storeName, ErrStoreNotFound)
+	return id, nil
 }
 
-type storeIDLoader struct {
-	fga       openfgav1.OpenFGAServiceClient
-	loadError error
-	loadCtx   context.Context
-}
-
-// Load lists all stores from OpenFGA, adds them to the cache, and returns the
-// requested store's item or nil if not found. Caller is supposed to check
-// Err(). Implements ttlcache.Loader.
-func (l *storeIDLoader) Load(c *ttlcache.Cache[string, string], storeName string) *ttlcache.Item[string, string] {
-	var continuationToken string
-	var wantedItem *ttlcache.Item[string, string]
-
-	for {
-		resp, err := l.fga.ListStores(l.loadCtx, &openfgav1.ListStoresRequest{
-			PageSize:          wrapperspb.Int32(100),
-			ContinuationToken: continuationToken,
-		})
-		if err != nil {
-			l.loadError = fmt.Errorf("listing Stores in OpenFGA: %w", err)
-			return nil
-		}
-
-		for _, store := range resp.GetStores() {
-			if item := c.Set(store.GetName(), store.GetId(), ttlcache.DefaultTTL); item.Key() == storeName {
-				wantedItem = item
-			}
-		}
-
-		continuationToken = resp.GetContinuationToken()
-		if continuationToken == "" {
-			break
-		}
-	}
-
-	return wantedItem
-}
-
-// Err returns the error of Load, nil if the cache had the item and Load was not
-// called. See [0] for why it works like this.
-// [0] https://github.com/jellydator/ttlcache/issues/74#issuecomment-1133012806
-func (l *storeIDLoader) Err() error {
-	return l.loadError
-}
-
-var _ StoreIDGetter = (*CachingStoreIDGetter)(nil)
+var _ StoreIDGetter = (*OpenFGAStoreIDGetter)(nil)

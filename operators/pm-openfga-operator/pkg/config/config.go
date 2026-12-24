@@ -18,7 +18,6 @@ package config
 
 import (
 	"strings"
-	"time"
 
 	"github.com/spf13/pflag"
 
@@ -54,7 +53,6 @@ type FGAConfig struct {
 	ObjectType      string
 	ParentRelation  string
 	CreatorRelation string
-	StoreIDCacheTTL time.Duration
 }
 
 type KCPConfig struct {
@@ -104,7 +102,6 @@ func NewConfig() Config {
 			ObjectType:      "core_platform-mesh_io_account",
 			ParentRelation:  "parent",
 			CreatorRelation: "owner",
-			StoreIDCacheTTL: 24 * time.Hour,
 		},
 		KCP: KCPConfig{
 			Kubeconfig: "/api-kubeconfig/kubeconfig",
@@ -129,7 +126,9 @@ func NewConfig() Config {
 func (c *Config) AddFlags(fs *pflag.FlagSet) {
 	c.FeatureGates.AddFlag(fs)
 	fs.StringVar(&c.FGA.Target, "fga-target", c.FGA.Target, "Set the OpenFGA API target")
-	fs.DurationVar(&c.FGA.StoreIDCacheTTL, "fga-store-id-cache-ttl", c.FGA.StoreIDCacheTTL, "TTL for the OpenFGA store ID cache (e.g. 5m, 1h)")
+	// Kept so that installations that still set it start.
+	fs.Duration("fga-store-id-cache-ttl", 0, "Has no effect, store IDs are not cached")
+	_ = fs.MarkDeprecated("fga-store-id-cache-ttl", "it has no effect, store IDs are not cached")
 	fs.StringVar(&c.FGA.ObjectType, "fga-object-type", c.FGA.ObjectType, "Set the OpenFGA object type for account tuples")
 	fs.StringVar(&c.FGA.ParentRelation, "fga-parent-relation", c.FGA.ParentRelation, "Set the OpenFGA parent relation name")
 	fs.StringVar(&c.FGA.CreatorRelation, "fga-creator-relation", c.FGA.CreatorRelation, "Set the OpenFGA creator relation name")

@@ -98,7 +98,7 @@ func RunSystem(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, dep
 		return err
 	}
 	defer closeFGAClient()
-	storeIDGetter := fga.NewCachingStoreIDGetter(ctx, fgaClient, cfg.FGA.StoreIDCacheTTL, log)
+	storeIDGetter := fga.NewStoreIDGetter(fgaClient)
 
 	kcpClientGetter := iclient.NewManagerKCPClientGetter(mgr, coreProvider.Provider.Provider)
 	providerLister := iclient.NewProviderLister(coreProvider.Provider.Provider)
