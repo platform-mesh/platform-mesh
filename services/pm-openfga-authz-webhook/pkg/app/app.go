@@ -204,7 +204,16 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, deps Deps
 	extraAttrClusterKey := cfg.Webhook.ClusterKey
 	var resourceClusters clustercache.ClusterGetter
 	if cfg.ExternalResourcesEnabled {
-		resourceClusters = storeProvider
+		externalProvider, err := pathaware.New(restCfg, "external.platform-mesh.io", apiexport.Options{Scheme: scheme})
+		if err != nil {
+			return fmt.Errorf("unable to construct external resource cluster provider: %w", err)
+		}
+		if err := mgr.GetLocalManager().Add(manager.RunnableFunc(func(ctx context.Context) error {
+			return externalProvider.Start(ctx, nil)
+		})); err != nil {
+			return fmt.Errorf("unable to register external resource cluster provider: %w", err)
+		}
+		resourceClusters = externalProvider
 	}
 	cacheMissTracker := retry.NewExpiringRetryTracker[string](ctx, cfg.Webhook.CacheMissMaxRetries, cfg.Webhook.CacheMissTTL)
 	mgr.GetWebhookServer().Register(AuthzPath, authorization.New(
