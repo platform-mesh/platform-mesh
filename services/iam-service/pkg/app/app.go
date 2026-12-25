@@ -324,7 +324,6 @@ func newRolesRetriever(restCfg *rest.Config, scheme *runtime.Scheme, serviceCfg 
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to load built-in default roles: %w", err)
 		}
-		retriever.ExternalResourcesEnabled = serviceCfg.ExternalResourcesEnabled
 		return retriever, nil, nil
 	default:
 		log.Info().Str("path", serviceCfg.Roles.FilePath).Msg("Using file-based role retriever")
@@ -332,7 +331,6 @@ func newRolesRetriever(restCfg *rest.Config, scheme *runtime.Scheme, serviceCfg 
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to create file-based roles retriever for %s: %w", serviceCfg.Roles.FilePath, err)
 		}
-		retriever.ExternalResourcesEnabled = serviceCfg.ExternalResourcesEnabled
 		return retriever, nil, nil
 	}
 }

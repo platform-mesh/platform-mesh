@@ -45,20 +45,13 @@ A Helm chart for Kubernetes
 | roles.raw.roles[0].roles[1].description | string | `"Limited access to resources within the account. Can view and interact with resources but cannot administrate them."` |  |
 | roles.raw.roles[0].roles[1].displayName | string | `"Member"` |  |
 | roles.raw.roles[0].roles[1].id | string | `"member"` |  |
-| roles.raw.roles[1].groupResource | string | `"openfga.platform-mesh.io/ExternalResource"` |  |
-| roles.raw.roles[1].roles[0].description | string | `"Manage access to this external resource."` |  |
+| roles.raw.roles[1].groupResource | string | `"Namespace"` |  |
+| roles.raw.roles[1].roles[0].description | string | `"Full access to all resources within the account."` |  |
 | roles.raw.roles[1].roles[0].displayName | string | `"Owner"` |  |
 | roles.raw.roles[1].roles[0].id | string | `"owner"` |  |
-| roles.raw.roles[1].roles[1].description | string | `"View and interact with this external resource."` |  |
+| roles.raw.roles[1].roles[1].description | string | `"Limited access to resources within the account. Can view and interact with resources but cannot administrate them."` |  |
 | roles.raw.roles[1].roles[1].displayName | string | `"Member"` |  |
 | roles.raw.roles[1].roles[1].id | string | `"member"` |  |
-| roles.raw.roles[2].groupResource | string | `"Namespace"` |  |
-| roles.raw.roles[2].roles[0].description | string | `"Full access to all resources within the account."` |  |
-| roles.raw.roles[2].roles[0].displayName | string | `"Owner"` |  |
-| roles.raw.roles[2].roles[0].id | string | `"owner"` |  |
-| roles.raw.roles[2].roles[1].description | string | `"Limited access to resources within the account. Can view and interact with resources but cannot administrate them."` |  |
-| roles.raw.roles[2].roles[1].displayName | string | `"Member"` |  |
-| roles.raw.roles[2].roles[1].id | string | `"member"` |  |
 
 ## Overriding Values
 

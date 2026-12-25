@@ -13,14 +13,6 @@
 # limitations under the License.
 
 roles:
-  - groupResource: openfga.platform-mesh.io/ExternalResource
-    roles:
-      - id: owner
-        displayName: Owner
-        description: Manage access to this external resource.
-      - id: member
-        displayName: Member
-        description: View and interact with this external resource.
   - groupResource: core.platform-mesh.io/Account
     roles:
       - id: owner

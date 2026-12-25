@@ -1,9 +1,3 @@
-{{- $roles := list -}}
-{{- range .Values.roles.raw.roles -}}
-{{- if or $.Values.externalResources.enabled (ne .groupResource "openfga.platform-mesh.io/ExternalResource") -}}
-{{- $roles = append $roles . -}}
-{{- end -}}
-{{- end -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -12,4 +6,4 @@ metadata:
     app: {{ include "common.entity.name" . }}
 data:
   roles.yaml: |
-{{ dict "roles" $roles | toYaml | indent 4 }}
+{{ .Values.roles.raw | toYaml | indent 4 }}
