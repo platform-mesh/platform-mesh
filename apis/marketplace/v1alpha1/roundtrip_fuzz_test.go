@@ -86,6 +86,65 @@ func TestSeedsDecodeStrictly(t *testing.T) {
 	}
 }
 
+var policySeeds = []struct {
+	name string
+	json string
+}{
+	{"fullSpec", `{
+		"apiVersion": "marketplace.platform-mesh.io/v1alpha1",
+		"kind": "Policy",
+		"metadata": {"name": "engineering"},
+		"spec": {
+			"subjects": [{"path": "root:orgs:acme:*"}],
+			"rules": [
+				{"verbs": ["bind"], "exports": [{"cluster": "380fyhs8yg3ni9bm", "name": "storage"}]}
+			]
+		}
+	}`},
+	{"withStatus", `{
+		"apiVersion": "marketplace.platform-mesh.io/v1alpha1",
+		"kind": "Policy",
+		"metadata": {"name": "engineering", "generation": 2},
+		"spec": {
+			"subjects": [{"path": "root:orgs:acme:*"}],
+			"rules": [
+				{"verbs": ["bind"], "exports": [{"cluster": "380fyhs8yg3ni9bm", "name": "storage"}]}
+			]
+		},
+		"status": {
+			"conditions": [{
+				"type": "Ready",
+				"status": "False",
+				"observedGeneration": 2,
+				"lastTransitionTime": "2026-12-11T10:00:00Z",
+				"reason": "ApplyFailed",
+				"message": "creating ClusterRole marketplace:acme:engineering:storage in provider workspace 380fyhs8yg3ni9bm: forbidden"
+			}]
+		}
+	}`},
+	{"emptyObj", `{}`},
+}
+
+func FuzzPolicyRoundTrip(f *testing.F) {
+	for _, seed := range policySeeds {
+		f.Add([]byte(seed.json))
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		fuzzRoundTrip(t, data, &Policy{}, &Policy{})
+	})
+}
+
+func TestPolicySeedsDecodeStrictly(t *testing.T) {
+	for _, seed := range policySeeds {
+		t.Run(seed.name, func(t *testing.T) {
+			var policy Policy
+			if err := strictUnmarshal([]byte(seed.json), &policy); err != nil {
+				t.Errorf("seed does not match Policy: %v", err)
+			}
+		})
+	}
+}
+
 func fuzzRoundTrip[T any](t *testing.T, data []byte, obj *T, obj2 *T) {
 	t.Helper()
 

@@ -3,11 +3,13 @@
 
 # Platform Mesh marketplace
 
-A kcp virtual workspace that serves `MarketplaceEntry` resources (`marketplace.platform-mesh.io`) to the marketplace UI, behind the kcp front-proxy at `/services/marketplace`.
+A kcp virtual workspace that serves `MarketplaceEntry` resources to the marketplace UI. It sits behind the kcp front-proxy at `/services/marketplace`.
 
 A list in a workspace returns one entry per APIExport of every provider: the provider's `ProviderMetadata`, the `APIExport`, and the name of the `APIBinding` in that workspace if the export is bound there. Nothing is stored; entries are computed per request.
 
 `pkg/marketplace` holds the workspace; the virtual workspace API server around it (bootstrap, authentication, authorization, path resolution, storage) comes from the shared library [golang-commons/virtual-workspaces](../../golang-commons/virtual-workspaces). The module builds against the kcp fork of Kubernetes, which `go.mod` selects with `replace` directives for every `k8s.io` module.
+
+The `Policy` resources of the same API group, `marketplace.platform-mesh.io`, are reconciled by the [marketplace-operator](../../operators/marketplace-operator).
 
 ## Running locally
 
@@ -37,7 +39,7 @@ go run ./main.go start \
 ```bash
 task test       # unit tests
 task lint
-task generate   # MarketplaceEntry CRD and APIResourceSchema, after changing apis/marketplace
+task generate   # CRDs and APIResourceSchemas, after changing apis/marketplace
 ```
 
 The image is built from the repository root: `task images-marketplace`.
