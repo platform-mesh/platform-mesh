@@ -170,11 +170,21 @@ func SetupOperatorControllers(ctx context.Context, mgr mcmanager.Manager, cfg *c
 	if err != nil {
 		return fmt.Errorf("creating logicalcluster reconciler: %w", err)
 	}
+	// Every organization workspace, not only the initializing ones:
+	// workspaces of the flat WorkspaceTypes carry no initializer of
+	// Keycloak, and what they get is set up idempotently.
 	if err := orgReconciler.WithEngageOptions(keycloakEngageOpts).SetupWithManager(mgr, commonCfg,
 		predicates.LogicalClusterIsAccountTypeOrg(),
-		predicates.HasInitializerPredicate(cfg.InitializerName()),
 	); err != nil {
 		return fmt.Errorf("setting up logicalcluster controller: %w", err)
+	}
+	// Nor a terminator: the organization's Account holds a finalizer instead.
+	accountCleanup, err := controller.NewAccountCleanupController(kcpClientGetterWithConfig, *cfg, deps.RuntimeClient, mgr)
+	if err != nil {
+		return fmt.Errorf("creating account cleanup reconciler: %w", err)
+	}
+	if err := accountCleanup.WithEngageOptions(controller.WithClustersFromNamedProvider(config.CoreProviderName, config.ProviderSeparator)).SetupWithManager(mgr, commonCfg); err != nil {
+		return fmt.Errorf("setting up account cleanup controller: %w", err)
 	}
 
 	if cfg.Webhooks.Enabled {

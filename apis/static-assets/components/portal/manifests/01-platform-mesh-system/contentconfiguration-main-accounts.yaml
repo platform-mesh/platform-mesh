@@ -101,7 +101,8 @@ spec:
                                                   "property": "spec.type",
                                                   "required": true,
                                                   "values": [
-                                                      "account"
+                                                      "account",
+                                                      "provider"
                                                   ]
                                               },
                                               {

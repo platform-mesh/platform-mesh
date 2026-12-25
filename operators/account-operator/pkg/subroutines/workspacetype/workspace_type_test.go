@@ -59,7 +59,7 @@ func TestFinalize(t *testing.T) {
 		expectError bool
 	}{
 		{
-			name: "should delete both workspacetypes",
+			name: "should delete all workspacetypes",
 			obj: &pmcorev1alpha1.Account{
 				ObjectMeta: metav1.ObjectMeta{
 					Name: "test",
@@ -72,7 +72,7 @@ func TestFinalize(t *testing.T) {
 				client.EXPECT().
 					Delete(mock.Anything, mock.Anything, mock.Anything).
 					Return(nil).
-					Twice()
+					Times(3)
 			},
 		},
 		{
@@ -89,7 +89,7 @@ func TestFinalize(t *testing.T) {
 				client.EXPECT().
 					Delete(mock.Anything, mock.Anything, mock.Anything).
 					Return(apierrors.NewNotFound(schema.GroupResource{}, "not found")).
-					Twice()
+					Times(3)
 			},
 		},
 		{
@@ -157,12 +157,12 @@ func TestProcess(t *testing.T) {
 				client.EXPECT().
 					Get(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 					Return(apierrors.NewNotFound(schema.GroupResource{}, "not found")).
-					Twice()
+					Times(3)
 
 				client.EXPECT().
 					Create(mock.Anything, mock.Anything, mock.Anything).
 					Return(nil).
-					Twice()
+					Times(3)
 			},
 		},
 	}
@@ -260,7 +260,7 @@ func TestWorkspaceTypesWithoutPathAlias(t *testing.T) {
 	s := workspacetype.New(mgr)
 	_, err := s.Process(ctx, account)
 	require.NoError(t, err)
-	for _, name := range []string{"org-a-org", "org-a-account"} {
+	for _, name := range []string{"org-a-workspace", "org-a-org", "org-a-account"} {
 		require.NoError(t, client.Get(ctx, ctrlruntimeclient.ObjectKey{Name: name}, &kcptenancyv1alpha1.WorkspaceType{}))
 	}
 	_, err = s.Finalize(ctx, account)

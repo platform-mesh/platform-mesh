@@ -55,11 +55,18 @@ type AccountInfoSubroutineConfig struct {
 	Enabled bool
 }
 
+// APIBindingsSubroutineConfig: the subroutine that binds the exports of an
+// Account's kind in its workspace.
+type APIBindingsSubroutineConfig struct {
+	Enabled bool
+}
+
 type SubroutinesConfig struct {
 	WorkspaceType  WorkspaceTypeSubroutineConfig
 	Workspace      WorkspaceSubroutineConfig
 	WorkspaceReady WorkspaceReadySubroutineConfig
 	AccountInfo    AccountInfoSubroutineConfig
+	APIBindings    APIBindingsSubroutineConfig
 }
 
 type AccountInfoControllerConfig struct {
@@ -208,6 +215,9 @@ func NewOperatorConfig() OperatorConfig {
 			AccountInfo: AccountInfoSubroutineConfig{
 				Enabled: true,
 			},
+			APIBindings: APIBindingsSubroutineConfig{
+				Enabled: true,
+			},
 		},
 		Controllers: ControllersConfig{
 			AccountInfo: AccountInfoControllerConfig{
@@ -233,6 +243,7 @@ func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.BoolVar(&c.Subroutines.Workspace.Enabled, "subroutines-workspace-enabled", c.Subroutines.Workspace.Enabled, "Enable workspace subroutine")
 	fs.BoolVar(&c.Subroutines.WorkspaceReady.Enabled, "subroutines-workspace-ready-enabled", c.Subroutines.WorkspaceReady.Enabled, "Enable workspace ready subroutine")
 	fs.BoolVar(&c.Subroutines.AccountInfo.Enabled, "subroutines-account-info-enabled", c.Subroutines.AccountInfo.Enabled, "Enable account info subroutine")
+	fs.BoolVar(&c.Subroutines.APIBindings.Enabled, "subroutines-apibindings-enabled", c.Subroutines.APIBindings.Enabled, "Enable the subroutine that binds the exports of an Account's kind in its workspace")
 
 	fs.BoolVar(&c.Controllers.AccountInfo.Enabled, "controllers-account-info-enabled", c.Controllers.AccountInfo.Enabled, "Enable account info controller")
 

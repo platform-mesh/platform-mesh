@@ -32,10 +32,10 @@ spec:
   defaultChildWorkspaceType:
     name: account
     path: root
-  limitAllowedChildren:
-    types:
-      - name: account
-        path: root
+  # No limitAllowedChildren: kcp applies it to the children of every type
+  # that extends this one, and new workspaces are of the flat type of their
+  # organization, which extends nothing. What an Account may hold is checked
+  # by the account-operator against its kind.
   limitAllowedParents:
     types:
       - name: org

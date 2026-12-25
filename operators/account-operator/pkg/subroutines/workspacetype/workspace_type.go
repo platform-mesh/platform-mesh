@@ -24,6 +24,7 @@ import (
 	"go.platform-mesh.io/account-operator/internal/metrics"
 	"go.platform-mesh.io/account-operator/pkg/subroutines/util"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+	"go.platform-mesh.io/apis/static-assets/accountkinds"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/subroutines"
 
@@ -78,23 +79,31 @@ func (w *WorkspaceTypeSubroutine) Process(ctx context.Context, obj ctrlruntimecl
 	}
 	orgsClusterClient := orgsCluster.GetClient()
 
-	orgWorkspaceTypeName := util.GetWorkspaceTypeName(instance.Name, instance.Spec.Type)
-	accountWorkspaceTypeName := util.GetWorkspaceTypeName(instance.Name, pmcorev1alpha1.AccountTypeAccount)
-
-	orgWst := generateOrgWorkspaceType(orgWorkspaceTypeName, accountWorkspaceTypeName, instance.Name)
-	accWst := generateAccountWorkspaceType(orgWorkspaceTypeName, accountWorkspaceTypeName, instance.Name)
-
-	if err := w.createOrPatchWorkspaceType(ctx, orgsClusterClient, orgWst, "org"); err != nil {
-		log.Error().Err(err).Str("name", orgWst.Name).Msg("failed to create or update org workspace type")
-		return subroutines.OK(), err
-	}
-
-	if err := w.createOrPatchWorkspaceType(ctx, orgsClusterClient, accWst, "account"); err != nil {
-		log.Error().Err(err).Str("name", accWst.Name).Msg("failed to create or update account workspace type")
-		return subroutines.OK(), err
+	for _, wst := range desiredWorkspaceTypes(instance.Name) {
+		if err := w.createOrPatchWorkspaceType(ctx, orgsClusterClient, wst.desired, wst.kind); err != nil {
+			log.Error().Err(err).Str("name", wst.desired.Name).Msgf("failed to create or update %s workspace type", wst.kind)
+			return subroutines.OK(), err
+		}
 	}
 
 	return subroutines.OK(), nil
+}
+
+type workspaceTypeOfKind struct {
+	kind    string
+	desired kcptenancyv1alpha1.WorkspaceType
+}
+
+// desiredWorkspaceTypes are the WorkspaceTypes of the organization: the flat
+// one every new workspace of the organization is of, and the ones of the
+// workspaces created before it, which stay referenced by them.
+func desiredWorkspaceTypes(orgName string) []workspaceTypeOfKind {
+	names := namesFor(orgName)
+	return []workspaceTypeOfKind{
+		{"workspace", generateFlatWorkspaceType(names, orgName)},
+		{"org", generateOrgWorkspaceType(names, orgName)},
+		{"account", generateAccountWorkspaceType(names, orgName)},
+	}
 }
 
 func (w *WorkspaceTypeSubroutine) createOrPatchWorkspaceType(ctx context.Context, orgsClusterClient ctrlruntimeclient.Client, desiredWst kcptenancyv1alpha1.WorkspaceType, wstKind string) error {
@@ -106,6 +115,7 @@ func (w *WorkspaceTypeSubroutine) createOrPatchWorkspaceType(ctx context.Context
 		maps.Copy(wst.Labels, desiredWst.Labels)
 
 		wst.Spec.Extend = desiredWst.Spec.Extend
+		wst.Spec.DefaultAPIBindings = desiredWst.Spec.DefaultAPIBindings
 		wst.Spec.DefaultChildWorkspaceType = desiredWst.Spec.DefaultChildWorkspaceType
 		wst.Spec.LimitAllowedParents = desiredWst.Spec.LimitAllowedParents
 		wst.Spec.LimitAllowedChildren = desiredWst.Spec.LimitAllowedChildren
@@ -137,20 +147,12 @@ func (w *WorkspaceTypeSubroutine) Finalize(ctx context.Context, obj ctrlruntimec
 	}
 	orgsClusterClient := orgsCluster.GetClient()
 
-	orgWorkspaceTypeName := util.GetWorkspaceTypeName(instance.Name, instance.Spec.Type)
-	accountWorkspaceTypeName := util.GetWorkspaceTypeName(instance.Name, pmcorev1alpha1.AccountTypeAccount)
-
-	if err := orgsClusterClient.Delete(ctx, &kcptenancyv1alpha1.WorkspaceType{ObjectMeta: metav1.ObjectMeta{Name: orgWorkspaceTypeName}}); err != nil {
-		if !apierrors.IsNotFound(err) {
-			log.Error().Err(err).Str("name", orgWorkspaceTypeName).Msg("failed to delete org workspace type")
-			return subroutines.OK(), err
-		}
-	}
-
-	if err := orgsClusterClient.Delete(ctx, &kcptenancyv1alpha1.WorkspaceType{ObjectMeta: metav1.ObjectMeta{Name: accountWorkspaceTypeName}}); err != nil {
-		if !apierrors.IsNotFound(err) {
-			log.Error().Err(err).Str("name", accountWorkspaceTypeName).Msg("failed to delete account workspace type")
-			return subroutines.OK(), err
+	for _, wst := range desiredWorkspaceTypes(instance.Name) {
+		if err := orgsClusterClient.Delete(ctx, &kcptenancyv1alpha1.WorkspaceType{ObjectMeta: metav1.ObjectMeta{Name: wst.desired.Name}}); err != nil {
+			if !apierrors.IsNotFound(err) {
+				log.Error().Err(err).Str("name", wst.desired.Name).Msgf("failed to delete %s workspace type", wst.kind)
+				return subroutines.OK(), err
+			}
 		}
 	}
 
@@ -170,76 +172,87 @@ func (w *WorkspaceTypeSubroutine) Finalizers(obj ctrlruntimeclient.Object) []str
 	return []string{SubroutineFinalizer}
 }
 
-func generateOrgWorkspaceType(orgWorkspaceTypeName, accountWorkspaceTypeName, orgName string) kcptenancyv1alpha1.WorkspaceType {
+// workspaceTypeNames are the names of the WorkspaceTypes of an organization.
+type workspaceTypeNames struct {
+	flat, org, account string
+}
+
+func namesFor(orgName string) workspaceTypeNames {
+	return workspaceTypeNames{
+		flat:    util.FlatWorkspaceTypeName(orgName),
+		org:     util.GetWorkspaceTypeName(orgName, pmcorev1alpha1.AccountTypeOrg),
+		account: util.GetWorkspaceTypeName(orgName, pmcorev1alpha1.AccountTypeAccount),
+	}
+}
+
+func orgsTypeReference(name string) kcptenancyv1alpha1.WorkspaceTypeReference {
+	return kcptenancyv1alpha1.WorkspaceTypeReference{Name: kcptenancyv1alpha1.WorkspaceTypeName(name), Path: util.OrgsWorkspacePath}
+}
+
+func rootTypeReference(name string) kcptenancyv1alpha1.WorkspaceTypeReference {
+	return kcptenancyv1alpha1.WorkspaceTypeReference{Name: kcptenancyv1alpha1.WorkspaceTypeName(name), Path: rootWorkspace}
+}
+
+// generateFlatWorkspaceType returns the type of every workspace of the
+// organization created from now on, the organization's own included. It
+// extends nothing and binds only core.platform-mesh.io, through which the
+// operator reaches the workspace and binds the exports of the Account's kind
+// (accountkinds). Its one job besides is to carry the organization's
+// authentication configurations, which the pm-keycloak-operator sets on the
+// types with the organization's label. What an Account may hold is checked
+// against its kind; the type only keeps workspaces of other organizations
+// out.
+func generateFlatWorkspaceType(names workspaceTypeNames, orgName string) kcptenancyv1alpha1.WorkspaceType {
 	return kcptenancyv1alpha1.WorkspaceType{
-		ObjectMeta: metav1.ObjectMeta{Name: orgWorkspaceTypeName, Labels: map[string]string{"core.platform-mesh.io/org": orgName}},
+		ObjectMeta: metav1.ObjectMeta{Name: names.flat, Labels: map[string]string{"core.platform-mesh.io/org": orgName}},
 		Spec: kcptenancyv1alpha1.WorkspaceTypeSpec{
-			Extend: kcptenancyv1alpha1.WorkspaceTypeExtension{
-				With: []kcptenancyv1alpha1.WorkspaceTypeReference{
-					{
-						Name: rootOrgWorkspaceTypeName,
-						Path: rootWorkspace,
-					},
-				},
-			},
-			DefaultChildWorkspaceType: &kcptenancyv1alpha1.WorkspaceTypeReference{
-				Name: kcptenancyv1alpha1.WorkspaceTypeName(accountWorkspaceTypeName),
-				Path: util.OrgsWorkspacePath,
-			},
-			LimitAllowedParents: &kcptenancyv1alpha1.WorkspaceTypeSelector{
-				Types: []kcptenancyv1alpha1.WorkspaceTypeReference{
-					{
-						Name: rootOrgsWorkspaceTypeName,
-						Path: rootWorkspace,
-					},
-				},
+			DefaultAPIBindings: []kcptenancyv1alpha1.APIExportReference{
+				{Export: accountkinds.Core.Export, Path: accountkinds.Core.Path},
 			},
 			LimitAllowedChildren: &kcptenancyv1alpha1.WorkspaceTypeSelector{
-				Types: []kcptenancyv1alpha1.WorkspaceTypeReference{
-					{
-						Name: kcptenancyv1alpha1.WorkspaceTypeName(accountWorkspaceTypeName),
-						Path: util.OrgsWorkspacePath,
-					},
-				},
+				Types: []kcptenancyv1alpha1.WorkspaceTypeReference{orgsTypeReference(names.flat)},
 			},
 		},
 	}
 }
 
-func generateAccountWorkspaceType(orgWorkspaceTypeName, accountWorkspaceTypeName, orgName string) kcptenancyv1alpha1.WorkspaceType {
+// generateOrgWorkspaceType is the type of the organization workspaces created
+// before the flat type. They hold workspaces of either.
+func generateOrgWorkspaceType(names workspaceTypeNames, orgName string) kcptenancyv1alpha1.WorkspaceType {
+	defaultChild := orgsTypeReference(names.flat)
 	return kcptenancyv1alpha1.WorkspaceType{
-		ObjectMeta: metav1.ObjectMeta{Name: accountWorkspaceTypeName, Labels: map[string]string{"core.platform-mesh.io/org": orgName}},
+		ObjectMeta: metav1.ObjectMeta{Name: names.org, Labels: map[string]string{"core.platform-mesh.io/org": orgName}},
 		Spec: kcptenancyv1alpha1.WorkspaceTypeSpec{
 			Extend: kcptenancyv1alpha1.WorkspaceTypeExtension{
-				With: []kcptenancyv1alpha1.WorkspaceTypeReference{
-					{
-						Name: rootAccountWorkspaceTypeName,
-						Path: rootWorkspace,
-					},
-				},
+				With: []kcptenancyv1alpha1.WorkspaceTypeReference{rootTypeReference(rootOrgWorkspaceTypeName)},
 			},
-			DefaultChildWorkspaceType: &kcptenancyv1alpha1.WorkspaceTypeReference{
-				Name: kcptenancyv1alpha1.WorkspaceTypeName(accountWorkspaceTypeName), Path: util.OrgsWorkspacePath,
-			},
+			DefaultChildWorkspaceType: &defaultChild,
 			LimitAllowedParents: &kcptenancyv1alpha1.WorkspaceTypeSelector{
-				Types: []kcptenancyv1alpha1.WorkspaceTypeReference{
-					{
-						Name: kcptenancyv1alpha1.WorkspaceTypeName(orgWorkspaceTypeName),
-						Path: util.OrgsWorkspacePath,
-					},
-					{
-						Name: kcptenancyv1alpha1.WorkspaceTypeName(accountWorkspaceTypeName),
-						Path: util.OrgsWorkspacePath,
-					},
-				},
+				Types: []kcptenancyv1alpha1.WorkspaceTypeReference{rootTypeReference(rootOrgsWorkspaceTypeName)},
 			},
 			LimitAllowedChildren: &kcptenancyv1alpha1.WorkspaceTypeSelector{
-				Types: []kcptenancyv1alpha1.WorkspaceTypeReference{
-					{
-						Name: kcptenancyv1alpha1.WorkspaceTypeName(accountWorkspaceTypeName),
-						Path: util.OrgsWorkspacePath,
-					},
-				},
+				Types: []kcptenancyv1alpha1.WorkspaceTypeReference{orgsTypeReference(names.account), orgsTypeReference(names.flat)},
+			},
+		},
+	}
+}
+
+// generateAccountWorkspaceType is the type of the account workspaces created
+// before the flat type. They hold workspaces of either.
+func generateAccountWorkspaceType(names workspaceTypeNames, orgName string) kcptenancyv1alpha1.WorkspaceType {
+	defaultChild := orgsTypeReference(names.flat)
+	return kcptenancyv1alpha1.WorkspaceType{
+		ObjectMeta: metav1.ObjectMeta{Name: names.account, Labels: map[string]string{"core.platform-mesh.io/org": orgName}},
+		Spec: kcptenancyv1alpha1.WorkspaceTypeSpec{
+			Extend: kcptenancyv1alpha1.WorkspaceTypeExtension{
+				With: []kcptenancyv1alpha1.WorkspaceTypeReference{rootTypeReference(rootAccountWorkspaceTypeName)},
+			},
+			DefaultChildWorkspaceType: &defaultChild,
+			LimitAllowedParents: &kcptenancyv1alpha1.WorkspaceTypeSelector{
+				Types: []kcptenancyv1alpha1.WorkspaceTypeReference{orgsTypeReference(names.org), orgsTypeReference(names.account)},
+			},
+			LimitAllowedChildren: &kcptenancyv1alpha1.WorkspaceTypeSelector{
+				Types: []kcptenancyv1alpha1.WorkspaceTypeReference{orgsTypeReference(names.account), orgsTypeReference(names.flat)},
 			},
 		},
 	}
