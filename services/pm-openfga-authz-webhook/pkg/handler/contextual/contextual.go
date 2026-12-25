@@ -34,7 +34,6 @@ import (
 )
 
 const (
-	maxRelationLength   = 50
 	systemClusterPrefix = "system:cluster:"
 	bindVerb            = "bind"
 )

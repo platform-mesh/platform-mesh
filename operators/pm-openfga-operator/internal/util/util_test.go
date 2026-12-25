@@ -49,10 +49,49 @@ func TestCapGroupToRelationLength(t *testing.T) {
 			maxLength: 20,
 			want:      "name",
 		},
+		{
+			name:      "resource name leaves no room for the group without panicking",
+			gvr:       schema.GroupVersionResource{Group: "generators.external-secrets.io", Version: "v1alpha1", Resource: "beyondtrustworkloadcredentialsdynamicsecrets"},
+			maxLength: 50,
+			want:      "",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.Equal(t, tt.want, CapGroupToRelationLength(tt.gvr, tt.maxLength))
 		})
 	}
+}
+
+func TestResourceRelationName(t *testing.T) {
+	tests := []struct {
+		name string
+		gvr  schema.GroupVersionResource
+		want string
+	}{
+		{name: "group and resource fit", gvr: schema.GroupVersionResource{Group: "mygroup", Resource: "things"}, want: "mygroup_things"},
+		{name: "dots are replaced with underscores", gvr: schema.GroupVersionResource{Group: "apis.kcp.io", Resource: "apibindings"}, want: "apis_kcp_io_apibindings"},
+		{name: "core group", gvr: schema.GroupVersionResource{Resource: "pods"}, want: "core_pods"},
+		{
+			name: "long resource leaves room for relation prefix and group hash",
+			gvr:  schema.GroupVersionResource{Group: "generators.external-secrets.io", Resource: "beyondtrustworkloadcredentialsdynamicsecrets"},
+			want: "tworkloadcredentialsdynamicsecrets_ef326e0d",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := ResourceRelationName(tt.gvr)
+			assert.Equal(t, tt.want, got)
+			assert.LessOrEqual(t, len("create_"+got), MaxRelationNameLength)
+		})
+	}
+
+	t.Run("distinct groups with the same long resource do not collide", func(t *testing.T) {
+		a := ResourceRelationName(schema.GroupVersionResource{Group: "acme.org", Resource: "beyondtrustworkloadcredentialsdynamicsecrets"})
+		b := ResourceRelationName(schema.GroupVersionResource{Group: "dont.blame.us", Resource: "beyondtrustworkloadcredentialsdynamicsecrets"})
+		assert.NotEqual(t, a, b)
+		assert.LessOrEqual(t, len("create_"+a), MaxRelationNameLength)
+		assert.LessOrEqual(t, len("create_"+b), MaxRelationNameLength)
+	})
 }
