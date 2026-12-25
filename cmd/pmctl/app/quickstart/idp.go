@@ -149,17 +149,16 @@ func (o *Options) resolveIDP(helm *helmClient, src *source) error {
 	return nil
 }
 
-// dexValues are the additions to the PlatformMesh resource that replace
-// Keycloak with Dex: what "tilt up -- --with=dex" does through chart values,
-// said through the operator.
+// dexValues configures Dex through service chart values and sets the
+// authentication and feature toggle on the PlatformMesh resource.
 //
 // manifest is a rendering of the operator chart. The additions extend the
 // portal environment from its configuration Secret: the operator replaces
 // lists, it does not merge them.
-func (o *Options) dexValues(manifest string) (*platformMeshValues, error) {
+func (o *Options) dexValues(manifest string, values operatorValues) (operatorValues, error) {
 	portalEnv, err := portalEnvOf(manifest)
 	if err != nil {
-		return nil, err
+		return values, err
 	}
 	portalEnv = append(portalEnv,
 		envVarValues{"name": "OIDC_STATIC_CLIENT_ID", "value": dexClientID},
@@ -170,7 +169,10 @@ func (o *Options) dexValues(manifest string) (*platformMeshValues, error) {
 		envVarValues{"name": "OIDC_CALLBACK_ON_BASE_DOMAIN", "value": "true"},
 	)
 
-	services := map[string]serviceValues{
+	if values.Services == nil {
+		values.Services = map[string]serviceValues{}
+	}
+	serviceConfigs := map[string]serviceValues{
 		"infra": {Values: infraValues{
 			Keycloak: infraKeycloakValues{Operator: enabledValues{Enabled: false}},
 			Dex: dexValues{
@@ -198,11 +200,18 @@ func (o *Options) dexValues(manifest string) (*platformMeshValues, error) {
 		}},
 		"portal": {Values: portalValues{ExtraEnvVars: portalEnv}},
 	}
+	for name, config := range serviceConfigs {
+		service := values.Services[name]
+		service.Values = config.Values
+		values.Services[name] = service
+	}
 	for _, name := range keycloakServices {
-		services[name] = serviceValues{Enabled: new(false)}
+		service := values.Services[name]
+		service.Enabled = new(false)
+		values.Services[name] = service
 	}
 
-	return &platformMeshValues{
+	values.PlatformMesh = &platformMeshValues{
 		ExtraFeatureToggles: []string{disableKeycloakToggle},
 		// kcp and the portal: the operator derives their values from this.
 		Authentication: &authenticationValues{OIDC: oidcValues{
@@ -211,8 +220,8 @@ func (o *Options) dexValues(manifest string) (*platformMeshValues, error) {
 			KubectlClientID: dexKubectlClientID,
 			KubectlScopes:   dexKubectlScopes,
 		}},
-		Values: &platformMeshSpecValues{Services: services},
-	}, nil
+	}
+	return values, nil
 }
 
 // portalEnvOf reads the portal environment from the rendered configuration secret.
@@ -254,24 +263,5 @@ func (o *Options) withIDP(ctx context.Context, helm *helmClient, src *source, va
 	if err != nil {
 		return values, err
 	}
-	values.PlatformMesh, err = o.dexValues(manifest)
-	if err != nil {
-		return values, err
-	}
-	defaults, err := helm.defaultValues(src.operator, src.chartVersion)
-	if err != nil {
-		return values, err
-	}
-	if _, supported := defaults["services"].(map[string]any); supported {
-		if values.Services == nil {
-			values.Services = make(map[string]serviceValues, len(keycloakServices))
-		}
-		for _, name := range keycloakServices {
-			service := values.Services[name]
-			service.Enabled = new(false)
-			values.Services[name] = service
-		}
-	}
-	// Keep the legacy spec.values flags for older charts without services.
-	return values, nil
+	return o.dexValues(manifest, values)
 }
