@@ -135,7 +135,7 @@ func runLogicalClusterControllers(
 		return err
 	}
 	defer closeFGAClient()
-	storeIDGetter := fga.NewCachingStoreIDGetter(ctx, fgaClient, cfg.FGA.StoreIDCacheTTL, log)
+	storeIDGetter := fga.NewStoreIDGetter(fgaClient)
 	kcpClientGetter := iclient.NewConfigSchemeKCPClientGetter(kcpCfg, scheme)
 
 	orgReconciler, err := controller.NewOrgLogicalClusterController(log, kcpClientGetter, *cfg, mgr, fgaClient, storeIDGetter, orgOpts)

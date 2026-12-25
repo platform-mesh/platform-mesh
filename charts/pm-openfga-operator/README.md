@@ -33,7 +33,7 @@ Manages OpenFGA authorization of a Platform Mesh installation (openfga.platform-
 | log.noJson | bool | `true` | Disable JSON log formatting |
 | metrics.port | int | `9090` |  |
 | openfga.endpoint | string | `"openfga.platform-mesh-system.svc.cluster.local:8081"` | OpenFGA gRPC endpoint (host:port) |
-| openfga.storeIDCacheTTL | string | `""` | TTL for the OpenFGA store ID cache (e.g. 5m, 1h). Empty uses app default (5m). |
+| openfga.storeIDCacheTTL | string | `""` | Deprecated: has no effect, store IDs are not cached. |
 | operator.extraArgs | list | `[]` |  |
 | operator.leaderElect | bool | `true` |  |
 | operator.maxConcurrentReconciles | int | `10` |  |
