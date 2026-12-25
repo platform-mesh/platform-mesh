@@ -34,6 +34,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
+	pmopenfgav1alpha1 "go.platform-mesh.io/apis/openfga/v1alpha1"
 	"go.platform-mesh.io/golang-commons/fga/store"
 	"go.platform-mesh.io/golang-commons/kcpconfig"
 	"go.platform-mesh.io/pm-openfga-authz-webhook/pkg/authorization"
@@ -88,6 +89,7 @@ type Deps struct {
 // NewScheme returns the scheme the webhook's manager and cluster providers use.
 func NewScheme() *runtime.Scheme {
 	scheme := runtime.NewScheme()
+	utilruntime.Must(pmopenfgav1alpha1.AddToScheme(scheme))
 	utilruntime.Must(kcpapisv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(kcpcorev1alpha1.AddToScheme(scheme))
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
@@ -200,13 +202,26 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, deps Deps
 	klog.InfoS("using OpenFGA store", "id", storeID)
 
 	extraAttrClusterKey := cfg.Webhook.ClusterKey
+	var resourceClusters clustercache.ClusterGetter
+	if cfg.ExternalResourcesEnabled {
+		externalProvider, err := pathaware.New(restCfg, "external.platform-mesh.io", apiexport.Options{Scheme: scheme})
+		if err != nil {
+			return fmt.Errorf("unable to construct external resource cluster provider: %w", err)
+		}
+		if err := mgr.GetLocalManager().Add(manager.RunnableFunc(func(ctx context.Context) error {
+			return externalProvider.Start(ctx, nil)
+		})); err != nil {
+			return fmt.Errorf("unable to register external resource cluster provider: %w", err)
+		}
+		resourceClusters = externalProvider
+	}
 	cacheMissTracker := retry.NewExpiringRetryTracker[string](ctx, cfg.Webhook.CacheMissMaxRetries, cfg.Webhook.CacheMissTTL)
 	mgr.GetWebhookServer().Register(AuthzPath, authorization.New(
 		log,
 		union.New(
 			nonresourceattributes.New(cfg.Webhook.AllowedNonResourcePrefixes...),
 			orgs.New(fga, mgr, extraAttrClusterKey, storeID),
-			contextual.New(fga, clusterCache, extraAttrClusterKey, cacheMissTracker, cfg.Webhook.CacheMissRetryAfter),
+			contextual.New(fga, clusterCache, extraAttrClusterKey, cacheMissTracker, cfg.Webhook.CacheMissRetryAfter, resourceClusters),
 		),
 	))
 
@@ -215,6 +230,7 @@ func Run(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, deps Deps
 		fga,
 		clusterCache,
 		cfg.Webhook.ClusterPathKey,
+		resourceClusters,
 	))
 
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {

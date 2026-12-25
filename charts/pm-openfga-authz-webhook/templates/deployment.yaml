@@ -43,6 +43,7 @@ spec:
           {{- end }}
         args:
           - "serve"
+          - "--enable-external-resources={{ .Values.externalResources.enabled }}"
           - "--openfga-addr={{ .Values.openfga.endpoint }}"
           {{- if .Values.kcp.apiExportEndpointSliceName }}
           - "--kcp-api-export-endpoint-slice-name={{ .Values.kcp.apiExportEndpointSliceName }}"

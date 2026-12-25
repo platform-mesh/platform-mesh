@@ -19,6 +19,7 @@ resources:
 - bases/openfga.platform-mesh.io_stores.yaml
 - bases/openfga.platform-mesh.io_authorizationmodels.yaml
 - bases/openfga.platform-mesh.io_apiexportpolicies.yaml
+- bases/openfga.platform-mesh.io_externalresources.yaml
 # +kubebuilder:scaffold:crdkustomizeresource
 
 patches:

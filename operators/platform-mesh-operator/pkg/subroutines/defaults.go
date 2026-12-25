@@ -50,6 +50,8 @@ const FeatureDisableKeycloak = "feature-disable-keycloak"
 
 const FeatureDisableOpenFGA = "feature-disable-openfga"
 
+const FeatureEnableExternalResources = "feature-enable-external-resources"
+
 const FeatureEnableTerminalControllerManager = "feature-enable-terminal-controller-manager"
 
 // FeatureToggleConflicts lists field paths below the services that must

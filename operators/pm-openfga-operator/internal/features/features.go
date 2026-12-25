@@ -28,8 +28,11 @@ import (
 // system APIExports, for installations not yet migrated to openfga.platform-mesh.io.
 const LegacyAPIs featuregate.Feature = "LegacyAPIs"
 
+const ExternalResources featuregate.Feature = "ExternalResources"
+
 var defaultFeatures = map[featuregate.Feature]featuregate.FeatureSpec{
-	LegacyAPIs: {Default: true, PreRelease: featuregate.Alpha},
+	LegacyAPIs:        {Default: true, PreRelease: featuregate.Alpha},
+	ExternalResources: {Default: false, PreRelease: featuregate.Alpha},
 }
 
 // New returns a feature gate with every pm-openfga-operator feature registered at its default.

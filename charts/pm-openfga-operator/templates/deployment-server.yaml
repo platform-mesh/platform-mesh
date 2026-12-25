@@ -22,7 +22,7 @@ spec:
       {{ include "common.hostAliases" $ | nindent 6 }}
       {{- if and .Values.init.enabled .Values.kubeconfigSecret (eq .Values.roles.controller "shared") }}
       initContainers:
-      {{- include "common.initContainer" (dict "context" . "kubeconfig" "/api-kubeconfig/kubeconfig" "mounts" (list (dict "name" "external-api-server" "mountPath" "/api-kubeconfig"))) | nindent 6 }}
+      {{- include "common.initContainer" (dict "context" . "kubeconfig" "/api-kubeconfig/kubeconfig" "mounts" (list (dict "name" "external-api-server" "mountPath" "/api-kubeconfig")) "args" (include "pm-openfga-operator.featureGates" . | fromYamlArray)) | nindent 6 }}
       {{- end }}
       containers:
       - {{- include "common.podBasics" . | indent 8 }}

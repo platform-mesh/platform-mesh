@@ -32,7 +32,8 @@ const (
 	CoreProviderName      = "core"
 	ProvidersProviderName = "providers"
 	// OpenfgaProviderName engages clusters through openfga.platform-mesh.io (Stores, APIExportPolicies).
-	OpenfgaProviderName = "openfga"
+	OpenfgaProviderName  = "openfga"
+	ExternalProviderName = "external"
 	// ProviderOpenfgaProviderName engages clusters through provider-openfga.platform-mesh.io (AuthorizationModels).
 	ProviderOpenfgaProviderName = "provider-openfga"
 	// Legacy providers for the deprecated core.platform-mesh.io kinds (feature gate LegacyAPIs):
@@ -75,6 +76,7 @@ type APIExportEndpointSlices struct {
 	CorePlatformMeshIO            string
 	ProvidersPlatformMeshIO       string
 	OpenfgaPlatformMeshIO         string
+	ExternalPlatformMeshIO        string
 	ProviderOpenfgaPlatformMeshIO string
 	// Legacy slices, used with the LegacyAPIs feature gate.
 	SystemPlatformMeshIO      string
@@ -113,6 +115,7 @@ func NewConfig() Config {
 			CorePlatformMeshIO:            "core.platform-mesh.io",
 			ProvidersPlatformMeshIO:       "providers.platform-mesh.io",
 			OpenfgaPlatformMeshIO:         "openfga.platform-mesh.io",
+			ExternalPlatformMeshIO:        "external.platform-mesh.io",
 			ProviderOpenfgaPlatformMeshIO: "provider-openfga.platform-mesh.io",
 			SystemPlatformMeshIO:          "system.platform-mesh.io",
 			FgaPlatformMeshIO:             "fga.platform-mesh.io",
@@ -142,6 +145,7 @@ func (c *Config) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.APIExportEndpointSlices.SystemPlatformMeshIO, "system-api-export-endpoint-slice-name", c.APIExportEndpointSlices.SystemPlatformMeshIO, "Set the system.platform-mesh.io APIExportEndpointSlice name (legacy APIExportPolicies)")
 	fs.StringVar(&c.APIExportEndpointSlices.ProvidersPlatformMeshIO, "providers-api-export-endpoint-slice-name", c.APIExportEndpointSlices.ProvidersPlatformMeshIO, "Set the providers.platform-mesh.io APIExportEndpointSlice name")
 	fs.StringVar(&c.APIExportEndpointSlices.OpenfgaPlatformMeshIO, "openfga-api-export-endpoint-slice-name", c.APIExportEndpointSlices.OpenfgaPlatformMeshIO, "Set the openfga.platform-mesh.io APIExportEndpointSlice name")
+	fs.StringVar(&c.APIExportEndpointSlices.ExternalPlatformMeshIO, "external-api-export-endpoint-slice-name", c.APIExportEndpointSlices.ExternalPlatformMeshIO, "Set the external.platform-mesh.io APIExportEndpointSlice name")
 	fs.StringVar(&c.APIExportEndpointSlices.ProviderOpenfgaPlatformMeshIO, "provider-openfga-api-export-endpoint-slice-name", c.APIExportEndpointSlices.ProviderOpenfgaPlatformMeshIO, "Set the provider-openfga.platform-mesh.io APIExportEndpointSlice name")
 	fs.StringVar(&c.APIExportEndpointSlices.FgaPlatformMeshIO, "fga-api-export-endpoint-slice-name", c.APIExportEndpointSlices.FgaPlatformMeshIO, "Set the fga.platform-mesh.io APIExportEndpointSlice name (legacy Stores)")
 	fs.StringVar(&c.APIExportEndpointSlices.ProviderFgaPlatformMeshIO, "provider-fga-api-export-endpoint-slice-name", c.APIExportEndpointSlices.ProviderFgaPlatformMeshIO, "Set the provider-fga.platform-mesh.io APIExportEndpointSlice name (legacy AuthorizationModels)")
