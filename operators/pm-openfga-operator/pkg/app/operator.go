@@ -95,6 +95,15 @@ func RunOperator(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, d
 	if err := multiProv.AddProvider(config.ProviderOpenfgaProviderName, providerOpenfgaProvider); err != nil {
 		return fmt.Errorf("adding provider-openfga provider: %w", err)
 	}
+	if cfg.FeatureEnabled(features.ExternalResources) {
+		externalProvider, err := pathaware.New(kcpCfg, cfg.APIExportEndpointSlices.ExternalPlatformMeshIO, apiexport.Options{Scheme: scheme})
+		if err != nil {
+			return fmt.Errorf("creating external apiexport provider: %w", err)
+		}
+		if err := multiProv.AddProvider(config.ExternalProviderName, externalProvider); err != nil {
+			return fmt.Errorf("adding external provider: %w", err)
+		}
+	}
 
 	authorizationModelLister := legacy.AuthorizationModelLister{
 		Current: iclient.NewProviderLister(providerOpenfgaProvider.Provider.Provider),

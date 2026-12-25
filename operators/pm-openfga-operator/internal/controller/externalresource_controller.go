@@ -42,7 +42,7 @@ func SetupExternalResourceController(mgr mcmanager.Manager, cfg *platformmeshcon
 	}, subroutine.NewExternalResourceSubroutine(fgaClient, clients, stores)).WithConditions(conditions.NewManager())
 	return mcbuilder.ControllerManagedBy(mgr).
 		Named("externalresource").
-		For(&pmopenfgav1alpha1.ExternalResource{}, WithClustersFromNamedProvider(config.OpenfgaProviderName, config.ProviderSeparator)).
+		For(&pmopenfgav1alpha1.ExternalResource{}, WithClustersFromNamedProvider(config.ExternalProviderName, config.ProviderSeparator)).
 		WithOptions(controller.TypedOptions[mcreconcile.Request]{MaxConcurrentReconciles: cfg.MaxConcurrentReconciles}).
 		WithEventFilter(filter.DebugResourcesBehaviourPredicate(cfg.DebugLabelValue)).
 		Complete(lc)

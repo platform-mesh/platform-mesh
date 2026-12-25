@@ -28,13 +28,6 @@ spec:
     schema: v261110-6b64808e.stores.openfga.platform-mesh.io
     storage:
       crd: {}
-  {{ if .externalResourcesEnabled }}
-  - group: openfga.platform-mesh.io
-    name: externalresources
-    schema: v261222-ff454959.externalresources.openfga.platform-mesh.io
-    storage:
-      crd: {}
-  {{ end }}
   # The APIExportPolicy reconciler reads the bound APIExports and their
   # bindings across workspaces.
   permissionClaims:
