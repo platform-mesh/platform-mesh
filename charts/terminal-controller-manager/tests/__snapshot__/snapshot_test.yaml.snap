@@ -35,8 +35,8 @@ match the default snapshot:
                 - --terminal-image=ghcr.io/platform-mesh/platform-mesh/terminal:0.0.0
                 - --terminal-namespace=terminal-sessions
                 - --terminal-lifetime=2h
-                - --gateway-name=k8sapi-gateway
-                - --gateway-namespace=platform-mesh-system
+                - --listener-set-name=platform-mesh
+                - --listener-set-namespace=platform-mesh-system
                 - --subroutines-lifetime-enabled=true
                 - --subroutines-pod-enabled=true
                 - --subroutines-service-enabled=true

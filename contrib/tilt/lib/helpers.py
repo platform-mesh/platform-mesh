@@ -84,7 +84,7 @@ def service_values(service, tvars, overrides={}, inject_runtime_values=True):
     """Merge operator chart defaults, kind values and overrides, then inject the shared contract.
 
     Services without operator values use their own chart defaults.
-    tvars:     runtime inputs (baseDomain, port, internalFrontProxyUrl, gatewayClassName)
+    tvars:     runtime inputs (baseDomain, port, internalFrontProxyUrl)
     overrides: deep-merged on top of the service's kind values
     inject_runtime_values: add the shared contract consumed by first-party charts
     """
@@ -109,7 +109,8 @@ def service_values(service, tvars, overrides={}, inject_runtime_values=True):
             'protocol': protocol,
             'port': port,
             'normalizedPort': normalized_port,
-            'gatewayClassName': tvars['gatewayClassName'],
+            # The Gateway of the bundled Traefik, as the operator defaults it.
+            'gateway': {'name': 'traefik-gateway', 'namespace': ''},
         },
         'kcp': {'internalFrontProxyUrl': tvars['internalFrontProxyUrl']},
     }

@@ -11,9 +11,7 @@ spec:
   {{- end }}
   {{- end }}
   parentRefs:
-  - group: gateway.networking.k8s.io
-    kind: Gateway
-    name: {{ .Values.gatewayApi.name }}
+    {{- include "common.gateway.parentRefs" (dict "context" $) | nindent 2 }}
   rules:
   - matches:
     - path:

@@ -1,12 +1,11 @@
 Gateway API enabled:
   1: |
     apiVersion: gateway.networking.k8s.io/v1
-    kind: Gateway
+    kind: ListenerSet
     metadata:
-      name: k8sapi-gateway
+      name: platform-mesh
       namespace: platform-mesh-system
     spec:
-      gatewayClassName: traefik
       listeners:
         - name: terminate
           port: 443
@@ -68,6 +67,10 @@ Gateway API enabled:
           protocol: TLS
           tls:
             mode: Passthrough
+      parentRef:
+        group: gateway.networking.k8s.io
+        kind: Gateway
+        name: traefik-gateway
   2: |
     apiVersion: operator.kcp.io/v1alpha1
     kind: Kubeconfig
@@ -364,8 +367,8 @@ Gateway API enabled:
         - root.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-root
       rules:
         - backendRefs:
@@ -496,8 +499,8 @@ Gateway API enabled:
         - nereus.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-nereus
       rules:
         - backendRefs:
@@ -628,8 +631,8 @@ Gateway API enabled:
         - triton.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-triton
       rules:
         - backendRefs:
@@ -649,8 +652,8 @@ Gateway API enabled:
         - kcp.api.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough
       rules:
         - backendRefs:
@@ -669,8 +672,8 @@ Gateway API enabled:
         - example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
       rules:
         - backendRefs:
             - group: ""
@@ -685,12 +688,11 @@ Gateway API enabled:
 Istio disabled:
   1: |
     apiVersion: gateway.networking.k8s.io/v1
-    kind: Gateway
+    kind: ListenerSet
     metadata:
-      name: k8sapi-gateway
+      name: platform-mesh
       namespace: platform-mesh-system
     spec:
-      gatewayClassName: traefik
       listeners:
         - name: terminate
           port: 443
@@ -752,6 +754,10 @@ Istio disabled:
           protocol: TLS
           tls:
             mode: Passthrough
+      parentRef:
+        group: gateway.networking.k8s.io
+        kind: Gateway
+        name: traefik-gateway
   2: |
     apiVersion: operator.kcp.io/v1alpha1
     kind: Kubeconfig
@@ -1048,8 +1054,8 @@ Istio disabled:
         - root.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-root
       rules:
         - backendRefs:
@@ -1180,8 +1186,8 @@ Istio disabled:
         - nereus.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-nereus
       rules:
         - backendRefs:
@@ -1312,8 +1318,8 @@ Istio disabled:
         - triton.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-triton
       rules:
         - backendRefs:
@@ -1333,8 +1339,8 @@ Istio disabled:
         - kcp.api.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough
       rules:
         - backendRefs:
@@ -1353,8 +1359,8 @@ Istio disabled:
         - example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
       rules:
         - backendRefs:
             - group: ""
@@ -1369,12 +1375,11 @@ Istio disabled:
 Istio enabled:
   1: |
     apiVersion: gateway.networking.k8s.io/v1
-    kind: Gateway
+    kind: ListenerSet
     metadata:
-      name: k8sapi-gateway
+      name: platform-mesh
       namespace: platform-mesh-system
     spec:
-      gatewayClassName: traefik
       listeners:
         - name: terminate
           port: 443
@@ -1436,6 +1441,10 @@ Istio enabled:
           protocol: TLS
           tls:
             mode: Passthrough
+      parentRef:
+        group: gateway.networking.k8s.io
+        kind: Gateway
+        name: traefik-gateway
   2: |
     apiVersion: operator.kcp.io/v1alpha1
     kind: Kubeconfig
@@ -1732,8 +1741,8 @@ Istio enabled:
         - root.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-root
       rules:
         - backendRefs:
@@ -1864,8 +1873,8 @@ Istio enabled:
         - nereus.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-nereus
       rules:
         - backendRefs:
@@ -1996,8 +2005,8 @@ Istio enabled:
         - triton.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-triton
       rules:
         - backendRefs:
@@ -2017,8 +2026,8 @@ Istio enabled:
         - kcp.api.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough
       rules:
         - backendRefs:
@@ -2037,8 +2046,8 @@ Istio enabled:
         - example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
       rules:
         - backendRefs:
             - group: ""
@@ -2185,8 +2194,8 @@ configure etcd backup store:
         - root.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-root
       rules:
         - backendRefs:
@@ -2388,8 +2397,8 @@ configure rootshard resources:
         - root.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-root
       rules:
         - backendRefs:
@@ -2401,12 +2410,11 @@ configure rootshard resources:
 match snapshots:
   1: |
     apiVersion: gateway.networking.k8s.io/v1
-    kind: Gateway
+    kind: ListenerSet
     metadata:
-      name: k8sapi-gateway
+      name: platform-mesh
       namespace: platform-mesh-system
     spec:
-      gatewayClassName: traefik
       listeners:
         - name: terminate
           port: 443
@@ -2468,6 +2476,10 @@ match snapshots:
           protocol: TLS
           tls:
             mode: Passthrough
+      parentRef:
+        group: gateway.networking.k8s.io
+        kind: Gateway
+        name: traefik-gateway
   2: |
     apiVersion: operator.kcp.io/v1alpha1
     kind: Kubeconfig
@@ -2764,8 +2776,8 @@ match snapshots:
         - root.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-root
       rules:
         - backendRefs:
@@ -2896,8 +2908,8 @@ match snapshots:
         - nereus.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-nereus
       rules:
         - backendRefs:
@@ -3028,8 +3040,8 @@ match snapshots:
         - triton.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-triton
       rules:
         - backendRefs:
@@ -3049,8 +3061,8 @@ match snapshots:
         - kcp.api.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough
       rules:
         - backendRefs:
@@ -3069,8 +3081,8 @@ match snapshots:
         - example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
       rules:
         - backendRefs:
             - group: ""
@@ -3085,12 +3097,11 @@ match snapshots:
 match snapshots w. hostAliases enabled:
   1: |
     apiVersion: gateway.networking.k8s.io/v1
-    kind: Gateway
+    kind: ListenerSet
     metadata:
-      name: k8sapi-gateway
+      name: platform-mesh
       namespace: platform-mesh-system
     spec:
-      gatewayClassName: traefik
       listeners:
         - name: terminate
           port: 443
@@ -3152,6 +3163,10 @@ match snapshots w. hostAliases enabled:
           protocol: TLS
           tls:
             mode: Passthrough
+      parentRef:
+        group: gateway.networking.k8s.io
+        kind: Gateway
+        name: traefik-gateway
   2: |
     apiVersion: operator.kcp.io/v1alpha1
     kind: Kubeconfig
@@ -3452,8 +3467,8 @@ match snapshots w. hostAliases enabled:
         - root.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-root
       rules:
         - backendRefs:
@@ -3586,8 +3601,8 @@ match snapshots w. hostAliases enabled:
         - nereus.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-nereus
       rules:
         - backendRefs:
@@ -3720,8 +3735,8 @@ match snapshots w. hostAliases enabled:
         - triton.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-triton
       rules:
         - backendRefs:
@@ -3741,8 +3756,8 @@ match snapshots w. hostAliases enabled:
         - kcp.api.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough
       rules:
         - backendRefs:
@@ -3761,8 +3776,8 @@ match snapshots w. hostAliases enabled:
         - example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
       rules:
         - backendRefs:
             - group: ""
@@ -3777,12 +3792,11 @@ match snapshots w. hostAliases enabled:
 match snapshots w. kcp version:
   1: |
     apiVersion: gateway.networking.k8s.io/v1
-    kind: Gateway
+    kind: ListenerSet
     metadata:
-      name: k8sapi-gateway
+      name: platform-mesh
       namespace: platform-mesh-system
     spec:
-      gatewayClassName: traefik
       listeners:
         - name: terminate
           port: 443
@@ -3844,6 +3858,10 @@ match snapshots w. kcp version:
           protocol: TLS
           tls:
             mode: Passthrough
+      parentRef:
+        group: gateway.networking.k8s.io
+        kind: Gateway
+        name: traefik-gateway
   2: |
     apiVersion: operator.kcp.io/v1alpha1
     kind: Kubeconfig
@@ -4140,8 +4158,8 @@ match snapshots w. kcp version:
         - root.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-root
       rules:
         - backendRefs:
@@ -4272,8 +4290,8 @@ match snapshots w. kcp version:
         - nereus.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-nereus
       rules:
         - backendRefs:
@@ -4404,8 +4422,8 @@ match snapshots w. kcp version:
         - triton.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-triton
       rules:
         - backendRefs:
@@ -4425,8 +4443,8 @@ match snapshots w. kcp version:
         - kcp.api.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough
       rules:
         - backendRefs:
@@ -4445,8 +4463,8 @@ match snapshots w. kcp version:
         - example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
       rules:
         - backendRefs:
             - group: ""
@@ -4461,12 +4479,11 @@ match snapshots w. kcp version:
 match snapshots with mailpit enabled:
   1: |
     apiVersion: gateway.networking.k8s.io/v1
-    kind: Gateway
+    kind: ListenerSet
     metadata:
-      name: k8sapi-gateway
+      name: platform-mesh
       namespace: platform-mesh-system
     spec:
-      gatewayClassName: traefik
       listeners:
         - name: terminate
           port: 443
@@ -4528,6 +4545,10 @@ match snapshots with mailpit enabled:
           protocol: TLS
           tls:
             mode: Passthrough
+      parentRef:
+        group: gateway.networking.k8s.io
+        kind: Gateway
+        name: traefik-gateway
   2: |
     apiVersion: operator.kcp.io/v1alpha1
     kind: Kubeconfig
@@ -4824,8 +4845,8 @@ match snapshots with mailpit enabled:
         - root.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-root
       rules:
         - backendRefs:
@@ -4956,8 +4977,8 @@ match snapshots with mailpit enabled:
         - nereus.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-nereus
       rules:
         - backendRefs:
@@ -5088,8 +5109,8 @@ match snapshots with mailpit enabled:
         - triton.kcp.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-triton
       rules:
         - backendRefs:
@@ -5109,8 +5130,8 @@ match snapshots with mailpit enabled:
         - kcp.api.example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough
       rules:
         - backendRefs:
@@ -5129,8 +5150,8 @@ match snapshots with mailpit enabled:
         - example.com
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
       rules:
         - backendRefs:
             - group: ""
@@ -5265,8 +5286,8 @@ render additional shard with explicit hostname:
         - shard-1.kcp.localhost
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
           sectionName: passthrough-shard-1
       rules:
         - backendRefs:

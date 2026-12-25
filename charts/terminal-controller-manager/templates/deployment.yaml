@@ -48,8 +48,11 @@ spec:
           {{- if .Values.terminal.hostAliasNames }}
           - --terminal-host-alias-names={{ join "," .Values.terminal.hostAliasNames }}
           {{- end }}
-          - --gateway-name={{ .Values.gateway.name }}
-          - --gateway-namespace={{ .Values.gateway.namespace }}
+          {{- if or .Values.gateway.name .Values.gateway.namespace }}
+          {{- fail "gateway.name and gateway.namespace were removed: terminal HTTPRoutes attach to the ListenerSet named by exposure.listenerSet" }}
+          {{- end }}
+          - --listener-set-name={{ .Values.exposure.listenerSet.name }}
+          - --listener-set-namespace={{ .Values.exposure.listenerSet.namespace | default .Release.Namespace }}
           {{- if .Values.gateway.hostnames }}
           - --gateway-hostnames={{ join "," .Values.gateway.hostnames }}
           {{- end }}

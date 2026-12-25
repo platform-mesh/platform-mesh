@@ -38,8 +38,14 @@ type helmExposureValues struct {
 	Protocol   string `json:"protocol"`
 	Port       int    `json:"port"`
 	// NormalizedPort is the URL suffix; Port stays numeric for Gateway listeners and portal configuration.
-	NormalizedPort   string `json:"normalizedPort"`
-	GatewayClassName string `json:"gatewayClassName"`
+	NormalizedPort string            `json:"normalizedPort"`
+	Gateway        helmGatewayValues `json:"gateway"`
+}
+
+// helmGatewayValues names the existing Gateway the ListenerSet of the infra chart attaches to.
+type helmGatewayValues struct {
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
 }
 
 type helmKCPValues struct {
@@ -81,17 +87,20 @@ func buildHelmValues(inst *pmcorev1alpha1.PlatformMesh, cfg *config.OperatorConf
 	if (exposure.protocol == "http" && exposure.port == 80) || (exposure.protocol == "https" && exposure.port == 443) {
 		normalizedPort = ""
 	}
-	gatewayClassName := cfg.Exposure.GatewayClassName
-	if gatewayClassName == "" {
-		gatewayClassName = "traefik"
+	gatewayName := cfg.Exposure.GatewayName
+	if gatewayName == "" {
+		gatewayName = "traefik-gateway"
 	}
 	return helmValues{
 		Exposure: helmExposureValues{
-			BaseDomain:       exposure.baseDomain,
-			Protocol:         exposure.protocol,
-			Port:             exposure.port,
-			NormalizedPort:   normalizedPort,
-			GatewayClassName: gatewayClassName,
+			BaseDomain:     exposure.baseDomain,
+			Protocol:       exposure.protocol,
+			Port:           exposure.port,
+			NormalizedPort: normalizedPort,
+			Gateway: helmGatewayValues{
+				Name:      gatewayName,
+				Namespace: cfg.Exposure.GatewayNamespace,
+			},
 		},
 		KCP: helmKCPValues{
 			InternalFrontProxyURL: exposure.internalFrontProxyURL(cfg.KCP),

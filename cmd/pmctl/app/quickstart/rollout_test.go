@@ -80,3 +80,20 @@ func TestReleasePending(t *testing.T) {
 		})
 	}
 }
+
+func TestChartInstallsGatewayAPI(t *testing.T) {
+	for name, tc := range map[string]struct {
+		defaults map[string]any
+		want     bool
+	}{
+		"26.10 brings its own CRD chart":      {map[string]any{"gateway-api-crds": map[string]any{"enabled": true}}, true},
+		"26.11 brings the CRDs with Traefik":  {map[string]any{"traefik-crds": map[string]any{"gatewayAPIExperimental": true}}, true},
+		"later charts leave them to upstream": {map[string]any{"traefik-crds": map[string]any{"gatewayAPI": false, "gatewayAPIExperimental": false}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := chartInstallsGatewayAPI(tc.defaults); got != tc.want {
+				t.Errorf("chartInstallsGatewayAPI() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

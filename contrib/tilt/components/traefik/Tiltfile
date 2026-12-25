@@ -16,10 +16,15 @@ load("../../lib/component.Tiltfile", "component")
 load("../../lib/helpers.py", "kind_in", "named", "select_objects", "suffixed")
 load("../../lib/prereq.Tiltfile", "PREREQ_RELEASE", "prereq_blob")
 
+# The upstream Gateway API release the installation guide applies before the
+# prerequisites chart; the bundled Traefik needs v1.7.0 or later.
+_GATEWAY_API_CRDS = "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/standard-install.yaml"
+
 _is_gateway_crd = lambda o: o["kind"] == "CustomResourceDefinition" and (
     named(".gateway.networking.")(o) or suffixed("traefik.io")(o)
 )
-_is_gatewayclass = kind_in(["GatewayClass"])
+# The GatewayClass and the Gateway that the ListenerSet of the infra chart attaches to.
+_is_gatewayclass = kind_in(["GatewayClass", "Gateway"])
 _is_traefik = lambda o: (
     named("traefik")(o) and not _is_gateway_crd(o) and not _is_gatewayclass(o)
 ) or o["kind"] == "IngressClass"
@@ -28,8 +33,14 @@ _is_traefik = lambda o: (
 def _deploy(c, ctx):
     blob = prereq_blob(ctx)
 
-    # Gateway API and Traefik CRDs, both from the traefik-crds subchart.
-    k8s_resource(new_name="gateway-crds", objects=select_objects(blob, _is_gateway_crd), labels=[c.label])
+    # Gateway API CRDs from upstream, Traefik CRDs from the traefik-crds subchart.
+    gateway_api = local("curl -sfL " + _GATEWAY_API_CRDS, quiet=True, echo_off=True)
+    k8s_yaml(gateway_api)
+    k8s_resource(
+        new_name="gateway-crds",
+        objects=select_objects(gateway_api, lambda o: True) + select_objects(blob, _is_gateway_crd),
+        labels=[c.label],
+    )
     k8s_resource(
         PREREQ_RELEASE + "traefik",
         new_name="traefik",

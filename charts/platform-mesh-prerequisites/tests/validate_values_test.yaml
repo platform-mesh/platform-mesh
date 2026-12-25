@@ -9,6 +9,13 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: 'gateway-api-crds was removed'
+  - it: fails early when the Gateway API CRDs of traefik-crds are requested
+    set:
+      traefik-crds:
+        gatewayAPIExperimental: true
+    asserts:
+      - failedTemplate:
+          errorPattern: 'traefik-crds\.gatewayAPI and traefik-crds\.gatewayAPIExperimental are no longer'
   - it: renders nothing by default
     asserts:
       - hasDocuments:

@@ -1,6 +1,7 @@
 {{- /*
-Fails rendering when values removed from the chart are still set, so helm
-install/upgrade/template stop before anything is applied to the cluster.
+Fails rendering when values removed from the chart are still set or values
+contradict each other, so helm install/upgrade/template stop before anything
+is applied to the cluster.
 */}}
 {{- if .Values.gateway.traefikClusterIP }}
 {{- fail (printf `
@@ -17,6 +18,22 @@ or on the command line:
   --set gateway.clusterIP=%s
 
 gateway.clusterIP is the ClusterIP of your gateway controller Service. It is
-required when enabled service host aliases use this IP. The GatewayClass is selected with gateway.className.
+required when enabled service host aliases use this IP.
 ` (toString .Values.gateway.traefikClusterIP) (toString .Values.gateway.traefikClusterIP)) }}
+{{- end }}
+{{- with .Values.gateway.className }}
+{{- fail (printf `
+
+gateway.className was removed: Platform Mesh no longer creates a Gateway. It
+adds its listeners to an existing Gateway with a ListenerSet.
+
+To fix it, drop gateway.className (%q). With the Traefik that
+platform-mesh-prerequisites bundles nothing else is needed. To use another
+Gateway API controller, create a Gateway of its GatewayClass that allows
+ListenerSets from this namespace, and name it:
+
+  gateway:
+    name: <name of your Gateway>
+    namespace: <namespace of your Gateway>
+` (toString .)) }}
 {{- end }}

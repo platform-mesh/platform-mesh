@@ -1,4 +1,4 @@
-suite: removed values
+suite: removed and contradicting values
 templates:
   - validate-values.yaml
 tests:
@@ -27,6 +27,21 @@ tests:
       gateway:
         baseDomain: platform.example.com
         clusterIP: 10.96.188.4
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: fails early when the removed gateway.className is set
+    set:
+      gateway:
+        className: envoy
+    asserts:
+      - failedTemplate:
+          errorPattern: 'gateway\.className was removed'
+  - it: renders nothing for a Gateway the installer brings
+    set:
+      gateway:
+        name: shared
+        namespace: gateway-system
     asserts:
       - hasDocuments:
           count: 0

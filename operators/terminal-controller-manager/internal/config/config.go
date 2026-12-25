@@ -48,9 +48,13 @@ type TerminalConfig struct {
 	HostAliasNames []string
 }
 
-type GatewayConfig struct {
+// ListenerSetConfig names the ListenerSet the terminal HTTPRoutes attach to.
+type ListenerSetConfig struct {
 	Name      string
 	Namespace string
+}
+
+type GatewayConfig struct {
 	Hostnames []string
 }
 
@@ -59,6 +63,7 @@ type OperatorConfig struct {
 	Subroutines SubroutinesConfig
 	Kcp         KCPConfig
 	Terminal    TerminalConfig
+	ListenerSet ListenerSetConfig
 	Gateway     GatewayConfig
 }
 
@@ -78,8 +83,8 @@ func NewOperatorConfig() OperatorConfig {
 			Namespace: "terminal-sessions",
 			Lifetime:  2 * time.Hour,
 		},
-		Gateway: GatewayConfig{
-			Name:      "k8sapi-gateway",
+		ListenerSet: ListenerSetConfig{
+			Name:      "platform-mesh",
 			Namespace: "platform-mesh-system",
 		},
 	}
@@ -100,7 +105,7 @@ func (c *OperatorConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&c.Terminal.HostAliasIP, "terminal-host-alias-ip", c.Terminal.HostAliasIP, "Optional host alias IP for terminal pods")
 	fs.StringSliceVar(&c.Terminal.HostAliasNames, "terminal-host-alias-names", c.Terminal.HostAliasNames, "Optional host alias names for terminal pods")
 
-	fs.StringVar(&c.Gateway.Name, "gateway-name", c.Gateway.Name, "Gateway name used for terminal HTTPRoutes")
-	fs.StringVar(&c.Gateway.Namespace, "gateway-namespace", c.Gateway.Namespace, "Gateway namespace used for terminal HTTPRoutes")
+	fs.StringVar(&c.ListenerSet.Name, "listener-set-name", c.ListenerSet.Name, "Name of the ListenerSet the terminal HTTPRoutes attach to")
+	fs.StringVar(&c.ListenerSet.Namespace, "listener-set-namespace", c.ListenerSet.Namespace, "Namespace of the ListenerSet the terminal HTTPRoutes attach to")
 	fs.StringSliceVar(&c.Gateway.Hostnames, "gateway-hostnames", c.Gateway.Hostnames, "Optional hostnames for terminal HTTPRoutes")
 }
