@@ -35,8 +35,12 @@ type ExternalResourceType struct {
 	Kind string `json:"kind"`
 }
 
-// ExternalResourceStatus reports synchronization with OpenFGA.
+// ExternalResourceStatus records the OpenFGA cleanup context.
 type ExternalResourceStatus struct {
+	// StoreID identifies the OpenFGA store whose grants must be removed on deletion.
+	// +optional
+	StoreID string `json:"storeID,omitempty"`
+
 	// +optional
 	// +listType=map
 	// +listMapKey=type

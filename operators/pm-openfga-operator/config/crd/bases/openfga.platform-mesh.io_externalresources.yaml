@@ -90,7 +90,7 @@ spec:
             - resourceType
             type: object
           status:
-            description: ExternalResourceStatus reports synchronization with OpenFGA.
+            description: ExternalResourceStatus records the OpenFGA cleanup context.
             properties:
               conditions:
                 items:
@@ -151,6 +151,10 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              storeID:
+                description: StoreID identifies the OpenFGA store whose grants must
+                  be removed on deletion.
+                type: string
             type: object
         required:
         - spec

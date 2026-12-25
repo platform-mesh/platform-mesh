@@ -15,7 +15,7 @@
 apiVersion: apis.kcp.io/v1alpha1
 kind: APIResourceSchema
 metadata:
-  name: v261225-f6f7b352.externalresources.openfga.platform-mesh.io
+  name: v261225-ab2818cb.externalresources.openfga.platform-mesh.io
 spec:
   group: openfga.platform-mesh.io
   names:
@@ -87,7 +87,7 @@ spec:
           - resourceType
           type: object
         status:
-          description: ExternalResourceStatus reports synchronization with OpenFGA.
+          description: ExternalResourceStatus records the OpenFGA cleanup context.
           properties:
             conditions:
               items:
@@ -148,6 +148,10 @@ spec:
               x-kubernetes-list-map-keys:
               - type
               x-kubernetes-list-type: map
+            storeID:
+              description: StoreID identifies the OpenFGA store whose grants must
+                be removed on deletion.
+              type: string
           type: object
       required:
       - spec

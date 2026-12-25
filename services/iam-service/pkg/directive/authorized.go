@@ -46,6 +46,7 @@ import (
 	authorizationv1client "k8s.io/client-go/kubernetes/typed/authorization/v1"
 	"k8s.io/client-go/rest"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 )
 
@@ -155,6 +156,12 @@ func (a AuthorizedDirective) Authorized(ctx context.Context, _ any, next graphql
 		var external pmopenfgav1alpha1.ExternalResource
 		if err := wsClient.Get(ctx, ctrlruntimeclient.ObjectKey{Name: rctx.Resource.Name}, &external); err != nil {
 			return nil, errors.Wrap(err, "failed to get external resource")
+		}
+		if external.DeletionTimestamp != nil {
+			return nil, gqlerror.Errorf("external resource is being deleted")
+		}
+		if external.Status.StoreID == "" || !controllerutil.ContainsFinalizer(&external, "openfga.platform-mesh.io/external-resource") {
+			return nil, gqlerror.Errorf("external resource cleanup is not initialized")
 		}
 		ctx = appcontext.SetResourceType(ctx, util.ConvertToTypeName(external.Spec.ResourceType.Group, external.Spec.ResourceType.Kind))
 	} else {

@@ -37,7 +37,7 @@ import (
 	"github.com/kcp-dev/logicalcluster/v3"
 )
 
-// ExternalResourceSubroutine manages registration and resource-local grant cleanup.
+// ExternalResourceSubroutine prepares and performs resource-local grant cleanup.
 type ExternalResourceSubroutine struct {
 	fga     openfgav1.OpenFGAServiceClient
 	clients iclient.KCPClientGetter
@@ -54,27 +54,24 @@ func (s *ExternalResourceSubroutine) Finalizers(_ ctrlruntimeclient.Object) []st
 	return []string{"openfga.platform-mesh.io/external-resource"}
 }
 
-func (s *ExternalResourceSubroutine) accountInfo(ctx context.Context, resource *pmopenfgav1alpha1.ExternalResource) (*pmcorev1alpha1.AccountInfo, string, error) {
+func (s *ExternalResourceSubroutine) storeID(ctx context.Context, resource *pmopenfgav1alpha1.ExternalResource) (string, error) {
 	client, err := s.clients.NewClientForLogicalCluster(ctx, logicalcluster.From(resource).String())
 	if err != nil {
-		return nil, "", fmt.Errorf("getting external resource workspace: %w", err)
+		return "", fmt.Errorf("getting external resource workspace: %w", err)
 	}
 	var info pmcorev1alpha1.AccountInfo
 	if err := client.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "account"}, &info); err != nil {
-		return nil, "", fmt.Errorf("getting external resource account info: %w", err)
-	}
-	if info.Spec.Account.OriginClusterId == "" || info.Spec.Account.Name == "" {
-		return nil, "", fmt.Errorf("external resource account context is not initialized")
+		return "", fmt.Errorf("getting external resource account info: %w", err)
 	}
 	accountPath, err := platformmeshpath.NewAccountPath(info.Spec.Account.Path)
 	if err != nil {
-		return nil, "", fmt.Errorf("getting external resource account path: %w", err)
+		return "", fmt.Errorf("getting external resource account path: %w", err)
 	}
 	storeID, err := s.stores.Get(ctx, accountPath.Org().Base())
 	if err != nil {
-		return nil, "", fmt.Errorf("getting external resource store: %w", err)
+		return "", fmt.Errorf("getting external resource store: %w", err)
 	}
-	return &info, storeID, nil
+	return storeID, nil
 }
 
 func externalResourceObject(resource *pmopenfgav1alpha1.ExternalResource) string {
@@ -83,27 +80,22 @@ func externalResourceObject(resource *pmopenfgav1alpha1.ExternalResource) string
 
 func (s *ExternalResourceSubroutine) Process(ctx context.Context, obj ctrlruntimeclient.Object) (subroutines.Result, error) {
 	resource := obj.(*pmopenfgav1alpha1.ExternalResource)
-	info, storeID, err := s.accountInfo(ctx, resource)
+	if resource.Status.StoreID != "" {
+		return subroutines.OK(), nil
+	}
+	storeID, err := s.storeID(ctx, resource)
 	if err != nil {
 		return subroutines.OK(), err
 	}
-	tuples := []pmopenfgav1alpha1.Tuple{{
-		Object:   externalResourceObject(resource),
-		Relation: "parent",
-		User:     fmt.Sprintf("core_platform-mesh_io_account:%s/%s", info.Spec.Account.OriginClusterId, info.Spec.Account.Name),
-	}}
-	tm := fga.NewTupleManager(s.fga, storeID, fga.AuthorizationModelIDLatest, logger.LoadLoggerFromContext(ctx))
-	if err := tm.Apply(ctx, tuples); err != nil {
-		return subroutines.OK(), fmt.Errorf("registering external resource in OpenFGA: %w", err)
-	}
+	resource.Status.StoreID = storeID
 	return subroutines.OK(), nil
 }
 
 func (s *ExternalResourceSubroutine) Finalize(ctx context.Context, obj ctrlruntimeclient.Object) (subroutines.Result, error) {
 	resource := obj.(*pmopenfgav1alpha1.ExternalResource)
-	_, storeID, err := s.accountInfo(ctx, resource)
-	if err != nil {
-		return subroutines.OK(), err
+	storeID := resource.Status.StoreID
+	if storeID == "" {
+		return subroutines.OK(), nil
 	}
 	tm := fga.NewTupleManager(s.fga, storeID, fga.AuthorizationModelIDLatest, logger.LoadLoggerFromContext(ctx))
 	tuples, err := tm.ListWithKey(ctx, &openfgav1.ReadRequestTupleKey{Object: externalResourceObject(resource)})
