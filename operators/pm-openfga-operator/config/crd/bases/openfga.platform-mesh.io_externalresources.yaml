@@ -69,8 +69,13 @@ spec:
                   AuthorizationModel.
                 properties:
                   group:
+                    description: Group identifies the provider type outside internal
+                      and Kubernetes domains.
                     minLength: 1
                     type: string
+                    x-kubernetes-validations:
+                    - message: internal and Kubernetes API groups are reserved
+                      rule: '!self.matches(''(?i)(^|[._])(platform-mesh|kcp|k8s)[._]io$'')'
                   kind:
                     minLength: 1
                     type: string

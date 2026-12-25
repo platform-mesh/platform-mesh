@@ -15,7 +15,7 @@
 apiVersion: apis.kcp.io/v1alpha1
 kind: APIResourceSchema
 metadata:
-  name: v261222-ff454959.externalresources.openfga.platform-mesh.io
+  name: v261225-f6f7b352.externalresources.openfga.platform-mesh.io
 spec:
   group: openfga.platform-mesh.io
   names:
@@ -66,8 +66,13 @@ spec:
                 AuthorizationModel.
               properties:
                 group:
+                  description: Group identifies the provider type outside internal
+                    and Kubernetes domains.
                   minLength: 1
                   type: string
+                  x-kubernetes-validations:
+                  - message: internal and Kubernetes API groups are reserved
+                    rule: '!self.matches(''(?i)(^|[._])(platform-mesh|kcp|k8s)[._]io$'')'
                 kind:
                   minLength: 1
                   type: string

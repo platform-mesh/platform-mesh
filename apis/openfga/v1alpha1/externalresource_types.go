@@ -27,7 +27,9 @@ type ExternalResourceSpec struct {
 
 // ExternalResourceType is a logical GroupKind; it does not need a Kubernetes API.
 type ExternalResourceType struct {
+	// Group identifies the provider type outside internal and Kubernetes domains.
 	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:XValidation:rule="!self.matches('(?i)(^|[._])(platform-mesh|kcp|k8s)[._]io$')",message="internal and Kubernetes API groups are reserved"
 	Group string `json:"group"`
 	// +kubebuilder:validation:MinLength=1
 	Kind string `json:"kind"`
