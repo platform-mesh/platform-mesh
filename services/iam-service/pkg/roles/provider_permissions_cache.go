@@ -69,12 +69,12 @@ func (c *ProviderPermissionsCache) SetupWithProvider(p *provider.Provider) error
 	return err
 }
 
-// GetRoles returns the role definitions for the given GroupKind key.
+// GetRoles returns a copy of the role definitions for the given GroupKind key.
 func (c *ProviderPermissionsCache) GetRoles(groupKindKey string) []RoleDefinition {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	return c.roles[groupKindKey]
+	return slices.Clone(c.roles[groupKindKey])
 }
 
 func (c *ProviderPermissionsCache) handleAdd(pp *pmprovidersv1alpha1.ProviderPermissions) {
