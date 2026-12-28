@@ -27,6 +27,7 @@ import (
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmopenfgav1alpha1 "go.platform-mesh.io/apis/openfga/v1alpha1"
 	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
+	fgautil "go.platform-mesh.io/golang-commons/fga/util"
 	"go.platform-mesh.io/golang-commons/logger"
 	iclient "go.platform-mesh.io/pm-openfga-operator/internal/client"
 	"go.platform-mesh.io/pm-openfga-operator/internal/util"
@@ -351,14 +352,14 @@ func (a *AuthorizationModelGenerationSubroutine) Process(ctx context.Context, ob
 		group := util.CapGroupToRelationLength(schema.GroupVersionResource{
 			Group:    resourceSchema.Spec.Group,
 			Resource: resourceSchema.Spec.Names.Plural,
-		}, util.MaxRelationNameLength)
+		}, fgautil.MaxRelationNameLength)
 
 		permissionKey := resourceToPermissionKey(resourceSchema.Spec.Names.Singular, resourceSchema.Spec.Group)
 
 		input := modelInput{
 			Name:     resourceSchema.Spec.Names.Plural,
 			Group:    strings.ReplaceAll(group, ".", "_"),
-			Relation: util.ResourceRelationName(schema.GroupVersionResource{Group: resourceSchema.Spec.Group, Resource: resourceSchema.Spec.Names.Plural}),
+			Relation: fgautil.ResourceRelationName(schema.GroupVersionResource{Group: resourceSchema.Spec.Group, Resource: resourceSchema.Spec.Names.Plural}),
 			Singular: resourceSchema.Spec.Names.Singular,
 			Scope:    string(resourceSchema.Spec.Scope),
 		}

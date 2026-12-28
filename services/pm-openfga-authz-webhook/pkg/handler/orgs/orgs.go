@@ -22,8 +22,8 @@ import (
 
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 
+	fgautil "go.platform-mesh.io/golang-commons/fga/util"
 	"go.platform-mesh.io/pm-openfga-authz-webhook/pkg/authorization"
-	"go.platform-mesh.io/pm-openfga-authz-webhook/pkg/util"
 
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
@@ -88,7 +88,7 @@ func (o *orgsAuthorizer) Handle(ctx context.Context, req authorization.Request) 
 
 	attrs := req.Spec.ResourceAttributes
 
-	relationResource := util.ResourceRelationName(schema.GroupVersionResource{Group: attrs.Group, Version: attrs.Version, Resource: attrs.Resource})
+	relationResource := fgautil.ResourceRelationName(schema.GroupVersionResource{Group: attrs.Group, Version: attrs.Version, Resource: attrs.Resource})
 
 	res, err := o.fga.Check(ctx, &openfgav1.CheckRequest{
 		StoreId: o.orgsStoreID,

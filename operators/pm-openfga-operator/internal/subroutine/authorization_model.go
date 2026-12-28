@@ -31,6 +31,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	pmopenfgav1alpha1 "go.platform-mesh.io/apis/openfga/v1alpha1"
+	fgautil "go.platform-mesh.io/golang-commons/fga/util"
 	"go.platform-mesh.io/golang-commons/logger"
 	iclient "go.platform-mesh.io/pm-openfga-operator/internal/client"
 	"go.platform-mesh.io/pm-openfga-operator/internal/util"
@@ -292,14 +293,14 @@ func processAPIResourceIntoModel(resource metav1.APIResource, tpl *template.Temp
 
 	group := "core"
 	if resource.Group != "" {
-		group = util.CapGroupToRelationLength(schema.GroupVersionResource{Group: resource.Group, Resource: resource.Name}, util.MaxRelationNameLength)
+		group = util.CapGroupToRelationLength(schema.GroupVersionResource{Group: resource.Group, Resource: resource.Name}, fgautil.MaxRelationNameLength)
 	}
 
 	var buffer bytes.Buffer
 	err := tpl.Execute(&buffer, modelInput{
 		Name:           resource.Name,
 		Group:          strings.ReplaceAll(group, ".", "_"), // TODO: group name length capping
-		Relation:       util.ResourceRelationName(schema.GroupVersionResource{Group: resource.Group, Resource: resource.Name}),
+		Relation:       fgautil.ResourceRelationName(schema.GroupVersionResource{Group: resource.Group, Resource: resource.Name}),
 		Singular:       resource.SingularName,
 		Scope:          string(scope),
 		CreateRelation: createRelationOverride(resource.Group, resource.Name),

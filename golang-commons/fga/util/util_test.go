@@ -18,6 +18,8 @@ package util
 
 import (
 	"testing"
+
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 func TestConvertToTypeName(t *testing.T) {
@@ -179,4 +181,47 @@ func TestCapGroupSingularLength(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestResourceRelationName(t *testing.T) {
+	tests := []struct {
+		name string
+		gvr  schema.GroupVersionResource
+		want string
+	}{
+		{name: "group and resource fit", gvr: schema.GroupVersionResource{Group: "mygroup", Resource: "things"}, want: "mygroup_things"},
+		{name: "dots are replaced with underscores", gvr: schema.GroupVersionResource{Group: "apis.kcp.io", Resource: "apibindings"}, want: "apis_kcp_io_apibindings"},
+		{name: "core group", gvr: schema.GroupVersionResource{Resource: "pods"}, want: "core_pods"},
+		{
+			name: "long resource leaves room for relation prefix and group hash",
+			gvr:  schema.GroupVersionResource{Group: "generators.external-secrets.io", Resource: "beyondtrustworkloadcredentialsdynamicsecrets"},
+			want: "tworkloadcredentialsdynamicsecrets_ef326e0d",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := ResourceRelationName(tt.gvr)
+			if got != tt.want {
+				t.Errorf("ResourceRelationName(%v) = %q, want %q", tt.gvr, got, tt.want)
+			}
+			if len("create_"+got) > MaxRelationNameLength {
+				t.Errorf("relation exceeds OpenFGA limit: %q", "create_"+got)
+			}
+		})
+	}
+
+	t.Run("distinct groups with the same long resource do not collide", func(t *testing.T) {
+		a := ResourceRelationName(schema.GroupVersionResource{Group: "acme.org", Resource: "beyondtrustworkloadcredentialsdynamicsecrets"})
+		b := ResourceRelationName(schema.GroupVersionResource{Group: "dont.blame.us", Resource: "beyondtrustworkloadcredentialsdynamicsecrets"})
+		if a == b {
+			t.Errorf("distinct API groups collided on %q", a)
+		}
+		if len("create_"+a) > MaxRelationNameLength {
+			t.Errorf("relation exceeds OpenFGA limit: %q", "create_"+a)
+		}
+		if len("create_"+b) > MaxRelationNameLength {
+			t.Errorf("relation exceeds OpenFGA limit: %q", "create_"+b)
+		}
+	})
 }
