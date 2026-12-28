@@ -19,8 +19,17 @@ package cmd
 import (
 	pmopenfgaoperator "go.platform-mesh.io/apis/static-assets/components/pm-openfga-operator"
 	"go.platform-mesh.io/golang-commons/bootstrap/initcmd"
+	"go.platform-mesh.io/pm-openfga-operator/internal/features"
+	"go.platform-mesh.io/pm-openfga-operator/pkg/config"
 )
 
 func init() {
-	rootCmd.AddCommand(initcmd.New(pmopenfgaoperator.Component, nil))
+	cfg := config.NewConfig()
+	cmd := initcmd.New(pmopenfgaoperator.Component, func() (map[string]any, error) {
+		return map[string]any{
+			"externalResourcesEnabled": cfg.FeatureEnabled(features.ExternalResources),
+		}, nil
+	})
+	cfg.FeatureGates.AddFlag(cmd.Flags())
+	rootCmd.AddCommand(cmd)
 }

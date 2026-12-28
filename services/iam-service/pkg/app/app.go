@@ -39,6 +39,7 @@ import (
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmkeycloakv1alpha1 "go.platform-mesh.io/apis/keycloak/v1alpha1"
+	pmopenfgav1alpha1 "go.platform-mesh.io/apis/openfga/v1alpha1"
 	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
 	pmconfig "go.platform-mesh.io/golang-commons/config"
 	"go.platform-mesh.io/golang-commons/kcpconfig"
@@ -122,6 +123,7 @@ func NewScheme() *runtime.Scheme {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(pmcorev1alpha1.AddToScheme(scheme))
 	utilruntime.Must(pmkeycloakv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(pmopenfgav1alpha1.AddToScheme(scheme))
 	utilruntime.Must(pmprovidersv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(kcptenancyv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(kcpapisv1alpha1.AddToScheme(scheme))
@@ -410,6 +412,7 @@ func newRouter(
 		rootCfg,
 		log,
 	)
+	ad.ExternalResourcesEnabled = serviceCfg.ExternalResourcesEnabled
 	dr := graph.DirectiveRoot{
 		Authorized: ad.Authorized,
 	}

@@ -161,6 +161,8 @@ func (r *FeatureToggleSubroutine) Process(ctx context.Context, runtimeObj ctrlru
 		case FeatureDisableOpenFGA:
 			// Platform Mesh then runs without relationship-based authorization.
 			log.Info().Msg("OpenFGA is disabled")
+		case FeatureEnableExternalResources:
+			log.Info().Msg("External resources are enabled")
 		default:
 			log.Warn().Str("featureToggle", ft.Name).Msg("Unknown feature toggle")
 		}

@@ -73,6 +73,9 @@ keycloak:
 jwt:
   userIdClaim: "email"
 
+externalResources:
+  enabled: false
+
 roles:
   raw:
     roles:

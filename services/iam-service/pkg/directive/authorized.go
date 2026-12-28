@@ -27,8 +27,10 @@ import (
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/vektah/gqlparser/v2/gqlerror"
 
+	pmopenfgav1alpha1 "go.platform-mesh.io/apis/openfga/v1alpha1"
 	pmcontext "go.platform-mesh.io/golang-commons/context"
 	"go.platform-mesh.io/golang-commons/errors"
+	"go.platform-mesh.io/golang-commons/fga/util"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/iam-service/pkg/accountinfo"
 	appcontext "go.platform-mesh.io/iam-service/pkg/context"
@@ -44,6 +46,7 @@ import (
 	authorizationv1client "k8s.io/client-go/kubernetes/typed/authorization/v1"
 	"k8s.io/client-go/rest"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 )
 
@@ -53,6 +56,8 @@ import (
 type selfSubjectAccessReviewer func(ctx context.Context, workspacePath, authHeader string, attrs *authorizationv1.ResourceAttributes) (bool, error)
 
 type AuthorizedDirective struct {
+	ExternalResourcesEnabled bool
+
 	air      accountinfo.Retriever
 	wcClient workspace.ClientFactory
 	ssar     selfSubjectAccessReviewer
@@ -110,6 +115,9 @@ func (a AuthorizedDirective) Authorized(ctx context.Context, _ any, next graphql
 	if rctx == nil {
 		return nil, gqlerror.Errorf("resource context is nil")
 	}
+	if rctx.Group == pmopenfgav1alpha1.GroupName && rctx.Kind == "ExternalResource" && !a.ExternalResourcesEnabled {
+		return nil, gqlerror.Errorf("external resources are disabled")
+	}
 	a.log.Debug().
 		Str("group", rctx.Group).
 		Str("kind", rctx.Kind).
@@ -144,12 +152,26 @@ func (a AuthorizedDirective) Authorized(ctx context.Context, _ any, next graphql
 	if err != nil { // coverage-ignore
 		return nil, errors.Wrap(err, "failed to get workspace client")
 	}
-	exists, err := a.testIfResourceExists(ctx, rctx, wsClient)
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to test if resource exists")
-	}
-	if !exists {
-		return nil, gqlerror.Errorf("resource does not exist")
+	if rctx.Group == pmopenfgav1alpha1.GroupName && rctx.Kind == "ExternalResource" {
+		var external pmopenfgav1alpha1.ExternalResource
+		if err := wsClient.Get(ctx, ctrlruntimeclient.ObjectKey{Name: rctx.Resource.Name}, &external); err != nil {
+			return nil, errors.Wrap(err, "failed to get external resource")
+		}
+		if external.DeletionTimestamp != nil {
+			return nil, gqlerror.Errorf("external resource is being deleted")
+		}
+		if external.Status.StoreID == "" || !controllerutil.ContainsFinalizer(&external, "openfga.platform-mesh.io/external-resource") {
+			return nil, gqlerror.Errorf("external resource cleanup is not initialized")
+		}
+		ctx = appcontext.SetResourceType(ctx, util.ConvertToTypeName(external.Spec.ResourceType.Group, external.Spec.ResourceType.Kind))
+	} else {
+		exists, err := a.testIfResourceExists(ctx, rctx, wsClient)
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to test if resource exists")
+		}
+		if !exists {
+			return nil, gqlerror.Errorf("resource does not exist")
+		}
 	}
 
 	// Authorize via a native SelfSubjectAccessReview against the account's own

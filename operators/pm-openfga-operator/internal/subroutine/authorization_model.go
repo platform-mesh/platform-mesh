@@ -31,6 +31,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	pmopenfgav1alpha1 "go.platform-mesh.io/apis/openfga/v1alpha1"
+	pmopenfgaoperator "go.platform-mesh.io/apis/static-assets/components/pm-openfga-operator"
 	"go.platform-mesh.io/golang-commons/logger"
 	iclient "go.platform-mesh.io/pm-openfga-operator/internal/client"
 	"go.platform-mesh.io/pm-openfga-operator/internal/util"
@@ -133,6 +134,8 @@ type {{ .Group }}_{{ .Singular }}
 type NewDiscoveryClientFunc func(cfg *rest.Config) discovery.DiscoveryInterface
 
 type authorizationModelSubroutine struct {
+	ExternalResourcesEnabled bool
+
 	fga                    openfgav1.OpenFGAServiceClient
 	mgr                    mcmanager.Manager
 	lister                 iclient.Lister
@@ -196,6 +199,12 @@ func (a *authorizationModelSubroutine) Process(ctx context.Context, obj ctrlrunt
 	}
 
 	if store.Name != "orgs" {
+		if a.ExternalResourcesEnabled {
+			moduleFiles = append(moduleFiles, language.ModuleFile{
+				Name:     "externalresources.fga",
+				Contents: pmopenfgaoperator.ExternalResourcesModule,
+			})
+		}
 		cfg := rest.CopyConfig(a.mgr.GetLocalManager().GetConfig())
 
 		parsed, err := url.Parse(cfg.Host)

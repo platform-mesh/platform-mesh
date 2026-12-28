@@ -56,6 +56,9 @@ service:
   port: 9443
   metricsPort: 8080
 
+externalResources:
+  enabled: false
+
 openfga:
   endpoint: openfga.platform-mesh-system.svc.cluster.local:8081
 

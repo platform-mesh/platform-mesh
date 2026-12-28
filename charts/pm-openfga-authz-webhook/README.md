@@ -16,6 +16,7 @@ kcp authorization webhook of a Platform Mesh installation, backed by OpenFGA
 | deployment.resources.limits.memory | string | `"128Mi"` |  |
 | deployment.resources.requests.cpu | string | `"40m"` |  |
 | deployment.resources.requests.memory | string | `"50Mi"` |  |
+| externalResources.enabled | bool | `false` |  |
 | health.port | int | `8081` |  |
 | healthProbeBindAddress | string | `":8081"` |  |
 | image.digest | string | `""` | The image digest (when set, overrides tag: registry/repository@digest) |

@@ -534,6 +534,12 @@ func applyOptions(
 // bindings of the WorkspaceType obj in wsPath to its defaultAPIBindings.
 func addExtraDefaultAPIBindings(obj *unstructured.Unstructured, wsPath string, inst *pmcorev1alpha1.PlatformMesh) error {
 	extraDefaultApiBindings := getExtraDefaultApiBindings(*obj, wsPath, inst)
+	if wsPath == pmbootstrap.RootWorkspace && obj.GetName() == "account" &&
+		HasFeatureToggle(inst, FeatureEnableExternalResources) && !HasFeatureToggle(inst, FeatureDisableOpenFGA) {
+		extraDefaultApiBindings = append(extraDefaultApiBindings, pmcorev1alpha1.DefaultAPIBindingConfiguration{
+			Export: "external.platform-mesh.io", Path: pmbootstrap.SystemWorkspace,
+		})
+	}
 	currentDefAPiBindings, found, err := unstructured.NestedSlice(obj.Object, "spec", "defaultAPIBindings")
 	if err != nil || !found {
 		currentDefAPiBindings = []any{}

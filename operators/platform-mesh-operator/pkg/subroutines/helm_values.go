@@ -67,6 +67,34 @@ type infraServiceOverride struct {
 	Values infraFeatureOverrides `json:"values"`
 }
 
+type externalResourceValues struct {
+	FeatureGates      map[string]bool `json:"featureGates,omitempty"`
+	ExternalResources *enabledFlag    `json:"externalResources,omitempty"`
+}
+
+type externalResourceServiceOverride struct {
+	Values externalResourceValues `json:"values"`
+}
+
+func injectExternalResourceFeature(services map[string]any, inst *pmcorev1alpha1.PlatformMesh, log *logger.Logger) (map[string]any, error) {
+	enabled := HasFeatureToggle(inst, FeatureEnableExternalResources)
+	overrides := map[string]externalResourceServiceOverride{
+		"pm-openfga-operator":      {Values: externalResourceValues{FeatureGates: map[string]bool{"ExternalResources": enabled}}},
+		"iam-service":              {Values: externalResourceValues{ExternalResources: &enabledFlag{Enabled: enabled}}},
+		"pm-openfga-authz-webhook": {Values: externalResourceValues{ExternalResources: &enabledFlag{Enabled: enabled}}},
+	}
+	for name := range overrides {
+		if _, ok := services[name]; !ok {
+			delete(overrides, name)
+		}
+	}
+	resolved, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&overrides)
+	if err != nil {
+		return nil, errors.Wrap(err, "Failed to serialize external resource feature Helm values")
+	}
+	return merge.MergeMaps(services, resolved, log)
+}
+
 // Only the fields used for injection are decoded; other service settings stay in the original map.
 type helmService struct {
 	External bool           `json:"external,omitempty"`

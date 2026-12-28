@@ -366,15 +366,7 @@ func TestHandler(t *testing.T) {
 			fgaMocks: func(openfga *mocks.OpenFGAServiceClient) {
 				openfga.EXPECT().Check(mock.Anything, mock.Anything).RunAndReturn(
 					func(ctx context.Context, in *openfgav1.CheckRequest, opts ...grpc.CallOption) (*openfgav1.CheckResponse, error) {
-						tuples := in.ContextualTuples.TupleKeys
-
-						contains := slices.ContainsFunc(tuples, func(tk *openfgav1.TupleKey) bool {
-							return tk.Object == "test_platform-mesh_io_test:a/test-sample" &&
-								tk.Relation == "parent" &&
-								tk.User == "core_platform-mesh_io_account:origin/origin-account"
-						})
-
-						assert.True(t, contains)
+						assert.Nil(t, in.ContextualTuples)
 
 						assert.Equal(t, "store-id", in.StoreId)
 						assert.Equal(t, "core_platform-mesh_io_account:origin/origin-account", in.TupleKey.Object)
@@ -691,7 +683,7 @@ func TestHandler(t *testing.T) {
 				cacheMissTracker.EXPECT().ShouldRetry(mock.Anything).Return(false).Maybe()
 			}
 
-			h := contextual.New(openfga, cc, "authorization.kubernetes.io/cluster-name", cacheMissTracker, time.Second)
+			h := contextual.New(openfga, cc, "authorization.kubernetes.io/cluster-name", cacheMissTracker, time.Second, nil)
 
 			ctx := t.Context()
 
@@ -744,7 +736,7 @@ func TestBindCheckWithLazyRESTMapper(t *testing.T) {
 	cacheMissTracker := mocks.NewTracker[string](t)
 	cacheMissTracker.EXPECT().ShouldRetry(mock.Anything).Return(false).Maybe()
 
-	h := contextual.New(openfga, cc, "authorization.kubernetes.io/cluster-name", cacheMissTracker, time.Second)
+	h := contextual.New(openfga, cc, "authorization.kubernetes.io/cluster-name", cacheMissTracker, time.Second, nil)
 	res := h.Handle(t.Context(), authorization.Request{
 		SubjectAccessReview: authorizationv1.SubjectAccessReview{
 			Spec: authorizationv1.SubjectAccessReviewSpec{

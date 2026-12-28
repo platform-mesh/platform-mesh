@@ -1,0 +1,7 @@
+module external_resources
+
+extend type core_platform-mesh_io_account
+  relations
+    define create_openfga_platform-mesh_io_externalresources: owner
+    define list_openfga_platform-mesh_io_externalresources: member
+    define watch_openfga_platform-mesh_io_externalresources: member

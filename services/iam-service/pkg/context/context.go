@@ -21,6 +21,7 @@ import (
 	"fmt"
 
 	"go.platform-mesh.io/golang-commons/errors"
+	"go.platform-mesh.io/golang-commons/fga/util"
 )
 
 // contextKey is a private type for context keys to avoid collisions
@@ -30,7 +31,8 @@ const (
 	// kcpContextKey is the key for storing kcp user context
 	kcpContextKey contextKey = "KCPContext"
 	// clusterIdContextKey is the key for storing Cluster ID
-	clusterIdContextKey contextKey = "clusterId"
+	clusterIdContextKey    contextKey = "clusterId"
+	resourceTypeContextKey contextKey = "resourceType"
 )
 
 // KCPContext holds kcp-related user information
@@ -75,4 +77,17 @@ func GetClusterId(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("invalid account info type in context")
 	}
 	return clusterId, nil
+}
+
+// SetResourceType records the OpenFGA type resolved from an ExternalResource.
+func SetResourceType(ctx context.Context, resourceType string) context.Context {
+	return context.WithValue(ctx, resourceTypeContextKey, resourceType)
+}
+
+// ResourceType returns the resolved external type or the native resource type.
+func ResourceType(ctx context.Context, group, kind string) string {
+	if resourceType, ok := ctx.Value(resourceTypeContextKey).(string); ok {
+		return resourceType
+	}
+	return util.ConvertToTypeName(group, kind)
 }

@@ -28,7 +28,7 @@ log:
   # -- Disable JSON log formatting
   noJson: true
 
-# -- Feature gates rendered into --feature-gates. Known gates: LegacyAPIs (default true; also serves the deprecated core.platform-mesh.io Stores, AuthorizationModels and APIExportPolicies).
+# -- Feature gates rendered into --feature-gates. Known gates: LegacyAPIs (default true) and ExternalResources (default false).
 featureGates: {}
 
 # -- Where each role of the operator runs: `shared` in the shared Deployment together with every other shared role, `standalone` in a Deployment of its own, `disabled` not at all

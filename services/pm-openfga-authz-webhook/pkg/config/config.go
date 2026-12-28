@@ -44,6 +44,8 @@ type WebhookConfig struct {
 }
 
 type Config struct {
+	ExternalResourcesEnabled bool
+
 	MetricsBindAddress     string
 	HealthProbeBindAddress string
 	OpenFGAAddr            string
@@ -86,6 +88,7 @@ func New() *Config {
 }
 
 func (cfg *Config) AddFlags(fs *pflag.FlagSet) {
+	fs.BoolVar(&cfg.ExternalResourcesEnabled, "enable-external-resources", cfg.ExternalResourcesEnabled, "Enable authorization for ExternalResource instances")
 	fs.StringVar(&cfg.MetricsBindAddress, "metrics-bind-address", cfg.MetricsBindAddress, "Set the metrics bind address")
 	fs.StringVar(&cfg.HealthProbeBindAddress, "health-probe-bind-address", cfg.HealthProbeBindAddress, "Set the health probe bind address")
 	fs.StringVar(&cfg.OpenFGAAddr, "openfga-addr", cfg.OpenFGAAddr, "Set the OpenFGA address")

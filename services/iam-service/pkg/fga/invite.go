@@ -27,7 +27,6 @@ import (
 
 	pmkeycloakv1alpha1 "go.platform-mesh.io/apis/keycloak/v1alpha1"
 	"go.platform-mesh.io/golang-commons/errors"
-	"go.platform-mesh.io/golang-commons/fga/util"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/iam-service/pkg/graph"
 	"go.platform-mesh.io/iam-service/pkg/roles"
@@ -191,10 +190,9 @@ func (s *Service) assignRoleToUser(ctx context.Context, userEmail, role string, 
 	}
 
 	// Create the permission tuple (role -> resource)
-	targetFGATypeName := util.ConvertToTypeName(rctx.Group, rctx.Kind)
-	targetObject := fmt.Sprintf("%s:%s/%s", targetFGATypeName, clusterId, rctx.Resource.Name)
+	targetObject := fmt.Sprintf("%s:%s/%s", fgaTypeName, clusterId, rctx.Resource.Name)
 	if rctx.Resource.Namespace != nil {
-		targetObject = fmt.Sprintf("%s:%s/%s/%s", targetFGATypeName, clusterId, *rctx.Resource.Namespace, rctx.Resource.Name)
+		targetObject = fmt.Sprintf("%s:%s/%s/%s", fgaTypeName, clusterId, *rctx.Resource.Namespace, rctx.Resource.Name)
 	}
 	assignRoleTuple := &openfgav1.TupleKey{
 		User: fmt.Sprintf("role:%s/%s/%s/%s#assignee",

@@ -38,6 +38,7 @@ spec:
           protocol: TCP
         args:
           - serve
+          - --enable-external-resources={{ .Values.externalResources.enabled }}
           {{- if eq .Values.idm.provider "keycloak" }}
           {{- if .Values.keycloak.baseUrl }}
           - {{ printf "--keycloak-base-url=%s" .Values.keycloak.baseUrl | quote }}

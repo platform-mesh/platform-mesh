@@ -95,6 +95,15 @@ func RunOperator(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, d
 	if err := multiProv.AddProvider(config.ProviderOpenfgaProviderName, providerOpenfgaProvider); err != nil {
 		return fmt.Errorf("adding provider-openfga provider: %w", err)
 	}
+	if cfg.FeatureEnabled(features.ExternalResources) {
+		externalProvider, err := pathaware.New(kcpCfg, cfg.APIExportEndpointSlices.ExternalPlatformMeshIO, apiexport.Options{Scheme: scheme})
+		if err != nil {
+			return fmt.Errorf("creating external apiexport provider: %w", err)
+		}
+		if err := multiProv.AddProvider(config.ExternalProviderName, externalProvider); err != nil {
+			return fmt.Errorf("adding external provider: %w", err)
+		}
+	}
 
 	authorizationModelLister := legacy.AuthorizationModelLister{
 		Current: iclient.NewProviderLister(providerOpenfgaProvider.Provider.Provider),
@@ -147,6 +156,11 @@ func RunOperator(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, d
 	// AccountInfos and LogicalClusters are only served through core.platform-mesh.io.
 	coreEngageOpts := controller.WithClustersFromNamedProvider(operatorCoreProviderName, config.ProviderSeparator)
 	kcpClientGetter := iclient.NewConfigSchemeKCPClientGetter(kcpCfg, scheme)
+	if cfg.FeatureEnabled(features.ExternalResources) {
+		if err := controller.SetupExternalResourceController(mgr, commonCfg, fgaClient, kcpClientGetter, storeIDGetter); err != nil {
+			return fmt.Errorf("setting up externalresource controller: %w", err)
+		}
+	}
 
 	orgReconciler, err := controller.NewOrgLogicalClusterController(log, kcpClientGetter, *cfg, mgr, fgaClient, storeIDGetter, controller.ControllerOptions{
 		Name: orgReconcilerName,

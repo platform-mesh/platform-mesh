@@ -488,6 +488,10 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 	if err != nil {
 		return nil, nil, err
 	}
+	mergedServices, err = injectExternalResourceFeature(mergedServices, inst, log)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	componentsNamespace := inst.Namespace
 
