@@ -22,6 +22,7 @@ import (
 
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 
+	fgautil "go.platform-mesh.io/golang-commons/fga/util"
 	"go.platform-mesh.io/pm-openfga-authz-webhook/pkg/clustercache"
 	"go.platform-mesh.io/pm-openfga-authz-webhook/pkg/util"
 
@@ -75,7 +76,7 @@ func BuildCheckInput(
 		return nil, fmt.Errorf("failed to singularize resource %q: %w", attrs.Resource, err)
 	}
 
-	group, objectType := BuildObjectType(gvr, singular)
+	_, objectType := BuildObjectType(gvr, singular)
 
 	namespace := ""
 	if isNamespaced {
@@ -91,7 +92,7 @@ func BuildCheckInput(
 	accountObject := fmt.Sprintf("core_platform-mesh_io_account:%s/%s", clusterInfo.ParentClusterID, clusterInfo.AccountName)
 
 	if hasParent {
-		relation = fmt.Sprintf("%s_%s_%s", relation, group, gvr.Resource)
+		relation = fmt.Sprintf("%s_%s", relation, fgautil.ResourceRelationName(gvr))
 		object = accountObject
 	}
 
@@ -154,14 +155,12 @@ func renderObject(objectType, clusterName, namespace, name string) string {
 // BuildObjectType builds the FGA object type string from GVR and singular resource name.
 // Returns the sanitized group name and the full object type.
 func BuildObjectType(gvr schema.GroupVersionResource, singular string) (string, string) {
-	group := util.CapGroupToRelationLength(gvr, maxRelationLength)
+	group := util.CapGroupToRelationLength(gvr, fgautil.MaxRelationNameLength)
 	group = strings.ReplaceAll(group, ".", "_")
 
 	objectType := fmt.Sprintf("%s_%s", group, singular)
-	longestObjectType := fmt.Sprintf("create_%ss", objectType)
-	if len(longestObjectType) > maxRelationLength {
-		objectType = objectType[len(longestObjectType)-maxRelationLength:]
-	}
+	// The model uses the capped group and the complete singular name.
+	// The 50-character limit applies to relations, not object types.
 
 	return group, objectType
 }

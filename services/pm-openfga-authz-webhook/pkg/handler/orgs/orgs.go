@@ -19,12 +19,11 @@ package orgs
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 
+	fgautil "go.platform-mesh.io/golang-commons/fga/util"
 	"go.platform-mesh.io/pm-openfga-authz-webhook/pkg/authorization"
-	"go.platform-mesh.io/pm-openfga-authz-webhook/pkg/util"
 
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
@@ -89,14 +88,13 @@ func (o *orgsAuthorizer) Handle(ctx context.Context, req authorization.Request) 
 
 	attrs := req.Spec.ResourceAttributes
 
-	group := util.CapGroupToRelationLength(schema.GroupVersionResource{Group: attrs.Group, Version: attrs.Version, Resource: attrs.Resource}, 50)
-	group = strings.ReplaceAll(group, ".", "_")
+	relationResource := fgautil.ResourceRelationName(schema.GroupVersionResource{Group: attrs.Group, Version: attrs.Version, Resource: attrs.Resource})
 
 	res, err := o.fga.Check(ctx, &openfgav1.CheckRequest{
 		StoreId: o.orgsStoreID,
 		TupleKey: &openfgav1.CheckRequestTupleKey{
 			Object:   rootOrgName,
-			Relation: fmt.Sprintf("%s_%s_%s", attrs.Verb, group, attrs.Resource),
+			Relation: fmt.Sprintf("%s_%s", attrs.Verb, relationResource),
 			User:     fmt.Sprintf("user:%s", req.Spec.User),
 		},
 	})

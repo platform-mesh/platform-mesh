@@ -22,17 +22,24 @@ limitations under the License.
 package util
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
+
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
-// maxRelationLength defines the maximum allowed length for relation names in FGA systems.
-// This limit ensures compatibility with authorization backends that have string length
-// constraints on relation and type names.
-//
-// The value of 50 is chosen to accommodate the longest possible relation format:
-// "create_<group>_<singular>s" while leaving room for reasonable group and resource names.
-const maxRelationLength = 50
+const (
+	// MaxRelationNameLength defines the maximum allowed length for relation names in FGA systems.
+	// This limit ensures compatibility with authorization backends that have string length
+	// constraints on relation and type names.
+	//
+	// The value of 50 is chosen to accommodate the longest possible relation format:
+	// "create_<group>_<singular>s" while leaving room for reasonable group and resource names.
+	MaxRelationNameLength = 50
+	relationHashLength    = 8
+)
 
 // ConvertToTypeName converts an API group and singular resource name into a normalized
 // type name suitable for use in authorization systems.
@@ -63,7 +70,7 @@ func ConvertToTypeName(group, singular string) string {
 	}
 
 	// Cap the length of the group_singular string to respect relation length limits
-	objectType := capGroupSingularLength(group, singular, maxRelationLength)
+	objectType := capGroupSingularLength(group, singular, MaxRelationNameLength)
 
 	// Make sure the result does not start with an underscore (can happen with empty groups)
 	objectType = strings.TrimPrefix(objectType, "_")
@@ -93,4 +100,28 @@ func capGroupSingularLength(group, singular string, maxLength int) string {
 		return groupSingular[truncateLen:]
 	}
 	return groupSingular
+}
+
+// ResourceRelationName returns the sanitized group/resource part of a create,
+// list, or watch relation. It reserves space for the longest prefix ("create_")
+// and replaces dots with underscores so the result is a valid OpenFGA relation
+// suffix. When the combined name exceeds OpenFGA's limit, it keeps a trailing
+// slice plus a deterministic hash of the full group and resource so distinct
+// API groups with the same long resource name do not collide.
+func ResourceRelationName(gvr schema.GroupVersionResource) string {
+	group := gvr.Group
+	if group == "" {
+		group = "core"
+	}
+
+	identifier := strings.ReplaceAll(fmt.Sprintf("%s_%s", group, gvr.Resource), ".", "_")
+	available := MaxRelationNameLength - len("create_")
+	if len(identifier) <= available {
+		return identifier
+	}
+
+	sum := sha256.Sum256([]byte(group + "/" + gvr.Resource))
+	suffix := hex.EncodeToString(sum[:])[:relationHashLength]
+	prefixLen := available - len(suffix) - 1
+	return fmt.Sprintf("%s_%s", identifier[len(identifier)-prefixLen:], suffix)
 }
