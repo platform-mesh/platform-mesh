@@ -1021,10 +1021,12 @@ func TestInviteEmailRetriedAfterFailure(t *testing.T) {
 	assert.Equal(t, 2, kc.totalEmails())
 	assert.Equal(t, metav1.ConditionTrue, emailCondition(obj).Status)
 
-	// The email was accepted, so it is not sent again.
+	// The email was accepted, so it is not sent again and keeps its Sent reason.
 	_, err = s.Process(ctx, obj)
 	require.NoError(t, err)
 	assert.Equal(t, 2, kc.totalEmails())
+	assert.Equal(t, metav1.ConditionTrue, emailCondition(obj).Status)
+	assert.Equal(t, invite.ReasonEmailSent, emailCondition(obj).Reason)
 }
 
 // TestInviteEmailNotSentToOtherUsers checks that a pending Invite does not send the account
@@ -1060,13 +1062,19 @@ func TestInviteEmailNotSentToOtherUsers(t *testing.T) {
 			kc.users = append(kc.users, test.user)
 
 			obj := newInvite(test.email, inviteCreated)
+			obj.Generation = 2
 			obj.Status.Conditions = []metav1.Condition{{
-				Type: invite.InvitationEmailSentCondition, Status: metav1.ConditionFalse, Reason: invite.ReasonEmailFailed,
+				Type: invite.InvitationEmailSentCondition, Status: metav1.ConditionFalse, Reason: invite.ReasonEmailFailed, ObservedGeneration: 1,
 			}}
 			_, err := s.Process(ctx, obj)
 			require.NoError(t, err)
 			assert.Equal(t, 0, kc.totalEmails())
 			assert.Len(t, kc.users, 1)
+			cond := emailCondition(obj)
+			require.NotNil(t, cond)
+			assert.Equal(t, metav1.ConditionTrue, cond.Status)
+			assert.Equal(t, invite.ReasonUserAlreadyExists, cond.Reason)
+			assert.Equal(t, int64(2), cond.ObservedGeneration)
 		})
 	}
 }

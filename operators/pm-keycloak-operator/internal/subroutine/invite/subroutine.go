@@ -58,6 +58,7 @@ const (
 	ReasonEmailPending           = "Pending"
 	ReasonEmailSent              = "Sent"
 	ReasonEmailFailed            = "SendFailed"
+	ReasonUserAlreadyExists      = "UserAlreadyExists"
 )
 
 // clusterNotReadyRequeue is how long to wait before retrying when the core
@@ -192,6 +193,10 @@ func (s *subroutine) Process(ctx context.Context, obj ctrlruntimeclient.Object) 
 	if len(users) != 0 {
 		if !invitationEmailOwed(invite, users[0]) {
 			log.Info().Str("email", invite.Spec.Email).Msg("User already exists, skipping invite")
+			sent := meta.FindStatusCondition(invite.Status.Conditions, InvitationEmailSentCondition)
+			if sent == nil || sent.Status != metav1.ConditionTrue || sent.ObservedGeneration != invite.GetGeneration() {
+				setInvitationEmailCondition(invite, metav1.ConditionTrue, ReasonUserAlreadyExists, "user already exists, invitation email not needed")
+			}
 			s.limiter.Forget(invite)
 			return subroutines.OK(), nil
 		}
