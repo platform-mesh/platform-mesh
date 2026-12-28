@@ -18,6 +18,7 @@ package fga
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"sort"
 	"testing"
@@ -28,6 +29,8 @@ import (
 	"github.com/stretchr/testify/mock"
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+	"go.platform-mesh.io/golang-commons/context/keys"
+	"go.platform-mesh.io/golang-commons/jwt"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/iam-service/pkg/config"
 	appcontext "go.platform-mesh.io/iam-service/pkg/context"
@@ -663,4 +666,276 @@ func TestService_RemoveRole_RoleNotAssigned(t *testing.T) {
 	assert.True(t, result.Success)      // Still successful since idempotent
 	assert.False(t, result.WasAssigned) // But role wasn't assigned
 	assert.Nil(t, result.Error)
+}
+
+func TestService_GetMyRoles(t *testing.T) {
+	const (
+		storeID   = "store-123"
+		clusterID = "cluster-123"
+		userMail  = "test@example.com"
+		orgName   = "test-org"
+	)
+
+	// makeBaseCtx builds a context with all values GetMyRoles reads from context.
+	makeBaseCtx := func() context.Context {
+		ctx := context.Background()
+		ctx = context.WithValue(ctx, keys.WebTokenCtxKey, jwt.WebToken{
+			ParsedAttributes: jwt.ParsedAttributes{Mail: userMail},
+		})
+		ctx = appcontext.SetKCPContext(ctx, appcontext.KCPContext{
+			IDMTenant:        "test-tenant",
+			OrganizationName: orgName,
+		})
+		ctx = appcontext.SetClusterId(ctx, clusterID)
+		ctx = appcontext.SetAccountInfo(ctx, &pmcorev1alpha1.AccountInfo{
+			Spec: pmcorev1alpha1.AccountInfoSpec{
+				Account: pmcorev1alpha1.AccountLocation{
+					OriginClusterId:    "origin-cluster-123",
+					GeneratedClusterId: clusterID,
+					Name:               "my-account",
+				},
+			},
+		})
+		return ctx
+	}
+
+	mockListStores := func(client *fgamocks.OpenFGAServiceClient) {
+		client.EXPECT().ListStores(mock.Anything, mock.Anything).Return(&openfgav1.ListStoresResponse{
+			Stores: []*openfgav1.Store{{Id: storeID, Name: orgName}},
+		}, nil)
+	}
+
+	tests := []struct {
+		name          string
+		rctx          graph.ResourceContext
+		setupCtx      func(context.Context) context.Context
+		setupMocks    func(*fgamocks.OpenFGAServiceClient)
+		expectedIDs   []string
+		expectedError string
+	}{
+		{
+			name: "Account kind, all roles allowed, no contextual tuples",
+			rctx: graph.ResourceContext{
+				Group:    "core.platform-mesh.io",
+				Kind:     "Account",
+				Resource: &graph.Resource{Name: "test-account"},
+			},
+			setupCtx: func(ctx context.Context) context.Context { return ctx },
+			setupMocks: func(client *fgamocks.OpenFGAServiceClient) {
+				mockListStores(client)
+				client.EXPECT().BatchCheck(mock.Anything, mock.MatchedBy(func(req *openfgav1.BatchCheckRequest) bool {
+					if req.StoreId != storeID || len(req.Checks) != 2 {
+						return false
+					}
+					for _, item := range req.Checks {
+						if item.TupleKey.Object != "core_platform-mesh_io_account:"+clusterID+"/test-account" {
+							return false
+						}
+						if item.TupleKey.User != "user:"+userMail {
+							return false
+						}
+						// Account kind with no namespace: no contextual tuples
+						if item.ContextualTuples != nil {
+							return false
+						}
+					}
+					return true
+				})).Return(&openfgav1.BatchCheckResponse{
+					Result: map[string]*openfgav1.BatchCheckSingleResult{
+						"owner":  {CheckResult: &openfgav1.BatchCheckSingleResult_Allowed{Allowed: true}},
+						"member": {CheckResult: &openfgav1.BatchCheckSingleResult_Allowed{Allowed: true}},
+					},
+				}, nil)
+			},
+			expectedIDs: []string{"owner", "member"},
+		},
+		{
+			name: "apps/Deployment with namespace, only owner allowed, contextual tuples present",
+			rctx: graph.ResourceContext{
+				Group: "apps",
+				Kind:  "Deployment",
+				Resource: &graph.Resource{
+					Name:      "my-deploy",
+					Namespace: ptr.To("test-ns"),
+				},
+			},
+			setupCtx: func(ctx context.Context) context.Context { return ctx },
+			setupMocks: func(client *fgamocks.OpenFGAServiceClient) {
+				mockListStores(client)
+				client.EXPECT().BatchCheck(mock.Anything, mock.MatchedBy(func(req *openfgav1.BatchCheckRequest) bool {
+					if req.StoreId != storeID || len(req.Checks) != 2 {
+						return false
+					}
+					for _, item := range req.Checks {
+						if item.TupleKey.Object != "apps_deployment:"+clusterID+"/test-ns/my-deploy" {
+							return false
+						}
+						if item.TupleKey.User != "user:"+userMail {
+							return false
+						}
+						// Non-Account kind with namespace: contextual tuples required
+						if item.ContextualTuples == nil || len(item.ContextualTuples.TupleKeys) == 0 {
+							return false
+						}
+					}
+					return true
+				})).Return(&openfgav1.BatchCheckResponse{
+					Result: map[string]*openfgav1.BatchCheckSingleResult{
+						"owner":  {CheckResult: &openfgav1.BatchCheckSingleResult_Allowed{Allowed: true}},
+						"member": {CheckResult: &openfgav1.BatchCheckSingleResult_Allowed{Allowed: false}},
+					},
+				}, nil)
+			},
+			expectedIDs: []string{"owner"},
+		},
+		{
+			name: "none allowed, returns empty non-nil slice",
+			rctx: graph.ResourceContext{
+				Group:    "core.platform-mesh.io",
+				Kind:     "Account",
+				Resource: &graph.Resource{Name: "test-account"},
+			},
+			setupCtx: func(ctx context.Context) context.Context { return ctx },
+			setupMocks: func(client *fgamocks.OpenFGAServiceClient) {
+				mockListStores(client)
+				client.EXPECT().BatchCheck(mock.Anything, mock.Anything).Return(&openfgav1.BatchCheckResponse{
+					Result: map[string]*openfgav1.BatchCheckSingleResult{
+						"owner":  {CheckResult: &openfgav1.BatchCheckSingleResult_Allowed{Allowed: false}},
+						"member": {CheckResult: &openfgav1.BatchCheckSingleResult_Allowed{Allowed: false}},
+					},
+				}, nil)
+			},
+			expectedIDs: []string{},
+		},
+		{
+			name: "no roles defined, no BatchCheck call",
+			rctx: graph.ResourceContext{
+				Group:    "unknown.group.io",
+				Kind:     "Unknown",
+				Resource: &graph.Resource{Name: "some-resource"},
+			},
+			setupCtx: func(ctx context.Context) context.Context { return ctx },
+			setupMocks: func(client *fgamocks.OpenFGAServiceClient) {
+				mockListStores(client)
+				// BatchCheck must NOT be called
+			},
+			expectedIDs: []string{},
+		},
+		{
+			name: "BatchCheck error",
+			rctx: graph.ResourceContext{
+				Group:    "core.platform-mesh.io",
+				Kind:     "Account",
+				Resource: &graph.Resource{Name: "test-account"},
+			},
+			setupCtx: func(ctx context.Context) context.Context { return ctx },
+			setupMocks: func(client *fgamocks.OpenFGAServiceClient) {
+				mockListStores(client)
+				client.EXPECT().BatchCheck(mock.Anything, mock.Anything).Return(nil, fmt.Errorf("fga unavailable"))
+			},
+			expectedError: "failed to batch check roles",
+		},
+		{
+			name: "missing result for a role",
+			rctx: graph.ResourceContext{
+				Group:    "core.platform-mesh.io",
+				Kind:     "Account",
+				Resource: &graph.Resource{Name: "test-account"},
+			},
+			setupCtx: func(ctx context.Context) context.Context { return ctx },
+			setupMocks: func(client *fgamocks.OpenFGAServiceClient) {
+				mockListStores(client)
+				client.EXPECT().BatchCheck(mock.Anything, mock.Anything).Return(&openfgav1.BatchCheckResponse{
+					// only "owner" in result; "member" is absent
+					Result: map[string]*openfgav1.BatchCheckSingleResult{
+						"owner": {CheckResult: &openfgav1.BatchCheckSingleResult_Allowed{Allowed: true}},
+					},
+				}, nil)
+			},
+			expectedError: "missing batch check result for role",
+		},
+		{
+			name: "per-item error from BatchCheck",
+			rctx: graph.ResourceContext{
+				Group:    "core.platform-mesh.io",
+				Kind:     "Account",
+				Resource: &graph.Resource{Name: "test-account"},
+			},
+			setupCtx: func(ctx context.Context) context.Context { return ctx },
+			setupMocks: func(client *fgamocks.OpenFGAServiceClient) {
+				mockListStores(client)
+				client.EXPECT().BatchCheck(mock.Anything, mock.Anything).Return(&openfgav1.BatchCheckResponse{
+					Result: map[string]*openfgav1.BatchCheckSingleResult{
+						"owner": {CheckResult: &openfgav1.BatchCheckSingleResult_Allowed{Allowed: true}},
+						"member": {CheckResult: &openfgav1.BatchCheckSingleResult_Error{
+							Error: &openfgav1.CheckError{Message: "evaluation error"},
+						}},
+					},
+				}, nil)
+			},
+			expectedError: "batch check failed for role",
+		},
+		{
+			name: "missing web token in context",
+			rctx: graph.ResourceContext{
+				Group:    "core.platform-mesh.io",
+				Kind:     "Account",
+				Resource: &graph.Resource{Name: "test-account"},
+			},
+			setupCtx: func(_ context.Context) context.Context {
+				// Provide all context values except the web token
+				ctx := context.Background()
+				ctx = appcontext.SetKCPContext(ctx, appcontext.KCPContext{OrganizationName: orgName})
+				ctx = appcontext.SetClusterId(ctx, clusterID)
+				ctx = appcontext.SetAccountInfo(ctx, &pmcorev1alpha1.AccountInfo{})
+				return ctx
+			},
+			setupMocks:    func(*fgamocks.OpenFGAServiceClient) {},
+			expectedError: "failed to get web token from context",
+		},
+		{
+			name: "missing KCP context",
+			rctx: graph.ResourceContext{
+				Group:    "core.platform-mesh.io",
+				Kind:     "Account",
+				Resource: &graph.Resource{Name: "test-account"},
+			},
+			setupCtx: func(_ context.Context) context.Context {
+				// Provide web token but no KCP context
+				ctx := context.Background()
+				ctx = context.WithValue(ctx, keys.WebTokenCtxKey, jwt.WebToken{
+					ParsedAttributes: jwt.ParsedAttributes{Mail: userMail},
+				})
+				ctx = appcontext.SetClusterId(ctx, clusterID)
+				ctx = appcontext.SetAccountInfo(ctx, &pmcorev1alpha1.AccountInfo{})
+				return ctx
+			},
+			setupMocks:    func(*fgamocks.OpenFGAServiceClient) {},
+			expectedError: "failed to get kcp user context",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			service, client := createTestService(t)
+			ctx := tt.setupCtx(makeBaseCtx())
+			tt.setupMocks(client)
+
+			result, err := service.GetMyRoles(ctx, tt.rctx)
+
+			if tt.expectedError != "" {
+				assert.Error(t, err)
+				assert.Nil(t, result)
+				assert.Contains(t, err.Error(), tt.expectedError)
+				return
+			}
+
+			assert.NoError(t, err)
+			assert.NotNil(t, result)
+			assert.Len(t, result, len(tt.expectedIDs))
+			for i, id := range tt.expectedIDs {
+				assert.Equal(t, id, result[i].ID)
+			}
+		})
+	}
 }

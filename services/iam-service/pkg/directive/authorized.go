@@ -138,6 +138,7 @@ func (a AuthorizedDirective) Authorized(ctx context.Context, _ any, next graphql
 		clusterId = ai.Spec.Account.OriginClusterId
 	}
 	ctx = appcontext.SetClusterId(ctx, clusterId)
+	ctx = appcontext.SetAccountInfo(ctx, ai)
 
 	// Test if resource exists
 	wsClient, err := a.wcClient.New(ctx, multicluster.ClusterName(rctx.AccountPath))

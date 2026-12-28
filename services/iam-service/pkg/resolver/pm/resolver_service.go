@@ -150,6 +150,10 @@ func (s *Service) Roles(ctx context.Context, context graph.ResourceContext) ([]*
 	return s.fgaService.GetRoles(ctx, context)
 }
 
+func (s *Service) MyRoles(ctx context.Context, rctx graph.ResourceContext) ([]*graph.Role, error) {
+	return s.fgaService.GetMyRoles(ctx, rctx)
+}
+
 func NewResolverService(fgaClient openfgav1.OpenFGAServiceClient, userDirectory idm.UserDirectory, cfg *config.ServiceConfig, mgr mcmanager.Manager, rolesRetriever roles.RolesRetriever) *Service {
 	wsClientFactory := workspace.NewClientFactory(mgr)
 	fgaService := fga.New(fgaClient, cfg, wsClientFactory, userDirectory, rolesRetriever)

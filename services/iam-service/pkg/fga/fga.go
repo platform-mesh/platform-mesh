@@ -25,12 +25,14 @@ import (
 	"go.opentelemetry.io/otel"
 	"google.golang.org/grpc/status"
 
+	pmcontext "go.platform-mesh.io/golang-commons/context"
 	"go.platform-mesh.io/golang-commons/errors"
 	"go.platform-mesh.io/golang-commons/fga/util"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/iam-service/pkg/config"
 	appcontext "go.platform-mesh.io/iam-service/pkg/context"
 	"go.platform-mesh.io/iam-service/pkg/fga/store"
+	"go.platform-mesh.io/iam-service/pkg/fga/tuples"
 	"go.platform-mesh.io/iam-service/pkg/graph"
 	"go.platform-mesh.io/iam-service/pkg/roles"
 	"go.platform-mesh.io/iam-service/pkg/workspace"
@@ -253,6 +255,93 @@ func (s *Service) GetRoles(ctx context.Context, rctx graph.ResourceContext) ([]*
 
 	log.Debug().Int("roleCount", len(rArr)).Msg("Successfully retrieved rArr")
 	return rArr, nil
+}
+
+// GetMyRoles returns the roles the authenticated user holds for the given resource, including roles inherited from parent resources
+func (s *Service) GetMyRoles(ctx context.Context, rctx graph.ResourceContext) ([]*graph.Role, error) {
+	log := logger.LoadLoggerFromContext(ctx)
+	log = log.MustChildLoggerWithAttributes("group", rctx.Group, "kind", rctx.Kind)
+	ctx, span := otel.GetTracerProvider().Tracer("").Start(ctx, "fga.GetMyRoles")
+	defer span.End()
+
+	webToken, err := pmcontext.GetWebTokenFromContext(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get web token from context")
+	}
+
+	kctx, err := appcontext.GetKCPContext(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get kcp user context")
+	}
+
+	storeID, err := s.helper.GetStoreID(ctx, s.client, kctx.OrganizationName)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get store ID for organization %s", kctx.OrganizationName)
+	}
+
+	clusterId, err := appcontext.GetClusterId(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get cluster ID from context")
+	}
+
+	ai, err := appcontext.GetAccountInfo(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get account info from context")
+	}
+
+	availableRoles, err := s.GetRoles(ctx, rctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(availableRoles) == 0 {
+		return []*graph.Role{}, nil
+	}
+
+	fgaTypeName := util.ConvertToTypeName(rctx.Group, rctx.Kind)
+	object := fmt.Sprintf("%s:%s/%s", fgaTypeName, clusterId, rctx.Resource.Name)
+	if rctx.Resource.Namespace != nil {
+		object = fmt.Sprintf("%s:%s/%s/%s", fgaTypeName, clusterId, *rctx.Resource.Namespace, rctx.Resource.Name)
+	}
+	user := fmt.Sprintf("user:%s", webToken.Mail)
+	contextualTuples := tuples.GenerateContextualTuples(&rctx, ai)
+
+	checks := make([]*openfgav1.BatchCheckItem, 0, len(availableRoles))
+	for _, role := range availableRoles {
+		item := &openfgav1.BatchCheckItem{
+			CorrelationId: role.ID,
+			TupleKey: &openfgav1.CheckRequestTupleKey{
+				Object:   object,
+				Relation: role.ID,
+				User:     user,
+			},
+		}
+		if len(contextualTuples.TupleKeys) > 0 {
+			item.ContextualTuples = contextualTuples
+		}
+		checks = append(checks, item)
+	}
+
+	resp, err := s.client.BatchCheck(ctx, &openfgav1.BatchCheckRequest{StoreId: storeID, Checks: checks})
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to batch check roles for object %s", object)
+	}
+
+	myRoles := []*graph.Role{}
+	for _, role := range availableRoles {
+		result, ok := resp.GetResult()[role.ID]
+		if !ok {
+			return nil, errors.New("missing batch check result for role %s", role.ID)
+		}
+		if result.GetError() != nil {
+			return nil, errors.New("batch check failed for role %s: %s", role.ID, result.GetError().GetMessage())
+		}
+		if result.GetAllowed() {
+			myRoles = append(myRoles, role)
+		}
+	}
+
+	log.Debug().Int("roleCount", len(myRoles)).Msg("Successfully retrieved user roles")
+	return myRoles, nil
 }
 
 func (s *Service) applyRoleFilter(rctx graph.ResourceContext, roleFilters []string, log *logger.Logger) ([]string, error) {

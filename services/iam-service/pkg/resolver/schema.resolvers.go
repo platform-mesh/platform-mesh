@@ -26,6 +26,11 @@ func (r *queryResolver) Roles(ctx context.Context, context graph.ResourceContext
 	return r.svc.Roles(ctx, context)
 }
 
+// MyRoles is the resolver for the myRoles field.
+func (r *queryResolver) MyRoles(ctx context.Context, context graph.ResourceContext) ([]*graph.Role, error) {
+	return r.svc.MyRoles(ctx, context)
+}
+
 // Users is the resolver for the users field.
 func (r *queryResolver) Users(ctx context.Context, context graph.ResourceContext, roleFilters []string, sortBy *graph.SortByInput, page *graph.PageInput) (*graph.UserConnection, error) {
 	return r.svc.Users(ctx, context, roleFilters, sortBy, page)
