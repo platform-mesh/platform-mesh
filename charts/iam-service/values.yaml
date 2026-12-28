@@ -95,8 +95,6 @@ scim:
 # JWT configuration
 jwt:
   userIdClaim: "email"
-  # -- Prefix prepended to resolved JWT user IDs (matching kcp --oidc-username-prefix).
-  usernamePrefix: ""
 
 roles:
   raw:

@@ -41,7 +41,6 @@ import (
 	"go.platform-mesh.io/iam-service/pkg/config"
 	"go.platform-mesh.io/iam-service/pkg/graph"
 	"go.platform-mesh.io/iam-service/pkg/idm"
-	"go.platform-mesh.io/iam-service/pkg/resolver/transformer"
 )
 
 const (
@@ -96,7 +95,6 @@ type Directory struct {
 	pageSize            int
 	httpClient          *http.Client
 	userCache           *cache.UserCache
-	transformer         *transformer.UserTransformer
 }
 
 // New creates a SCIM 2.0 Directory client from cfg.
@@ -149,7 +147,6 @@ func newWithClient(cfg *config.ServiceConfig, httpClient *http.Client) (*Directo
 		pageSize:            pageSize,
 		httpClient:          httpClient,
 		userCache:           userCache,
-		transformer:         transformer.NewUserTransformer(&cfg.JWT),
 	}, nil
 }
 
@@ -195,7 +192,7 @@ func (d *Directory) SupportsInvites() bool {
 
 // UserByMail looks up a single user by email in the SCIM /Users endpoint.
 func (d *Directory) UserByMail(ctx context.Context, email string) (*graph.User, error) {
-	clean := d.transformer.StripPrefix(email)
+	clean := strings.TrimSpace(email)
 	if clean == "" {
 		return nil, nil
 	}
@@ -310,7 +307,7 @@ func (d *Directory) EnrichUserRoles(ctx context.Context, userRoles []*graph.User
 		if ur == nil || ur.User == nil {
 			continue
 		}
-		clean := d.transformer.StripPrefix(ur.User.Email)
+		clean := strings.TrimSpace(ur.User.Email)
 		if clean == "" {
 			continue
 		}
@@ -360,7 +357,7 @@ func (d *Directory) EnrichUserRoles(ctx context.Context, userRoles []*graph.User
 		if ur == nil || ur.User == nil {
 			continue
 		}
-		clean := d.transformer.StripPrefix(ur.User.Email)
+		clean := strings.TrimSpace(ur.User.Email)
 		ur.User.Email = clean
 		if found, ok := resolved[strings.ToLower(clean)]; ok {
 			ur.User.UserID = found.UserID
@@ -370,7 +367,7 @@ func (d *Directory) EnrichUserRoles(ctx context.Context, userRoles []*graph.User
 				ur.User.Email = found.Email
 			}
 		} else if ur.User.UserID == "" {
-			ur.User.UserID = d.transformer.FormatUserID(clean)
+			ur.User.UserID = clean
 		}
 	}
 
@@ -380,7 +377,7 @@ func (d *Directory) EnrichUserRoles(ctx context.Context, userRoles []*graph.User
 // userByID looks up a single SCIM user by resource ID (GET /Users/{id}),
 // falling back to a userName filter when the resource endpoint returns 404.
 func (d *Directory) userByID(ctx context.Context, id string) (*graph.User, error) {
-	clean := d.transformer.StripPrefix(id)
+	clean := strings.TrimSpace(id)
 	if clean == "" {
 		return nil, nil
 	}

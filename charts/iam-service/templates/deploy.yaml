@@ -66,9 +66,6 @@ spec:
           {{- end }}
           - --roles-file-path=/roles/roles.yaml
           - --jwt-user-id-claim={{ .Values.jwt.userIdClaim  }}
-          {{- if .Values.jwt.usernamePrefix }}
-          - {{ printf "--jwt-username-prefix=%s" .Values.jwt.usernamePrefix | quote }}
-          {{- end }}
           - --openfga-grpc-addr={{ .Values.openfga.endpoint }}
           {{- if .Values.log.noJson }}
           - --no-json

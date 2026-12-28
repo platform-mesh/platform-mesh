@@ -32,7 +32,6 @@ import (
 	appcontext "go.platform-mesh.io/iam-service/pkg/context"
 	"go.platform-mesh.io/iam-service/pkg/fga/store"
 	"go.platform-mesh.io/iam-service/pkg/graph"
-	"go.platform-mesh.io/iam-service/pkg/resolver/transformer"
 	"go.platform-mesh.io/iam-service/pkg/roles"
 	"go.platform-mesh.io/iam-service/pkg/workspace"
 )
@@ -63,23 +62,15 @@ type Service struct {
 	rolesRetriever  roles.RolesRetriever
 	wsClientFactory workspace.ClientFactory
 	idmChecker      IDMUserChecker
-	transformer     *transformer.UserTransformer
 }
 
 func New(client openfgav1.OpenFGAServiceClient, cfg *config.ServiceConfig, wsClientFactory workspace.ClientFactory, idmChecker IDMUserChecker, rolesRetriever roles.RolesRetriever) *Service {
-	var jwtCfg *config.JWTConfig
-	var storeTTL = config.NewServiceConfig().OpenFGA.StoreCacheTTL
-	if cfg != nil {
-		jwtCfg = &cfg.JWT
-		storeTTL = cfg.OpenFGA.StoreCacheTTL
-	}
 	return &Service{
 		client:          client,
-		helper:          store.NewFGAStoreHelper(storeTTL),
+		helper:          store.NewFGAStoreHelper(cfg.OpenFGA.StoreCacheTTL),
 		rolesRetriever:  rolesRetriever,
 		wsClientFactory: wsClientFactory,
 		idmChecker:      idmChecker,
-		transformer:     transformer.NewUserTransformer(jwtCfg),
 	}
 }
 

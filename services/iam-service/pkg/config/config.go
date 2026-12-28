@@ -41,8 +41,7 @@ type OpenFGAConfig struct {
 }
 
 type JWTConfig struct {
-	UserIDClaim    string
-	UsernamePrefix string
+	UserIDClaim string
 }
 
 type SCIMCacheConfig struct {
@@ -167,7 +166,6 @@ func (c *ServiceConfig) AddFlags(fs *pflag.FlagSet) {
 	fs.DurationVar(&c.OpenFGA.StoreCacheTTL, "openfga-store-cache-ttl", c.OpenFGA.StoreCacheTTL, "Set OpenFGA store cache TTL")
 
 	fs.StringVar(&c.JWT.UserIDClaim, "jwt-user-id-claim", c.JWT.UserIDClaim, "Set JWT user id claim")
-	fs.StringVar(&c.JWT.UsernamePrefix, "jwt-username-prefix", c.JWT.UsernamePrefix, "Set prefix prepended to JWT user IDs (matching kcp --oidc-username-prefix)")
 	fs.StringVar(&c.IDM.Provider, "idm-provider", c.IDM.Provider, "Set the identity provider integration: keycloak, none, or scim")
 	fs.StringSliceVar(&c.IDM.ExcludedTenants, "excluded-tenants", c.IDM.ExcludedTenants, "Set IDM excluded tenants")
 

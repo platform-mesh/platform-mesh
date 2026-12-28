@@ -166,17 +166,16 @@ func TestUserByMail_Scenarios(t *testing.T) {
 
 	cfg := testSCIMConfig(srv.URL)
 	cfg.SCIM.BearerToken = "static-secret"
-	cfg.JWT.UsernamePrefix = "oidc:"
 	d, err := New(cfg)
 	require.NoError(t, err)
 
 	// Empty email returns nil.
-	u, err := d.UserByMail(t.Context(), "oidc: ")
+	u, err := d.UserByMail(t.Context(), "   ")
 	require.NoError(t, err)
 	assert.Nil(t, u)
 
-	// Prefixed email strips prefix and resolves user.
-	u, err = d.UserByMail(t.Context(), "oidc:alice@example.com")
+	// Whitespace-padded email trims and resolves user.
+	u, err = d.UserByMail(t.Context(), " alice@example.com ")
 	require.NoError(t, err)
 	require.NotNil(t, u)
 	assert.Equal(t, "alice@example.com", u.Email)
@@ -296,16 +295,15 @@ func TestEnrichUserRoles(t *testing.T) {
 	defer srv.Close()
 
 	cfg := testSCIMConfig(srv.URL)
-	cfg.JWT.UsernamePrefix = "oidc:"
 	cfg.SCIM.Cache.Enabled = true
 	d, err := New(cfg)
 	require.NoError(t, err)
 
 	roles := []*graph.UserRoles{
-		{User: &graph.User{Email: "oidc:alice@example.com"}},
-		{User: &graph.User{Email: "oidc:sub-bob"}},
-		{User: &graph.User{Email: "oidc:pref-carol"}},
-		{User: &graph.User{Email: "oidc:unknown@example.com"}},
+		{User: &graph.User{Email: "alice@example.com"}},
+		{User: &graph.User{Email: "sub-bob"}},
+		{User: &graph.User{Email: "pref-carol"}},
+		{User: &graph.User{Email: "unknown@example.com"}},
 		nil,
 		{},
 	}
@@ -324,7 +322,7 @@ func TestEnrichUserRoles(t *testing.T) {
 	assert.Equal(t, "carol@example.com", roles[2].User.Email)
 	assert.Equal(t, "Carol", *roles[2].User.FirstName)
 
-	assert.Equal(t, "oidc:unknown@example.com", roles[3].User.UserID)
+	assert.Equal(t, "unknown@example.com", roles[3].User.UserID)
 	assert.Equal(t, "unknown@example.com", roles[3].User.Email)
 }
 

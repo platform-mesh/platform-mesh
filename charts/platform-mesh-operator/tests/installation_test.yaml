@@ -463,7 +463,9 @@ tests:
           enabled: true
           values:
             idm:
-              provider: none
+              provider: scim
+            scim:
+              baseUrl: https://scim.example.com/v2
         iam-ui:
           enabled: true
       platformMesh:
@@ -473,8 +475,6 @@ tests:
           oidc:
             issuerURL: https://platform.example.com/dex
             clientID: platform-mesh
-            usernameClaim: preferred_username
-            usernamePrefix: "oidc:"
     asserts:
       - equal:
           path: spec.services["pm-keycloak-operator"].enabled
@@ -487,12 +487,4 @@ tests:
       - equal:
           path: spec.services["iam-ui"].enabled
           value: true
-        documentIndex: 3
-      - equal:
-          path: spec.authentication.oidc.usernameClaim
-          value: preferred_username
-        documentIndex: 3
-      - equal:
-          path: spec.authentication.oidc.usernamePrefix
-          value: "oidc:"
         documentIndex: 3

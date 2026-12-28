@@ -146,7 +146,6 @@ func (s *Service) processInvites(ctx context.Context, rctx graph.ResourceContext
 		inviteLog := log.MustChildLoggerWithAttributes("email", sanitizeUserID(invite.Email))
 		inviteLog.Debug().Interface("roles", invite.Roles).Msg("Processing invite")
 
-		targetUserID := invite.Email
 		if !supportsInvites {
 			if _, err := mail.ParseAddress(invite.Email); err != nil {
 				inviteErrors = append(inviteErrors, fmt.Sprintf("invalid email format for '%s': %v", sanitizeUserID(invite.Email), err))
@@ -162,13 +161,6 @@ func (s *Service) processInvites(ctx context.Context, rctx graph.ResourceContext
 				inviteErrors = append(inviteErrors, fmt.Sprintf("user '%s' not found in directory; invitations are not supported without Keycloak", sanitizeUserID(invite.Email)))
 				continue
 			}
-
-			transformed := s.transformer.Transform(usr)
-			if transformed != nil && transformed.UserID != "" {
-				targetUserID = transformed.UserID
-			} else {
-				targetUserID = s.transformer.FormatUserID(invite.Email)
-			}
 		} else {
 			// Check if user exists in IDM system and create Invite if not
 			if err := s.checkAndInviteUser(ctx, invite.Email, rctx); err != nil {
@@ -178,7 +170,7 @@ func (s *Service) processInvites(ctx context.Context, rctx graph.ResourceContext
 			}
 		}
 
-		// Assign roles to the invited user
+		// Assign roles to the invited user (using email as userID)
 		// Validate that only available roles are being assigned
 		roleDefinitions, err := s.rolesRetriever.GetRoleDefinitions(rctx)
 		if err != nil { // coverage-ignore: difficult to test without mocking - requires nil config
@@ -199,7 +191,7 @@ func (s *Service) processInvites(ctx context.Context, rctx graph.ResourceContext
 			}
 
 			// Create the role tuple and assign role tuple for this user-role combination
-			count, errs := s.assignRoleToUser(ctx, targetUserID, role, rctx, storeID, fgaTypeName, clusterId, roleLog)
+			count, errs := s.assignRoleToUser(ctx, invite.Email, role, rctx, storeID, fgaTypeName, clusterId, roleLog)
 			assignedCount += count
 			inviteErrors = append(inviteErrors, errs...)
 		}

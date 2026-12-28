@@ -67,12 +67,11 @@ tests:
     - failedTemplate:
         errorMessage: scim.baseUrl is required when idm.provider is scim
     template: deploy.yaml
-  - it: renders SCIM flags, bearer token secret, and JWT username prefix
+  - it: renders SCIM flags and bearer token secret
     set:
       idm.provider: scim
       scim.baseUrl: https://scim.example.net/v2
       scim.bearerToken.secret.name: scim-token
-      jwt.usernamePrefix: "oidc:"
     asserts:
     - contains:
         path: spec.template.spec.containers[0].args
@@ -80,9 +79,6 @@ tests:
     - contains:
         path: spec.template.spec.containers[0].args
         content: --scim-base-url=https://scim.example.net/v2
-    - contains:
-        path: spec.template.spec.containers[0].args
-        content: "--jwt-username-prefix=oidc:"
     - contains:
         path: spec.template.spec.containers[0].env
         content:

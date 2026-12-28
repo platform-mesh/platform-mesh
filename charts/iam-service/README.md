@@ -29,7 +29,6 @@ A Helm chart for Kubernetes
 | image.registry | string | `"ghcr.io"` | The image registry |
 | image.repository | string | `"platform-mesh/platform-mesh/iam-service"` | The image repository path (without registry) |
 | jwt.userIdClaim | string | `"email"` |  |
-| jwt.usernamePrefix | string | `""` |  |
 | kcp.kubeconfig.secretName | string | `"iam-service-kubeconfig"` |  |
 | keycloak.baseUrl | string | `""` | Explicit Keycloak base URL for an external identity provider; empty derives the public URL plus /keycloak when exposure.baseDomain is set. Required without a base domain. |
 | keycloak.client.id | string | `"iam-service"` |  |

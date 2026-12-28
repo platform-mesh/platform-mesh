@@ -686,16 +686,10 @@ func (c noInviteChecker) UserByMail(context.Context, string) (*graph.User, error
 func (noInviteChecker) SupportsInvites() bool { return false }
 
 func TestService_AssignRolesToUsers_WithInvites_NoInviteProvider(t *testing.T) {
-	setup := func(t *testing.T, checker IDMUserChecker, prefix string) (*Service, *fgamocks.OpenFGAServiceClient, context.Context, graph.ResourceContext) {
+	setup := func(t *testing.T, checker IDMUserChecker) (*Service, *fgamocks.OpenFGAServiceClient, context.Context, graph.ResourceContext) {
 		t.Helper()
 		svc, client := createTestService(t)
 		svc.idmChecker = checker
-		if prefix != "" {
-			cfg := createTestConfig()
-			cfg.JWT.UserIDClaim = "email"
-			cfg.JWT.UsernamePrefix = prefix
-			svc = New(client, cfg, nil, checker, svc.rolesRetriever)
-		}
 		ctx := appcontext.SetKCPContext(context.Background(), appcontext.KCPContext{OrganizationName: "test-org"})
 		ctx = appcontext.SetClusterId(ctx, "cluster-123")
 		log, _ := logger.New(logger.DefaultConfig())
@@ -712,11 +706,11 @@ func TestService_AssignRolesToUsers_WithInvites_NoInviteProvider(t *testing.T) {
 		return svc, client, ctx, rCtx
 	}
 
-	t.Run("existing user gets prefixed OpenFGA tuple without Invite CR", func(t *testing.T) {
-		svc, client, ctx, rCtx := setup(t, noInviteChecker{user: &graph.User{UserID: "u-1", Email: "alice@example.com"}}, "oidc:")
+	t.Run("existing user gets OpenFGA tuple without Invite CR", func(t *testing.T) {
+		svc, client, ctx, rCtx := setup(t, noInviteChecker{user: &graph.User{UserID: "u-1", Email: "alice@example.com"}})
 		client.EXPECT().Write(mock.Anything, mock.MatchedBy(func(req *openfgav1.WriteRequest) bool {
 			tk := req.Writes.TupleKeys[0]
-			return tk.Relation != "assignee" || tk.User == "user:oidc:alice@example.com"
+			return tk.Relation != "assignee" || tk.User == "user:alice@example.com"
 		})).Return(&openfgav1.WriteResponse{}, nil).Times(2)
 
 		res, err := svc.AssignRolesToUsers(ctx, rCtx, nil, []*graph.InviteInput{{Email: "alice@example.com", Roles: []string{"member"}}})
@@ -726,7 +720,7 @@ func TestService_AssignRolesToUsers_WithInvites_NoInviteProvider(t *testing.T) {
 	})
 
 	t.Run("missing user in directory fails without Invite CR or FGA write", func(t *testing.T) {
-		svc, _, ctx, rCtx := setup(t, noInviteChecker{}, "")
+		svc, _, ctx, rCtx := setup(t, noInviteChecker{})
 		res, err := svc.AssignRolesToUsers(ctx, rCtx, nil, []*graph.InviteInput{{Email: "missing@example.com", Roles: []string{"member"}}})
 		require.NoError(t, err)
 		assert.False(t, res.Success)
@@ -736,7 +730,7 @@ func TestService_AssignRolesToUsers_WithInvites_NoInviteProvider(t *testing.T) {
 	})
 
 	t.Run("invalid email is rejected before directory lookup or FGA write", func(t *testing.T) {
-		svc, _, ctx, rCtx := setup(t, noInviteChecker{}, "")
+		svc, _, ctx, rCtx := setup(t, noInviteChecker{})
 		res, err := svc.AssignRolesToUsers(ctx, rCtx, nil, []*graph.InviteInput{{Email: "not-an-email", Roles: []string{"member"}}})
 		require.NoError(t, err)
 		assert.False(t, res.Success)
@@ -746,7 +740,7 @@ func TestService_AssignRolesToUsers_WithInvites_NoInviteProvider(t *testing.T) {
 	})
 
 	t.Run("directory lookup error aborts role assignment", func(t *testing.T) {
-		svc, _, ctx, rCtx := setup(t, noInviteChecker{err: assert.AnError}, "")
+		svc, _, ctx, rCtx := setup(t, noInviteChecker{err: assert.AnError})
 		res, err := svc.AssignRolesToUsers(ctx, rCtx, nil, []*graph.InviteInput{{Email: "err@example.com", Roles: []string{"member"}}})
 		require.NoError(t, err)
 		assert.False(t, res.Success)

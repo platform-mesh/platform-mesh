@@ -174,14 +174,12 @@ spec:
       groupsPrefix: ""        # optional
 ```
 
-The operator turns it into values of the configured services:
+The operator turns it into values of two configured services:
 
 | Service | Values |
 |---------|--------|
 | `infra` | `kcp.auth.oidc`: `enabled`, `issuerUrl`, `clientID`, `usernameClaim`, `groupsClaim`, `usernamePrefix`, `groupsPrefix` |
 | `portal` | `auth.default.discoveryUrl`: `<issuerURL>/.well-known/openid-configuration` |
-| `account-operator` | `oidc`: `issuerUrl`, `clients.kubectl`, optional `clientSecretRefs` and `scopes` |
-| `iam-service` | `jwt`: `userIdClaim`, `usernamePrefix` (when set in `spec.authentication.oidc`) |
 
 They are merged over service values Secrets and below `spec.values`, which keeps the last word.
 The issuer's certificate authority is `kcp.auth.oidc.caFileRef` of the infra chart.
