@@ -94,3 +94,14 @@ func capGroupSingularLength(group, singular string, maxLength int) string {
 	}
 	return groupSingular
 }
+
+var nameEncoder = strings.NewReplacer(
+	"%", "%25",
+	":", "%3A",
+)
+
+// EncodeName percent-encodes ':' and '%' in a name, because OpenFGA allows
+// only one colon in an object key.
+func EncodeName(name string) string {
+	return nameEncoder.Replace(name)
+}

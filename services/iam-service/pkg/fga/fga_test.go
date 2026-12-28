@@ -750,6 +750,35 @@ func TestService_GetMyRoles(t *testing.T) {
 			expectedIDs: []string{"owner", "member"},
 		},
 		{
+			name: "colon in name and empty namespace, name encoded, no namespace segment",
+			rctx: graph.ResourceContext{
+				Group: "apps",
+				Kind:  "Deployment",
+				Resource: &graph.Resource{
+					Name:      "big:deploy",
+					Namespace: ptr.To(""),
+				},
+			},
+			setupCtx: func(ctx context.Context) context.Context { return ctx },
+			setupMocks: func(client *fgamocks.OpenFGAServiceClient) {
+				mockListStores(client)
+				client.EXPECT().BatchCheck(mock.Anything, mock.MatchedBy(func(req *openfgav1.BatchCheckRequest) bool {
+					for _, item := range req.Checks {
+						if item.TupleKey.Object != "apps_deployment:"+clusterID+"/big%3Adeploy" {
+							return false
+						}
+					}
+					return len(req.Checks) == 2
+				})).Return(&openfgav1.BatchCheckResponse{
+					Result: map[string]*openfgav1.BatchCheckSingleResult{
+						"owner":  {CheckResult: &openfgav1.BatchCheckSingleResult_Allowed{Allowed: true}},
+						"member": {CheckResult: &openfgav1.BatchCheckSingleResult_Allowed{Allowed: false}},
+					},
+				}, nil)
+			},
+			expectedIDs: []string{"owner"},
+		},
+		{
 			name: "apps/Deployment with namespace, only owner allowed, contextual tuples present",
 			rctx: graph.ResourceContext{
 				Group: "apps",

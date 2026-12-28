@@ -336,3 +336,47 @@ func TestGenerateContextualTuples_SpecialCharactersInNames(t *testing.T) {
 	assert.Equal(t, "parent", resourceTuple.Relation)
 	assert.Equal(t, "core_namespace:generated-cluster-with-hyphens/test-namespace-with-hyphens", resourceTuple.User)
 }
+
+func TestResourceObject(t *testing.T) {
+	empty, ns := "", "test-ns"
+	tests := []struct {
+		name     string
+		res      *graph.Resource
+		expected string
+	}{
+		{name: "nil namespace", res: &graph.Resource{Name: "res"}, expected: "apps_deployment:cluster/res"},
+		{name: "empty namespace", res: &graph.Resource{Name: "res", Namespace: &empty}, expected: "apps_deployment:cluster/res"},
+		{name: "namespace", res: &graph.Resource{Name: "res", Namespace: &ns}, expected: "apps_deployment:cluster/test-ns/res"},
+		{name: "colon in name", res: &graph.Resource{Name: "system:controller:foo"}, expected: "apps_deployment:cluster/system%3Acontroller%3Afoo"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, ResourceObject("apps_deployment", "cluster", tt.res))
+		})
+	}
+}
+
+func TestGenerateContextualTuples_EmptyNamespace(t *testing.T) {
+	empty := ""
+	rctx := &graph.ResourceContext{
+		Group:    "rbac.authorization.k8s.io",
+		Kind:     "ClusterRole",
+		Resource: &graph.Resource{Name: "system:aggregate", Namespace: &empty},
+	}
+	ai := &pmcorev1alpha1.AccountInfo{
+		Spec: pmcorev1alpha1.AccountInfoSpec{
+			Account: pmcorev1alpha1.AccountLocation{
+				Name:               "test-account",
+				OriginClusterId:    "origin-cluster-123",
+				GeneratedClusterId: "generated-cluster-456",
+			},
+		},
+	}
+
+	result := GenerateContextualTuples(rctx, ai)
+
+	// An empty namespace is treated as no namespace
+	assert.Equal(t, 1, len(result.TupleKeys))
+	assert.Equal(t, "rbac_authorization_k8s_io_clusterrole:generated-cluster-456/system%3Aaggregate", result.TupleKeys[0].Object)
+	assert.Equal(t, "core_platform-mesh_io_account:origin-cluster-123/test-account", result.TupleKeys[0].User)
+}

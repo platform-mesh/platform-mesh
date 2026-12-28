@@ -298,10 +298,7 @@ func (s *Service) GetMyRoles(ctx context.Context, rctx graph.ResourceContext) ([
 	}
 
 	fgaTypeName := util.ConvertToTypeName(rctx.Group, rctx.Kind)
-	object := fmt.Sprintf("%s:%s/%s", fgaTypeName, clusterId, rctx.Resource.Name)
-	if rctx.Resource.Namespace != nil {
-		object = fmt.Sprintf("%s:%s/%s/%s", fgaTypeName, clusterId, *rctx.Resource.Namespace, rctx.Resource.Name)
-	}
+	object := tuples.ResourceObject(fgaTypeName, clusterId, rctx.Resource)
 	user := fmt.Sprintf("user:%s", webToken.Mail)
 	contextualTuples := tuples.GenerateContextualTuples(&rctx, ai)
 

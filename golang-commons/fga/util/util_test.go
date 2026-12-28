@@ -180,3 +180,16 @@ func TestCapGroupSingularLength(t *testing.T) {
 		})
 	}
 }
+
+func TestEncodeName(t *testing.T) {
+	tests := map[string]string{
+		"account1":              "account1",
+		"system:controller:foo": "system%3Acontroller%3Afoo",
+		"100%":                  "100%25",
+	}
+	for in, expected := range tests {
+		if got := EncodeName(in); got != expected {
+			t.Errorf("EncodeName(%q) = %q, expected %q", in, got, expected)
+		}
+	}
+}
