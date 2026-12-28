@@ -44,6 +44,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/utils/ptr"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -289,10 +290,12 @@ func TestBackupSkipsEtcdWithoutStore(t *testing.T) {
 	res, stoppedAt := testfixtures.Run(ctx, t, subs, b)
 	require.True(t, res.IsStopWithRequeue())
 	assert.Equal(t, "EtcdSnapshot", stoppedAt)
-	assert.Equal(t, []pmbackupv1alpha1.EtcdSnapshot{
-		{Name: "etcd-kcp", Task: subbackup.TaskName("daily", "etcd-kcp")},
-		{Name: "etcd-kcp-triton", Task: subbackup.TaskName("daily", "etcd-kcp-triton")},
-	}, b.Status.Etcds)
+	require.Len(t, b.Status.Etcds, 2)
+	assert.Equal(t, "etcd-kcp", b.Status.Etcds[0].Name)
+	assert.Equal(t, "etcd-kcp-triton", b.Status.Etcds[1].Name)
+	for _, s := range b.Status.Etcds {
+		assert.True(t, strings.HasPrefix(s.Task, "daily-"+s.Name), s.Task)
+	}
 	assert.Equal(t, "preflight passed, etcds without backup store skipped: etcd-cache", b.Status.Message)
 
 	testfixtures.SimulateDruid(ctx, t, cl, stores, 100)
@@ -343,7 +346,7 @@ func TestBackupFailsWhenSnapshotTaskFails(t *testing.T) {
 	testfixtures.Run(ctx, t, subs, b)
 
 	task := &druidv1alpha1.EtcdOpsTask{}
-	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: testfixtures.Namespace, Name: subbackup.TaskName("daily", "etcd-kcp")}, task))
+	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: testfixtures.Namespace, Name: b.Status.Etcds[1].Task}, task))
 	task.Status.State = ptr.To(druidv1alpha1.TaskStateFailed)
 	require.NoError(t, cl.Status().Update(ctx, task))
 
@@ -480,10 +483,157 @@ func TestBackupWithoutObject(t *testing.T) {
 	require.Len(t, tasks.Items, 3)
 	assert.Empty(t, tasks.Items[0].OwnerReferences)
 
+	// the next round of the same command does not create more tasks
+	testfixtures.Run(ctx, t, subs, b)
+	require.NoError(t, cl.List(ctx, tasks))
+	require.Len(t, tasks.Items, 3)
+
 	testfixtures.SimulateDruid(ctx, t, cl, stores, 100)
 	testfixtures.Run(ctx, t, subs, b)
 	require.Equal(t, pmbackupv1alpha1.PhaseCompleted, b.Status.Phase, b.Status.Message)
 	assert.Equal(t, []string{"manual/platform-mesh-system/cli.tar"}, stores.Bucket("cli").Keys())
+}
+
+// A run must not take the tasks of an earlier run with the same name: the Backup object was
+// deleted and created again, or the command was run again.
+func TestBackupDoesNotReuseTasksOfEarlierRun(t *testing.T) {
+	for kind, uids := range map[string][2]types.UID{
+		"object":  {"uid-first", "uid-second"},
+		"command": {}, // a Backup of the command has no UID
+	} {
+		for _, state := range []druidv1alpha1.TaskState{druidv1alpha1.TaskStateSucceeded, druidv1alpha1.TaskStateFailed} {
+			t.Run(kind+" "+string(state), func(t *testing.T) {
+				ctx := context.Background()
+				cl := testfixtures.Cluster(t)
+				stores := &storage.MemoryFactory{}
+				subs := newSubs(cl, stores)
+
+				// the earlier run ends before its archive is written
+				earlier := newBackup("daily")
+				earlier.UID = uids[0]
+				testfixtures.Run(ctx, t, subs, earlier)
+				testfixtures.SimulateDruid(ctx, t, cl, stores, 100)
+				old := setTaskStates(t, cl, state)
+
+				b := newBackup("daily")
+				b.UID = uids[1]
+				res, stoppedAt := testfixtures.Run(ctx, t, subs, b)
+				require.True(t, res.IsStopWithRequeue(), "stopped at %s: %s", stoppedAt, b.Status.Message)
+
+				tasks := &druidv1alpha1.EtcdOpsTaskList{}
+				require.NoError(t, cl.List(ctx, tasks))
+				require.Len(t, tasks.Items, 6, "the run has its own tasks")
+				assert.Subset(t, tasks.Items, old, "the tasks of the earlier run are not changed")
+
+				testfixtures.SimulateDruid(ctx, t, cl, stores, 200)
+				testfixtures.Run(ctx, t, subs, b)
+				require.Equal(t, pmbackupv1alpha1.PhaseCompleted, b.Status.Phase, b.Status.Message)
+				for _, e := range b.Status.Etcds {
+					assert.Equal(t, testfixtures.StorePrefix(e.Name)+"/v2/Full-00000000-00000200-1", e.Snapshot)
+				}
+			})
+		}
+	}
+}
+
+// druid rejects a second unfinished task for an etcd. A run waits for the running task of an
+// earlier run, and then takes its own snapshot.
+func TestBackupWaitsForRunningTaskOfEarlierRun(t *testing.T) {
+	ctx := context.Background()
+	cl := testfixtures.Cluster(t)
+	stores := &storage.MemoryFactory{}
+	subs := newSubs(cl, stores)
+	testfixtures.Run(ctx, t, subs, newBackup("daily"))
+	old := setTaskStates(t, cl, druidv1alpha1.TaskStateInProgress)
+
+	b := newBackup("daily")
+	res, stoppedAt := testfixtures.Run(ctx, t, subs, b)
+	require.True(t, res.IsStopWithRequeue(), "stopped at %s: %s", stoppedAt, b.Status.Message)
+	tasks := &druidv1alpha1.EtcdOpsTaskList{}
+	require.NoError(t, cl.List(ctx, tasks))
+	require.Equal(t, old, tasks.Items, "no task is created or changed while the earlier ones run")
+
+	setTaskStates(t, cl, druidv1alpha1.TaskStateSucceeded)
+	res, stoppedAt = testfixtures.Run(ctx, t, subs, b)
+	require.True(t, res.IsStopWithRequeue(), "stopped at %s: %s", stoppedAt, b.Status.Message)
+	require.NoError(t, cl.List(ctx, tasks))
+	require.Len(t, tasks.Items, 6, "the run has its own tasks")
+
+	testfixtures.SimulateDruid(ctx, t, cl, stores, 200)
+	testfixtures.Run(ctx, t, subs, b)
+	require.Equal(t, pmbackupv1alpha1.PhaseCompleted, b.Status.Phase, b.Status.Message)
+}
+
+// setTaskStates sets the state of all EtcdOpsTasks and returns them.
+func setTaskStates(t *testing.T, cl ctrlruntimeclient.Client, state druidv1alpha1.TaskState) []druidv1alpha1.EtcdOpsTask {
+	t.Helper()
+	tasks := &druidv1alpha1.EtcdOpsTaskList{}
+	require.NoError(t, cl.List(context.Background(), tasks))
+	for i := range tasks.Items {
+		tasks.Items[i].Status.State = ptr.To(state)
+		require.NoError(t, cl.Status().Update(context.Background(), &tasks.Items[i]))
+	}
+	require.NoError(t, cl.List(context.Background(), tasks))
+	return tasks.Items
+}
+
+// When the status update fails, the next reconciliation starts from the stored Backup again. It
+// takes the tasks it already created.
+func TestBackupReusesTasksAfterLostStatusUpdate(t *testing.T) {
+	ctx := context.Background()
+	cl := testfixtures.Cluster(t)
+	subs := newSubs(cl, &storage.MemoryFactory{})
+	stored := newBackup("daily")
+	stored.UID = "uid-daily"
+
+	first, second := stored.DeepCopy(), stored.DeepCopy()
+	testfixtures.Run(ctx, t, subs, first)
+	testfixtures.Run(ctx, t, subs, second)
+
+	assert.Equal(t, first.Status.Etcds, second.Status.Etcds)
+	tasks := &druidv1alpha1.EtcdOpsTaskList{}
+	require.NoError(t, cl.List(ctx, tasks))
+	assert.Len(t, tasks.Items, 3)
+}
+
+// A Backup that runs during an upgrade of the operator keeps the task names in its status.
+func TestBackupKeepsStoredTaskNames(t *testing.T) {
+	ctx := context.Background()
+	cl := testfixtures.Cluster(t)
+	b := newBackup("daily")
+	b.UID = "uid-daily"
+	b.Status = pmbackupv1alpha1.BackupStatus{
+		Phase:     pmbackupv1alpha1.PhaseRunning,
+		StartTime: ptr.To(metav1.Now()),
+		Archive:   "backups/platform-mesh-system/daily.tar",
+		Etcds:     []pmbackupv1alpha1.EtcdSnapshot{{Name: "etcd-kcp", Task: "daily-etcd-kcp"}},
+	}
+
+	testfixtures.Run(ctx, t, newSubs(cl, &storage.MemoryFactory{}), b)
+
+	tasks := &druidv1alpha1.EtcdOpsTaskList{}
+	require.NoError(t, cl.List(ctx, tasks))
+	require.Len(t, tasks.Items, 1)
+	assert.Equal(t, "daily-etcd-kcp", tasks.Items[0].Name)
+}
+
+// Each run has its own task names, they are valid for a long backup name with a dot.
+func TestBackupTaskNamesDifferByRun(t *testing.T) {
+	ctx := context.Background()
+	seen := map[string]bool{}
+	for _, uid := range []types.UID{"uid-first", "uid-second"} {
+		b := newBackup(strings.Repeat("a", 44) + "." + strings.Repeat("b", 60))
+		b.UID = uid
+		testfixtures.Run(ctx, t, newSubs(testfixtures.Cluster(t), &storage.MemoryFactory{}), b)
+
+		require.Len(t, b.Status.Etcds, 3)
+		for _, e := range b.Status.Etcds {
+			assert.LessOrEqual(t, len(e.Task), 63, e.Task)
+			assert.Empty(t, validation.IsDNS1123Subdomain(e.Task), e.Task)
+			assert.False(t, seen[e.Task], "task name %s is used twice", e.Task)
+			seen[e.Task] = true
+		}
+	}
 }
 
 func TestBackupDoesNotOverwrite(t *testing.T) {
@@ -508,4 +658,10 @@ func TestTaskName(t *testing.T) {
 	triton := subbackup.TaskName("daily", "etcd-a-very-long-name-of-the-shard-kcp-triton")
 	assert.NotEqual(t, root, triton)
 	assert.LessOrEqual(t, len(triton), 63)
+
+	// a backup name that is cut at a dot
+	for n := 30; n < 63; n++ {
+		dotted := subbackup.TaskName(strings.Repeat("a", n)+".b", "etcd-kcp")
+		assert.Empty(t, validation.IsDNS1123Subdomain(dotted), dotted)
+	}
 }
