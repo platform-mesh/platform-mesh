@@ -51,13 +51,21 @@ type UserRoles {
     roles: [Role!]!
 }
 
+""" Total number of users assigned to a role """
+type RoleCount {
+    role: Role!
+    count: Int!
+}
+
 """ Is a list of the users and their roles """
 type UserConnection {
     users: [UserRoles!]!
     """ number of granted users in the list """
     pageInfo: PageInfo!
-    """ number of users in the result set that have the owner role """
-    ownersCount: Int!
+    """ total number of users that have the owner role on the resource """
+    ownersCount: Int! @deprecated(reason: "Use roleCounts instead")
+    """ total user counts for the roles requested through countRoleFilters, independent of roleFilters and pagination. Roles that are not defined for the resource are omitted, and the order follows the role definitions rather than the request. """
+    roleCounts: [RoleCount!]!
 }
 
 """ Result of role assignment operation """
@@ -123,7 +131,7 @@ type Query {
     """ returns the roles the authenticated user holds for a resource, including roles inherited from parent resources """
     myRoles(context: ResourceContext!): [Role!]! @authorized(permission: "get_iam_roles")
     """ returns all users that have roles assigned for a particular groupResource/resource."""
-    users(context: ResourceContext!, roleFilters: [String!], sortBy: SortByInput, page: PageInput): UserConnection! @authorized(permission: "get_iam_users")
+    users(context: ResourceContext!, roleFilters: [String!], countRoleFilters: [String!], sortBy: SortByInput, page: PageInput): UserConnection! @authorized(permission: "get_iam_users")
     """ returns all users known to the system, regardless of whether they have roles assigned."""
     knownUsers(sortBy: SortByInput, page: PageInput): UserConnection!
     """ returns a specific user by userId"""
