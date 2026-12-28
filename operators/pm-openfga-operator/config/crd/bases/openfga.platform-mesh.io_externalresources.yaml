@@ -79,6 +79,9 @@ spec:
                   kind:
                     minLength: 1
                     type: string
+                    x-kubernetes-validations:
+                    - message: internal and Kubernetes type names are reserved
+                      rule: '!self.matches(''(?i)(platform-mesh|kcp|k8s)'')'
                 required:
                 - group
                 - kind

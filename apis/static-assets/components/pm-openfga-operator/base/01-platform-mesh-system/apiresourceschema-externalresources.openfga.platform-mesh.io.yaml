@@ -15,7 +15,7 @@
 apiVersion: apis.kcp.io/v1alpha1
 kind: APIResourceSchema
 metadata:
-  name: v261225-ab2818cb.externalresources.openfga.platform-mesh.io
+  name: v261228-a9b468ec.externalresources.openfga.platform-mesh.io
 spec:
   group: openfga.platform-mesh.io
   names:
@@ -76,6 +76,9 @@ spec:
                 kind:
                   minLength: 1
                   type: string
+                  x-kubernetes-validations:
+                  - message: internal and Kubernetes type names are reserved
+                    rule: '!self.matches(''(?i)(platform-mesh|kcp|k8s)'')'
               required:
               - group
               - kind

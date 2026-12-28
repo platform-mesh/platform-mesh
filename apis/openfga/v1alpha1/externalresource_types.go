@@ -32,6 +32,7 @@ type ExternalResourceType struct {
 	// +kubebuilder:validation:XValidation:rule="!self.matches('(?i)(^|[._])(platform-mesh|kcp|k8s)[._]io$')",message="internal and Kubernetes API groups are reserved"
 	Group string `json:"group"`
 	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:XValidation:rule="!self.matches('(?i)(platform-mesh|kcp|k8s)')",message="internal and Kubernetes type names are reserved"
 	Kind string `json:"kind"`
 }
 
