@@ -38,11 +38,19 @@ import (
 )
 
 var _ api.ResolverService = (*Service)(nil)
+var _ UserRolesResolver = (*fga.Service)(nil)
 
 const ownerRoleID = "owner"
 
+// UserRolesResolver returns the roles the authenticated user holds for a resource.
+// It hides the authorization backend, so another implementation can replace OpenFGA.
+type UserRolesResolver interface {
+	GetMyRoles(ctx context.Context, rctx graph.ResourceContext) ([]*graph.Role, error)
+}
+
 type Service struct {
 	fgaService    *fga.Service
+	userRoles     UserRolesResolver
 	userDirectory idm.UserDirectory
 	userSorter    sorter.UserSorter
 	pager         pager.Pager
@@ -151,7 +159,7 @@ func (s *Service) Roles(ctx context.Context, context graph.ResourceContext) ([]*
 }
 
 func (s *Service) MyRoles(ctx context.Context, rctx graph.ResourceContext) ([]*graph.Role, error) {
-	return s.fgaService.GetMyRoles(ctx, rctx)
+	return s.userRoles.GetMyRoles(ctx, rctx)
 }
 
 func NewResolverService(fgaClient openfgav1.OpenFGAServiceClient, userDirectory idm.UserDirectory, cfg *config.ServiceConfig, mgr mcmanager.Manager, rolesRetriever roles.RolesRetriever) *Service {
@@ -160,6 +168,7 @@ func NewResolverService(fgaClient openfgav1.OpenFGAServiceClient, userDirectory 
 
 	return &Service{
 		fgaService:    fgaService,
+		userRoles:     fgaService,
 		userDirectory: userDirectory,
 		userSorter:    sorter.NewUserSorterWithConfig(cfg),
 		pager:         pager.NewPager(cfg),

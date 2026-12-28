@@ -78,6 +78,7 @@ func createTestResolverService(t *testing.T) (*Service, *mocks.OpenFGAServiceCli
 
 	service := &Service{
 		fgaService:    fgaService,
+		userRoles:     fgaService,
 		userDirectory: keycloakService,
 		userSorter:    userSorter,
 		pager:         paginator,
