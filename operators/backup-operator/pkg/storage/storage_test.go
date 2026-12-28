@@ -19,12 +19,14 @@ package storage_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	druidv1alpha1 "github.com/gardener/etcd-druid/api/core/v1alpha1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.platform-mesh.io/backup-operator/internal/testfixtures"
 	"go.platform-mesh.io/backup-operator/pkg/manifest"
 	"go.platform-mesh.io/backup-operator/pkg/storage"
 
@@ -46,6 +48,27 @@ func TestCopyBetweenStores(t *testing.T) {
 
 	_, err = storage.Copy(ctx, src, "missing", dst, "x", 0)
 	assert.True(t, errors.Is(err, storage.ErrNotFound))
+}
+
+// Put replaces an object, only the upload of an archive must not.
+func TestPutReplaces(t *testing.T) {
+	ctx := context.Background()
+	s3 := testfixtures.NewFakeS3(t)
+	for name, s := range map[string]storage.Store{"memory": storage.NewMemory(), "s3": s3.Store} {
+		t.Run(name, func(t *testing.T) {
+			require.NoError(t, storage.PutBytes(ctx, s, "key", []byte("old")))
+			require.NoError(t, storage.PutBytes(ctx, s, "key", []byte("new")))
+			got, err := storage.GetBytes(ctx, s, "key")
+			require.NoError(t, err)
+			assert.Equal(t, "new", string(got))
+
+			require.NoError(t, s.Put(ctx, "key", strings.NewReader("stream"), -1))
+			got, err = storage.GetBytes(ctx, s, "key")
+			require.NoError(t, err)
+			assert.Equal(t, "stream", string(got))
+		})
+	}
+	assert.Equal(t, []string{""}, s3.Conditions(), "a stream is uploaded without condition")
 }
 
 func TestNewS3Endpoint(t *testing.T) {
