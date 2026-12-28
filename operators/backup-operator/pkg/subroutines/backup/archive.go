@@ -97,11 +97,7 @@ func (a *Archive) Process(ctx context.Context, obj ctrlruntimeclient.Object) (su
 	_ = pr.CloseWithError(fmt.Errorf("upload stopped: %w", err))
 	werr := <-written
 	if errors.Is(err, storage.ErrExists) {
-		// Give up the key: this upload did not create the object, and the schedule cleanup deletes
-		// status.archive of failed backups too.
-		key := b.Status.Archive
-		b.Status.Archive = ""
-		return fail(b, "a backup already exists at "+key)
+		return fail(b, "a backup already exists at "+b.Status.Archive)
 	}
 	if werr != nil {
 		return subroutines.OK(), werr

@@ -154,12 +154,15 @@ func (w *withDeadline) Process(ctx context.Context, obj ctrlruntimeclient.Object
 	return res, err
 }
 
-// fail ends the backup. It is not retried.
+// fail ends the backup. It is not retried. It clears status.archive: the object at that key can be of
+// another run with the same name, and the schedule cleanup deletes status.archive of failed backups
+// too. An archive that this backup did upload, before a failed status update, is left behind.
 func fail(b *pmbackupv1alpha1.Backup, msg string) (subroutines.Result, error) {
 	now := metav1.Now()
 	b.Status.Phase = pmbackupv1alpha1.PhaseFailed
 	b.Status.Message = msg
 	b.Status.CompletionTime = &now
+	b.Status.Archive = ""
 	return subroutines.Stop(msg), nil
 }
 

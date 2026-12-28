@@ -403,6 +403,7 @@ func TestBackupTimeoutCancelsUpload(t *testing.T) {
 	assert.Equal(t, "Archive", stoppedAt)
 	assert.Equal(t, pmbackupv1alpha1.PhaseFailed, b.Status.Phase)
 	assert.Contains(t, b.Status.Message, "backup timed out after 1h0m0s")
+	assert.Empty(t, b.Status.Archive, "a failed backup gives up its key")
 	assert.Less(t, time.Since(start), 10*time.Second, "the upload is cancelled at the deadline")
 }
 

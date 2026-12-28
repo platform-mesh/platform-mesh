@@ -17,10 +17,12 @@ limitations under the License.
 package schedule_test
 
 import (
+	"bytes"
 	"context"
 	"testing"
 	"time"
 
+	druidv1alpha1 "github.com/gardener/etcd-druid/api/core/v1alpha1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -236,4 +238,95 @@ func TestCleanupKeepsBackupWhenArchiveCanNotBeDeleted(t *testing.T) {
 
 	err = cl.Get(context.Background(), types.NamespacedName{Namespace: testfixtures.Namespace, Name: "c1"}, &pmbackupv1alpha1.Backup{})
 	assert.False(t, apierrors.IsNotFound(err), "the backup stays, so the archive is deleted on the next try")
+}
+
+// startScheduled creates a Backup of the schedule nightly and runs it until preflight passed and its
+// snapshot tasks exist. The returned func runs it again and stores the status like the controller
+// does, with a merge patch.
+func startScheduled(t *testing.T, cl ctrlruntimeclient.Client, subs []subroutines.Subroutine) (*pmbackupv1alpha1.Backup, func()) {
+	t.Helper()
+	ctx := context.Background()
+	b := ownedBackup("nightly-20260101-0000", at("2026-01-01T00:00:00Z"), "", "")
+	require.NoError(t, cl.Create(ctx, b))
+	testfixtures.Run(ctx, t, subs, b)
+	require.NotEmpty(t, b.Status.Archive)
+	require.NoError(t, cl.Status().Update(ctx, b))
+	stored := b.DeepCopy()
+	return b, func() {
+		testfixtures.Run(ctx, t, subs, b)
+		require.NoError(t, cl.Status().Patch(ctx, b, ctrlruntimeclient.MergeFrom(stored)))
+	}
+}
+
+// A Backup that fails after preflight does not keep its key, so the cleanup does not delete the
+// archive that another run with the same name wrote there.
+func TestCleanupKeepsArchiveOfOtherRun(t *testing.T) {
+	for name, breakRun := range map[string]func(*testing.T, ctrlruntimeclient.Client, *pmbackupv1alpha1.Backup){
+		// nothing more to break, the upload finds the archive of the other run
+		"upload conflict": func(*testing.T, ctrlruntimeclient.Client, *pmbackupv1alpha1.Backup) {},
+		"snapshot task failed": func(t *testing.T, cl ctrlruntimeclient.Client, b *pmbackupv1alpha1.Backup) {
+			task := &druidv1alpha1.EtcdOpsTask{}
+			require.NoError(t, cl.Get(context.Background(), types.NamespacedName{Namespace: b.Namespace, Name: b.Status.Etcds[0].Task}, task))
+			task.Status.State = ptr.To(druidv1alpha1.TaskStateFailed)
+			require.NoError(t, cl.Status().Update(context.Background(), task))
+		},
+		"timeout": func(_ *testing.T, _ ctrlruntimeclient.Client, b *pmbackupv1alpha1.Backup) {
+			b.Status.StartTime = &metav1.Time{Time: time.Now().Add(-2 * time.Hour)}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			cl := testfixtures.Cluster(t)
+			stores := &storage.MemoryFactory{}
+			subs := subbackup.New(cl, stores, subbackup.FromBackupStorage(cl, stores.NewStore), time.Hour)
+			b, rerun := startScheduled(t, cl, subs)
+			key := b.Status.Archive
+
+			// another installation with the same bucket has a run of the same name, it completes first
+			other := &pmbackupv1alpha1.Backup{ObjectMeta: metav1.ObjectMeta{Name: b.Name, Namespace: b.Namespace}, Spec: b.Spec}
+			testfixtures.Run(ctx, t, subs, other)
+			testfixtures.SimulateDruid(ctx, t, cl, stores, 100)
+			testfixtures.Run(ctx, t, subs, other)
+			require.Equal(t, pmbackupv1alpha1.PhaseCompleted, other.Status.Phase, other.Status.Message)
+			bucket := stores.Bucket(testfixtures.BackupBkt)
+			want, err := storage.GetBytes(ctx, bucket, key)
+			require.NoError(t, err)
+
+			breakRun(t, cl, b)
+			rerun()
+			failed := &pmbackupv1alpha1.Backup{}
+			require.NoError(t, cl.Get(ctx, ctrlruntimeclient.ObjectKeyFromObject(b), failed))
+			require.Equal(t, pmbackupv1alpha1.PhaseFailed, failed.Status.Phase, failed.Status.Message)
+			assert.Empty(t, failed.Status.Archive)
+
+			bs := newSchedule("0 0 1 1 *", at("2026-01-01T00:00:00Z"))
+			bs.Spec.FailedBackupsHistoryLimit = ptr.To[int32](0)
+			run(t, cl, stores, at("2026-01-01T01:00:00Z"), bs)
+
+			assert.Empty(t, backupNames(t, cl), "the failed backup is deleted")
+			got, err := storage.GetBytes(ctx, bucket, key)
+			require.NoError(t, err, "the archive of the other run is kept")
+			assert.True(t, bytes.Equal(want, got), "the archive of the other run is unchanged")
+		})
+	}
+}
+
+// A completed Backup keeps its key, the cleanup deletes its archive.
+func TestCleanupDeletesArchiveOfCompletedRun(t *testing.T) {
+	ctx := context.Background()
+	cl := testfixtures.Cluster(t)
+	stores := &storage.MemoryFactory{}
+	subs := subbackup.New(cl, stores, subbackup.FromBackupStorage(cl, stores.NewStore), time.Hour)
+	b, rerun := startScheduled(t, cl, subs)
+	testfixtures.SimulateDruid(ctx, t, cl, stores, 100)
+	rerun()
+	require.Equal(t, pmbackupv1alpha1.PhaseCompleted, b.Status.Phase, b.Status.Message)
+	require.Equal(t, []string{b.Status.Archive}, stores.Bucket(testfixtures.BackupBkt).Keys())
+
+	bs := newSchedule("0 0 1 1 *", at("2026-01-01T00:00:00Z"))
+	bs.Spec.SuccessfulBackupsHistoryLimit = ptr.To[int32](0)
+	run(t, cl, stores, at("2026-01-01T01:00:00Z"), bs)
+
+	assert.Empty(t, backupNames(t, cl))
+	assert.Empty(t, stores.Bucket(testfixtures.BackupBkt).Keys())
 }

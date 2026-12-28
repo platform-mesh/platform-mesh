@@ -31,7 +31,7 @@ There are two ways, both run the same code.
 With the operator: create a `BackupStorage` and a `Backup`. Group `backup.platform-mesh.io/v1alpha1`, the objects live in the namespace of kcp.
 
 - `BackupStorage`: bucket, prefix, endpoint, credentials secret (`accessKeyID`, `secretAccessKey`) and encryption key secret (`key`, 32 bytes).
-- `Backup`: creating it takes one backup. It can not be changed later. `status.archive` is the key of the archive.
+- `Backup`: creating it takes one backup. It can not be changed later. `status.archive` is the key of the archive, a backup that fails clears it.
 
 A backup that is not finished one hour after the start fails, for example when druid never takes the snapshot. `spec.timeout` on the `Backup` changes this, the flag `--backup-timeout` of the operator (chart value `backupTimeout`) changes the default. `0s` means no timeout.
 
@@ -78,6 +78,7 @@ spec:
 - The Backups are named `<schedule>-<yyyymmdd-hhmm>`, have the label `backup.platform-mesh.io/schedule` and are owned by the schedule. The name of the schedule has at most 49 characters, so the Backup names have at most 63.
 - When the Backup of the run before still runs, the run is skipped. After a downtime only the last missed run is taken.
 - Completed and failed Backups over the limits are deleted, the oldest first: first the archive in S3, then the `Backup`. Backups that were not created by the schedule are not touched.
+- A failed `Backup` has no `status.archive`, so deleting it deletes no object in S3: the object at its key can be of another run. When the upload succeeded but the status update after it failed, the retry fails the `Backup` and the archive stays in the bucket until you delete it.
 - `suspend: true` stops new runs. Deleting the schedule deletes its `Backup` objects, but not their archives.
 
 ## Restore
