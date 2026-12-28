@@ -19,6 +19,7 @@ package stagingworkspace
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	pmcoordbrokerv1alpha1 "go.platform-mesh.io/apis/coordbroker/v1alpha1"
@@ -134,7 +135,17 @@ func (s *workspaceReadySubroutine) Finalize(ctx context.Context, obj ctrlruntime
 	}
 
 	if workspace.DeletionTimestamp.IsZero() {
-		if err := treeClient.Delete(ctx, workspace); ctrlruntimeclient.IgnoreNotFound(err) != nil {
+		// kcp adds its finalizer before publishing spec.cluster. Deleting in
+		// between stops scheduling before kcp can index the logical cluster.
+		if workspace.Spec.Cluster == "" && slices.Contains(workspace.Finalizers, kcpcorev1alpha1.LogicalClusterFinalizerName) {
+			return subroutines.Pending(s.opts.RequeueInterval, "waiting for staging workspace scheduling"), nil
+		}
+
+		// Scheduling may have started since the read.
+		preconditions := ctrlruntimeclient.Preconditions{ResourceVersion: &workspace.ResourceVersion}
+		if err := treeClient.Delete(ctx, workspace, preconditions); apierrors.IsConflict(err) {
+			return subroutines.Pending(s.opts.RequeueInterval, "staging workspace changed before deletion"), nil
+		} else if ctrlruntimeclient.IgnoreNotFound(err) != nil {
 			return subroutines.Result{}, fmt.Errorf("deleting staging workspace %q: %w", sw.Name, err)
 		}
 	}
