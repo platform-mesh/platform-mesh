@@ -187,14 +187,20 @@ func (r *Restore) upload(ctx context.Context, store storage.Store, key string, m
 	return nil
 }
 
-// moveAll moves every object under prefix/ to dst/.
+// moveAll moves every object under prefix/ to dst/, with prefix normalised like in
+// druid.SnapshotDir. An empty prefix is the whole bucket, so only the snapshot directory is
+// moved then, without v2/: druid reads every v2/ key of the bucket in that case.
 func moveAll(ctx context.Context, s storage.Store, prefix, dst string) error {
-	objects, err := s.List(ctx, prefix+"/")
+	dir := druid.SnapshotDir(prefix)
+	if p := strings.TrimSuffix(path.Join(prefix), "/"); p != "" {
+		dir = p + "/"
+	}
+	objects, err := s.List(ctx, dir)
 	if err != nil {
 		return fmt.Errorf("listing druid store: %w", err)
 	}
 	for _, o := range objects {
-		to := path.Join(dst, strings.TrimPrefix(o.Key, prefix+"/"))
+		to := path.Join(dst, strings.TrimPrefix(o.Key, dir))
 		if _, err := storage.Copy(ctx, s, o.Key, s, to, o.Size); err != nil {
 			return fmt.Errorf("moving %s: %w", o.Key, err)
 		}
