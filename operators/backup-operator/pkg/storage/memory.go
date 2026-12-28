@@ -53,6 +53,20 @@ func (m *Memory) Put(_ context.Context, key string, r io.Reader, _ int64) error 
 	return nil
 }
 
+func (m *Memory) PutIfAbsent(_ context.Context, key string, r io.Reader) error {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.objects[key]; ok {
+		return fmt.Errorf("%s: %w", key, ErrExists)
+	}
+	m.objects[key] = memObject{data: data, modified: time.Now()}
+	return nil
+}
+
 func (m *Memory) Get(_ context.Context, key string) (io.ReadCloser, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

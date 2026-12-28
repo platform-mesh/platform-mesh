@@ -28,6 +28,9 @@ import (
 // ErrNotFound is returned when an object does not exist.
 var ErrNotFound = errors.New("object not found")
 
+// ErrExists is returned when an object that must be new already exists.
+var ErrExists = errors.New("object already exists")
+
 // Object is one object in a bucket.
 type Object struct {
 	Key          string
@@ -39,6 +42,9 @@ type Object struct {
 type Store interface {
 	// Put writes r to key. size is -1 when it is not known.
 	Put(ctx context.Context, key string, r io.Reader, size int64) error
+	// PutIfAbsent writes r, of unknown size, to key only when there is no object. It returns
+	// ErrExists and keeps the object when there is one. Check and write are one atomic step.
+	PutIfAbsent(ctx context.Context, key string, r io.Reader) error
 	Get(ctx context.Context, key string) (io.ReadCloser, error)
 	List(ctx context.Context, prefix string) ([]Object, error)
 	Delete(ctx context.Context, key string) error

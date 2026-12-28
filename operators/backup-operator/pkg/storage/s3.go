@@ -17,10 +17,12 @@ limitations under the License.
 package storage
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"net/url"
+	"time"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -74,6 +76,70 @@ func NewS3(cfg S3Config) (Store, error) {
 func (s *s3Store) Put(ctx context.Context, key string, r io.Reader, size int64) error {
 	_, err := s.client.PutObject(ctx, s.bucket, key, r, size, minio.PutObjectOptions{PartSize: PartSize})
 	return err
+}
+
+// PutIfAbsent is a multipart upload that is completed with If-None-Match: *, so S3 checks the key
+// when it creates the object. PutObject of minio-go drops that header when it completes a multipart
+// upload, its conditional options have no effect on a stream. So the Core API is used.
+func (s *s3Store) PutIfAbsent(ctx context.Context, key string, r io.Reader) error {
+	core := minio.Core{Client: s.client}
+	id, err := core.NewMultipartUpload(ctx, s.bucket, key, minio.PutObjectOptions{})
+	if err != nil {
+		return err
+	}
+	if err := s.uploadIfAbsent(ctx, core, key, id, r); err != nil {
+		// remove the parts, also when ctx is cancelled
+		abortCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		_ = core.AbortMultipartUpload(abortCtx, s.bucket, key, id)
+		return err
+	}
+	return nil
+}
+
+func (s *s3Store) uploadIfAbsent(ctx context.Context, core minio.Core, key, id string, r io.Reader) error {
+	var parts []minio.CompletePart
+	buf := make([]byte, PartSize)
+	for {
+		n, readErr := readPart(r, buf)
+		// not errors.Is: an error that wraps io.EOF is a failed source, not its end
+		if readErr != nil && readErr != io.EOF {
+			return readErr
+		}
+		// an upload needs at least one part, it can be empty
+		if n > 0 || len(parts) == 0 {
+			num := len(parts) + 1
+			part, err := core.PutObjectPart(ctx, s.bucket, key, id, num, bytes.NewReader(buf[:n]), int64(n), minio.PutObjectPartOptions{})
+			if err != nil {
+				return err
+			}
+			parts = append(parts, minio.CompletePart{PartNumber: num, ETag: part.ETag})
+		}
+		if readErr == io.EOF {
+			break
+		}
+	}
+	opts := minio.PutObjectOptions{}
+	opts.SetMatchETagExcept("*")
+	_, err := core.CompleteMultipartUpload(ctx, s.bucket, key, id, parts, opts)
+	if minio.ToErrorResponse(err).Code == minio.PreconditionFailed {
+		return fmt.Errorf("%s: %w", key, ErrExists)
+	}
+	return err
+}
+
+// readPart fills buf from r and returns the error of r. io.ReadFull returns io.ErrUnexpectedEOF for
+// a short last part, which is the same error as for a source that was cut off.
+func readPart(r io.Reader, buf []byte) (int, error) {
+	n := 0
+	for n < len(buf) {
+		m, err := r.Read(buf[n:])
+		n += m
+		if err != nil {
+			return n, err
+		}
+	}
+	return n, nil
 }
 
 func (s *s3Store) Get(ctx context.Context, key string) (io.ReadCloser, error) {

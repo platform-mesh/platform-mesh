@@ -42,7 +42,7 @@ import (
 )
 
 // Archive collects the kcp PKI and streams it with the etcd snapshots into one archive object.
-// The object only exists when the upload is complete.
+// The object only exists when the upload is complete, and an existing object is not replaced.
 type Archive struct {
 	cl     ctrlruntimeclient.Client
 	stores storage.Factory
@@ -93,9 +93,17 @@ func (a *Archive) Process(ctx context.Context, obj ctrlruntimeclient.Object) (su
 		_ = pw.CloseWithError(err)
 		written <- err
 	}()
-	err = target.Store.Put(ctx, b.Status.Archive, pr, -1)
+	err = target.Store.PutIfAbsent(ctx, b.Status.Archive, pr)
 	_ = pr.CloseWithError(fmt.Errorf("upload stopped: %w", err))
-	if werr := <-written; werr != nil {
+	werr := <-written
+	if errors.Is(err, storage.ErrExists) {
+		// Give up the key: this upload did not create the object, and the schedule cleanup deletes
+		// status.archive of failed backups too.
+		key := b.Status.Archive
+		b.Status.Archive = ""
+		return fail(b, "a backup already exists at "+key)
+	}
+	if werr != nil {
 		return subroutines.OK(), werr
 	}
 	if err != nil {

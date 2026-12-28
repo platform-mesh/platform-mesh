@@ -17,10 +17,16 @@ limitations under the License.
 package storage_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"testing/iotest"
 
 	druidv1alpha1 "github.com/gardener/etcd-druid/api/core/v1alpha1"
 	"github.com/stretchr/testify/assert"
@@ -69,6 +75,62 @@ func TestPutReplaces(t *testing.T) {
 		})
 	}
 	assert.Equal(t, []string{""}, s3.Conditions(), "a stream is uploaded without condition")
+}
+
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
+
+func TestPutIfAbsent(t *testing.T) {
+	ctx := context.Background()
+	s3 := testfixtures.NewFakeS3(t)
+	for name, s := range map[string]storage.Store{"memory": storage.NewMemory(), "s3": s3.Store} {
+		t.Run(name, func(t *testing.T) {
+			// two parts, the last one is short
+			data := bytes.Repeat([]byte("x"), storage.PartSize+1)
+			require.NoError(t, s.PutIfAbsent(ctx, "key", bytes.NewReader(data)))
+			assert.ErrorIs(t, s.PutIfAbsent(ctx, "key", strings.NewReader("other")), storage.ErrExists)
+			got, err := storage.GetBytes(ctx, s, "key")
+			require.NoError(t, err)
+			assert.True(t, bytes.Equal(data, got), "the first object is complete and unchanged")
+
+			require.NoError(t, s.PutIfAbsent(ctx, "empty", strings.NewReader("")))
+
+			// of competing writes exactly one creates the object
+			var wg sync.WaitGroup
+			errs := make([]error, 8)
+			for i := range errs {
+				wg.Go(func() { errs[i] = s.PutIfAbsent(ctx, "contended", strings.NewReader(strconv.Itoa(i))) })
+			}
+			wg.Wait()
+			got, err = storage.GetBytes(ctx, s, "contended")
+			require.NoError(t, err)
+			for i, err := range errs {
+				if strconv.Itoa(i) == string(got) {
+					assert.NoError(t, err)
+				} else {
+					assert.ErrorIs(t, err, storage.ErrExists)
+				}
+			}
+
+			// a source that fails creates no object, also when it was cut off
+			for _, readErr := range []error{errors.New("broken"), io.ErrUnexpectedEOF, fmt.Errorf("reading: %w", io.EOF)} {
+				err := s.PutIfAbsent(ctx, "partial", io.MultiReader(strings.NewReader("part"), iotest.ErrReader(readErr)))
+				assert.ErrorIs(t, err, readErr)
+				_, err = s.Get(ctx, "partial")
+				assert.ErrorIs(t, err, storage.ErrNotFound)
+			}
+		})
+	}
+	assert.Zero(t, s3.OpenUploads(), "failed uploads are aborted")
+
+	cancelled, cancel := context.WithCancel(ctx)
+	err := s3.Store.PutIfAbsent(cancelled, "cancelled", readerFunc(func([]byte) (int, error) {
+		cancel()
+		return 0, io.EOF
+	}))
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.Zero(t, s3.OpenUploads(), "a cancelled upload is aborted")
 }
 
 func TestNewS3Endpoint(t *testing.T) {

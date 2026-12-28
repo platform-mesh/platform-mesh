@@ -22,7 +22,7 @@ One backup is one object `<prefix>/<namespace>/<name>.tar` in an S3 compatible b
 
 `Manifest` and `Bundle` are in the API group `archive.backup.platform-mesh.io/v1alpha1` in [apis/backup/archive](../../apis/backup/archive/v1alpha1), so other tools can read an archive.
 
-Every entry except the manifest is encrypted with [DARE](https://github.com/minio/sio) (AES-256-GCM, packages of 64 KiB). Each entry has its own key, derived from the 32 byte key of the BackupStorage and a random nonce. The etcd snapshots have all kcp data, so they are encrypted too. The archive is streamed to S3, the object only exists when the upload is complete.
+Every entry except the manifest is encrypted with [DARE](https://github.com/minio/sio) (AES-256-GCM, packages of 64 KiB). Each entry has its own key, derived from the 32 byte key of the BackupStorage and a random nonce. The etcd snapshots have all kcp data, so they are encrypted too. The archive is streamed to S3, the object only exists when the upload is complete. An existing archive is never replaced: the upload is completed with `If-None-Match: *`, so the store has to support [conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html).
 
 ## Backup
 

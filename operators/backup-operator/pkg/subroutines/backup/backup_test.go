@@ -381,7 +381,7 @@ func TestBackupTimesOut(t *testing.T) {
 // hangingStore never finishes an upload, like a stuck connection to S3.
 type hangingStore struct{ storage.Store }
 
-func (hangingStore) Put(ctx context.Context, _ string, _ io.Reader, _ int64) error {
+func (hangingStore) PutIfAbsent(ctx context.Context, _ string, _ io.Reader) error {
 	<-ctx.Done()
 	return ctx.Err()
 }
