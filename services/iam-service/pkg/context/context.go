@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 
+	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	"go.platform-mesh.io/golang-commons/errors"
 )
 
@@ -31,6 +32,8 @@ const (
 	kcpContextKey contextKey = "KCPContext"
 	// clusterIdContextKey is the key for storing Cluster ID
 	clusterIdContextKey contextKey = "clusterId"
+	// accountInfoContextKey is the key for storing AccountInfo
+	accountInfoContextKey contextKey = "accountInfo"
 )
 
 // KCPContext holds kcp-related user information
@@ -75,4 +78,22 @@ func GetClusterId(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("invalid account info type in context")
 	}
 	return clusterId, nil
+}
+
+// SetAccountInfo stores the AccountInfo in the request context
+func SetAccountInfo(ctx context.Context, ai *pmcorev1alpha1.AccountInfo) context.Context {
+	return context.WithValue(ctx, accountInfoContextKey, ai)
+}
+
+// GetAccountInfo retrieves the AccountInfo from the request context
+func GetAccountInfo(ctx context.Context) (*pmcorev1alpha1.AccountInfo, error) {
+	val := ctx.Value(accountInfoContextKey)
+	if val == nil {
+		return nil, fmt.Errorf("account info not found in context")
+	}
+	ai, ok := val.(*pmcorev1alpha1.AccountInfo)
+	if !ok {
+		return nil, fmt.Errorf("invalid account info type in context")
+	}
+	return ai, nil
 }

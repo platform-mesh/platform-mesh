@@ -82,6 +82,7 @@ func createTestResolverService(t *testing.T) (*Service, *mocks.OpenFGAServiceCli
 
 	service := &Service{
 		fgaService:    fgaService,
+		userRoles:     fgaService,
 		userDirectory: keycloakService,
 		userSorter:    userSorter,
 		pager:         paginator,
@@ -491,6 +492,7 @@ func TestService_Methods_Coverage(t *testing.T) {
 	_, _ = realService.User(ctx, "test")
 	// Skip Users, AssignRolesToUsers, RemoveRole as they require manager
 	_, _ = realService.Roles(ctx, resourceContext)
+	_, _ = realService.MyRoles(ctx, resourceContext)
 
 	// This tests that the service structure is correct
 	assert.NotNil(t, realService)

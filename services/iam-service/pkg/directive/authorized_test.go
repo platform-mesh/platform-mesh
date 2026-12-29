@@ -192,6 +192,10 @@ func TestAuthorized_HappyPath(t *testing.T) {
 		clusterId, err := appcontext.GetClusterId(ctx)
 		assert.NoError(t, err)
 		assert.NotEmpty(t, clusterId)
+		// Verify AccountInfo was set in context (new behaviour from SetAccountInfo call)
+		aiFromCtx, err := appcontext.GetAccountInfo(ctx)
+		assert.NoError(t, err)
+		assert.NotNil(t, aiFromCtx)
 		return "success", nil
 	}
 

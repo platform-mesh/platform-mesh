@@ -22,6 +22,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 )
 
 func TestKCPContext(t *testing.T) {
@@ -91,4 +93,29 @@ func TestContextChaining(t *testing.T) {
 	retrievedClusterId, err := GetClusterId(ctxWithBoth)
 	require.NoError(t, err)
 	assert.Equal(t, clusterId, retrievedClusterId)
+}
+
+func TestAccountInfo(t *testing.T) {
+	ctx := context.Background()
+
+	ai := &pmcorev1alpha1.AccountInfo{
+		Spec: pmcorev1alpha1.AccountInfoSpec{
+			Account: pmcorev1alpha1.AccountLocation{
+				GeneratedClusterId: "generated-cluster-456",
+				OriginClusterId:    "origin-cluster-123",
+				Name:               "my-account",
+			},
+		},
+	}
+
+	// Set and retrieve AccountInfo
+	ctxWithAI := SetAccountInfo(ctx, ai)
+	retrieved, err := GetAccountInfo(ctxWithAI)
+	require.NoError(t, err)
+	assert.Equal(t, ai, retrieved)
+
+	// Missing AccountInfo returns an error
+	_, err = GetAccountInfo(ctx)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "account info not found in context")
 }

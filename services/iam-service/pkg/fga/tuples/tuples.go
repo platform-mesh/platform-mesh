@@ -33,10 +33,11 @@ func GenerateContextualTuples(rctx *graph.ResourceContext, ai *pmcorev1alpha1.Ac
 	accFGATypeName := util.ConvertToTypeName("core.platform-mesh.io", "Account")
 	accObject := fmt.Sprintf("%s:%s/%s", accFGATypeName, ai.Spec.Account.OriginClusterId, ai.Spec.Account.Name)
 
+	namespace := resourceNamespace(rctx.Resource)
 	var nsObject string
-	if rctx.Resource.Namespace != nil {
+	if namespace != "" {
 		nsFGATypeName := util.ConvertToTypeName("", "Namespace")
-		nsObject = fmt.Sprintf("%s:%s/%s", nsFGATypeName, ai.Spec.Account.GeneratedClusterId, *rctx.Resource.Namespace)
+		nsObject = fmt.Sprintf("%s:%s/%s", nsFGATypeName, ai.Spec.Account.GeneratedClusterId, namespace)
 
 		// Add namespace contextual tuple
 		namespaceTuple := &openfgav1.TupleKey{
@@ -49,18 +50,11 @@ func GenerateContextualTuples(rctx *graph.ResourceContext, ai *pmcorev1alpha1.Ac
 
 	if !managedTuple(rctx.Group, rctx.Kind) {
 		resFGATypeName := util.ConvertToTypeName(rctx.Group, rctx.Kind)
-		var resObject string
-		if rctx.Resource.Namespace != nil {
-			resObject = fmt.Sprintf("%s:%s/%s/%s", resFGATypeName, ai.Spec.Account.GeneratedClusterId, *rctx.Resource.Namespace, rctx.Resource.Name)
-		} else {
-			resObject = fmt.Sprintf("%s:%s/%s", resFGATypeName, ai.Spec.Account.GeneratedClusterId, rctx.Resource.Name)
-		}
-
 		resTuple := &openfgav1.TupleKey{
-			Object:   resObject,
+			Object:   ResourceObject(resFGATypeName, ai.Spec.Account.GeneratedClusterId, rctx.Resource),
 			Relation: "parent",
 		}
-		if rctx.Resource.Namespace != nil {
+		if namespace != "" {
 			resTuple.User = nsObject
 		} else {
 			resTuple.User = accObject
@@ -69,6 +63,22 @@ func GenerateContextualTuples(rctx *graph.ResourceContext, ai *pmcorev1alpha1.Ac
 	}
 
 	return tuples
+}
+
+// ResourceObject returns <type>:<cluster>/[<namespace>/]<encoded name>; a nil or empty namespace is omitted.
+func ResourceObject(fgaTypeName, clusterId string, res *graph.Resource) string {
+	name := util.EncodeName(res.Name)
+	if namespace := resourceNamespace(res); namespace != "" {
+		return fmt.Sprintf("%s:%s/%s/%s", fgaTypeName, clusterId, namespace, name)
+	}
+	return fmt.Sprintf("%s:%s/%s", fgaTypeName, clusterId, name)
+}
+
+func resourceNamespace(res *graph.Resource) string {
+	if res.Namespace == nil {
+		return ""
+	}
+	return *res.Namespace
 }
 
 func managedTuple(group, kind string) bool {
