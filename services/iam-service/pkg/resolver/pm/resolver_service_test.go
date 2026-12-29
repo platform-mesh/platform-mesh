@@ -19,6 +19,7 @@ package pm
 import (
 	"context"
 	"errors"
+	"path"
 	"path/filepath"
 	"testing"
 	"time"
@@ -26,6 +27,8 @@ import (
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 	"github.com/stretchr/testify/assert"
 	testifymock "github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/iam-service/pkg/config"
@@ -33,9 +36,11 @@ import (
 	"go.platform-mesh.io/iam-service/pkg/fga"
 	"go.platform-mesh.io/iam-service/pkg/fga/mocks"
 	"go.platform-mesh.io/iam-service/pkg/graph"
+	"go.platform-mesh.io/iam-service/pkg/idm"
 	"go.platform-mesh.io/iam-service/pkg/keycloak"
 	"go.platform-mesh.io/iam-service/pkg/pager"
 	"go.platform-mesh.io/iam-service/pkg/resolver"
+	"go.platform-mesh.io/iam-service/pkg/resolver/transformer"
 	"go.platform-mesh.io/iam-service/pkg/roles"
 	"go.platform-mesh.io/iam-service/pkg/sorter"
 
@@ -369,7 +374,7 @@ func TestService_Users_ReturnsRequestedRoleCountsAndLegacyOwnerCount(t *testing.
 		})).Return(response, nil).Once()
 	}
 
-	result, err := service.Users(ctx, rCtx, []string{"member"}, []string{"member"}, nil, nil)
+	result, err := service.Users(ctx, rCtx, []string{"member"}, []string{"member"}, nil, nil, nil)
 
 	assert.NoError(t, err)
 	assert.Empty(t, result.Users)
@@ -400,7 +405,7 @@ func TestService_Users_ListsRoleOnceWhenFilteredAndCounted(t *testing.T) {
 	}, nil).Once()
 	mockFGA.EXPECT().ListUsers(testifymock.Anything, testifymock.Anything).Return(&openfgav1.ListUsersResponse{}, nil).Once()
 
-	result, err := service.Users(ctx, rCtx, []string{"owner"}, []string{"owner"}, nil, nil)
+	result, err := service.Users(ctx, rCtx, []string{"owner"}, []string{"owner"}, nil, nil, nil)
 
 	assert.NoError(t, err)
 	assert.Len(t, result.RoleCounts, 1)
@@ -434,7 +439,7 @@ func TestService_Users_FailsWhenCountLookupFails(t *testing.T) {
 		return req.Object.Id == "core_platform-mesh_io_account/cluster-123/test-account/member"
 	})).Return(nil, errors.New("openfga unavailable")).Once()
 
-	result, err := service.Users(ctx, rCtx, []string{"owner"}, []string{"member"}, nil, nil)
+	result, err := service.Users(ctx, rCtx, []string{"owner"}, []string{"member"}, nil, nil, nil)
 
 	assert.ErrorContains(t, err, "openfga unavailable")
 	assert.Nil(t, result)
@@ -464,11 +469,132 @@ func TestService_Users_EmptyCountFilterPreservesLegacyOwnerCount(t *testing.T) {
 	}, nil).Once()
 	mockFGA.EXPECT().ListUsers(testifymock.Anything, testifymock.Anything).Return(&openfgav1.ListUsersResponse{}, nil).Once()
 
-	result, err := service.Users(ctx, rCtx, []string{"owner"}, nil, nil, nil)
+	result, err := service.Users(ctx, rCtx, []string{"owner"}, nil, nil, nil, nil)
 
 	assert.NoError(t, err)
 	assert.Equal(t, 0, result.OwnersCount)
 	assert.Empty(t, result.RoleCounts)
+}
+
+// namesDirectory knows the names of the users by their email.
+type namesDirectory struct {
+	idm.UserDirectory
+	names map[string][2]string
+}
+
+func (d *namesDirectory) EnrichUserRoles(_ context.Context, userRoles []*graph.UserRoles) error {
+	for _, ur := range userRoles {
+		if name, ok := d.names[ur.User.Email]; ok {
+			ur.User.FirstName, ur.User.LastName = &name[0], &name[1]
+		}
+	}
+	return nil
+}
+
+func TestService_Users_Search(t *testing.T) {
+	ctx := appcontext.SetKCPContext(context.Background(), appcontext.KCPContext{
+		IDMTenant:        "test-tenant",
+		OrganizationName: "test-org",
+	})
+	ctx = appcontext.SetClusterId(ctx, "cluster-123")
+
+	rCtx := graph.ResourceContext{
+		Group:       "core.platform-mesh.io",
+		Kind:        "Account",
+		Resource:    &graph.Resource{Name: "test-account", Namespace: ptr.To("default")},
+		AccountPath: "test-account",
+	}
+
+	directory := &namesDirectory{names: map[string][2]string{
+		"ada@example.com":   {"Ada", "Lovelace"},
+		"alan@example.com":  {"Alan", "Turing"},
+		"grace@example.com": {"Grace", "Hopper"},
+		"adam@example.org":  {"Adam", "Smith"},
+	}}
+	members := map[string][]string{
+		"owner":  {"ada@example.com", "alan@example.com", "grace@example.com"},
+		"member": {"adam@example.org"},
+	}
+
+	tests := map[string]struct {
+		search      *string
+		roleFilters []string
+		page        *graph.PageInput
+		wantEmails  []string
+		wantTotal   int
+		wantNext    bool
+	}{
+		"no search": {
+			wantEmails: []string{"grace@example.com", "ada@example.com", "adam@example.org", "alan@example.com"},
+			wantTotal:  4,
+		},
+		"name from the directory": {
+			search:     ptr.To("hopper"),
+			wantEmails: []string{"grace@example.com"},
+			wantTotal:  1,
+		},
+		"with a role filter": {
+			search:      ptr.To("ada"),
+			roleFilters: []string{"owner"},
+			wantEmails:  []string{"ada@example.com"},
+			wantTotal:   1,
+		},
+		"first page of the matches": {
+			search:     ptr.To("example.com"),
+			page:       &graph.PageInput{Limit: ptr.To(2), Page: ptr.To(1)},
+			wantEmails: []string{"grace@example.com", "ada@example.com"},
+			wantTotal:  3,
+			wantNext:   true,
+		},
+		"second page of the matches": {
+			search:     ptr.To("example.com"),
+			page:       &graph.PageInput{Limit: ptr.To(2), Page: ptr.To(2)},
+			wantEmails: []string{"alan@example.com"},
+			wantTotal:  3,
+		},
+		"no match": {
+			search:     ptr.To("nobody"),
+			wantEmails: []string{},
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			service, mockFGA := createTestResolverService(t)
+			service.userDirectory = directory
+			service.transformer = transformer.NewUserTransformer(&config.JWTConfig{})
+
+			mockFGA.EXPECT().ListStores(testifymock.Anything, testifymock.Anything).Return(&openfgav1.ListStoresResponse{
+				Stores: []*openfgav1.Store{{Id: "store-123", Name: "test-org"}},
+			}, nil).Once()
+			mockFGA.EXPECT().ListUsers(testifymock.Anything, testifymock.Anything).RunAndReturn(
+				func(_ context.Context, req *openfgav1.ListUsersRequest, _ ...grpc.CallOption) (*openfgav1.ListUsersResponse, error) {
+					response := &openfgav1.ListUsersResponse{}
+					for _, email := range members[path.Base(req.Object.Id)] {
+						response.Users = append(response.Users, &openfgav1.User{
+							User: &openfgav1.User_Object{Object: &openfgav1.Object{Type: "user", Id: email}},
+						})
+					}
+					return response, nil
+				})
+
+			result, err := service.Users(ctx, rCtx, tt.roleFilters, []string{"owner"}, tt.search, nil, tt.page)
+			require.NoError(t, err)
+
+			emails := make([]string, 0, len(result.Users))
+			for _, ur := range result.Users {
+				emails = append(emails, ur.User.Email)
+			}
+			assert.Equal(t, tt.wantEmails, emails)
+			assert.Equal(t, tt.wantTotal, result.PageInfo.TotalCount)
+			assert.Equal(t, tt.wantNext, result.PageInfo.HasNextPage)
+
+			// The totals of the roles don't follow the search.
+			assert.Equal(t, 3, result.OwnersCount)
+			require.Len(t, result.RoleCounts, 1)
+			assert.Equal(t, 3, result.RoleCounts[0].Count)
+		})
+	}
 }
 
 // Removed trivial GraphQL resolver delegation tests - they're auto-generated and don't add value

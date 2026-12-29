@@ -33,8 +33,10 @@ import (
 	"go.platform-mesh.io/iam-service/pkg/resolver/transformer"
 	"go.platform-mesh.io/iam-service/pkg/roles"
 	"go.platform-mesh.io/iam-service/pkg/sorter"
+	"go.platform-mesh.io/iam-service/pkg/usersearch"
 	"go.platform-mesh.io/iam-service/pkg/workspace"
 
+	"k8s.io/utils/ptr"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
 )
 
@@ -84,7 +86,7 @@ func (s *Service) User(ctx context.Context, userID string) (*graph.User, error) 
 	return s.transformer.Transform(user), nil
 }
 
-func (s *Service) Users(ctx context.Context, rctx graph.ResourceContext, roleFilters, countRoleFilters []string, sortBy *graph.SortByInput, page *graph.PageInput) (*graph.UserConnection, error) {
+func (s *Service) Users(ctx context.Context, rctx graph.ResourceContext, roleFilters, countRoleFilters []string, search *string, sortBy *graph.SortByInput, page *graph.PageInput) (*graph.UserConnection, error) {
 	rolesToCount := append([]string{}, countRoleFilters...)
 	if !slices.Contains(rolesToCount, ownerRoleID) {
 		rolesToCount = append(rolesToCount, ownerRoleID)
@@ -111,6 +113,8 @@ func (s *Service) Users(ctx context.Context, rctx graph.ResourceContext, roleFil
 	if err != nil {
 		return nil, err
 	}
+
+	allUserRoles = usersearch.Filter(allUserRoles, ptr.Deref(search, ""))
 
 	s.userSorter.SortUserRoles(allUserRoles, sortBy)
 
