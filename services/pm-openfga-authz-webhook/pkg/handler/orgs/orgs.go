@@ -23,6 +23,7 @@ import (
 
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 
+	fgautil "go.platform-mesh.io/golang-commons/fga/util"
 	"go.platform-mesh.io/pm-openfga-authz-webhook/pkg/authorization"
 	"go.platform-mesh.io/pm-openfga-authz-webhook/pkg/util"
 
@@ -97,7 +98,7 @@ func (o *orgsAuthorizer) Handle(ctx context.Context, req authorization.Request) 
 		TupleKey: &openfgav1.CheckRequestTupleKey{
 			Object:   rootOrgName,
 			Relation: fmt.Sprintf("%s_%s_%s", attrs.Verb, group, attrs.Resource),
-			User:     fmt.Sprintf("user:%s", req.Spec.User),
+			User:     fgautil.FormatUser(req.Spec.User),
 		},
 	})
 	if err != nil {

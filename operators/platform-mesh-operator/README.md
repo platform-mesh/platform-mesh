@@ -174,12 +174,14 @@ spec:
       groupsPrefix: ""        # optional
 ```
 
-The operator turns it into values of two configured services:
+The operator turns it into values of the configured services:
 
 | Service | Values |
 |---------|--------|
 | `infra` | `kcp.auth.oidc`: `enabled`, `issuerUrl`, `clientID`, `usernameClaim`, `groupsClaim`, `usernamePrefix`, `groupsPrefix` |
 | `portal` | `auth.default.discoveryUrl`: `<issuerURL>/.well-known/openid-configuration` |
+| `account-operator` | `oidc`: `issuerUrl`, `clients.kubectl`, optional `clientSecretRefs` and `scopes` |
+| `iam-service` | `jwt`: `userIdClaim`, `usernamePrefix` (propagated from `spec.authentication.oidc`, including kcp's `<issuerURL>#` default for non-email claims without a prefix) |
 
 They are merged over service values Secrets and below `spec.values`, which keeps the last word.
 The issuer's certificate authority is `kcp.auth.oidc.caFileRef` of the infra chart.
@@ -203,13 +205,12 @@ spec:
           provider: none
 ```
 
-Without a user directory, users are identified by email only, `knownUsers` only lists existing role assignees and the caller, user names are not enriched, and role assignments do not trigger invitations or user provisioning.
-An "Invite" in the IAM UI only records the role for that email address: no email is sent, and the role applies once the user logs in.
+Without a user directory, users are identified by their configured claim and prefix, `knownUsers` only lists existing role assignees and the caller, user names are not enriched, and role assignments do not trigger invitations or user provisioning.
+An "Invite" in the IAM UI only records the role for that identifier: no email is sent, and the role applies once the user logs in.
 
-Role assignments are stored for the email address, and kcp's authorization checks them against the kcp username, so kcp must name users by their plain email address.
-With kcp's OIDC enabled, the operator therefore refuses any `usernameClaim` other than `email` and any `usernamePrefix` other than empty or `-`, both in `spec.authentication.oidc` and in `infra.values.kcp.auth.oidc`, as well as `--oidc-username-claim`, `--oidc-username-prefix` and `--authentication-config` in the `extraArgs` of kcp's front-proxy, root shard and shards.
-With another claim or a prefix, every role assigned through iam-service would be ignored, and so would the owner role of every organization created while kcp named users by email.
-The operator cannot check identity providers configured elsewhere, such as a WorkspaceAuthenticationConfiguration: they must also map users to their email address.
+Role assignments are stored in OpenFGA using percent-encoded user IDs (`:` and `#` escaped), and kcp's authorization checks them against the kcp username, so `infra.values.kcp.auth.oidc` and `iam-service.values.jwt` must agree on the claim and prefix.
+With kcp's OIDC enabled, the operator refuses mismatched `usernameClaim`/`userIdClaim` or `usernamePrefix` values, as well as `--oidc-username-claim`, `--oidc-username-prefix` and `--authentication-config` in the `extraArgs` of kcp's front-proxy, root shard and shards.
+The operator cannot check identity providers configured elsewhere, such as a WorkspaceAuthenticationConfiguration: they must also match `iam-service`'s configured claim and prefix.
 
 ### Feature Toggles
 

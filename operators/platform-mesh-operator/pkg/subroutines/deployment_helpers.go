@@ -309,17 +309,8 @@ var kcpOIDCPath = []string{"infra", "values", "kcp", "auth", "oidc"}
 var kcpUsernameFlags = []string{"--oidc-username-claim", "--oidc-username-prefix", "--authentication-config"}
 
 // iamUsernameConflicts returns "services.<path> <reason>" for every kcp
-// setting in services that makes kcp name users other than by their plain
-// email address while iam-service runs without Keycloak, sorted.
-//
-// With idm.provider none, iam-service stores the roles it assigns as
-// user:<email>, and the authorization webhook checks user:<kcp username>.
-// Another username claim or a prefix makes them differ: every role assigned
-// through iam-service is then ignored, and so is the owner role of every
-// organization created while kcp named users by email.
-// A setting that is absent or null falls back to the infra chart's default
-// (usernameClaim email, no prefix), which matches. A null claim does not:
-// the chart then renders it empty and kcp falls back to sub.
+// setting in services that makes kcp name users differently from what
+// iam-service writes into OpenFGA while running without Keycloak, sorted.
 func iamUsernameConflicts(inst *pmcorev1alpha1.PlatformMesh, services map[string]any) []string {
 	if !HasFeatureToggle(inst, FeatureDisableKeycloak) || !iamAllowedWithoutKeycloak(services, "iam-service") {
 		return nil
@@ -337,12 +328,66 @@ func iamUsernameConflicts(inst *pmcorev1alpha1.PlatformMesh, services map[string
 	}
 
 	var conflicts []string
-	if claim, found, err := oidcField("usernameClaim"); err != nil || (found && claim != "email") {
-		conflicts = append(conflicts, fieldPath("usernameClaim")+" must be email")
+
+	// Resolve effective kcp usernameClaim (infra chart defaults to "email";
+	// empty or null causes kcp to fall back to "sub").
+	kcpClaim := "email"
+	if rawClaim, found, err := oidcField("usernameClaim"); err != nil {
+		conflicts = append(conflicts, fieldPath("usernameClaim")+" must match services.iam-service.values.jwt.userIdClaim")
+	} else if found {
+		switch v := rawClaim.(type) {
+		case nil:
+			kcpClaim = "sub"
+		case string:
+			if v == "" {
+				kcpClaim = "sub"
+			} else {
+				kcpClaim = v
+			}
+		default:
+			conflicts = append(conflicts, fieldPath("usernameClaim")+" must match services.iam-service.values.jwt.userIdClaim")
+		}
 	}
-	if prefix, found, err := oidcField("usernamePrefix"); err != nil || (found && prefix != nil && prefix != "" && prefix != "-") {
-		conflicts = append(conflicts, fieldPath("usernamePrefix")+` must be empty or "-"`)
+
+	// Resolve effective iam-service jwt.userIdClaim (chart default is "email").
+	iamClaim := "email"
+	if v, found, err := unstructured.NestedString(services, "iam-service", "values", "jwt", "userIdClaim"); err == nil && found && v != "" {
+		iamClaim = v
 	}
+	if len(conflicts) == 0 && kcpClaim != iamClaim {
+		conflicts = append(conflicts, fieldPath("usernameClaim")+" must match services.iam-service.values.jwt.userIdClaim")
+	}
+
+	// Resolve effective kcp usernamePrefix ("-" disables prefixing; empty with
+	// non-email claim makes kcp prepend "<issuerUrl>#").
+	kcpPrefix := ""
+	prefixInvalid := false
+	if rawPrefix, found, err := oidcField("usernamePrefix"); err != nil {
+		prefixInvalid = true
+	} else if found && rawPrefix != nil {
+		v, ok := rawPrefix.(string)
+		if !ok {
+			prefixInvalid = true
+		} else if v != "-" {
+			kcpPrefix = v
+		}
+	}
+	if !prefixInvalid && kcpPrefix == "" && kcpClaim != "email" {
+		if rawPrefix, found, _ := oidcField("usernamePrefix"); !found || rawPrefix == nil || rawPrefix == "" {
+			if issuer, ok, _ := unstructured.NestedString(services, append(slices.Clone(kcpOIDCPath), "issuerUrl")...); ok && issuer != "" {
+				kcpPrefix = issuer + "#"
+			}
+		}
+	}
+
+	iamPrefix := ""
+	if v, found, err := unstructured.NestedString(services, "iam-service", "values", "jwt", "usernamePrefix"); err == nil && found && v != "-" {
+		iamPrefix = v
+	}
+	if prefixInvalid || kcpPrefix != iamPrefix {
+		conflicts = append(conflicts, fieldPath("usernamePrefix")+" must match services.iam-service.values.jwt.usernamePrefix")
+	}
+
 	conflicts = append(conflicts, kcpUsernameFlagConflicts(services)...)
 	slices.Sort(conflicts)
 	return conflicts

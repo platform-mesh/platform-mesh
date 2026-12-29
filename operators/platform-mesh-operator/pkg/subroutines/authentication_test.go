@@ -55,6 +55,7 @@ func Test_oidcServiceValues(t *testing.T) {
 		oidc         pmcorev1alpha1.OIDCAuthentication
 		kcpOIDC      map[string]any
 		accountOIDC  map[string]any
+		iamJWT       map[string]any
 		discoveryURL string
 	}{
 		"issuer and client only leave claims and prefixes to the chart": {
@@ -134,6 +135,10 @@ func Test_oidcServiceValues(t *testing.T) {
 				"issuerUrl": "https://issuer.example",
 				"clients":   map[string]any{"kubectl": "platform-mesh"},
 			},
+			iamJWT: map[string]any{
+				"userIdClaim":    "sub",
+				"usernamePrefix": "oidc:",
+			},
 			discoveryURL: "https://issuer.example/.well-known/openid-configuration",
 		},
 		"trailing slash of the issuer is not doubled in the discovery URL": {
@@ -160,7 +165,7 @@ func Test_oidcServiceValues(t *testing.T) {
 
 			values := oidcServiceValues(&cas.oidc)
 
-			assert.Equal(t, map[string]map[string]any{
+			expected := map[string]map[string]any{
 				"account-operator": {
 					"values": map[string]any{
 						"oidc": cas.accountOIDC,
@@ -184,7 +189,16 @@ func Test_oidcServiceValues(t *testing.T) {
 						},
 					},
 				},
-			}, values)
+			}
+			if cas.iamJWT != nil {
+				expected["iam-service"] = map[string]any{
+					"values": map[string]any{
+						"jwt": cas.iamJWT,
+					},
+				}
+			}
+
+			assert.Equal(t, expected, values)
 		})
 	}
 }

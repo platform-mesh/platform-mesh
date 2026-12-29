@@ -83,9 +83,14 @@ func TestInitialTuplesForAccount_formatUser(t *testing.T) {
 		want    string
 	}{
 		{
-			name:    "service account replaces colons",
+			name:    "service account percent-encodes colons",
 			creator: "system:serviceaccount:ns:name",
-			want:    "user:system.serviceaccount.ns.name",
+			want:    "user:system%3Aserviceaccount%3Ans%3Aname",
+		},
+		{
+			name:    "oidc issuer#sub encodes colons and hashes",
+			creator: "https://issuer.example#sub-123",
+			want:    "user:https%3A//issuer.example%23sub-123",
 		},
 		{
 			name:    "email preserves dots",

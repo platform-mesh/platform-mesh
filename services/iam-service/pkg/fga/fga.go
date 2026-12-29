@@ -31,6 +31,7 @@ import (
 	appcontext "go.platform-mesh.io/iam-service/pkg/context"
 	"go.platform-mesh.io/iam-service/pkg/fga/store"
 	"go.platform-mesh.io/iam-service/pkg/graph"
+	"go.platform-mesh.io/iam-service/pkg/resolver/transformer"
 	"go.platform-mesh.io/iam-service/pkg/roles"
 	"go.platform-mesh.io/iam-service/pkg/workspace"
 
@@ -63,15 +64,23 @@ type Service struct {
 	rolesRetriever  roles.RolesRetriever
 	wsClientFactory workspace.ClientFactory
 	idmChecker      IDMUserChecker
+	transformer     *transformer.UserTransformer
 }
 
 func New(client openfgav1.OpenFGAServiceClient, cfg *config.ServiceConfig, wsClientFactory workspace.ClientFactory, idmChecker IDMUserChecker, rolesRetriever roles.RolesRetriever) *Service {
+	var jwtCfg *config.JWTConfig
+	storeTTL := config.NewServiceConfig().OpenFGA.StoreCacheTTL
+	if cfg != nil {
+		jwtCfg = &cfg.JWT
+		storeTTL = cfg.OpenFGA.StoreCacheTTL
+	}
 	return &Service{
 		client:          client,
-		helper:          store.NewFGAStoreHelper(cfg.OpenFGA.StoreCacheTTL),
+		helper:          store.NewFGAStoreHelper(storeTTL),
 		rolesRetriever:  rolesRetriever,
 		wsClientFactory: wsClientFactory,
 		idmChecker:      idmChecker,
+		transformer:     transformer.NewUserTransformer(jwtCfg),
 	}
 }
 
@@ -199,9 +208,10 @@ func (s *Service) listUsersParallel(ctx context.Context, rctx graph.ResourceCont
 		roleUserIDs := sets.New[string]()
 		for _, tuple := range result.users.Users {
 			user := tuple.User.(*openfgav1.User_Object)
-			roleUserIDs.Insert(user.Object.Id)
+			userID := util.DecodeUserID(user.Object.Id)
+			roleUserIDs.Insert(userID)
 			if rolesForUsers.Has(result.role) {
-				allUserIDToRoles[user.Object.Id] = append(allUserIDToRoles[user.Object.Id], result.role)
+				allUserIDToRoles[userID] = append(allUserIDToRoles[userID], result.role)
 			}
 		}
 		roleCounts[result.role] = roleUserIDs.Len()
@@ -419,7 +429,7 @@ func (s *Service) RemoveRole(ctx context.Context, rctx graph.ResourceContext, in
 
 	// First, check if the tuple exists by trying to read it
 	readTuple := &openfgav1.ReadRequestTupleKey{
-		User:     fmt.Sprintf("user:%s", input.UserID),
+		User:     util.FormatUser(input.UserID),
 		Relation: "assignee",
 		Object: fmt.Sprintf("role:%s/%s/%s/%s",
 			fgaTypeName,
@@ -457,7 +467,7 @@ func (s *Service) RemoveRole(ctx context.Context, rctx graph.ResourceContext, in
 
 	// Delete the tuple from FGA
 	deleteTuple := &openfgav1.TupleKeyWithoutCondition{
-		User:     fmt.Sprintf("user:%s", input.UserID),
+		User:     util.FormatUser(input.UserID),
 		Relation: "assignee",
 		Object: fmt.Sprintf("role:%s/%s/%s/%s",
 			fgaTypeName,
