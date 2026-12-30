@@ -78,8 +78,7 @@ is in its working tree: the images, the charts and the OCM components are
 built with the checkout's own release tooling, published to a registry
 container next to the cluster, and installed from there. Over an installed
 release this is the upgrade test of that tree. It needs docker (no other
-container runtime builds the images yet), go and task, and container addresses
-that are routable from the host (Linux, OrbStack).
+container runtime builds the images yet), go and task.
 
 The kubeconfig of the cluster and the admin kubeconfig of kcp are written to
 files of their own; ~/.kube/config is not touched.`

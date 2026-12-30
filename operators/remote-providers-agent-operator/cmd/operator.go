@@ -28,9 +28,9 @@ import (
 
 	remotev1alpha1 "go.platform-mesh.io/apis/providers/remote/v1alpha1"
 	"go.platform-mesh.io/golang-commons/logger"
-	agentclient "go.platform-mesh.io/remote-providers-agent-server/client"
 	tenantctrl "go.platform-mesh.io/remote-providers-agent-operator/pkg/controller/tenant"
 	tenantconnectionctrl "go.platform-mesh.io/remote-providers-agent-operator/pkg/controller/tenantconnection"
+	agentclient "go.platform-mesh.io/remote-providers-agent-server/client"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"

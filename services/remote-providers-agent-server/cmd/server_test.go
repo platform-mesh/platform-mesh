@@ -214,8 +214,8 @@ func writeCert(t *testing.T, dir string, serial int64) (certFile, keyFile string
 
 func TestPathPrefixFrom(t *testing.T) {
 	for flag, want := range map[string]string{
-		"":               "",
-		"/":              "",
+		"":                "",
+		"/":               "",
 		"/platform-mesh":  "/platform-mesh",
 		"/platform-mesh/": "/platform-mesh",
 	} {
