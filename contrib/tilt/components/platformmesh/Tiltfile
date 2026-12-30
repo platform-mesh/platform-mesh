@@ -33,7 +33,7 @@ _DISABLE = {
 
 
 def _deploy(c, ctx):
-    toggles = ["feature-accounts-in-accounts"] + [
+    toggles = ["feature-accounts-in-accounts", "feature-enable-getting-started"] + [
         toggle for backend, toggle in _DISABLE.items() if not ctx.selected(backend)
     ]
     if ctx.selected("keycloak"):
