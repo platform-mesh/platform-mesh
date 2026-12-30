@@ -132,7 +132,6 @@ func (o *Options) prerequisitesValues(traefik bool) prerequisitesValues {
 		values.Traefik = &traefikValues{
 			Enabled: true,
 			Service: traefikServiceValues{
-				Type: string(corev1.ServiceTypeNodePort),
 				Spec: traefikServiceSpecValues{Type: string(corev1.ServiceTypeNodePort)},
 			},
 			Ports: traefikPortsValues{

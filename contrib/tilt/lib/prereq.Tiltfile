@@ -50,7 +50,6 @@ def prereq_blob(ctx):
                 # Gateway API and Traefik CRDs.
                 "traefik-crds.enabled=" + str(ctx.selected("traefik")).lower(),
                 "keycloak-operator.watchNamespaces=" + NAMESPACE,
-                "traefik.service.type=NodePort",
                 "traefik.service.spec.type=NodePort",
                 "traefik.ports.websecure.port={}".format(GATEWAY_PORT),
                 "traefik.ports.websecure.exposedPort={}".format(GATEWAY_PORT),
