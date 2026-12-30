@@ -18,7 +18,7 @@
 # The operator module is linked to the shared in-repo modules through the
 # go.mod replace directives, so those module sources must be present in the build:
 #   docker build -f operators/backup-operator/Dockerfile .
-FROM --platform=$BUILDPLATFORM golang:1.27.3@sha256:2920bb124f1a2e12a1d39f0cab756ae0068441ee1da7655dec7f5e374944095b AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS builder
 ARG TARGETOS
 ARG TARGETARCH
 

@@ -41,7 +41,7 @@ This fetches the CRD manifests from the [OperatorHub community-operators](https:
 | image.digest | string | `""` | The image digest (when set, overrides tag: registry/repository@digest) |
 | image.registry | string | `"quay.io"` | The image registry |
 | image.repository | string | `"keycloak/keycloak-operator"` | The image repository path (without registry) |
-| image.tag | string | `"26.8.1"` | The image tag (defaults to appVersion) |
+| image.tag | string | `"26.8.4"` | The image tag (defaults to appVersion) |
 | keycloakImage.digest | string | `""` | The Keycloak image digest (when set, overrides tag: registry/repository@digest) |
 | keycloakImage.registry | string | `"ghcr.io"` | The Keycloak image registry |
 | keycloakImage.repository | string | `"platform-mesh/custom-images/keycloak"` | The Keycloak image repository path (without registry). |

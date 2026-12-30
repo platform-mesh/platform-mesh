@@ -23,7 +23,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/google/go-github/v84/github"
+	"github.com/google/go-github/v94/github"
 )
 
 // Options selects the range and the repository of the notes.
@@ -43,7 +43,11 @@ func (o *Options) validate() error {
 		return errors.New("repository URL is required")
 	}
 	if o.Client == nil {
-		o.Client = NewGitHub()
+		client, err := NewGitHub()
+		if err != nil {
+			return fmt.Errorf("creating GitHub client: %w", err)
+		}
+		o.Client = client
 	}
 	o.RepoURL = strings.TrimSuffix(o.RepoURL, ".git")
 	return nil

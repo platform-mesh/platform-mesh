@@ -18,7 +18,7 @@ prometheus:
     # image is set explicitly for ocm aggregate build to reference
     image:
       repository: quay.io/prometheus/prometheus
-      tag: v3.15.1
+      tag: v3.17.0
       digest: ""
     persistentVolume:
       # -- Disable persistence for local development
@@ -35,7 +35,7 @@ prometheus:
       # image is set explicitly for ocm aggregate build to reference
       image:
         repository: quay.io/prometheus-operator/prometheus-config-reloader
-        tag: v0.94.2
+        tag: v0.96.0
         digest: ""
   # -- Disable components not needed for this POC
   alertmanager:
@@ -65,7 +65,7 @@ otelCollector:
     # -- Collector image repository (without registry)
     repository: open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib
     # -- Collector image tag
-    tag: "0.164.0"
+    tag: "0.167.0"
     # -- Collector image digest (when set, appended to tag as repo:tag@digest)
     digest: ""
   config:

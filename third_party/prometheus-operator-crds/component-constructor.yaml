@@ -22,8 +22,8 @@ components:
         type: helmChart
         relation: local
         # renovate: datasource=docker depName=ghcr.io/prometheus-community/charts/prometheus-operator-crds
-        version: 29.0.0
+        version: 34.0.0
         access:
           type: OCIImage/v1
           # renovate: datasource=docker depName=ghcr.io/prometheus-community/charts/prometheus-operator-crds
-          imageReference: ghcr.io/prometheus-community/charts/prometheus-operator-crds:29.0.0
+          imageReference: ghcr.io/prometheus-community/charts/prometheus-operator-crds:34.0.0

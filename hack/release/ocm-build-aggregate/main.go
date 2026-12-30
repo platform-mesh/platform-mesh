@@ -41,7 +41,7 @@ import (
 	"strings"
 	"syscall"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 
 	"go.platform-mesh.io/platform-mesh/hack/release/releaseutils"
 )

@@ -21,17 +21,17 @@ OpenTelemetry-based observability stack for platform-mesh
 | httproutes.prometheus.filters | list | `[]` | Optional filters (e.g., URLRewrite for path stripping) |
 | httproutes.prometheus.hostnames | list | `[]` | Hostnames for the Prometheus UI |
 | httproutes.prometheus.pathPrefix | string | `"/prometheus"` | Path prefix for Prometheus UI |
-| otelCollector | object | `{"config":{"batchTimeout":"10s"},"image":{"digest":"","registry":"ghcr.io","repository":"open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib","tag":"0.164.0"},"mode":"statefulset","name":"otel-gateway","replicas":1}` | ---------------------------------------------------------------------------- |
+| otelCollector | object | `{"config":{"batchTimeout":"10s"},"image":{"digest":"","registry":"ghcr.io","repository":"open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib","tag":"0.167.0"},"mode":"statefulset","name":"otel-gateway","replicas":1}` | ---------------------------------------------------------------------------- |
 | otelCollector.config.batchTimeout | string | `"10s"` | Batch processor timeout before sending metrics |
-| otelCollector.image | object | `{"digest":"","registry":"ghcr.io","repository":"open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib","tag":"0.164.0"}` | Collector image (use contrib for prometheusremotewrite exporter) |
+| otelCollector.image | object | `{"digest":"","registry":"ghcr.io","repository":"open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib","tag":"0.167.0"}` | Collector image (use contrib for prometheusremotewrite exporter) |
 | otelCollector.image.digest | string | `""` | Collector image digest (when set, appended to tag as repo:tag@digest) |
 | otelCollector.image.registry | string | `"ghcr.io"` | Collector image registry |
 | otelCollector.image.repository | string | `"open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib"` | Collector image repository (without registry) |
-| otelCollector.image.tag | string | `"0.164.0"` | Collector image tag |
+| otelCollector.image.tag | string | `"0.167.0"` | Collector image tag |
 | otelCollector.mode | string | `"statefulset"` | Deployment mode (statefulset required for Target Allocator) |
 | otelCollector.name | string | `"otel-gateway"` | Name of the OpenTelemetryCollector CR |
 | otelCollector.replicas | int | `1` | Number of collector replicas |
-| prometheus | object | `{"alertmanager":{"enabled":false},"configmapReload":{"prometheus":{"image":{"digest":"","repository":"quay.io/prometheus-operator/prometheus-config-reloader","tag":"v0.94.2"}}},"enabled":true,"external":{"url":""},"kube-state-metrics":{"enabled":false},"prometheus-node-exporter":{"enabled":false},"prometheus-pushgateway":{"enabled":false},"server":{"extraFlags":["web.enable-remote-write-receiver","web.enable-lifecycle"],"image":{"digest":"","repository":"quay.io/prometheus/prometheus","tag":"v3.15.1"},"persistentVolume":{"enabled":false},"service":{"type":"ClusterIP"}}}` | ---------------------------------------------------------------------------- |
+| prometheus | object | `{"alertmanager":{"enabled":false},"configmapReload":{"prometheus":{"image":{"digest":"","repository":"quay.io/prometheus-operator/prometheus-config-reloader","tag":"v0.96.0"}}},"enabled":true,"external":{"url":""},"kube-state-metrics":{"enabled":false},"prometheus-node-exporter":{"enabled":false},"prometheus-pushgateway":{"enabled":false},"server":{"extraFlags":["web.enable-remote-write-receiver","web.enable-lifecycle"],"image":{"digest":"","repository":"quay.io/prometheus/prometheus","tag":"v3.17.0"},"persistentVolume":{"enabled":false},"service":{"type":"ClusterIP"}}}` | ---------------------------------------------------------------------------- |
 | prometheus.alertmanager | object | `{"enabled":false}` | Disable components not needed for this POC |
 | prometheus.enabled | bool | `true` | Enable Prometheus deployment |
 | prometheus.external.url | string | `""` | Prometheus-compatible remote-write endpoint. When set, the OTel Collector sends metrics here instead of to the bundled Prometheus. Set prometheus.enabled to false separately to disable the bundled deployment. |
@@ -101,7 +101,7 @@ OpenTelemetry-based observability stack for platform-mesh
 | Repository | Name | Version |
 |------------|------|---------|
 | file://../common | common | 0.0.0 |
-| https://prometheus-community.github.io/helm-charts | prometheus | 29.40.3 |
+| https://prometheus-community.github.io/helm-charts | prometheus | 31.3.4 |
 
 ## Values
 
@@ -122,17 +122,17 @@ OpenTelemetry-based observability stack for platform-mesh
 | httproutes.prometheus.filters | list | `[]` | Optional filters (e.g., URLRewrite for path stripping) |
 | httproutes.prometheus.hostnames | list | `[]` | Hostnames for the Prometheus UI |
 | httproutes.prometheus.pathPrefix | string | `"/prometheus"` | Path prefix for Prometheus UI |
-| otelCollector | object | `{"config":{"batchTimeout":"10s"},"image":{"digest":"","registry":"ghcr.io","repository":"open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib","tag":"0.164.0"},"mode":"statefulset","name":"otel-gateway","replicas":1}` | ---------------------------------------------------------------------------- |
+| otelCollector | object | `{"config":{"batchTimeout":"10s"},"image":{"digest":"","registry":"ghcr.io","repository":"open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib","tag":"0.167.0"},"mode":"statefulset","name":"otel-gateway","replicas":1}` | ---------------------------------------------------------------------------- |
 | otelCollector.config.batchTimeout | string | `"10s"` | Batch processor timeout before sending metrics |
-| otelCollector.image | object | `{"digest":"","registry":"ghcr.io","repository":"open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib","tag":"0.164.0"}` | Collector image (use contrib for prometheusremotewrite exporter) |
+| otelCollector.image | object | `{"digest":"","registry":"ghcr.io","repository":"open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib","tag":"0.167.0"}` | Collector image (use contrib for prometheusremotewrite exporter) |
 | otelCollector.image.digest | string | `""` | Collector image digest (when set, appended to tag as repo:tag@digest) |
 | otelCollector.image.registry | string | `"ghcr.io"` | Collector image registry |
 | otelCollector.image.repository | string | `"open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib"` | Collector image repository (without registry) |
-| otelCollector.image.tag | string | `"0.164.0"` | Collector image tag |
+| otelCollector.image.tag | string | `"0.167.0"` | Collector image tag |
 | otelCollector.mode | string | `"statefulset"` | Deployment mode (statefulset required for Target Allocator) |
 | otelCollector.name | string | `"otel-gateway"` | Name of the OpenTelemetryCollector CR |
 | otelCollector.replicas | int | `1` | Number of collector replicas |
-| prometheus | object | `{"alertmanager":{"enabled":false},"configmapReload":{"prometheus":{"image":{"digest":"","repository":"quay.io/prometheus-operator/prometheus-config-reloader","tag":"v0.94.2"}}},"enabled":true,"external":{"url":""},"kube-state-metrics":{"enabled":false},"prometheus-node-exporter":{"enabled":false},"prometheus-pushgateway":{"enabled":false},"server":{"extraFlags":["web.enable-remote-write-receiver","web.enable-lifecycle"],"image":{"digest":"","repository":"quay.io/prometheus/prometheus","tag":"v3.15.1"},"persistentVolume":{"enabled":false},"service":{"type":"ClusterIP"}}}` | ---------------------------------------------------------------------------- |
+| prometheus | object | `{"alertmanager":{"enabled":false},"configmapReload":{"prometheus":{"image":{"digest":"","repository":"quay.io/prometheus-operator/prometheus-config-reloader","tag":"v0.96.0"}}},"enabled":true,"external":{"url":""},"kube-state-metrics":{"enabled":false},"prometheus-node-exporter":{"enabled":false},"prometheus-pushgateway":{"enabled":false},"server":{"extraFlags":["web.enable-remote-write-receiver","web.enable-lifecycle"],"image":{"digest":"","repository":"quay.io/prometheus/prometheus","tag":"v3.17.0"},"persistentVolume":{"enabled":false},"service":{"type":"ClusterIP"}}}` | ---------------------------------------------------------------------------- |
 | prometheus.alertmanager | object | `{"enabled":false}` | Disable components not needed for this POC |
 | prometheus.enabled | bool | `true` | Enable Prometheus deployment |
 | prometheus.external.url | string | `""` | Prometheus-compatible remote-write endpoint. When set, the OTel Collector sends metrics here instead of to the bundled Prometheus. Set prometheus.enabled to false separately to disable the bundled deployment. |

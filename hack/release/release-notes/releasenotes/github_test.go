@@ -21,11 +21,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"testing"
 	"time"
 
-	"github.com/google/go-github/v84/github"
+	"github.com/google/go-github/v94/github"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -164,10 +163,8 @@ func apiServer(t *testing.T, handler http.Handler) *github.Client {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	client := github.NewClient(nil)
-	base, err := url.Parse(server.URL + "/")
+	client, err := github.NewClient(github.WithURLs(github.Ptr(server.URL+"/"), nil))
 	require.NoError(t, err)
-	client.BaseURL = base
 	return client
 }
 
@@ -235,10 +232,14 @@ func TestCompare(t *testing.T) {
 func TestNewGitHub(t *testing.T) {
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")
-	assert.NotNil(t, NewGitHub(), "anonymous client")
+	client, err := NewGitHub()
+	require.NoError(t, err)
+	assert.NotNil(t, client, "anonymous client")
 
 	t.Setenv("GH_TOKEN", "token")
-	assert.NotNil(t, NewGitHub(), "authenticated client")
+	client, err = NewGitHub()
+	require.NoError(t, err)
+	assert.NotNil(t, client, "authenticated client")
 }
 
 func TestOtherChanges(t *testing.T) {

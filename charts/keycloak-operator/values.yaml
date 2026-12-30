@@ -6,7 +6,7 @@ image:
   # -- The image digest (when set, overrides tag: registry/repository@digest)
   digest: ""
   # -- The image tag (defaults to appVersion)
-  tag: "26.8.1"
+  tag: "26.8.4"
 
 keycloakImage:
   # -- The Keycloak image registry
