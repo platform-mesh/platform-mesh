@@ -34,7 +34,7 @@ import (
 )
 
 // Env is the Installation an e2e test runs against, built from its
-// environment (see `task tilt:e2e` and contrib/tilt/env.sh): Kube, KCP and
+// environment (see `task test-e2e` and contrib/tilt/env.sh): Kube, KCP and
 // Keycloak as the functions of the same names, and the portal at
 // PORTAL_BASE_URL, its certificate checked against the CA in MKCERT_CA_PATH,
 // or the system's when that is not set. A missing variable fails t.

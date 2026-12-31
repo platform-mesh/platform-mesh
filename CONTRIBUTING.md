@@ -38,7 +38,7 @@ Mesh in kind for development:
 ```bash
 task tilt:up  # deploys the tilt setup and hot-reloads on changes, offers a webui
 task tilt:ci  # deploys the tilt setup once and exits
-task tilt:e2e # run the e2e tests (tests/e2e Go suites, then the portal suite) against the running tilt instance
+task test-e2e # run the e2e tests (tests/e2e Go suites, then the portal suite) against the running tilt instance
 ```
 
 ### Code style
