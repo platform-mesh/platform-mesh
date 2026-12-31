@@ -54,7 +54,7 @@ type ComplexityRoot struct {
 		MyRoles    func(childComplexity int, context ResourceContext) int
 		Roles      func(childComplexity int, context ResourceContext) int
 		User       func(childComplexity int, userID string) int
-		Users      func(childComplexity int, context ResourceContext, roleFilters []string, countRoleFilters []string, sortBy *SortByInput, page *PageInput) int
+		Users      func(childComplexity int, context ResourceContext, roleFilters []string, countRoleFilters []string, search *string, sortBy *SortByInput, page *PageInput) int
 	}
 
 	Role struct {
@@ -111,7 +111,7 @@ type MutationResolver interface {
 type QueryResolver interface {
 	Roles(ctx context.Context, context ResourceContext) ([]*Role, error)
 	MyRoles(ctx context.Context, context ResourceContext) ([]*Role, error)
-	Users(ctx context.Context, context ResourceContext, roleFilters []string, countRoleFilters []string, sortBy *SortByInput, page *PageInput) (*UserConnection, error)
+	Users(ctx context.Context, context ResourceContext, roleFilters []string, countRoleFilters []string, search *string, sortBy *SortByInput, page *PageInput) (*UserConnection, error)
 	KnownUsers(ctx context.Context, sortBy *SortByInput, page *PageInput) (*UserConnection, error)
 	User(ctx context.Context, userID string) (*User, error)
 	Me(ctx context.Context) (*User, error)
@@ -243,7 +243,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Query.Users(childComplexity, args["context"].(ResourceContext), args["roleFilters"].([]string), args["countRoleFilters"].([]string), args["sortBy"].(*SortByInput), args["page"].(*PageInput)), true
+		return e.ComplexityRoot.Query.Users(childComplexity, args["context"].(ResourceContext), args["roleFilters"].([]string), args["countRoleFilters"].([]string), args["search"].(*string), args["sortBy"].(*SortByInput), args["page"].(*PageInput)), true
 
 	case "Role.description":
 		if e.ComplexityRoot.Role.Description == nil {
@@ -536,7 +536,7 @@ type UserConnection {
     pageInfo: PageInfo!
     """ total number of users that have the owner role on the resource """
     ownersCount: Int! @deprecated(reason: "Use roleCounts instead")
-    """ total user counts for the roles requested through countRoleFilters, independent of roleFilters and pagination. Roles that are not defined for the resource are omitted, and the order follows the role definitions rather than the request. """
+    """ total user counts for the roles requested through countRoleFilters, independent of roleFilters, search and pagination. Roles that are not defined for the resource are omitted, and the order follows the role definitions rather than the request. """
     roleCounts: [RoleCount!]!
 }
 
@@ -602,8 +602,8 @@ type Query {
     roles(context: ResourceContext!): [Role]! @authorized(permission: "get_iam_roles")
     """ returns the roles the authenticated user holds for a resource, including roles inherited from parent resources """
     myRoles(context: ResourceContext!): [Role!]! @authorized(permission: "get_iam_roles")
-    """ returns all users that have roles assigned for a particular groupResource/resource."""
-    users(context: ResourceContext!, roleFilters: [String!], countRoleFilters: [String!], sortBy: SortByInput, page: PageInput): UserConnection! @authorized(permission: "get_iam_users")
+    """ returns all users that have roles assigned for a particular groupResource/resource. search matches email, first and last name, all whitespace separated terms have to match."""
+    users(context: ResourceContext!, roleFilters: [String!], countRoleFilters: [String!], search: String, sortBy: SortByInput, page: PageInput): UserConnection! @authorized(permission: "get_iam_users")
     """ returns all users known to the system, regardless of whether they have roles assigned."""
     knownUsers(sortBy: SortByInput, page: PageInput): UserConnection!
     """ returns a specific user by userId"""
@@ -1016,22 +1016,30 @@ func (ec *executionContext) field_Query_users_args(ctx context.Context, rawArgs 
 		return nil, err
 	}
 	args["countRoleFilters"] = arg2
-	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "sortBy",
+	arg3, err := graphql.ProcessArgField(ctx, rawArgs, "search",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["search"] = arg3
+	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "sortBy",
 		func(ctx context.Context, v any) (*SortByInput, error) {
 			return ec.unmarshalOSortByInput2ᚖgoᚗplatformᚑmeshᚗioᚋiamᚑserviceᚋpkgᚋgraphᚐSortByInput(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["sortBy"] = arg3
-	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "page",
+	args["sortBy"] = arg4
+	arg5, err := graphql.ProcessArgField(ctx, rawArgs, "page",
 		func(ctx context.Context, v any) (*PageInput, error) {
 			return ec.unmarshalOPageInput2ᚖgoᚗplatformᚑmeshᚗioᚋiamᚑserviceᚋpkgᚋgraphᚐPageInput(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["page"] = arg4
+	args["page"] = arg5
 	return args, nil
 }
 
@@ -1459,7 +1467,7 @@ func (ec *executionContext) _Query_users(ctx context.Context, field graphql.Coll
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Query().Users(ctx, fc.Args["context"].(ResourceContext), fc.Args["roleFilters"].([]string), fc.Args["countRoleFilters"].([]string), fc.Args["sortBy"].(*SortByInput), fc.Args["page"].(*PageInput))
+			return ec.Resolvers.Query().Users(ctx, fc.Args["context"].(ResourceContext), fc.Args["roleFilters"].([]string), fc.Args["countRoleFilters"].([]string), fc.Args["search"].(*string), fc.Args["sortBy"].(*SortByInput), fc.Args["page"].(*PageInput))
 		},
 		func(ctx context.Context, next graphql.Resolver) graphql.Resolver {
 			directive0 := next

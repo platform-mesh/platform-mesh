@@ -64,7 +64,7 @@ type UserConnection {
     pageInfo: PageInfo!
     """ total number of users that have the owner role on the resource """
     ownersCount: Int! @deprecated(reason: "Use roleCounts instead")
-    """ total user counts for the roles requested through countRoleFilters, independent of roleFilters and pagination. Roles that are not defined for the resource are omitted, and the order follows the role definitions rather than the request. """
+    """ total user counts for the roles requested through countRoleFilters, independent of roleFilters, search and pagination. Roles that are not defined for the resource are omitted, and the order follows the role definitions rather than the request. """
     roleCounts: [RoleCount!]!
 }
 
@@ -130,8 +130,8 @@ type Query {
     roles(context: ResourceContext!): [Role]! @authorized(permission: "get_iam_roles")
     """ returns the roles the authenticated user holds for a resource, including roles inherited from parent resources """
     myRoles(context: ResourceContext!): [Role!]! @authorized(permission: "get_iam_roles")
-    """ returns all users that have roles assigned for a particular groupResource/resource."""
-    users(context: ResourceContext!, roleFilters: [String!], countRoleFilters: [String!], sortBy: SortByInput, page: PageInput): UserConnection! @authorized(permission: "get_iam_users")
+    """ returns all users that have roles assigned for a particular groupResource/resource. search matches email, first and last name, all whitespace separated terms have to match."""
+    users(context: ResourceContext!, roleFilters: [String!], countRoleFilters: [String!], search: String, sortBy: SortByInput, page: PageInput): UserConnection! @authorized(permission: "get_iam_users")
     """ returns all users known to the system, regardless of whether they have roles assigned."""
     knownUsers(sortBy: SortByInput, page: PageInput): UserConnection!
     """ returns a specific user by userId"""

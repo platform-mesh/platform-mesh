@@ -103,7 +103,7 @@ type UserConnection struct {
 	PageInfo *PageInfo `json:"pageInfo"`
 	//  total number of users that have the owner role on the resource
 	OwnersCount int `json:"ownersCount"`
-	//  total user counts for the roles requested through countRoleFilters, independent of roleFilters and pagination. Roles that are not defined for the resource are omitted, and the order follows the role definitions rather than the request.
+	//  total user counts for the roles requested through countRoleFilters, independent of roleFilters, search and pagination. Roles that are not defined for the resource are omitted, and the order follows the role definitions rather than the request.
 	RoleCounts []*RoleCount `json:"roleCounts"`
 }
 

@@ -47,7 +47,7 @@ func (s *testResolverService) User(ctx context.Context, userID string) (*graph.U
 	return &graph.User{UserID: userID, Email: userID + "@example.com"}, nil
 }
 
-func (s *testResolverService) Users(ctx context.Context, resourceContext graph.ResourceContext, roleFilters, countRoleFilters []string, sortBy *graph.SortByInput, page *graph.PageInput) (*graph.UserConnection, error) {
+func (s *testResolverService) Users(ctx context.Context, resourceContext graph.ResourceContext, roleFilters, countRoleFilters []string, search *string, sortBy *graph.SortByInput, page *graph.PageInput) (*graph.UserConnection, error) {
 	return &graph.UserConnection{
 		Users:      []*graph.UserRoles{},
 		PageInfo:   &graph.PageInfo{Count: 0, TotalCount: 0, HasNextPage: false, HasPreviousPage: false},
