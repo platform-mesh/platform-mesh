@@ -40,10 +40,11 @@ stringData:
 `
 
 	o := NewOptions(genericiooptions.NewTestIOStreamsDiscard())
-	additions, err := o.dexValues(manifest)
+	additions, err := o.dexValues(manifest, operatorValues{})
 	require.NoError(t, err)
-	values, err := helmValues(operatorValues{PlatformMesh: additions})
+	values, err := helmValues(additions)
 	require.NoError(t, err)
+	assert.Nil(t, additions.PlatformMesh.Values)
 
 	toggles, _, _ := unstructured.NestedStringSlice(values, "platformMesh", "extraFeatureToggles")
 	assert.Equal(t, []string{"feature-disable-keycloak"}, toggles)
@@ -51,7 +52,7 @@ stringData:
 	issuer, _, _ := unstructured.NestedString(values, "platformMesh", "authentication", "oidc", "issuerURL")
 	assert.Equal(t, "https://pm.127-0-0-1.sslip.io:8443/dex", issuer)
 
-	services, _, _ := unstructured.NestedMap(values, "platformMesh", "values", "services")
+	services, _, _ := unstructured.NestedMap(values, "services")
 	// What the operator refuses the toggle for while it is on
 	// (FeatureToggleConflicts of platform-mesh-operator).
 	for _, path := range [][]string{
@@ -127,11 +128,11 @@ func TestDexValuesPreservesPortalSecretEnvironment(t *testing.T) {
 			manifest, err := yaml.Marshal(secret)
 			require.NoError(t, err)
 			o := NewOptions(genericiooptions.NewTestIOStreamsDiscard())
-			additions, err := o.dexValues(string(manifest))
+			additions, err := o.dexValues(string(manifest), operatorValues{})
 			require.NoError(t, err)
-			values, err := helmValues(operatorValues{PlatformMesh: additions})
+			values, err := helmValues(additions)
 			require.NoError(t, err)
-			env, found, err := unstructured.NestedSlice(values, "platformMesh", "values", "services", "portal", "values", "extraEnvVars")
+			env, found, err := unstructured.NestedSlice(values, "services", "portal", "values", "extraEnvVars")
 			require.NoError(t, err)
 			require.True(t, found)
 			require.Len(t, env, 6)
@@ -174,11 +175,12 @@ func TestPortalEnvConfigurationSecret(t *testing.T) {
 // precedence while preserving other values quickstart sets itself.
 func TestWithServiceValues(t *testing.T) {
 	o := NewOptions(genericiooptions.NewTestIOStreamsDiscard())
-	defaults, err := o.withServiceValues(operatorValues{})
+	defaults, err := o.withServiceValues(operatorValues{}, true)
 	require.NoError(t, err)
+	assert.Nil(t, defaults.PlatformMesh)
 	defaultValues, err := helmValues(defaults)
 	require.NoError(t, err)
-	instances, found, err := unstructured.NestedFieldNoCopy(defaultValues, "platformMesh", "values", "services", "infra", "values", "cnpg", "cluster", "instances")
+	instances, found, err := unstructured.NestedFieldNoCopy(defaultValues, "services", "infra", "values", "cnpg", "cluster", "instances")
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.EqualValues(t, 1, instances)
@@ -193,16 +195,16 @@ func TestWithServiceValues(t *testing.T) {
 	}
 	o.ServiceDependsOn = map[string][]string{"infra": {"kcp-operator"}}
 
-	set := operatorValues{PlatformMesh: &platformMeshValues{Values: &platformMeshSpecValues{Services: map[string]serviceValues{
+	set := operatorValues{Services: map[string]serviceValues{
 		"infra": {Values: infraValues{Dex: dexValues{Enabled: true, Issuer: "https://dex"}}},
-	}}}}
+	}}
 	for name, in := range map[string]operatorValues{"over quickstart's": set, "alone": {}} {
 		t.Run(name, func(t *testing.T) {
-			out, err := o.withServiceValues(in)
+			out, err := o.withServiceValues(in, true)
 			require.NoError(t, err)
 			values, err := helmValues(out)
 			require.NoError(t, err)
-			services, _, _ := unstructured.NestedMap(values, "platformMesh", "values", "services")
+			services, _, _ := unstructured.NestedMap(values, "services")
 
 			instances, _, _ := unstructured.NestedFieldNoCopy(services, "infra", "values", "cnpg", "cluster", "instances")
 			assert.EqualValues(t, 3, instances)
@@ -210,14 +212,24 @@ func TestWithServiceValues(t *testing.T) {
 			assert.EqualValues(t, 1, replicas)
 			cpu, _, _ := unstructured.NestedString(services, "gateway", "values", "resources", "requests", "cpu")
 			assert.Equal(t, "50m", cpu)
-			dependsOn, _, _ := unstructured.NestedSlice(services, "infra", "dependsOn")
+			dependsOn, _, _ := unstructured.NestedSlice(values, "platformMesh", "values", "services", "infra", "dependsOn")
 			assert.Equal(t, []any{map[string]any{"name": "kcp-operator"}}, dependsOn)
 			dex, _, _ := unstructured.NestedBool(services, "infra", "values", "dex", "enabled")
 			assert.False(t, dex)
-			if in.PlatformMesh != nil {
+			if name == "over quickstart's" {
 				issuer, _, _ := unstructured.NestedString(services, "infra", "values", "dex", "issuer")
 				assert.Equal(t, "https://dex", issuer)
 			}
+			legacy, err := o.withServiceValues(in, false)
+			require.NoError(t, err)
+			assert.Nil(t, legacy.Services)
+			legacyValues, err := helmValues(legacy)
+			require.NoError(t, err)
+			legacyServices, found, err := unstructured.NestedMap(legacyValues, "platformMesh", "values", "services")
+			require.NoError(t, err)
+			require.True(t, found)
+			services["infra"].(map[string]any)["dependsOn"] = dependsOn
+			assert.Equal(t, services, legacyServices)
 		})
 	}
 }
