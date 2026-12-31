@@ -40,7 +40,7 @@ stringData:
 `
 
 	o := NewOptions(genericiooptions.NewTestIOStreamsDiscard())
-	additions, err := o.dexValues(manifest)
+	additions, err := o.dexValues(manifest, true)
 	require.NoError(t, err)
 	values, err := helmValues(operatorValues{PlatformMesh: additions})
 	require.NoError(t, err)
@@ -56,14 +56,28 @@ stringData:
 	// (FeatureToggleConflicts of platform-mesh-operator).
 	for _, path := range [][]string{
 		{"pm-keycloak-operator", "enabled"},
-		{"iam-service", "enabled"},
-		{"iam-ui", "enabled"},
 		{"infra", "values", "keycloak", "operator", "enabled"},
 	} {
 		enabled, found, err := unstructured.NestedBool(services, path...)
 		require.NoError(t, err)
 		assert.True(t, found, path)
 		assert.False(t, enabled, path)
+	}
+
+	// Members and roles are managed without a user directory.
+	for _, name := range iamServices {
+		enabled, _, _ := unstructured.NestedBool(services, name, "enabled")
+		assert.True(t, enabled, name)
+	}
+	provider, _, _ := unstructured.NestedString(services, "iam-service", "values", "idm", "provider")
+	assert.Equal(t, "none", provider)
+
+	// Older releases refuse them without Keycloak.
+	additions, err = o.dexValues(manifest, false)
+	require.NoError(t, err)
+	for _, name := range iamServices {
+		require.NotNil(t, additions.Values.Services[name].Enabled)
+		assert.False(t, *additions.Values.Services[name].Enabled, name)
 	}
 
 	redirects, _, _ := unstructured.NestedStringSlice(services, "infra", "values", "dex", "staticClient", "redirectURIs")
@@ -127,7 +141,7 @@ func TestDexValuesPreservesPortalSecretEnvironment(t *testing.T) {
 			manifest, err := yaml.Marshal(secret)
 			require.NoError(t, err)
 			o := NewOptions(genericiooptions.NewTestIOStreamsDiscard())
-			additions, err := o.dexValues(string(manifest))
+			additions, err := o.dexValues(string(manifest), true)
 			require.NoError(t, err)
 			values, err := helmValues(operatorValues{PlatformMesh: additions})
 			require.NoError(t, err)

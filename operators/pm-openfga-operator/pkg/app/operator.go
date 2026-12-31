@@ -30,12 +30,14 @@ import (
 	"go.platform-mesh.io/pm-openfga-operator/pkg/config"
 
 	"k8s.io/client-go/rest"
+	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
 	multiprovider "sigs.k8s.io/multicluster-runtime/providers/multi"
 
 	"github.com/kcp-dev/multicluster-provider/apiexport"
 	pathaware "github.com/kcp-dev/multicluster-provider/path-aware"
+	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 )
 
 // operatorCoreProviderName is the name of the core.platform-mesh.io provider
@@ -159,6 +161,22 @@ func RunOperator(ctx context.Context, kcpCfg *rest.Config, cfg *config.Config, d
 		predicates.HasInitializerPredicate(cfg.InitializerName()),
 	); err != nil {
 		return fmt.Errorf("setting up org logicalcluster controller: %w", err)
+	}
+
+	if cfg.Initializer.WorkspaceInitializerEnabled {
+		membership, err := controller.NewOrgLogicalClusterController(log, kcpClientGetter, *cfg, mgr, fgaClient, storeIDGetter, controller.ControllerOptions{
+			Name: "OrganizationWorkspaceMembership", ReadyMembershipOnly: true,
+		})
+		if err != nil {
+			return fmt.Errorf("creating organization membership reconciler: %w", err)
+		}
+		ready := predicate.NewPredicateFuncs(func(obj ctrlruntimeclient.Object) bool {
+			return obj.(*kcpcorev1alpha1.LogicalCluster).Status.Phase == kcpcorev1alpha1.LogicalClusterPhaseReady
+		})
+		if err := membership.WithEngageOptions(coreEngageOpts).SetupWithManager(mgr, commonCfg,
+			predicates.LogicalClusterIsAccountTypeOrg(), ready); err != nil {
+			return fmt.Errorf("setting up organization membership reconciler: %w", err)
+		}
 	}
 
 	accountReconciler, err := controller.NewAccountLogicalClusterController(log, *cfg, fgaClient, storeIDGetter, mgr, kcpClientGetter, controller.ControllerOptions{

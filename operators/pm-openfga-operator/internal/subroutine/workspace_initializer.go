@@ -28,7 +28,6 @@ import (
 	pmopenfgav1alpha1 "go.platform-mesh.io/apis/openfga/v1alpha1"
 	pmopenfgaoperator "go.platform-mesh.io/apis/static-assets/components/pm-openfga-operator"
 	iclient "go.platform-mesh.io/pm-openfga-operator/internal/client"
-	"go.platform-mesh.io/pm-openfga-operator/internal/fga"
 	"go.platform-mesh.io/pm-openfga-operator/pkg/config"
 	"go.platform-mesh.io/subroutines"
 
@@ -44,7 +43,7 @@ import (
 
 // NewWorkspaceInitializer reads the core module from cfg.CoreModulePath; without a path it is the one built into the
 // component (pmopenfgaoperator.CoreModule).
-func NewWorkspaceInitializer(cfg config.Config, mgr mcmanager.Manager, kcpClientGetter iclient.KCPClientGetter, creatorRelation, objectType string, kcpHelper iclient.KCPClientGetter) (*workspaceInitializer, error) {
+func NewWorkspaceInitializer(cfg config.Config, mgr mcmanager.Manager, kcpClientGetter iclient.KCPClientGetter) (*workspaceInitializer, error) {
 	res := []byte(pmopenfgaoperator.CoreModule)
 	if cfg.CoreModulePath != "" {
 		var err error
@@ -60,8 +59,6 @@ func NewWorkspaceInitializer(cfg config.Config, mgr mcmanager.Manager, kcpClient
 		initializerName: cfg.InitializerName(),
 		mgr:             mgr,
 		cfg:             cfg,
-		creatorRelation: creatorRelation,
-		objectType:      objectType,
 	}, nil
 }
 
@@ -77,9 +74,6 @@ type workspaceInitializer struct {
 	cfg             config.Config
 	coreModule      string
 	initializerName string
-
-	objectType      string
-	creatorRelation string
 }
 
 func (w *workspaceInitializer) GetName() string { return "WorkspaceInitializer" }
@@ -116,53 +110,15 @@ func (w *workspaceInitializer) reconcile(ctx context.Context, obj ctrlruntimecli
 	if err != nil {
 		return subroutines.OK(), fmt.Errorf("getting orgs client: %w", err)
 	}
-	var acc pmcorev1alpha1.Account
-	if err := orgsClient.Get(ctx, ctrlruntimeclient.ObjectKey{
-		Name: ai.Spec.Account.Name,
-	}, &acc); err != nil {
-		return subroutines.OK(), fmt.Errorf("getting Account in platform-mesh-system: %w", err)
-	}
-
 	store := pmopenfgav1alpha1.Store{
 		ObjectMeta: metav1.ObjectMeta{Name: generateStoreName(lc)},
 	}
 
-	if acc.Spec.Creator == nil || *acc.Spec.Creator == "" {
-		return subroutines.OK(), fmt.Errorf("account creator is nil or empty")
-	}
-	tuples, err := fga.TuplesForOrganization(fga.TuplesForOrganizationInput{
-		BaseTuplesInput: fga.BaseTuplesInput{
-			Creator:                *acc.Spec.Creator,
-			AccountOriginClusterID: ai.Spec.Account.OriginClusterId,
-			AccountName:            ai.Spec.Account.Name,
-			CreatorRelation:        w.creatorRelation,
-			ObjectType:             w.objectType,
-		},
-	})
-	if err != nil {
-		return subroutines.OK(), fmt.Errorf("building tuples for organization: %w", err)
-	}
-	if w.cfg.AllowMemberTuplesEnabled { // TODO: remove this flag once the feature is tested and stable
-		tuples = append(tuples, []pmopenfgav1alpha1.Tuple{
-			{
-				Object:   "role:authenticated",
-				Relation: "assignee",
-				User:     "user:*",
-			},
-			{
-				Object:   fmt.Sprintf("core_platform-mesh_io_account:%s/%s", lc.Spec.Owner.Cluster, lc.Spec.Owner.Name),
-				Relation: "member",
-				User:     "role:authenticated#assignee",
-			},
-		}...)
-	}
+	tuples := authenticatedMembershipTuples(lc)
 
 	if result, err := controllerutil.CreateOrUpdate(ctx, orgsClient, &store, func() error {
-		store.Spec = pmopenfgav1alpha1.StoreSpec{
-			CoreModule: w.coreModule,
-		}
-		store.Spec.Tuples = tuples
-
+		store.Spec.CoreModule = w.coreModule
+		store.Spec.Tuples = reconcileAuthenticatedMembership(store.Spec.Tuples, tuples, w.cfg.AllowMemberTuplesEnabled)
 		return nil
 	}); err != nil {
 		return subroutines.OK(), fmt.Errorf("unable to create/update store: %w", err)
@@ -172,8 +128,8 @@ func (w *workspaceInitializer) reconcile(ctx context.Context, obj ctrlruntimecli
 
 	// Check if Store applied tuple changes
 	for _, t := range tuples {
-		if !slices.Contains(store.Status.ManagedTuples, t) {
-			return subroutines.StopWithRequeue(5*time.Second, "store does not yet contain all specified tuples, requeuing"), nil
+		if slices.Contains(store.Status.ManagedTuples, t) != w.cfg.AllowMemberTuplesEnabled {
+			return subroutines.StopWithRequeue(5*time.Second, "waiting for Store to reconcile authenticated membership"), nil
 		}
 	}
 
@@ -182,7 +138,73 @@ func (w *workspaceInitializer) reconcile(ctx context.Context, obj ctrlruntimecli
 		return subroutines.StopWithRequeue(5*time.Second, "store id is empty"), nil
 	}
 
+	if ai.Spec.FGA.Store.Id != store.Status.StoreID {
+		before := ai.DeepCopy()
+		ai.Spec.FGA.Store.Id = store.Status.StoreID
+		if err := cluster.GetClient().Patch(ctx, &ai, ctrlruntimeclient.MergeFrom(before)); err != nil {
+			return subroutines.OK(), fmt.Errorf("publishing the organization’s store ID: %w", err)
+		}
+	}
 	return subroutines.OK(), nil
+}
+
+func authenticatedMembershipTuples(lc *kcpcorev1alpha1.LogicalCluster) []pmopenfgav1alpha1.Tuple {
+	if lc.Spec.Owner == nil {
+		return nil
+	}
+	return []pmopenfgav1alpha1.Tuple{
+		{Object: "role:authenticated", Relation: "assignee", User: "user:*"},
+		{
+			Object:   fmt.Sprintf("core_platform-mesh_io_account:%s/%s", lc.Spec.Owner.Cluster, lc.Spec.Owner.Name),
+			Relation: "member",
+			User:     "role:authenticated#assignee",
+		},
+	}
+}
+
+func reconcileAuthenticatedMembership(current, owned []pmopenfgav1alpha1.Tuple, enabled bool) []pmopenfgav1alpha1.Tuple {
+	if !enabled {
+		return slices.DeleteFunc(current, func(tuple pmopenfgav1alpha1.Tuple) bool {
+			return slices.Contains(owned, tuple)
+		})
+	}
+	for _, tuple := range owned {
+		if !slices.Contains(current, tuple) {
+			current = append(current, tuple)
+		}
+	}
+	return current
+}
+
+// WorkspaceMembership reconciles the initializer's optional tuples after the
+// workspace has finished initialization.
+type WorkspaceMembership struct {
+	Enabled      bool
+	ClientGetter iclient.KCPClientGetter
+}
+
+func (w *WorkspaceMembership) GetName() string { return "WorkspaceMembership" }
+
+func (w *WorkspaceMembership) Process(ctx context.Context, obj ctrlruntimeclient.Object) (subroutines.Result, error) {
+	lc := obj.(*kcpcorev1alpha1.LogicalCluster)
+	c, err := w.ClientGetter.NewClientForLogicalCluster(ctx, config.OrgsClusterPath)
+	if err != nil {
+		return subroutines.OK(), err
+	}
+	var store pmopenfgav1alpha1.Store
+	if err := c.Get(ctx, ctrlruntimeclient.ObjectKey{Name: generateStoreName(lc)}, &store); err != nil {
+		return subroutines.OK(), ctrlruntimeclient.IgnoreNotFound(err)
+	}
+	if !store.DeletionTimestamp.IsZero() {
+		return subroutines.OK(), nil
+	}
+	before := store.DeepCopy()
+	store.Spec.Tuples = reconcileAuthenticatedMembership(store.Spec.Tuples, authenticatedMembershipTuples(lc), w.Enabled)
+	if slices.Equal(store.Spec.Tuples, before.Spec.Tuples) {
+		return subroutines.OK(), nil
+	}
+	patch := ctrlruntimeclient.MergeFromWithOptions(before, ctrlruntimeclient.MergeFromWithOptimisticLock{})
+	return subroutines.OK(), c.Patch(ctx, &store, patch)
 }
 
 // Terminate deletes the Store created during org init.

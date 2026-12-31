@@ -76,13 +76,15 @@ type Scenario struct {
 func All() []Scenario {
 	return []Scenario{
 		Tenant(),
-		Roles(),
 		Isolation(),
 		Offboarding(),
 		Provider(),
 		Platform(),
 		Extensions(),
 		Removals(),
+		// v26.11 can reapply creator tuples on logical cluster changes.
+		// Set up the revocation after all workspace and API changes.
+		Roles(),
 	}
 }
 

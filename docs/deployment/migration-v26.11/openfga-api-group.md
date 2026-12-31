@@ -36,7 +36,7 @@ the deprecated objects themselves:
    names. The old `rebac-authz-webhook-*` Certificates and Secrets stay
    behind; delete them once the new webhook serves.
 
-Skipped entirely when the `feature-disable-openfga` toggle is set.
+Skipped when the installation uses `spec.authorization.backend: kube`.
 
 ## What pm-openfga-operator does on its own
 

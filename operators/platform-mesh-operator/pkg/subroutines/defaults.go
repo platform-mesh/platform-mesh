@@ -19,6 +19,7 @@ package subroutines
 import (
 	"time"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -26,6 +27,7 @@ import (
 )
 
 const DefaultRequeueInterval = 5 * time.Second
+const authorizationWriterSecret = "authorization-controller-kubeconfig"
 
 var AccountOperatorWebhookSecretName = "account-operator-webhook-server-cert"
 var AccountOperatorWebhookSecretNamespace = "platform-mesh-system"
@@ -48,8 +50,6 @@ const FeatureDisableIDPWebhook = "feature-disable-idp-webhook"
 
 const FeatureDisableKeycloak = "feature-disable-keycloak"
 
-const FeatureDisableOpenFGA = "feature-disable-openfga"
-
 const FeatureEnableTerminalControllerManager = "feature-enable-terminal-controller-manager"
 
 // FeatureToggleConflicts lists field paths below the services that must
@@ -66,14 +66,6 @@ var FeatureToggleConflicts = map[string][][]string{
 		{"iam-service", "enabled"},
 		{"iam-ui", "enabled"},
 		{"infra", "values", "keycloak", "operator", "enabled"},
-	},
-	FeatureDisableOpenFGA: {
-		{"pm-openfga-operator", "enabled"},
-		{"pm-openfga-authz-webhook", "enabled"},
-		{"iam-service", "enabled"},
-		{"iam-ui", "enabled"},
-		{"openfga", "enabled"},
-		{"infra", "values", "kcp", "webhook", "enabled"},
 	},
 }
 
@@ -151,8 +143,19 @@ var DefaultProviderConnections = []pmcorev1alpha1.ProviderConnection{
 	{
 		Path:           "root:platform-mesh-system",
 		Secret:         "iam-service-kubeconfig",
-		APIExportNames: []string{"core.platform-mesh.io", "providers.platform-mesh.io", "keycloak.platform-mesh.io"},
+		APIExportNames: []string{"core.platform-mesh.io", "providers.platform-mesh.io", "keycloak.platform-mesh.io", pmauthorization.GroupName},
 		AdminAuth:      ptr.To(false),
+	},
+	{
+		Path:           "root:platform-mesh-system",
+		Secret:         authorizationWriterSecret,
+		APIExportNames: []string{pmauthorization.GroupName},
+	},
+	{
+		Path:           "root:platform-mesh-system",
+		Secret:         "authorization-controller-read-kubeconfig",
+		APIExportNames: []string{"core.platform-mesh.io", "providers.platform-mesh.io"},
+		ReadOnly:       true,
 	},
 	{
 		Path:      "root:orgs",
@@ -267,6 +270,21 @@ var DefaultImageResources = []ServiceDefaults{
 					Repo:     "oci",
 					Artifact: "image",
 					For:      "account-operator",
+				},
+			},
+		},
+	},
+	{
+		ServiceName: pmcorev1alpha1.AuthorizationController,
+		Suspend:     true,
+		SyncWave:    4,
+		ImageResources: []ImageResource{
+			{
+				Annotations: ImageResourceAnnotations{
+					Repo:      "oci",
+					Artifact:  "image",
+					For:       "authorization-controller",
+					Unsuspend: "true",
 				},
 			},
 		},

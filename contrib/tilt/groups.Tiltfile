@@ -22,7 +22,7 @@ GROUPS = {
     # kcp behind the gateway, and the credentials to reach it from the host.
     "kcp": ["kcp-gateway", "export-ca", "export-kcp-ca", "export-kcp-admin-kubeconfig"],
     # The smallest Platform Mesh: operator, PlatformMesh, accounts and providers.
-    "core": ["kcp", "platformmesh", "account-operator", "provider-operator"],
+    "core": ["kcp", "platformmesh", "account-operator", "provider-operator", "authorization-controller"],
     # Relationship-based authorization on OpenFGA.
     "authz": ["core", "pm-openfga-operator", "pm-openfga-authz-webhook"],
     # Keycloak identity provider, users and roles.

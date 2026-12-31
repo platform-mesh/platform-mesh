@@ -21,75 +21,32 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
-	"time"
 
-	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 	"github.com/stretchr/testify/assert"
-	testifymock "github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/iam-service/pkg/config"
-	appcontext "go.platform-mesh.io/iam-service/pkg/context"
-	"go.platform-mesh.io/iam-service/pkg/fga"
-	"go.platform-mesh.io/iam-service/pkg/fga/mocks"
 	"go.platform-mesh.io/iam-service/pkg/graph"
+	"go.platform-mesh.io/iam-service/pkg/idm/none"
 	"go.platform-mesh.io/iam-service/pkg/keycloak"
-	"go.platform-mesh.io/iam-service/pkg/pager"
 	"go.platform-mesh.io/iam-service/pkg/resolver"
 	"go.platform-mesh.io/iam-service/pkg/roles"
 	"go.platform-mesh.io/iam-service/pkg/sorter"
 
 	"k8s.io/utils/ptr"
+	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 )
 
-// Removed mockResolverService - we only mock external dependencies now
-
-// createTestResolverService creates a resolver service using real internal implementations
-// and only mocking external dependencies (OpenFGA)
-func createTestResolverService(t *testing.T) (*Service, *mocks.OpenFGAServiceClient) {
-	mockFGA := mocks.NewOpenFGAServiceClient(t)
-	keycloakService := &keycloak.Service{}
-
-	// Use real roles retriever with test data
-	testRolesFile := filepath.Join("testdata", "roles.yaml")
-	rolesRetriever, err := roles.NewFileBasedRolesRetriever(testRolesFile)
-	if err != nil {
-		t.Fatalf("Failed to create roles retriever: %v", err)
-	}
-
-	cfg := &config.ServiceConfig{
-		Sorting: config.SortingConfig{
-			DefaultField:     "LastName",
-			DefaultDirection: "ASC",
-		},
-		Pagination: config.PaginationConfig{
-			DefaultLimit: 10,
-			DefaultPage:  1,
-		},
-		Keycloak: config.KeycloakConfig{
-			Cache: config.KeycloakCacheConfig{
-				TTL:     5 * time.Minute,
-				Enabled: true,
-			},
-		},
-	}
-
-	// Create FGA service with real roles retriever
-	fgaService := fga.New(mockFGA, cfg, nil, nil, rolesRetriever)
-
-	userSorter := sorter.NewUserSorter()
-	paginator := pager.NewPager(cfg)
-
-	service := &Service{
-		fgaService:    fgaService,
-		userRoles:     fgaService,
-		userDirectory: keycloakService,
-		userSorter:    userSorter,
-		pager:         paginator,
-		mgr:           nil, // nil for tests that don't use the manager
-	}
-
-	return service, mockFGA
+func createTestResolverService(t *testing.T) *Service {
+	t.Helper()
+	retriever, err := roles.NewFileBasedRolesRetriever(filepath.Join("testdata", "roles.yaml"))
+	assert.NoError(t, err)
+	return NewResolverService(none.NewFromRoleAssignments(nil, nil), config.NewServiceConfig(), retriever, nil, nil, nil)
 }
 
 func TestService_applySorting_DefaultLastNameAsc(t *testing.T) {
@@ -297,7 +254,7 @@ func TestService_applySorting_SingleItem(t *testing.T) {
 
 // Basic resolver construction test with real service
 func TestNew(t *testing.T) {
-	realService, _ := createTestResolverService(t)
+	realService := createTestResolverService(t)
 
 	mockLogger, err := logger.New(logger.Config{})
 	assert.NoError(t, err)
@@ -317,158 +274,71 @@ func TestNew(t *testing.T) {
 }
 
 func TestNewResolverService(t *testing.T) {
-	service, mockFGA := createTestResolverService(t)
+	service := createTestResolverService(t)
 
 	assert.NotNil(t, service)
-	assert.NotNil(t, service.fgaService)
+	assert.NotNil(t, service.access)
 	assert.NotNil(t, service.userDirectory)
 	assert.NotNil(t, service.userSorter)
 	assert.NotNil(t, service.pager)
-	// mgr is nil in tests that don't require it
-	assert.NotNil(t, mockFGA) // Verify we got the mock back
 }
 
-func TestService_Users_ReturnsRequestedRoleCountsAndLegacyOwnerCount(t *testing.T) {
-	service, mockFGA := createTestResolverService(t)
+type assignmentClient struct{ ctrlruntimeclient.Client }
 
-	ctx := appcontext.SetKCPContext(context.Background(), appcontext.KCPContext{
-		IDMTenant:        "test-tenant",
-		OrganizationName: "test-org",
-	})
-	ctx = appcontext.SetClusterId(ctx, "cluster-123")
-
-	rCtx := graph.ResourceContext{
-		Group: "core.platform-mesh.io",
-		Kind:  "Account",
-		Resource: &graph.Resource{
-			Name:      "test-account",
-			Namespace: ptr.To("default"),
-		},
-		AccountPath: "test-account",
-	}
-
-	mockFGA.EXPECT().ListStores(testifymock.Anything, testifymock.Anything).Return(&openfgav1.ListStoresResponse{
-		Stores: []*openfgav1.Store{{
-			Id:   "store-123",
-			Name: "test-org",
-		}},
-	}, nil).Once()
-
-	owners := &openfgav1.ListUsersResponse{
-		Users: []*openfgav1.User{
-			{User: &openfgav1.User_Object{Object: &openfgav1.Object{Type: "user", Id: "user1"}}},
-			{User: &openfgav1.User_Object{Object: &openfgav1.Object{Type: "user", Id: "user2"}}},
-		},
-	}
-	for roleID, response := range map[string]*openfgav1.ListUsersResponse{"owner": owners, "member": {}} {
-		mockFGA.EXPECT().ListUsers(testifymock.Anything, testifymock.MatchedBy(func(req *openfgav1.ListUsersRequest) bool {
-			return req.StoreId == "store-123" &&
-				req.Object.Type == "role" &&
-				req.Object.Id == "core_platform-mesh_io_account/cluster-123/test-account/"+roleID &&
-				req.Relation == "assignee"
-		})).Return(response, nil).Once()
-	}
-
-	result, err := service.Users(ctx, rCtx, []string{"member"}, []string{"member"}, nil, nil)
-
-	assert.NoError(t, err)
-	assert.Empty(t, result.Users)
-	assert.Equal(t, 2, result.OwnersCount)
-	assert.Len(t, result.RoleCounts, 1)
-	assert.Equal(t, "member", result.RoleCounts[0].Role.ID)
-	assert.Equal(t, 0, result.RoleCounts[0].Count)
+func (c assignmentClient) New(context.Context, multicluster.ClusterName) (ctrlruntimeclient.Client, error) {
+	return c.Client, nil
 }
 
-func TestService_Users_ListsRoleOnceWhenFilteredAndCounted(t *testing.T) {
-	service, mockFGA := createTestResolverService(t)
-
-	ctx := appcontext.SetKCPContext(context.Background(), appcontext.KCPContext{
-		IDMTenant:        "test-tenant",
-		OrganizationName: "test-org",
-	})
-	ctx = appcontext.SetClusterId(ctx, "cluster-123")
-
-	rCtx := graph.ResourceContext{
-		Group:       "core.platform-mesh.io",
-		Kind:        "Account",
-		Resource:    &graph.Resource{Name: "test-account", Namespace: ptr.To("default")},
-		AccountPath: "test-account",
+func TestService_Users_RoleCounts(t *testing.T) {
+	rctx := graph.ResourceContext{Group: "core.platform-mesh.io", Kind: "Account", AccountPath: "root:orgs", Resource: &graph.Resource{Name: "test-account"}}
+	for _, tc := range []struct {
+		name            string
+		filters, counts []string
+		wantUsers       int
+		wantCounts      []string
+		totals          []int
+		fail            bool
+	}{
+		{name: "count independently of user filters and pagination", filters: []string{"member"}, counts: []string{"member", "owner", "owner", "unknown"}, wantUsers: 2, wantCounts: []string{"owner", "member"}, totals: []int{1, 2}},
+		{name: "legacy owner count only", wantUsers: 3},
+		{name: "count with no matching users", filters: []string{"unknown"}, counts: []string{"member"}, wantCounts: []string{"member"}, totals: []int{2}},
+		{name: "binding lookup fails", counts: []string{"member"}, fail: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			lookupErr := errors.New("binding lookup failed")
+			c := fake.NewClientBuilder().WithObjects(
+				pmauthorization.NewBinding("creator", "owner", "alice@example.com"),
+				pmauthorization.NewBinding("also-owner", "owner", "alice@example.com"),
+				pmauthorization.NewBinding("bob", "member", "bob@example.com"),
+				pmauthorization.NewBinding("carol", "member", "carol@example.com"),
+			).WithInterceptorFuncs(interceptor.Funcs{List: func(ctx context.Context, c ctrlruntimeclient.WithWatch, list ctrlruntimeclient.ObjectList, opts ...ctrlruntimeclient.ListOption) error {
+				calls++
+				if tc.fail {
+					return lookupErr
+				}
+				return c.List(ctx, list, opts...)
+			}}).Build()
+			retriever, err := roles.NewFileBasedRolesRetriever(filepath.Join("testdata", "roles.yaml"))
+			require.NoError(t, err)
+			service := NewResolverService(none.NewFromRoleAssignments(nil, nil), config.NewServiceConfig(), retriever, assignmentClient{c}, nil, nil)
+			result, err := service.Users(t.Context(), rctx, tc.filters, tc.counts, nil, &graph.PageInput{Limit: ptr.To(1)})
+			require.Equal(t, 1, calls)
+			if tc.fail {
+				require.ErrorIs(t, err, lookupErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, 1, result.OwnersCount)
+			require.Equal(t, tc.wantUsers, result.PageInfo.TotalCount)
+			require.Len(t, result.Users, min(tc.wantUsers, 1))
+			require.Len(t, result.RoleCounts, len(tc.wantCounts))
+			for i, id := range tc.wantCounts {
+				assert.Equal(t, id, result.RoleCounts[i].Role.ID)
+				assert.Equal(t, tc.totals[i], result.RoleCounts[i].Count)
+			}
+		})
 	}
-
-	mockFGA.EXPECT().ListStores(testifymock.Anything, testifymock.Anything).Return(&openfgav1.ListStoresResponse{
-		Stores: []*openfgav1.Store{{Id: "store-123", Name: "test-org"}},
-	}, nil).Once()
-	mockFGA.EXPECT().ListUsers(testifymock.Anything, testifymock.Anything).Return(&openfgav1.ListUsersResponse{}, nil).Once()
-
-	result, err := service.Users(ctx, rCtx, []string{"owner"}, []string{"owner"}, nil, nil)
-
-	assert.NoError(t, err)
-	assert.Len(t, result.RoleCounts, 1)
-	assert.Equal(t, "owner", result.RoleCounts[0].Role.ID)
-	assert.Equal(t, 0, result.RoleCounts[0].Count)
-}
-
-func TestService_Users_FailsWhenCountLookupFails(t *testing.T) {
-	service, mockFGA := createTestResolverService(t)
-
-	ctx := appcontext.SetKCPContext(context.Background(), appcontext.KCPContext{
-		IDMTenant:        "test-tenant",
-		OrganizationName: "test-org",
-	})
-	ctx = appcontext.SetClusterId(ctx, "cluster-123")
-
-	rCtx := graph.ResourceContext{
-		Group:       "core.platform-mesh.io",
-		Kind:        "Account",
-		Resource:    &graph.Resource{Name: "test-account", Namespace: ptr.To("default")},
-		AccountPath: "test-account",
-	}
-
-	mockFGA.EXPECT().ListStores(testifymock.Anything, testifymock.Anything).Return(&openfgav1.ListStoresResponse{
-		Stores: []*openfgav1.Store{{Id: "store-123", Name: "test-org"}},
-	}, nil).Once()
-	mockFGA.EXPECT().ListUsers(testifymock.Anything, testifymock.MatchedBy(func(req *openfgav1.ListUsersRequest) bool {
-		return req.Object.Id == "core_platform-mesh_io_account/cluster-123/test-account/owner"
-	})).Return(&openfgav1.ListUsersResponse{}, nil).Maybe()
-	mockFGA.EXPECT().ListUsers(testifymock.Anything, testifymock.MatchedBy(func(req *openfgav1.ListUsersRequest) bool {
-		return req.Object.Id == "core_platform-mesh_io_account/cluster-123/test-account/member"
-	})).Return(nil, errors.New("openfga unavailable")).Once()
-
-	result, err := service.Users(ctx, rCtx, []string{"owner"}, []string{"member"}, nil, nil)
-
-	assert.ErrorContains(t, err, "openfga unavailable")
-	assert.Nil(t, result)
-}
-
-func TestService_Users_EmptyCountFilterPreservesLegacyOwnerCount(t *testing.T) {
-	service, mockFGA := createTestResolverService(t)
-
-	ctx := appcontext.SetKCPContext(context.Background(), appcontext.KCPContext{
-		IDMTenant:        "test-tenant",
-		OrganizationName: "test-org",
-	})
-	ctx = appcontext.SetClusterId(ctx, "cluster-123")
-
-	rCtx := graph.ResourceContext{
-		Group: "core.platform-mesh.io",
-		Kind:  "Account",
-		Resource: &graph.Resource{
-			Name:      "test-account",
-			Namespace: ptr.To("default"),
-		},
-		AccountPath: "test-account",
-	}
-
-	mockFGA.EXPECT().ListStores(testifymock.Anything, testifymock.Anything).Return(&openfgav1.ListStoresResponse{
-		Stores: []*openfgav1.Store{{Id: "store-123", Name: "test-org"}},
-	}, nil).Once()
-	mockFGA.EXPECT().ListUsers(testifymock.Anything, testifymock.Anything).Return(&openfgav1.ListUsersResponse{}, nil).Once()
-
-	result, err := service.Users(ctx, rCtx, []string{"owner"}, nil, nil, nil)
-
-	assert.NoError(t, err)
-	assert.Equal(t, 0, result.OwnersCount)
-	assert.Empty(t, result.RoleCounts)
 }
 
 // Removed trivial GraphQL resolver delegation tests - they're auto-generated and don't add value
@@ -476,7 +346,7 @@ func TestService_Users_EmptyCountFilterPreservesLegacyOwnerCount(t *testing.T) {
 
 // Test service methods - these are simple passthroughs that should be covered
 func TestService_Methods_Coverage(t *testing.T) {
-	realService, _ := createTestResolverService(t)
+	realService := createTestResolverService(t)
 
 	// Test that the methods exist and can be called (for coverage)
 	ctx := context.Background()

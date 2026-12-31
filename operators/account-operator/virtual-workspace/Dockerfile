@@ -25,7 +25,10 @@ WORKDIR /workspace/operators/account-operator/virtual-workspace
 
 # cache deps before building so that source changes don't invalidate the layer
 COPY operators/account-operator/virtual-workspace/go.mod operators/account-operator/virtual-workspace/go.sum ./
+COPY apis/go.mod apis/go.sum /workspace/apis/
 RUN go mod download
+
+COPY apis/ /workspace/apis/
 
 COPY operators/account-operator/virtual-workspace/ ./
 

@@ -114,6 +114,8 @@ func setup(t *testing.T) *env {
 	mgr := newManager(t, kcpEnv, p, s, log)
 
 	cfg := config.OperatorConfig{}
+	// This fixture runs the controllers without Account admission.
+	cfg.Subroutines.CreatorBinding.Enabled = false
 	cfg.Subroutines.Workspace.Enabled = true
 	cfg.Subroutines.AccountInfo.Enabled = true
 	cfg.Subroutines.WorkspaceType.Enabled = true

@@ -30,6 +30,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	k8smanifests "go.platform-mesh.io/apis/static-assets/k8s"
 	pmconfig "go.platform-mesh.io/golang-commons/config"
@@ -44,6 +45,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -104,14 +106,6 @@ func (r *DeploymentSubroutine) GetName() string {
 	return DeploymentSubroutineName
 }
 
-func (r *DeploymentSubroutine) Finalize(_ context.Context, _ ctrlruntimeclient.Object) (subroutines.Result, error) {
-	return subroutines.OK(), nil
-}
-
-func (r *DeploymentSubroutine) Finalizers(instance ctrlruntimeclient.Object) []string { // coverage-ignore
-	return []string{}
-}
-
 func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlruntimeclient.Object) (res subroutines.Result, err error) {
 	start := time.Now()
 	defer func() {
@@ -123,6 +117,23 @@ func (r *DeploymentSubroutine) Process(ctx context.Context, runtimeObj ctrlrunti
 		metrics.SubroutineDuration.WithLabelValues(r.GetName()).Observe(time.Since(start).Seconds())
 	}()
 	inst := runtimeObj.(*pmcorev1alpha1.PlatformMesh)
+	if err = validateAuthorizationBackend(inst); err != nil {
+		return subroutines.OK(), err
+	}
+	if authorizationControllerEnabled(inst) && inst.Status.Authorization == nil {
+		// An installation of an earlier release has no backend in its status.
+		if inst.AuthorizationBackend() == pmauthorization.BackendKube && len(inst.Status.KcpWorkspaces) > 0 {
+			running, err := deploymentResourceExists(ctx, r.clientInfra, "openfga", inst.Namespace, r.cfgOperator.Infra.GetDeploymentTechnology())
+			if err != nil {
+				return subroutines.OK(), err
+			}
+			if running {
+				return subroutines.OK(), fmt.Errorf("this installation runs OpenFGA and cannot switch to the authorization backend %s", pmauthorization.BackendKube)
+			}
+		}
+		inst.Status.Authorization = &pmcorev1alpha1.AuthorizationStatus{Backend: inst.AuthorizationBackend()}
+		return subroutines.StopWithRequeue(DefaultRequeueInterval, "persisting installation authorization backend"), nil
+	}
 	log := logger.LoadLoggerFromContext(ctx).ChildLogger("subroutine", r.GetName())
 	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
 
@@ -468,6 +479,10 @@ func (r *DeploymentSubroutine) buildComponentsTemplateVars(ctx context.Context, 
 
 	mergedServices, err = applyServiceEnablement(mergedServices, inst.Spec.Services)
 	if err != nil {
+		return nil, nil, err
+	}
+
+	if err := configureAuthorization(inst, mergedServices); err != nil {
 		return nil, nil, err
 	}
 
@@ -1156,16 +1171,29 @@ func getHelmRelease(ctx context.Context, client ctrlruntimeclient.Client, releas
 }
 
 // getDeploymentResource gets either a FluxCD HelmRelease or ArgoCD Application based on deploymentTechnology
-func getDeploymentResource(ctx context.Context, client ctrlruntimeclient.Client, resourceName string, resourceNamespace string, deploymentTech string) (*unstructured.Unstructured, error) {
-	deploymentTech = strings.ToLower(deploymentTech)
+func newDeploymentResource(deploymentTech string) *unstructured.Unstructured {
 	obj := &unstructured.Unstructured{}
 
-	if deploymentTech == deploymentTechArgoCD {
+	if strings.ToLower(deploymentTech) == deploymentTechArgoCD {
 		obj.SetGroupVersionKind(schema.GroupVersionKind{Group: "argoproj.io", Version: "v1alpha1", Kind: "Application"})
 	} else {
 		// Default to FluxCD
 		obj.SetGroupVersionKind(schema.GroupVersionKind{Group: "helm.toolkit.fluxcd.io", Version: "v2", Kind: "HelmRelease"})
 	}
+	return obj
+}
+
+func deploymentResourceExists(ctx context.Context, client ctrlruntimeclient.Client, name, namespace, deploymentTech string) (bool, error) {
+	err := client.Get(ctx, types.NamespacedName{Name: name, Namespace: namespace}, newDeploymentResource(deploymentTech))
+	if apierrors.IsNotFound(err) || meta.IsNoMatchError(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func getDeploymentResource(ctx context.Context, client ctrlruntimeclient.Client, resourceName string, resourceNamespace string, deploymentTech string) (*unstructured.Unstructured, error) {
+	deploymentTech = strings.ToLower(deploymentTech)
+	obj := newDeploymentResource(deploymentTech)
 
 	err := client.Get(ctx, types.NamespacedName{Name: resourceName, Namespace: resourceNamespace}, obj)
 	if err != nil {

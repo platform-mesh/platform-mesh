@@ -44,6 +44,9 @@ const (
 	// platformMeshValuesKey is the value of the operator chart that adds to
 	// the PlatformMesh resource. Charts without it cannot install Dex.
 	platformMeshValuesKey = "platformMesh"
+	// servicesValuesKey is the value of the operator chart that selects the
+	// services of the PlatformMesh resource.
+	servicesValuesKey = "services"
 
 	// The OIDC client of Dex that the portal logs users in with and kcp
 	// accepts tokens of. The secret is no secret: local installations only.
@@ -64,14 +67,20 @@ const (
 	dexPasswordHash = "$2a$10$iwYOwbUyunwL.Ahtr9zBq.ruc.rjYSDPwBnX.CDAsMlUA1alMoeqW" //nolint:gosec // local installations only
 )
 
-// keycloakServices are the configured services that only exist for
-// Keycloak. The operator refuses the disableKeycloakToggle while they are on.
 // dexKubectlScopes are the scopes kubeconfigs request besides openid. kcp
 // accepts tokens for dexClientID only; Dex adds that audience to a token of
 // dexKubectlClientID for the last scope, as dexClientID trusts it.
 var dexKubectlScopes = []string{"email", "groups", "audience:server:client_id:" + dexClientID}
 
-var keycloakServices = []string{"pm-keycloak-operator", "iam-service", "iam-ui"}
+// keycloakServices are the services that only exist for Keycloak. The
+// operator refuses the disableKeycloakToggle while they are on.
+var keycloakServices = []string{"pm-keycloak-operator"}
+
+// iamServices manage members and roles. Without Keycloak they run with
+// idm.provider "none", which knows users by their e-mail address only.
+// Releases from before the operator chart had servicesValuesKey need Keycloak
+// for them.
+var iamServices = []string{"iam-service", "iam-ui"}
 
 // dexUsers are the static users of Dex, the same as in the Tilt environment
 // (contrib/tilt/tiltfiles/settings.Tiltfile).
@@ -156,7 +165,9 @@ func (o *Options) resolveIDP(helm *helmClient, src *source) error {
 // manifest is a rendering of the operator chart. The additions extend the
 // portal environment from its configuration Secret: the operator replaces
 // lists, it does not merge them.
-func (o *Options) dexValues(manifest string) (*platformMeshValues, error) {
+//
+// iam says whether the release runs iamServices without Keycloak.
+func (o *Options) dexValues(manifest string, iam bool) (*platformMeshValues, error) {
 	portalEnv, err := portalEnvOf(manifest)
 	if err != nil {
 		return nil, err
@@ -200,6 +211,12 @@ func (o *Options) dexValues(manifest string) (*platformMeshValues, error) {
 	}
 	for _, name := range keycloakServices {
 		services[name] = serviceValues{Enabled: new(false)}
+	}
+	for _, name := range iamServices {
+		services[name] = serviceValues{Enabled: new(iam)}
+	}
+	if iam {
+		services["iam-service"] = serviceValues{Enabled: new(true), Values: iamServiceValues{IDM: idmValues{Provider: "none"}}}
 	}
 
 	return &platformMeshValues{
@@ -254,15 +271,16 @@ func (o *Options) withIDP(ctx context.Context, helm *helmClient, src *source, va
 	if err != nil {
 		return values, err
 	}
-	values.PlatformMesh, err = o.dexValues(manifest)
-	if err != nil {
-		return values, err
-	}
 	defaults, err := helm.defaultValues(src.operator, src.chartVersion)
 	if err != nil {
 		return values, err
 	}
-	if _, supported := defaults["services"].(map[string]any); supported {
+	_, selectsServices := defaults[servicesValuesKey].(map[string]any)
+	values.PlatformMesh, err = o.dexValues(manifest, selectsServices)
+	if err != nil {
+		return values, err
+	}
+	if selectsServices {
 		if values.Services == nil {
 			values.Services = make(map[string]serviceValues, len(keycloakServices))
 		}

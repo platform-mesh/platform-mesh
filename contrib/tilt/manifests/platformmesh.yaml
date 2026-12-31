@@ -25,6 +25,8 @@ metadata:
   name: platform-mesh
   namespace: platform-mesh-system
 spec:
+  authorization:
+    backend: __AUTHORIZATION_BACKEND__
   exposure:
     baseDomain: __BASE_DOMAIN__
     port: __PORT__

@@ -21,6 +21,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	accountoperator "go.platform-mesh.io/apis/static-assets/components/account-operator"
 	extensionmanageroperator "go.platform-mesh.io/apis/static-assets/components/extension-manager-operator"
@@ -59,10 +60,12 @@ func TestComponentKubeconfigSecrets(t *testing.T) {
 		OperatorKubeconfigSecret(pmopenfgaoperator.Name):        true,
 	}, componentKubeconfigSecrets(withToggles(), on))
 
+	kube := withToggles(FeatureDisableKeycloak)
+	kube.Spec.Authorization = &pmcorev1alpha1.Authorization{Backend: pmauthorization.BackendKube}
 	require.Equal(t, map[string]bool{
 		OperatorKubeconfigSecret(accountoperator.Name):          true,
 		OperatorKubeconfigSecret(extensionmanageroperator.Name): true,
-	}, componentKubeconfigSecrets(withToggles(FeatureDisableKeycloak, FeatureDisableOpenFGA), on),
+	}, componentKubeconfigSecrets(kube, on),
 		"a switched-off component gets no kubeconfig")
 }
 

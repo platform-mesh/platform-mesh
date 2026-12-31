@@ -122,6 +122,7 @@ func TestHandler(t *testing.T) {
 			req: authorization.Request{
 				SubjectAccessReview: authorizationv1.SubjectAccessReview{
 					Spec: authorizationv1.SubjectAccessReviewSpec{
+						User: "alice@example.com",
 						Extra: map[string]authorizationv1.ExtraValue{
 							"authorization.kubernetes.io/cluster-name": {"a"},
 						},
@@ -174,6 +175,7 @@ func TestHandler(t *testing.T) {
 						assert.Equal(t, "store-id", in.StoreId)
 						assert.Equal(t, "test_platform-mesh_io_test:a/test-sample", in.TupleKey.Object)
 						assert.Equal(t, "get", in.TupleKey.Relation)
+						assert.Equal(t, "user:alice@example.com", in.TupleKey.User)
 
 						return &openfgav1.CheckResponse{
 							Allowed: true,
@@ -187,6 +189,7 @@ func TestHandler(t *testing.T) {
 			req: authorization.Request{
 				SubjectAccessReview: authorizationv1.SubjectAccessReview{
 					Spec: authorizationv1.SubjectAccessReviewSpec{
+						User: "alice@example.com",
 						Extra: map[string]authorizationv1.ExtraValue{
 							"authorization.kubernetes.io/cluster-name": {"a"},
 						},
@@ -261,6 +264,7 @@ func TestHandler(t *testing.T) {
 			req: authorization.Request{
 				SubjectAccessReview: authorizationv1.SubjectAccessReview{
 					Spec: authorizationv1.SubjectAccessReviewSpec{
+						User: "alice@example.com",
 						Extra: map[string]authorizationv1.ExtraValue{
 							"authorization.kubernetes.io/cluster-name": {"a"},
 						},
@@ -327,6 +331,7 @@ func TestHandler(t *testing.T) {
 			req: authorization.Request{
 				SubjectAccessReview: authorizationv1.SubjectAccessReview{
 					Spec: authorizationv1.SubjectAccessReviewSpec{
+						User: "alice@example.com",
 						Extra: map[string]authorizationv1.ExtraValue{
 							"authorization.kubernetes.io/cluster-name": {"a"},
 						},
@@ -392,7 +397,7 @@ func TestHandler(t *testing.T) {
 			req: authorization.Request{
 				SubjectAccessReview: authorizationv1.SubjectAccessReview{
 					Spec: authorizationv1.SubjectAccessReviewSpec{
-						User: "system:anonymous",
+						User: "alice@example.com",
 						Groups: []string{
 							"system:authenticated",
 							"system:cluster:consumer-cluster-id",
@@ -452,7 +457,7 @@ func TestHandler(t *testing.T) {
 			req: authorization.Request{
 				SubjectAccessReview: authorizationv1.SubjectAccessReview{
 					Spec: authorizationv1.SubjectAccessReviewSpec{
-						User: "system:anonymous",
+						User: "alice@example.com",
 						Groups: []string{
 							"system:authenticated",
 							"system:cluster:consumer-cluster-id",
@@ -480,7 +485,7 @@ func TestHandler(t *testing.T) {
 			req: authorization.Request{
 				SubjectAccessReview: authorizationv1.SubjectAccessReview{
 					Spec: authorizationv1.SubjectAccessReviewSpec{
-						User: "system:anonymous",
+						User: "alice@example.com",
 						Groups: []string{
 							"system:authenticated",
 						},
@@ -504,7 +509,7 @@ func TestHandler(t *testing.T) {
 			req: authorization.Request{
 				SubjectAccessReview: authorizationv1.SubjectAccessReview{
 					Spec: authorizationv1.SubjectAccessReviewSpec{
-						User: "system:anonymous",
+						User: "alice@example.com",
 						Groups: []string{
 							"system:authenticated",
 							"system:cluster:consumer-cluster-id",
@@ -559,7 +564,7 @@ func TestHandler(t *testing.T) {
 			req: authorization.Request{
 				SubjectAccessReview: authorizationv1.SubjectAccessReview{
 					Spec: authorizationv1.SubjectAccessReviewSpec{
-						User: "system:anonymous",
+						User: "alice@example.com",
 						Groups: []string{
 							"system:authenticated",
 							"system:cluster:consumer-cluster-id",

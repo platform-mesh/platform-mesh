@@ -23,20 +23,20 @@ import (
 )
 
 var (
-	// AuthorizationChecks counts OpenFGA permission checks by result (allowed/denied/error).
+	// AuthorizationChecks counts kcp access reviews by result (allowed/denied/error).
 	AuthorizationChecks = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "iam_authorization_checks_total",
-			Help: "Total number of OpenFGA authorization checks by result.",
+			Help: "Total number of kcp access reviews by result.",
 		},
 		[]string{"result"},
 	)
 
-	// AuthorizationDuration observes how long each OpenFGA check takes, labelled by permission.
+	// AuthorizationDuration observes how long each kcp access review takes, labelled by permission.
 	AuthorizationDuration = prometheus.NewHistogramVec(
 		prometheus.HistogramOpts{
 			Name:    "iam_authorization_duration_seconds",
-			Help:    "Duration of OpenFGA authorization checks in seconds.",
+			Help:    "Duration of kcp access reviews in seconds.",
 			Buckets: prometheus.DefBuckets,
 		},
 		[]string{"permission"},

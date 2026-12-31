@@ -1,7 +1,7 @@
 ## Repository Description
 - `iam-service` provides a GraphQL API for user and role management in Platform Mesh.
-- It manages users, roles, and related authorization state through OpenFGA, Keycloak, and kcp-backed resources.
-- This is a Go service built around [gqlgen](https://github.com/99designs/gqlgen), [OpenFGA](https://github.com/openfga/openfga), [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime), and [multicluster-runtime](https://github.com/kubernetes-sigs/multicluster-runtime).
+- It manages users, roles, and related authorization state through Keycloak and kcp-backed bindings.
+- This is a Go service built around [gqlgen](https://github.com/99designs/gqlgen), [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime), and [multicluster-runtime](https://github.com/kubernetes-sigs/multicluster-runtime).
 - Read the org-wide [AGENTS.md](https://github.com/platform-mesh/.github/blob/main/AGENTS.md) for general conventions.
 
 ## Core Principles
@@ -15,14 +15,14 @@
 - `graph`: GraphQL schema and gqlgen inputs.
 - `pkg/resolver`: GraphQL resolver logic.
 - `pkg/router`, `pkg/middleware`: HTTP routing and request middleware.
-- `pkg/fga`: OpenFGA integration and tuple management.
+- `pkg/roleassignments`: account and namespace role bindings.
 - `pkg/keycloak`: identity provider integration.
 - `pkg/accountinfo`, `pkg/workspace`, `pkg/roles`: domain services.
 - `pkg/config`, `pkg/cache`, `pkg/context`: runtime configuration and request context helpers.
 - `input/roles.yaml`: role definitions consumed by the service.
 
 ## Architecture
-This is a GraphQL service with thin transport wiring and most domain behavior split between resolver services, OpenFGA integration, Keycloak integration, and kcp-aware middleware.
+This is a GraphQL service with thin transport wiring and most domain behavior split between resolver services, role bindings, Keycloak integration, and kcp-aware middleware.
 
 ### Runtime model
 - `cmd/server.go` starts an `mcmanager.Manager` backed by an APIExport provider for `core.platform-mesh.io`; leader election is intentionally disabled.
@@ -31,12 +31,12 @@ This is a GraphQL service with thin transport wiring and most domain behavior sp
 
 ### Request flow
 - Middleware built in `setupRouter` injects kcp user context before GraphQL execution.
-- GraphQL directives are part of the authorization path: the `Authorized` directive uses OpenFGA plus `AccountInfo` and workspace lookups.
+- GraphQL directives are part of the authorization path: the `Authorized` directive uses kcp access reviews, `AccountInfo` and workspace lookups.
 - `pkg/resolver/pm.Service` is the main service layer behind resolvers; it composes FGA, Keycloak, pagination, sorting, and user transformation.
 
 ### Domain model
-- User and role mutations are backed by OpenFGA tuples and role definitions from `input/roles.yaml`, not a relational database.
-- Keycloak is the identity source for user lookup/enrichment; OpenFGA is the authorization source.
+- User and role mutations use role bindings and role definitions from `input/roles.yaml`.
+- Keycloak supplies user information. kcp authorizes access reviews and serves role bindings.
 - kcp workspace and `AccountInfo` lookups provide tenant and workspace context needed to resolve resource-scoped permissions.
 
 ### Configuration and tests

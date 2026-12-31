@@ -45,6 +45,7 @@ A Helm chart to deploy platform-mesh Account-Operator
 | operator.leaderElect | bool | `true` |  |
 | security.mountServiceAccountToken | bool | `true` | Mount the service account token |
 | subroutines.accountInfo.enabled | bool | `true` | Enable AccountInfo subroutine |
+| subroutines.creatorBinding.enabled | bool | `true` | Publish the Account creator binding. |
 | subroutines.workspace.enabled | bool | `true` | Enable workspace subroutine |
 | subroutines.workspaceReady.enabled | bool | `true` | Enable workspace ready subroutine |
 | subroutines.workspaceType.enabled | bool | `true` | Enable workspace type subroutine |

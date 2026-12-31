@@ -29,6 +29,9 @@ components:
       - name: account-operator
         componentName: github.com/platform-mesh/account-operator
         version: ${PM_VERSION}
+      - name: authorization-controller
+        componentName: github.com/platform-mesh/authorization-controller
+        version: ${PM_VERSION}
       - name: etcd-druid
         componentName: github.com/gardener/etcd-druid
         # renovate: datasource=docker depName=europe-docker.pkg.dev/gardener-project/releases/component-descriptors/github.com/gardener/etcd-druid

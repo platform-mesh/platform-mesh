@@ -35,6 +35,7 @@ import (
 	"go.platform-mesh.io/iam-service/pkg/graph"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -186,16 +187,8 @@ func TestAuthorized_HappyPath(t *testing.T) {
 
 	// Mock next resolver
 	nextCalled := false
-	next := func(ctx context.Context) (any, error) {
+	next := func(context.Context) (any, error) {
 		nextCalled = true
-		// Verify cluster ID was set in context
-		clusterId, err := appcontext.GetClusterId(ctx)
-		assert.NoError(t, err)
-		assert.NotEmpty(t, clusterId)
-		// Verify AccountInfo was set in context (new behaviour from SetAccountInfo call)
-		aiFromCtx, err := appcontext.GetAccountInfo(ctx)
-		assert.NoError(t, err)
-		assert.NotNil(t, aiFromCtx)
 		return "success", nil
 	}
 
@@ -217,6 +210,45 @@ func TestAuthorized_HappyPath(t *testing.T) {
 	assert.Equal(t, pmcorev1alpha1.GroupName, reviewer.gotAttrs.Group)
 	assert.Equal(t, "accountinfos", reviewer.gotAttrs.Resource)
 	assert.Equal(t, "account", reviewer.gotAttrs.Name)
+}
+
+func TestNamespaceBindingPermissionsUseTheTargetNamespace(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		namespace string
+		reviews   int
+		allowed   bool
+	}{
+		{name: "namespace owner", namespace: "owned", reviews: 2, allowed: true},
+		{name: "sibling namespace", namespace: "other", reviews: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rm := meta.NewDefaultRESTMapper([]schema.GroupVersion{{Version: "v1"}})
+			rm.Add(schema.GroupVersionKind{Version: "v1", Kind: "Namespace"}, meta.RESTScopeRoot)
+			wsClient := fake.NewClientBuilder().WithRESTMapper(rm).Build()
+			ctx := &graph.ResourceContext{Kind: "Namespace", Resource: &graph.Resource{Name: tc.namespace}}
+			var reviews []*authorizationv1.ResourceAttributes
+			directive := &AuthorizedDirective{ssar: func(_ context.Context, workspacePath, header string, attrs *authorizationv1.ResourceAttributes) (bool, error) {
+				require.Equal(t, "root:orgs:test", workspacePath)
+				require.Equal(t, testAuthHeader, header)
+				reviews = append(reviews, attrs)
+				return attrs.Resource == "rolebindings" && attrs.Namespace == "owned", nil
+			}}
+			allowed, err := directive.testIfAllowed(t.Context(), ctx, "manage_iam_roles", "root:orgs:test", testAuthHeader, wsClient.RESTMapper())
+			require.NoError(t, err)
+			require.Equal(t, tc.allowed, allowed)
+			require.Len(t, reviews, tc.reviews)
+			require.Equal(t, "namespaces", reviews[0].Resource)
+			require.Equal(t, tc.namespace, reviews[0].Name)
+			if tc.reviews > 1 {
+				require.Equal(t, &authorizationv1.ResourceAttributes{
+					Verb: "manage_iam_roles", Group: "rbac.authorization.k8s.io", Version: "v1",
+					Resource: "rolebindings", Namespace: tc.namespace,
+				}, reviews[1])
+			}
+		})
+	}
 }
 
 func TestAuthorized_ErrorCases(t *testing.T) {
@@ -660,6 +692,18 @@ func TestTestIfAllowed(t *testing.T) {
 			expectedError: "failed to perform self subject access review",
 		},
 		{
+			// A caller without any role in the workspace may not even ask.
+			name:              "review is forbidden",
+			reviewer:          &recordingReviewer{err: apierrors.NewForbidden(schema.GroupResource{Group: "authorization.k8s.io", Resource: "selfsubjectaccessreviews"}, "", fmt.Errorf("access denied"))},
+			resourceCtx:       createTestResourceContext(),
+			permission:        "get_iam_users",
+			workspacePath:     "root:orgs:test",
+			expectedResult:    false,
+			expectedResource:  "accountinfos",
+			expectedNamespace: "test-namespace",
+			expectedVerb:      "get_iam_users",
+		},
+		{
 			name:     "rest mapping fails for unknown kind",
 			reviewer: &recordingReviewer{allowed: true},
 			resourceCtx: &graph.ResourceContext{
@@ -687,7 +731,7 @@ func TestTestIfAllowed(t *testing.T) {
 
 			directive := NewAuthorizedDirectiveWithReviewer(accountInfoRetriever, wsClient, tt.reviewer.review, log)
 
-			result, err := directive.testIfAllowed(ctx, tt.resourceCtx, tt.permission, tt.workspacePath, testAuthHeader, fakeClient)
+			result, err := directive.testIfAllowed(ctx, tt.resourceCtx, tt.permission, tt.workspacePath, testAuthHeader, fakeClient.RESTMapper())
 
 			if tt.expectedError != "" {
 				assert.Error(t, err)
@@ -818,7 +862,7 @@ func TestTestIfResourceExists(t *testing.T) {
 					Namespace: ptr.To("test-namespace"),
 				},
 			},
-			expectedError: "failed to get GVR for resource",
+			expectedError: "failed to resolve resource kind",
 		},
 	}
 

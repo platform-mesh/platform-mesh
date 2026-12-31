@@ -23,6 +23,7 @@ import (
 	"go.platform-mesh.io/golang-commons/logger"
 
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/cluster"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 
@@ -37,7 +38,8 @@ type ClientFactory interface {
 
 // KCPClient implements ClientFactory for kcp workspaces using the multicluster manager
 type KCPClient struct {
-	mgr mcmanager.Manager
+	mgr    mcmanager.Manager
+	direct bool
 }
 
 // NewClientFactory creates a new workspace client factory
@@ -45,6 +47,11 @@ func NewClientFactory(mgr mcmanager.Manager) *KCPClient {
 	return &KCPClient{
 		mgr: mgr,
 	}
+}
+
+// NewDirectClientFactory reads workspaces through the API server.
+func NewDirectClientFactory(mgr mcmanager.Manager) *KCPClient {
+	return &KCPClient{mgr: mgr, direct: true}
 }
 
 // New creates a new client for the specified workspace path
@@ -56,6 +63,9 @@ func (f *KCPClient) New(ctx context.Context, accountPath multicluster.ClusterNam
 		return nil, err
 	}
 
+	if f.direct {
+		return directClient(cluster)
+	}
 	return cluster.GetClient(), nil
 }
 
@@ -78,4 +88,21 @@ func NewClusterClientFactory(client mcclient.ClusterClient) *ClusterClientFactor
 func (c *ClusterClientFactory) New(_ context.Context, accountPath multicluster.ClusterName) (ctrlruntimeclient.Client, error) {
 	path := logicalcluster.NewPath(string(accountPath))
 	return c.client.Cluster(path), nil
+}
+
+// ProviderClients scopes each request to a workspace through the named APIExport.
+type ProviderClients struct{ Provider multicluster.Provider }
+
+func (f ProviderClients) New(ctx context.Context, name multicluster.ClusterName) (ctrlruntimeclient.Client, error) {
+	cluster, err := f.Provider.Get(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	return directClient(cluster)
+}
+
+func directClient(workspace cluster.Cluster) (ctrlruntimeclient.Client, error) {
+	return ctrlruntimeclient.New(workspace.GetConfig(), ctrlruntimeclient.Options{
+		Scheme: workspace.GetScheme(), Mapper: workspace.GetRESTMapper(), HTTPClient: workspace.GetHTTPClient(),
+	})
 }

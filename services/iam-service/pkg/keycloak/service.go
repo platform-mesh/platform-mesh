@@ -515,7 +515,7 @@ func (s *Service) EnrichUserRoles(ctx context.Context, userRoles []*graph.UserRo
 				userRole.User.UserID = keycloakUser.UserID
 				userRole.User.FirstName = keycloakUser.FirstName
 				userRole.User.LastName = keycloakUser.LastName
-				// Email is already set from OpenFGA
+				// Email is already set by the role binding
 			}
 		}
 	}

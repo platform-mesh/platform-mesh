@@ -18,7 +18,6 @@ package components
 
 import (
 	"context"
-	"errors"
 	"net"
 	"strconv"
 
@@ -31,7 +30,7 @@ import (
 const IAMServiceName = "iam-service"
 
 // IAMService is the GraphQL API behind the members and roles pages: who has
-// which role on an account, kept as tuples in OpenFGA. Browsers reach it
+// which role on an account or namespace, recorded in a binding. Browsers reach it
 // through Ingress, at /iam/graphql of an organization's host.
 //
 // It runs without a user directory: there is no Keycloak to look people up
@@ -42,9 +41,6 @@ func IAMService() Component {
 		Name:     IAMServiceName,
 		Bindings: []string{coreExport},
 		Run: func(ctx context.Context, env Env) error {
-			if env.OpenFGA == nil {
-				return errors.New("needs OpenFGA")
-			}
 			log, err := newLogger(IAMServiceName, env.LogLevel)
 			if err != nil {
 				return err
@@ -52,13 +48,12 @@ func IAMService() Component {
 			svc := iamconfig.NewServiceConfig()
 			svc.KCPWorkspace = env.Platform.System.String()
 			svc.ListenAddress = net.JoinHostPort("127.0.0.1", strconv.Itoa(env.Ports.IAMService))
-			svc.OpenFGA.GRPCAddr = env.OpenFGA.Addr
 			svc.IDM.Provider = idm.ProviderNone
 			// kcp names users by this claim too.
 			svc.JWT.UserIDClaim = "email"
 			// The roles built into the service.
 			svc.Roles.FilePath = ""
-			return iamapp.Run(ctx, env.Config, iamapp.Config{Common: quietCommon(), Service: svc}, iamapp.Deps{Logger: log, OpenFGA: env.OpenFGA.Client})
+			return iamapp.Run(ctx, env.Config, iamapp.Config{Common: quietCommon(), Service: svc}, iamapp.Deps{Logger: log})
 		},
 	}
 }

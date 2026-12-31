@@ -172,6 +172,7 @@ func TestHandler(t *testing.T) {
 			req: authorization.Request{
 				SubjectAccessReview: authorizationv1.SubjectAccessReview{
 					Spec: authorizationv1.SubjectAccessReviewSpec{
+						User: "alice@example.com",
 						Extra: map[string]authorizationv1.ExtraValue{
 							"authorization.kubernetes.io/cluster-name": {"a"},
 						},
@@ -196,6 +197,7 @@ func TestHandler(t *testing.T) {
 			req: authorization.Request{
 				SubjectAccessReview: authorizationv1.SubjectAccessReview{
 					Spec: authorizationv1.SubjectAccessReviewSpec{
+						User: "alice@example.com",
 						Extra: map[string]authorizationv1.ExtraValue{
 							"authorization.kubernetes.io/cluster-name": {"a"},
 						},
@@ -220,6 +222,7 @@ func TestHandler(t *testing.T) {
 			req: authorization.Request{
 				SubjectAccessReview: authorizationv1.SubjectAccessReview{
 					Spec: authorizationv1.SubjectAccessReviewSpec{
+						User: "alice@example.com",
 						Extra: map[string]authorizationv1.ExtraValue{
 							"authorization.kubernetes.io/cluster-name": {"a"},
 						},

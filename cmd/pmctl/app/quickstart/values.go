@@ -103,8 +103,14 @@ type platformMeshValues struct {
 	ExtraFeatureToggles []string `json:"extraFeatureToggles,omitempty"`
 	// Authentication is spec.authentication.
 	Authentication *authenticationValues `json:"authentication,omitempty"`
+	// Authorization is spec.authorization.
+	Authorization *authorizationValues `json:"authorization,omitempty"`
 	// Values is spec.values, merged over service defaults.
 	Values *platformMeshSpecValues `json:"values,omitempty"`
+}
+
+type authorizationValues struct {
+	Backend string `json:"backend"`
 }
 
 type authenticationValues struct {
@@ -219,6 +225,15 @@ type dexExtraClientValues struct {
 // portalValues are values of the portal chart.
 type portalValues struct {
 	ExtraEnvVars []envVarValues `json:"extraEnvVars"`
+}
+
+// iamServiceValues are values of the iam-service chart.
+type iamServiceValues struct {
+	IDM idmValues `json:"idm"`
+}
+
+type idmValues struct {
+	Provider string `json:"provider"`
 }
 
 // envVarValues is an environment variable as the chart has it, whichever

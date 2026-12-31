@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	"go.platform-mesh.io/golang-commons/context/keys"
 	"go.platform-mesh.io/platform-mesh-operator/pkg/subroutines/mocks"
@@ -108,7 +109,7 @@ func TestOpenfgaAPIGroupSplit_Run(t *testing.T) {
 		t.Parallel()
 		helper := new(mocks.KcpHelper)
 		inst := &pmcorev1alpha1.PlatformMesh{Spec: pmcorev1alpha1.PlatformMeshSpec{
-			FeatureToggles: []pmcorev1alpha1.FeatureToggle{{Name: featureDisableOpenFGA}},
+			Authorization: &pmcorev1alpha1.Authorization{Backend: pmauthorization.BackendKube},
 		}}
 
 		require.NoError(t, openfgaAPIGroupSplit{}.Run(ctx, Deps{KcpHelper: helper, Config: &rest.Config{}, Instance: inst}))

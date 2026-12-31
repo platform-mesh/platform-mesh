@@ -25,7 +25,6 @@ import (
 	pmconfig "go.platform-mesh.io/golang-commons/config"
 	"go.platform-mesh.io/golang-commons/logger"
 	"go.platform-mesh.io/iam-service/pkg/config"
-	fgamocks "go.platform-mesh.io/iam-service/pkg/fga/mocks"
 	"go.platform-mesh.io/iam-service/pkg/idm"
 	"go.platform-mesh.io/iam-service/pkg/idm/none"
 	"go.platform-mesh.io/iam-service/pkg/keycloak"
@@ -61,7 +60,7 @@ func TestRun_ReturnsErrors(t *testing.T) {
 	kcpCfg := &rest.Config{Host: "http://127.0.0.1:1" + workspacePrefix}
 
 	t.Run("kcp not reachable", func(t *testing.T) {
-		err := Run(t.Context(), kcpCfg, testConfig("127.0.0.1:0"), Deps{Logger: testLogger(t), OpenFGA: fgamocks.NewOpenFGAServiceClient(t)})
+		err := Run(t.Context(), kcpCfg, testConfig("127.0.0.1:0"), Deps{Logger: testLogger(t)})
 		require.ErrorContains(t, err, "unable to construct APIExport provider")
 	})
 
@@ -96,13 +95,12 @@ func TestNewRolesRetriever(t *testing.T) {
 
 func TestNewIDM(t *testing.T) {
 	log := testLogger(t)
-	fga := fgamocks.NewOpenFGAServiceClient(t)
 
 	t.Run("none", func(t *testing.T) {
 		cfg := config.NewServiceConfig()
 		cfg.IDM.Provider = idm.ProviderNone
 
-		directory, tenants, err := newIDM(t.Context(), cfg, fga, nil, log)
+		directory, tenants, err := newIDM(t.Context(), cfg, nil, nil, nil, log)
 		require.NoError(t, err)
 		assert.IsType(t, &none.Directory{}, directory)
 		assert.IsType(t, none.TenantRetriever{}, tenants)
@@ -113,7 +111,7 @@ func TestNewIDM(t *testing.T) {
 		cfg.Keycloak.BaseURL = "http://127.0.0.1:1/keycloak"
 		require.Equal(t, idm.ProviderKeycloak, cfg.IDM.Provider)
 
-		_, _, err := newIDM(t.Context(), cfg, fga, nil, log)
+		_, _, err := newIDM(t.Context(), cfg, nil, nil, nil, log)
 		require.ErrorContains(t, err, "failed to create keycloak client")
 	})
 
@@ -121,7 +119,7 @@ func TestNewIDM(t *testing.T) {
 		cfg := config.NewServiceConfig()
 		cfg.IDM.Provider = "ldap"
 
-		_, _, err := newIDM(t.Context(), cfg, fga, nil, log)
+		_, _, err := newIDM(t.Context(), cfg, nil, nil, nil, log)
 		require.ErrorContains(t, err, `unknown idm provider "ldap"`)
 	})
 
@@ -129,7 +127,7 @@ func TestNewIDM(t *testing.T) {
 		cfg := config.NewServiceConfig()
 		injected := &keycloak.Service{}
 
-		directory, tenants, err := newIDM(t.Context(), cfg, fga, injected, log)
+		directory, tenants, err := newIDM(t.Context(), cfg, injected, nil, nil, log)
 		require.NoError(t, err)
 		assert.Same(t, injected, directory)
 		assert.IsType(t, keycloakmw.New(), tenants)

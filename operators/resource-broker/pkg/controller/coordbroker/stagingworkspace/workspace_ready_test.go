@@ -17,6 +17,7 @@ limitations under the License.
 package stagingworkspace
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -26,6 +27,8 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
@@ -173,6 +176,56 @@ func TestWorkspaceReadyFinalize(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWorkspaceReadyFinalizeDuringScheduling(t *testing.T) {
+	ws := &kcptenancyv1alpha1.Workspace{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:       testName,
+			Finalizers: []string{kcpcorev1alpha1.LogicalClusterFinalizerName},
+		},
+		Status: kcptenancyv1alpha1.WorkspaceStatus{Phase: kcpcorev1alpha1.LogicalClusterPhaseScheduling},
+	}
+	opts, clients := testOptions(t, []ctrlruntimeclient.Object{ws}, nil, nil)
+	s := &workspaceReadySubroutine{opts: opts}
+	sw := testStagingWorkspace()
+	key := ctrlruntimeclient.ObjectKeyFromObject(ws)
+
+	result, err := s.Finalize(t.Context(), sw)
+	require.NoError(t, err)
+	require.True(t, result.IsPending())
+	require.NoError(t, clients.tree.Get(t.Context(), key, ws))
+	require.True(t, ws.DeletionTimestamp.IsZero(), "deletion would interrupt kcp scheduling")
+
+	ws.Spec.Cluster = "logical-cluster-1"
+	require.NoError(t, clients.tree.Update(t.Context(), ws))
+	result, err = s.Finalize(t.Context(), sw)
+	require.NoError(t, err)
+	require.True(t, result.IsPending())
+	require.NoError(t, clients.tree.Get(t.Context(), key, ws))
+	assert.False(t, ws.DeletionTimestamp.IsZero())
+}
+
+func TestWorkspaceReadyFinalizeSchedulingStartsBeforeDelete(t *testing.T) {
+	opts, clients := testOptions(t, nil, nil, nil)
+	ws := &kcptenancyv1alpha1.Workspace{ObjectMeta: metav1.ObjectMeta{Name: testName}}
+	clients.tree = fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(ws).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Delete: func(ctx context.Context, c ctrlruntimeclient.WithWatch, obj ctrlruntimeclient.Object, options ...ctrlruntimeclient.DeleteOption) error {
+				// Simulate kcp reserving the cluster between the broker's GET and DELETE.
+				reserved := obj.DeepCopyObject().(*kcptenancyv1alpha1.Workspace)
+				reserved.Finalizers = []string{kcpcorev1alpha1.LogicalClusterFinalizerName}
+				require.NoError(t, c.Update(ctx, reserved))
+				return c.Delete(ctx, obj, options...)
+			},
+		}).Build()
+	s := &workspaceReadySubroutine{opts: opts}
+	result, err := s.Finalize(t.Context(), testStagingWorkspace())
+	require.NoError(t, err)
+	require.True(t, result.IsPending())
+	require.NoError(t, clients.tree.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: testName}, ws))
+	assert.Contains(t, ws.Finalizers, kcpcorev1alpha1.LogicalClusterFinalizerName)
+	assert.True(t, ws.DeletionTimestamp.IsZero())
 }
 
 func TestWorkspaceReadyFinalizeHeldByReferences(t *testing.T) {

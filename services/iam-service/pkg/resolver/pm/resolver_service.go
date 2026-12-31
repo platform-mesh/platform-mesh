@@ -20,42 +20,29 @@ import (
 	"context"
 	"slices"
 
-	openfgav1 "github.com/openfga/api/proto/openfga/v1"
-
 	pmcontext "go.platform-mesh.io/golang-commons/context"
 	"go.platform-mesh.io/iam-service/pkg/config"
-	"go.platform-mesh.io/iam-service/pkg/fga"
 	"go.platform-mesh.io/iam-service/pkg/graph"
 	"go.platform-mesh.io/iam-service/pkg/idm"
 	"go.platform-mesh.io/iam-service/pkg/pager"
 	"go.platform-mesh.io/iam-service/pkg/resolver/api"
 	serrors "go.platform-mesh.io/iam-service/pkg/resolver/errors"
 	"go.platform-mesh.io/iam-service/pkg/resolver/transformer"
+	"go.platform-mesh.io/iam-service/pkg/roleassignments"
 	"go.platform-mesh.io/iam-service/pkg/roles"
 	"go.platform-mesh.io/iam-service/pkg/sorter"
 	"go.platform-mesh.io/iam-service/pkg/workspace"
-
-	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
 )
 
 var _ api.ResolverService = (*Service)(nil)
-var _ UserRolesResolver = (*fga.Service)(nil)
 
 const ownerRoleID = "owner"
 
-// UserRolesResolver returns the roles the authenticated user holds for a resource.
-// It hides the authorization backend, so another implementation can replace OpenFGA.
-type UserRolesResolver interface {
-	GetMyRoles(ctx context.Context, rctx graph.ResourceContext) ([]*graph.Role, error)
-}
-
 type Service struct {
-	fgaService    *fga.Service
-	userRoles     UserRolesResolver
+	access        *roleassignments.Service
 	userDirectory idm.UserDirectory
 	userSorter    sorter.UserSorter
 	pager         pager.Pager
-	mgr           mcmanager.Manager
 	transformer   *transformer.UserTransformer
 }
 
@@ -90,7 +77,7 @@ func (s *Service) Users(ctx context.Context, rctx graph.ResourceContext, roleFil
 		rolesToCount = append(rolesToCount, ownerRoleID)
 	}
 
-	result, err := s.fgaService.ListUsersWithRoleCounts(ctx, rctx, roleFilters, rolesToCount)
+	result, err := s.access.ListUsersWithRoleCounts(ctx, rctx, roleFilters, rolesToCount)
 	if err != nil {
 		return nil, err
 	}
@@ -162,32 +149,27 @@ func (s *Service) KnownUsers(ctx context.Context, sortBy *graph.SortByInput, pag
 }
 
 func (s *Service) AssignRolesToUsers(ctx context.Context, rCtx graph.ResourceContext, changes []*graph.UserRoleChange, invites []*graph.InviteInput) (*graph.RoleAssignmentResult, error) {
-	return s.fgaService.AssignRolesToUsers(ctx, rCtx, changes, invites)
+	return s.access.AssignRolesToUsers(ctx, rCtx, changes, invites)
 }
 
 func (s *Service) RemoveRole(ctx context.Context, rCtx graph.ResourceContext, input graph.RemoveRoleInput) (*graph.RoleRemovalResult, error) {
-	return s.fgaService.RemoveRole(ctx, rCtx, input)
+	return s.access.RemoveRole(ctx, rCtx, input)
 }
 
 func (s *Service) Roles(ctx context.Context, context graph.ResourceContext) ([]*graph.Role, error) {
-	return s.fgaService.GetRoles(ctx, context)
+	return s.access.GetRoles(ctx, context)
 }
 
 func (s *Service) MyRoles(ctx context.Context, rctx graph.ResourceContext) ([]*graph.Role, error) {
-	return s.userRoles.GetMyRoles(ctx, rctx)
+	return s.access.GetMyRoles(ctx, rctx)
 }
 
-func NewResolverService(fgaClient openfgav1.OpenFGAServiceClient, userDirectory idm.UserDirectory, cfg *config.ServiceConfig, mgr mcmanager.Manager, rolesRetriever roles.RolesRetriever) *Service {
-	wsClientFactory := workspace.NewClientFactory(mgr)
-	fgaService := fga.New(fgaClient, cfg, wsClientFactory, userDirectory, rolesRetriever)
-
+func NewResolverService(userDirectory idm.UserDirectory, cfg *config.ServiceConfig, rolesRetriever roles.RolesRetriever, assignments, invites, coreClients workspace.ClientFactory) *Service {
 	return &Service{
-		fgaService:    fgaService,
-		userRoles:     fgaService,
+		access:        roleassignments.New(assignments, invites, coreClients, userDirectory, rolesRetriever),
 		userDirectory: userDirectory,
 		userSorter:    sorter.NewUserSorterWithConfig(cfg),
 		pager:         pager.NewPager(cfg),
-		mgr:           mgr,
 		transformer:   transformer.NewUserTransformer(&cfg.JWT),
 	}
 }
