@@ -229,11 +229,14 @@ func Test_buildComponentsTemplateVars_OIDCAuthentication(t *testing.T) {
 	t.Parallel()
 
 	expectedExposure := map[string]any{
-		"baseDomain":       "portal.localhost",
-		"protocol":         "https",
-		"port":             int64(8443),
-		"normalizedPort":   ":8443",
-		"gatewayClassName": "traefik",
+		"baseDomain":     "portal.localhost",
+		"protocol":       "https",
+		"port":           int64(8443),
+		"normalizedPort": ":8443",
+		"gateway": map[string]any{
+			"name":      "traefik-gateway",
+			"namespace": "",
+		},
 	}
 	const expectedFrontProxyURL = "https://frontproxy-front-proxy.platform-mesh-system:8443"
 

@@ -18,9 +18,9 @@ A Helm chart to deploy platform-mesh Terminal Controller Manager
 | deployment.revisionHistoryLimit | int | `3` |  |
 | deployment.specTemplate.annotations | object | `{}` | The annotations for the deployment |
 | deployment.specTemplate.labels | object | `{}` | The labels for the deployment |
+| exposure.listenerSet.name | string | `"platform-mesh"` | Name of the ListenerSet the routes attach to; the infra chart creates it. |
+| exposure.listenerSet.namespace | string | `""` | Namespace of that ListenerSet; empty means the release namespace. |
 | gateway.hostnames | list | `[]` | The hostnames for HTTPRoutes |
-| gateway.name | string | `"k8sapi-gateway"` | The gateway name for HTTPRoutes |
-| gateway.namespace | string | `"platform-mesh-system"` | The gateway namespace |
 | hostAliases.enabled | bool | `false` |  |
 | image.digest | string | `""` | The image digest (when set, overrides tag: registry/repository@digest) |
 | image.registry | string | `"ghcr.io"` | The image registry |

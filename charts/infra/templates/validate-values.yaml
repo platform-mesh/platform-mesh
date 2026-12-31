@@ -1,0 +1,31 @@
+{{- /*
+Fails rendering when values removed from the chart are still set, so helm
+install/upgrade/template stop before anything is applied to the cluster.
+*/}}
+{{- with .Values.gatewayApi.name }}
+{{- fail (printf `
+
+gatewayApi.name was removed: the chart no longer creates a Gateway. It adds its
+listeners to an existing Gateway with a ListenerSet, and the routes attach to
+that ListenerSet.
+
+To fix it, drop gatewayApi.name (%q) from the infra values. To use a Gateway
+other than the one of the bundled Traefik, name it on the platform-mesh-operator
+chart:
+
+  gateway:
+    name: <name of your Gateway>
+    namespace: <namespace of your Gateway>
+
+Installing this chart without the operator, set exposure.gateway instead.
+` (toString .)) }}
+{{- end }}
+{{- with .Values.gatewayApi.infrastructure }}
+{{- fail `
+
+gatewayApi.infrastructure was removed: the chart no longer creates a Gateway.
+
+To fix it, drop gatewayApi.infrastructure from the infra values and set
+spec.infrastructure on the Gateway the ListenerSet attaches to.
+` }}
+{{- end }}

@@ -9,10 +9,7 @@ spec:
   hostnames:
   - "kcp.api.{{ .Values.exposure.baseDomain }}"
   parentRefs:
-  - group: gateway.networking.k8s.io
-    kind: Gateway
-    name: {{ .Values.gatewayApi.name }}
-    sectionName: {{ include "kcp.passthroughSectionName" (dict "root" $ "suffix" "") }}
+    {{- include "common.gateway.parentRefs" (dict "context" $ "sectionName" (include "kcp.passthroughSectionName" (dict "root" $ "suffix" ""))) | nindent 2 }}
   rules:
   - backendRefs:
     - group: ""

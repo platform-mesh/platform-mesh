@@ -1,13 +1,20 @@
 {{- if .Values.gatewayApi.enabled }}
 {{/* The Gateway service port can differ from the public exposure port, for example with NodePort. */}}
 {{- $listenerPort := .Values.gatewayApi.listenerPort | default .Values.exposure.port -}}
+{{/* The Gateway is not ours: these listeners are all the chart adds to it. */}}
 apiVersion: gateway.networking.k8s.io/v1
-kind: Gateway
+kind: ListenerSet
 metadata:
-  name: {{ .Values.gatewayApi.name }}
+  name: {{ .Values.exposure.listenerSet.name }}
   namespace: {{ .Release.Namespace }}
 spec:
-  gatewayClassName: {{ .Values.exposure.gatewayClassName | quote }}
+  parentRef:
+    group: gateway.networking.k8s.io
+    kind: Gateway
+    name: {{ required "exposure.gateway.name is required: the Gateway the ListenerSet attaches to" .Values.exposure.gateway.name }}
+    {{- with .Values.exposure.gateway.namespace }}
+    namespace: {{ . }}
+    {{- end }}
   listeners:
   {{- range concat .Values.gatewayApi.listeners .Values.gatewayApi.listenersExtra }}
     - name: {{ .name }}
@@ -70,9 +77,5 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
     {{- end }}
-  {{- end }}
-  {{- with .Values.gatewayApi.infrastructure }}
-  infrastructure:
-    {{- toYaml . | nindent 4 }}
   {{- end }}
 {{- end }}

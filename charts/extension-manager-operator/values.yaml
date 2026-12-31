@@ -53,11 +53,16 @@ kcp:
 # -- Path prefix for routing rules in Gateway API and Istio VirtualService
 pathPrefix: /validate
 
+exposure:
+  listenerSet:
+    # -- Name of the ListenerSet the routes attach to; the infra chart creates it.
+    name: platform-mesh
+    # -- Namespace of that ListenerSet; empty means the namespace of the route.
+    namespace: ""
+
 gatewayApi:
   # -- Toggle to enable/disable Gateway API resources
   enabled: false
-  # -- Name of the Gateway resource
-  name: k8sapi-gateway
   httpRoute:
     # -- list of HTTPRoute filters (default: none)
     filters: []

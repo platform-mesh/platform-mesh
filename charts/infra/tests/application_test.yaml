@@ -1,6 +1,5 @@
 set:
   exposure.baseDomain: example.com
-  exposure.gatewayClassName: traefik
 # yaml-language-server: $schema=https://raw.githubusercontent.com/helm-unittest/helm-unittest/main/schema/helm-testsuite.json
 suite: Test the application manifests
 release:
@@ -56,7 +55,7 @@ tests:
     - matchSnapshot: {}
 - it: configure gateway TLS credential namespace
   templates:
-    - gatewayapi/gateway.yaml
+    - gatewayapi/listenerset.yaml
   set:
     gatewayApi:
       enabled: true
@@ -471,7 +470,7 @@ tests:
     documentSelector:
       path: metadata.name
       value: kcp-nereus-tlsroute
-  - template: gatewayapi/gateway.yaml
+  - template: gatewayapi/listenerset.yaml
     contains:
       path: spec.listeners
       content:
@@ -536,7 +535,7 @@ tests:
     equal:
       path: spec.external.port
       value: 8443
-  - template: gatewayapi/gateway.yaml
+  - template: gatewayapi/listenerset.yaml
     contains:
       path: spec.listeners
       content:
@@ -544,7 +543,7 @@ tests:
         hostname: nereus.custom.example.net
         port: 9443
       any: true
-  - template: gatewayapi/gateway.yaml
+  - template: gatewayapi/listenerset.yaml
     equal:
       path: spec.listeners[0].port
       value: 443

@@ -28,7 +28,6 @@ configure extraVolumes and extraVolumeMounts:
             - args:
                 - operator
                 - --deployment-technology=fluxcd
-                - --gateway-class-name=traefik
                 - --leader-elect
                 - --metrics-bind-address=:9090
                 - --health-probe-bind-address=:8090
@@ -124,7 +123,6 @@ configure hosAliases:
             - args:
                 - operator
                 - --deployment-technology=fluxcd
-                - --gateway-class-name=traefik
                 - --leader-elect
                 - --metrics-bind-address=:9090
                 - --health-probe-bind-address=:8090
@@ -220,7 +218,6 @@ deployment with tracing:
             - args:
                 - operator
                 - --deployment-technology=fluxcd
-                - --gateway-class-name=traefik
                 - --leader-elect
                 - --metrics-bind-address=:9090
                 - --health-probe-bind-address=:8090
@@ -315,7 +312,6 @@ disables istio sidecar injection:
             - args:
                 - operator
                 - --deployment-technology=fluxcd
-                - --gateway-class-name=traefik
                 - --leader-elect
                 - --metrics-bind-address=:9090
                 - --health-probe-bind-address=:8090
@@ -406,7 +402,6 @@ enable remote PlatformMesh and Infra:
             - args:
                 - operator
                 - --deployment-technology=fluxcd
-                - --gateway-class-name=traefik
                 - --leader-elect
                 - --metrics-bind-address=:9090
                 - --health-probe-bind-address=:8090
@@ -523,7 +518,6 @@ enables istio sidecar injection:
             - args:
                 - operator
                 - --deployment-technology=fluxcd
-                - --gateway-class-name=traefik
                 - --leader-elect
                 - --metrics-bind-address=:9090
                 - --health-probe-bind-address=:8090
@@ -792,7 +786,6 @@ operator match the snapshot:
             - args:
                 - operator
                 - --deployment-technology=fluxcd
-                - --gateway-class-name=traefik
                 - --leader-elect
                 - --metrics-bind-address=:9090
                 - --health-probe-bind-address=:8090

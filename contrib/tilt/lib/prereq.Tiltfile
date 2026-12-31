@@ -47,10 +47,9 @@ def prereq_blob(ctx):
             + [
                 "flux2.enabled=false",
                 "ocm-k8s-toolkit.enabled=false",
-                # Gateway API and Traefik CRDs.
+                # Traefik CRDs; the traefik component applies the Gateway API CRDs.
                 "traefik-crds.enabled=" + str(ctx.selected("traefik")).lower(),
                 "keycloak-operator.watchNamespaces=" + NAMESPACE,
-                "traefik.service.type=NodePort",
                 "traefik.service.spec.type=NodePort",
                 "traefik.ports.websecure.port={}".format(GATEWAY_PORT),
                 "traefik.ports.websecure.exposedPort={}".format(GATEWAY_PORT),

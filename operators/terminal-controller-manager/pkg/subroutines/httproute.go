@@ -51,12 +51,12 @@ const (
 type HTTPRouteSubroutine struct {
 	runtimeClient ctrlruntimeclient.Client
 	namespace     string
-	gatewayName   string
-	gatewayNs     string
+	listenerSet   string
+	listenerSetNs string
 	hostnames     []string
 }
 
-func NewHTTPRouteSubroutine(runtimeClient ctrlruntimeclient.Client, namespace, gatewayName, gatewayNs string, hostnames []string) *HTTPRouteSubroutine {
+func NewHTTPRouteSubroutine(runtimeClient ctrlruntimeclient.Client, namespace, listenerSet, listenerSetNs string, hostnames []string) *HTTPRouteSubroutine {
 	// Default hostnames if not provided
 	if len(hostnames) == 0 {
 		hostnames = []string{"portal.localhost", "*.portal.localhost"}
@@ -65,8 +65,8 @@ func NewHTTPRouteSubroutine(runtimeClient ctrlruntimeclient.Client, namespace, g
 	return &HTTPRouteSubroutine{
 		runtimeClient: runtimeClient,
 		namespace:     namespace,
-		gatewayName:   gatewayName,
-		gatewayNs:     gatewayNs,
+		listenerSet:   listenerSet,
+		listenerSetNs: listenerSetNs,
 		hostnames:     hostnames,
 	}
 }
@@ -145,7 +145,7 @@ func (r *HTTPRouteSubroutine) mutateHTTPRoute(route *gatewayv1.HTTPRoute, termin
 	serviceName := fmt.Sprintf("terminal-%s", terminal.Name)
 	// Use session ID for non-guessable path
 	pathPrefix := fmt.Sprintf("/terminals/%s", terminal.Status.SessionID)
-	gatewayNs := gatewayv1.Namespace(r.gatewayNs)
+	listenerSetNs := gatewayv1.Namespace(r.listenerSetNs)
 	servicePort := gatewayv1.PortNumber(TerminalServicePort)
 
 	route.Labels = map[string]string{
@@ -161,8 +161,10 @@ func (r *HTTPRouteSubroutine) mutateHTTPRoute(route *gatewayv1.HTTPRoute, termin
 		CommonRouteSpec: gatewayv1.CommonRouteSpec{
 			ParentRefs: []gatewayv1.ParentReference{
 				{
-					Name:      gatewayv1.ObjectName(r.gatewayName),
-					Namespace: &gatewayNs,
+					Group:     ptrTo(gatewayv1.Group(gatewayv1.GroupName)),
+					Kind:      ptrTo(gatewayv1.Kind("ListenerSet")),
+					Name:      gatewayv1.ObjectName(r.listenerSet),
+					Namespace: &listenerSetNs,
 				},
 			},
 		},

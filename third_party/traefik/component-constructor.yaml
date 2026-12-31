@@ -22,11 +22,11 @@ components:
         type: helmChart
         relation: local
         # renovate: datasource=docker depName=ghcr.io/traefik/helm/traefik
-        version: 42.2.0
+        version: 43.3.1
         access:
           type: OCIImage/v1
           # renovate: datasource=docker depName=ghcr.io/traefik/helm/traefik
-          imageReference: ghcr.io/traefik/helm/traefik:42.2.0
+          imageReference: ghcr.io/traefik/helm/traefik:43.3.1
       - name: crds
         type: helmChart
         relation: local
@@ -40,8 +40,8 @@ components:
         type: OCIImage/v1
         relation: local
         # renovate: datasource=docker depName=docker.io/library/traefik
-        version: v3.7.17
+        version: v3.8.2
         access:
           type: OCIImage/v1
           # renovate: datasource=docker depName=docker.io/library/traefik
-          imageReference: "docker.io/library/traefik:v3.7.17"
+          imageReference: "docker.io/library/traefik:v3.8.2"

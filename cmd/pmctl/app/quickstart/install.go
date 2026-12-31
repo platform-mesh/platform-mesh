@@ -132,7 +132,6 @@ func (o *Options) prerequisitesValues(traefik bool) prerequisitesValues {
 		values.Traefik = &traefikValues{
 			Enabled: true,
 			Service: traefikServiceValues{
-				Type: string(corev1.ServiceTypeNodePort),
 				Spec: traefikServiceSpecValues{Type: string(corev1.ServiceTypeNodePort)},
 			},
 			Ports: traefikPortsValues{
@@ -201,9 +200,23 @@ func (o *Options) install(ctx context.Context, helm *helmClient, src *source) (p
 		return "", err
 	}
 
-	// Traefik's GatewayClass needs the Gateway API CRDs the same chart
-	// brings, so the chart goes in twice: controllers and CRDs first, then
-	// Traefik. A release that already has Traefik is past the first pass.
+	// Releases up to 26.11 bring the Gateway API CRDs in the prerequisites chart.
+	defaults, err := helm.defaultValues(src.prerequisites, src.chartVersion)
+	if err != nil {
+		return "", err
+	}
+	if !chartInstallsGatewayAPI(defaults) {
+		err := o.step("Installing Gateway API CRDs", func() error {
+			return helm.installGatewayAPICRDs(ctx)
+		})
+		if err != nil {
+			return "", err
+		}
+	}
+
+	// Traefik's CRDs and cert-manager come with the chart Traefik and the
+	// local certificates are in, so the chart goes in twice: controllers and
+	// CRDs first, then Traefik. A release that already has Traefik is past the first pass.
 	last, err := helm.lastRelease(prerequisitesChart)
 	if err != nil {
 		return "", err

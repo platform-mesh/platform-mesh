@@ -21,7 +21,7 @@ This implementation is inspired by [Gardener's terminal-controller-manager](http
 ┌─────────────────────────────────────────────────────────────────────┐
 │  Runtime Cluster                                                    │
 │  ┌───────────────────────────────────────────────────────────────┐  │
-│  │  Gateway (k8sapi-gateway)                                     │  │
+│  │  ListenerSet (platform-mesh)                                  │  │
 │  │  └─ HTTPRoute per terminal → routes to terminal Service       │  │
 │  └───────────────────────────────────────────────────────────────┘  │
 │                              │                                       │
@@ -597,8 +597,8 @@ Configuration is controlled via controller flags (viper-based):
 | `--terminal-lifetime` | `2h` | Terminal lifetime before auto-cleanup |
 | `--terminal-host-alias-ip` | (none) | Host alias IP (for local dev) |
 | `--terminal-host-alias-names` | (none) | Host alias names (for local dev) |
-| `--gateway-name` | `k8sapi-gateway` | Gateway name for HTTPRoutes |
-| `--gateway-namespace` | `platform-mesh-system` | Gateway namespace |
+| `--listener-set-name` | `platform-mesh` | ListenerSet the HTTPRoutes attach to |
+| `--listener-set-namespace` | `platform-mesh-system` | Namespace of that ListenerSet |
 | `--gateway-hostnames` | `portal.localhost,*.portal.localhost` | Hostnames for HTTPRoutes |
 | `--kcp-api-export-endpoint-slice-name` | `terminal.platform-mesh.io` | kcp APIExport name |
 | `--kcp-kubeconfig` | (in-cluster) | Path to kcp kubeconfig |

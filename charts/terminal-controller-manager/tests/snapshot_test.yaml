@@ -8,3 +8,32 @@ tests:
   - it: match the default snapshot
     asserts:
       - matchSnapshot: {}
+  - it: attaches the terminal routes to the ListenerSet in the release namespace
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --listener-set-name=platform-mesh
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --listener-set-namespace=platform-mesh-system
+  - it: attaches the terminal routes to the ListenerSet of the exposure
+    template: deployment.yaml
+    set:
+      exposure.listenerSet:
+        name: shared
+        namespace: other-system
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --listener-set-name=shared
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --listener-set-namespace=other-system
+  - it: fails early when the removed gateway.name is set
+    template: deployment.yaml
+    set:
+      gateway.name: k8sapi-gateway
+    asserts:
+      - failedTemplate:
+          errorPattern: 'gateway\.name and gateway\.namespace were removed'

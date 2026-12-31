@@ -61,20 +61,21 @@ Infrastructure dependencies for a Platform Mesh installation (kcp, Keycloak, cer
 | dex.staticClient.trustedPeers | list | `[]` | IDs of clients that may request tokens for this client, with the scope `audience:server:client_id:<id>`: the clients of `extraStaticClients` whose tokens the audience of this client has to accept (default: none) |
 | dex.staticPasswords | list | `[]` | Optional Dex users with bcrypt password hashes. No users are provided by default. |
 | exposure.baseDomain | string | `""` | Public hostname without protocol or port. Required for public resources; the platform-mesh operator supplies it from PlatformMesh.spec.exposure. |
-| exposure.gatewayClassName | string | `""` | GatewayClass selected by operator configuration. Operator-owned in Platform Mesh. |
+| exposure.gateway.name | string | `"traefik-gateway"` | Name of the existing Gateway the ListenerSet of the chart attaches to. The Gateway has to allow it in `spec.allowedListeners`. Operator-owned in Platform Mesh. |
+| exposure.gateway.namespace | string | `""` | Namespace of that Gateway; empty means the release namespace. Operator-owned in Platform Mesh. |
+| exposure.listenerSet.name | string | `"platform-mesh"` | Name of the ListenerSet the chart creates; the routes of all Platform Mesh charts attach to it. |
+| exposure.listenerSet.namespace | string | `""` | Namespace of that ListenerSet in the parentRefs of the routes; empty means the namespace of the route. |
 | exposure.normalizedPort | string | `""` | URL port string derived by the platform-mesh operator from protocol and port: empty for HTTP/80 or HTTPS/443, otherwise ":<port>". |
 | exposure.port | int | `443` | Public port. |
 | exposure.protocol | string | `"https"` |  |
 | externalSecrets.enabled | bool | `false` |  |
 | gatewayApi.enabled | bool | `true` | Toggle to enable/disable Gateway API resources |
-| gatewayApi.infrastructure | object | `{}` | HTTPS Terminate configuration |
-| gatewayApi.listenerPort | string | `nil` | Shared Gateway listener port; empty derives exposure.port. Set when the gateway Service port differs from the public port (e.g. NodePort). |
-| gatewayApi.listeners | list | `[{"name":"terminate","port":null,"protocol":"HTTPS","tls":{"certificateRefs":[{"group":"","kind":"Secret","name":"domain-certificate","namespace":"platform-mesh-system"}],"mode":"Terminate"}}]` | Gateway listeners. The HTTPS listener is hostname-less so all route hostnames share one listener (needed for HTTP/2 connection reuse on Istio). |
-| gatewayApi.listenersExtra | list | `[{"allowedRoutes":{"namespaces":{"from":"All"}},"hostname":"","name":"terminate-services","port":null,"protocol":"HTTPS","tls":{"certificateRefs":[{"group":"","kind":"Secret","name":"domain-certificate","namespace":"platform-mesh-system"}],"mode":"Terminate"}}]` | Additional listeners to be added to the Gateway resource (e.g. for HTTPBin) |
+| gatewayApi.listenerPort | string | `nil` | Port of the listeners; empty derives exposure.port. Set when the gateway Service port differs from the public port (e.g. NodePort). |
+| gatewayApi.listeners | list | `[{"name":"terminate","port":null,"protocol":"HTTPS","tls":{"certificateRefs":[{"group":"","kind":"Secret","name":"domain-certificate","namespace":"platform-mesh-system"}],"mode":"Terminate"}}]` | Listeners of the ListenerSet. The HTTPS listener is hostname-less so all route hostnames share one listener (needed for HTTP/2 connection reuse on Istio). |
+| gatewayApi.listenersExtra | list | `[{"allowedRoutes":{"namespaces":{"from":"All"}},"hostname":"","name":"terminate-services","port":null,"protocol":"HTTPS","tls":{"certificateRefs":[{"group":"","kind":"Secret","name":"domain-certificate","namespace":"platform-mesh-system"}],"mode":"Terminate"}}]` | Additional listeners to be added to the ListenerSet (e.g. for HTTPBin) |
 | gatewayApi.listenersExtra[0].hostname | string | `""` | Empty derives *.services.<exposure.baseDomain> for the terminate-services listener |
-| gatewayApi.name | string | `"k8sapi-gateway"` | Name of the Gateway resource |
 | gatewayApi.passthrough.allowedRoutes | object | `{"namespaces":{"from":"All"}}` | allowedRoutes of the generated passthrough listeners |
-| gatewayApi.passthrough.enabled | bool | `true` | Generate one TLS passthrough listener per kcp hostname (front proxy, root shard, shards). Disable to manage passthrough listeners yourself; kcp TLSRoutes then attach to a listener named "passthrough". |
+| gatewayApi.passthrough.enabled | bool | `true` | Generate one TLS passthrough listener per kcp hostname (front proxy, root shard, shards). Disable to manage passthrough listeners yourself in listenersExtra; kcp TLSRoutes then attach to a listener named "passthrough". |
 | gatewayApi.passthrough.port | string | `nil` | Port of the generated passthrough listeners; empty uses the shared listenerPort or exposure.port |
 | hostAliases.enabled | bool | `false` |  |
 | kcp.audit.enabled | bool | `false` | Enable kcp audit logging on the RootShard and all Shards. Requires at least one backend (log or webhook). Shards can override enabled, log and webhook via kcp.shards[].spec.audit. |

@@ -90,7 +90,9 @@ match the snapshots:
         - example.com
         - '*.example.com'
       parentRefs:
-        - name: k8sapi-gateway
+        - group: gateway.networking.k8s.io
+          kind: ListenerSet
+          name: platform-mesh
       rules:
         - backendRefs:
             - name: iam-service

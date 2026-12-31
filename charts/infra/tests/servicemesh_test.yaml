@@ -1,11 +1,10 @@
 set:
   exposure.baseDomain: example.com
-  exposure.gatewayClassName: traefik
 suite: Test service-mesh manifests
 templates:
   - keycloak/httproute.yaml
   - keycloak/keycloak.yaml
-  - gatewayapi/gateway.yaml
+  - gatewayapi/listenerset.yaml
 release:
   name: infra
   namespace: platform-mesh-system
@@ -18,23 +17,9 @@ tests:
       enabled: true
   asserts:
   - matchSnapshot: {}
-- it: configure Gateway infrastructure
-  templates:
-  - gatewayapi/gateway.yaml
-  set:
-    gatewayApi:
-      enabled: true
-      infrastructure:
-        annotations:
-          dns.gardener.cloud/class: garden
-  asserts:
-  - equal:
-      path: spec.infrastructure.annotations
-      value:
-        dns.gardener.cloud/class: garden
 - it: shares a hostname-less HTTPS listener and derives the service wildcard
   templates:
-  - gatewayapi/gateway.yaml
+  - gatewayapi/listenerset.yaml
   set:
     gatewayApi:
       enabled: true
@@ -57,7 +42,7 @@ tests:
       any: true
 - it: generates one passthrough listener for every configured kcp shard
   templates:
-  - gatewayapi/gateway.yaml
+  - gatewayapi/listenerset.yaml
   set:
     gatewayApi:
       enabled: true
@@ -102,7 +87,7 @@ tests:
       any: true
 - it: leaves passthrough listeners to the user when generation is disabled
   templates:
-  - gatewayapi/gateway.yaml
+  - gatewayapi/listenerset.yaml
   set:
     gatewayApi:
       enabled: true

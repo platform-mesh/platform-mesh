@@ -75,8 +75,8 @@ func NewTerminalReconciler(_ *logger.Logger, mgr mcmanager.Manager, cfg config.O
 		subs = append(subs, tcmsubroutines.NewHTTPRouteSubroutine(
 			runtimeClient,
 			cfg.Terminal.Namespace,
-			cfg.Gateway.Name,
-			cfg.Gateway.Namespace,
+			cfg.ListenerSet.Name,
+			cfg.ListenerSet.Namespace,
 			cfg.Gateway.Hostnames,
 		))
 	}

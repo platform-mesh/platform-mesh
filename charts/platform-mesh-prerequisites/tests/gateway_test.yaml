@@ -1,0 +1,30 @@
+suite: Gateway of the bundled Traefik
+release:
+  name: platform-mesh-prerequisites
+  namespace: platform-mesh-system
+tests:
+  - it: installs no Gateway API CRDs
+    set:
+      traefik.enabled: true
+    asserts:
+      - notMatchRegex:
+          path: metadata.name
+          pattern: 'gateway\.networking\.k8s\.io$'
+  - it: creates the Gateway that Platform Mesh adds its listeners to
+    template: charts/traefik/templates/gateway.yaml
+    set:
+      traefik.enabled: true
+    asserts:
+      - isKind:
+          of: Gateway
+      - equal:
+          path: metadata.name
+          value: traefik-gateway
+      - equal:
+          path: metadata.namespace
+          value: platform-mesh-system
+      - equal:
+          path: spec.allowedListeners
+          value:
+            namespaces:
+              from: Same

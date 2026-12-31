@@ -113,10 +113,7 @@ spec:
   hostnames:
   - {{ .hostname }}
   parentRefs:
-  - group: gateway.networking.k8s.io
-    kind: Gateway
-    name: {{ .gatewayName }}
-    sectionName: {{ .sectionName }}
+    {{- include "common.gateway.parentRefs" (dict "context" .root "sectionName" (include "kcp.passthroughSectionName" (dict "root" .root "suffix" .sectionSuffix))) | nindent 2 }}
   rules:
   - backendRefs:
     - group: ""
@@ -242,7 +239,9 @@ issuerRef:
 true
 {{- end -}}
 {{- end -}}
-{{- /* Name of the passthrough listener a kcp TLSRoute attaches to. */ -}}
+{{- /*
+Name of the passthrough listener a kcp TLSRoute attaches to.
+*/ -}}
 {{- define "kcp.passthroughSectionName" -}}
 {{- if and .root.Values.gatewayApi.passthrough.enabled .suffix -}}
 passthrough-{{ .suffix }}

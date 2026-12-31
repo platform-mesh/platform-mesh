@@ -37,10 +37,12 @@ infra:
 gateway:
   # -- Public DNS name used for Platform Mesh endpoints.
   baseDomain: ""
-  # -- External HTTPS port exposed by the Gateway.
+  # -- External HTTPS port of the Gateway. The listeners Platform Mesh adds to the Gateway use this port.
   port: 8443
-  # -- Name of the GatewayClass the Platform Mesh Gateway attaches to. Set this to the GatewayClass registered by your own controller (e.g. `envoy`, `istio`) to run Platform Mesh on a different Gateway API implementation.
-  className: ""
+  # -- Name of the existing Gateway that Platform Mesh adds its listeners to, with a ListenerSet. Empty uses `traefik-gateway`, the Gateway of the Traefik that platform-mesh-prerequisites bundles. To bring your own Gateway, set its name here; its controller has to support ListenerSet and the Gateway has to allow ListenerSets from the release namespace in `spec.allowedListeners`.
+  name: ""
+  # -- Namespace of that Gateway. Empty uses the release namespace.
+  namespace: ""
   # -- ClusterIP of the gateway controller Service. Required when enabled service host aliases use this IP, as in the bundled kind overlay; production uses public DNS.
   clusterIP: ""
 

@@ -32,11 +32,14 @@ kcp:
   # -- Secret containing kubeconfig for kcp connection
   kubeconfigSecret: "terminal-controller-manager-kubeconfig"
 
+exposure:
+  listenerSet:
+    # -- Name of the ListenerSet the routes attach to; the infra chart creates it.
+    name: platform-mesh
+    # -- Namespace of that ListenerSet; empty means the release namespace.
+    namespace: ""
+
 gateway:
-  # -- The gateway name for HTTPRoutes
-  name: k8sapi-gateway
-  # -- The gateway namespace
-  namespace: platform-mesh-system
   # -- The hostnames for HTTPRoutes
   hostnames: []
 

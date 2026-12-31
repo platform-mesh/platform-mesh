@@ -447,8 +447,8 @@ enable Gateway API:
     spec:
       parentRefs:
         - group: gateway.networking.k8s.io
-          kind: Gateway
-          name: k8sapi-gateway
+          kind: ListenerSet
+          name: platform-mesh
       rules:
         - backendRefs:
             - group: ""

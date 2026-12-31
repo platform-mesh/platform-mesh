@@ -22,14 +22,19 @@ exposure:
   port: 443
   # -- URL port string derived by the platform-mesh operator from protocol and port: empty for HTTP/80 or HTTPS/443, otherwise ":<port>".
   normalizedPort: ""
+  listenerSet:
+    # -- Name of the ListenerSet the routes attach to; the infra chart creates it.
+    name: platform-mesh
+    # -- Namespace of that ListenerSet; empty means the namespace of the route.
+    namespace: ""
 
 gatewayApi:
   httpRoute:
     # -- Explicit route hostnames; empty uses exposure.baseDomain and its wildcard.
     hostnames: []
     pathPrefix: /iam/graphql
-    parentRefs:
-      - name: k8sapi-gateway
+    # -- Explicit parentRefs of the HTTPRoute; empty attaches it to the ListenerSet named by exposure.listenerSet.
+    parentRefs: []
     # -- list of HTTPRoute filters (default: URLRewrite only, no CORS)
     filters:
       - type: URLRewrite

@@ -27,10 +27,11 @@ Optional infrastructure prerequisites for Platform Mesh
 | ocm-k8s-toolkit.enabled | bool | `true` |  |
 | traefik-crds.enabled | bool | `true` |  |
 | traefik-crds.gatewayAPI | bool | `false` |  |
-| traefik-crds.gatewayAPIExperimental | bool | `true` |  |
+| traefik-crds.gatewayAPIExperimental | bool | `false` |  |
 | traefik-crds.traefik | bool | `true` |  |
 | traefik.enabled | bool | `false` |  |
-| traefik.gateway.enabled | bool | `false` |  |
+| traefik.gateway.allowedListeners.namespaces.from | string | `"Same"` |  |
+| traefik.gateway.enabled | bool | `true` |  |
 | traefik.gatewayClass.enabled | bool | `true` |  |
 | traefik.providers.kubernetesGateway.enabled | bool | `true` |  |
 

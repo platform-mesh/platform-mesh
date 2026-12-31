@@ -15,7 +15,7 @@
 load("../../lib/component.Tiltfile", "component")
 load("../../lib/infra.Tiltfile", "infra_objects")
 
-# The Gateway and the routes of the infra chart (kcp, Keycloak).
+# The ListenerSet and the routes of the infra chart (kcp, Keycloak).
 COMPONENT = component(
     name="gateway",
     label="infra",

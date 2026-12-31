@@ -5,14 +5,25 @@ install/upgrade/template stop before anything is applied to the cluster.
 {{- with index .Values "gateway-api-crds" }}
 {{- fail `
 
-gateway-api-crds was removed: the Gateway API CRDs now come from Traefik's
-public CRD chart (traefik-crds), which bundles the upstream release unmodified.
+gateway-api-crds was removed: the chart does not install the Gateway API CRDs.
+Install the upstream release before this chart:
 
-To fix it, drop gateway-api-crds from your values. To skip the Gateway API CRDs
-because the cluster already provides them, set instead:
+  kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/standard-install.yaml
 
-  traefik-crds:
-    gatewayAPI: false
-    gatewayAPIExperimental: false
+To fix it, drop gateway-api-crds from your values.
+` }}
+{{- end }}
+{{- $traefikCRDs := index .Values "traefik-crds" }}
+{{- if or $traefikCRDs.gatewayAPI $traefikCRDs.gatewayAPIExperimental }}
+{{- fail `
+
+traefik-crds.gatewayAPI and traefik-crds.gatewayAPIExperimental are no longer
+supported: the chart does not install the Gateway API CRDs anymore. Traefik's
+CRD chart bundles a release older than the bundled Traefik needs.
+
+To fix it, drop both keys from your values and install the upstream release
+before this chart:
+
+  kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/standard-install.yaml
 ` }}
 {{- end }}

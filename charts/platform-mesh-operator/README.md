@@ -46,11 +46,12 @@ This preserves existing overrides while applying the new chart defaults.
 | deployment.replicas | int | `1` |  |
 | deployment.topologySpreadConstraints | list | `[]` | Topology spread constraints of the Deployment pods, for example over zones. |
 | extraArgs[0] | string | `"--subroutines-feature-toggles-enabled=true"` |  |
-| gateway | object | `{"baseDomain":"","className":"","clusterIP":"","port":8443}` | Gateway/exposure configuration (used when ocm.enabled=true). |
+| gateway | object | `{"baseDomain":"","clusterIP":"","name":"","namespace":"","port":8443}` | Gateway/exposure configuration (used when ocm.enabled=true). |
 | gateway.baseDomain | string | `""` | Public DNS name used for Platform Mesh endpoints. |
-| gateway.className | string | `""` | Name of the GatewayClass the Platform Mesh Gateway attaches to. Set this to the GatewayClass registered by your own controller (e.g. `envoy`, `istio`) to run Platform Mesh on a different Gateway API implementation. |
 | gateway.clusterIP | string | `""` | ClusterIP of the gateway controller Service. Required when enabled service host aliases use this IP, as in the bundled kind overlay; production uses public DNS. |
-| gateway.port | int | `8443` | External HTTPS port exposed by the Gateway. |
+| gateway.name | string | `""` | Name of the existing Gateway that Platform Mesh adds its listeners to, with a ListenerSet. Empty uses `traefik-gateway`, the Gateway of the Traefik that platform-mesh-prerequisites bundles. To bring your own Gateway, set its name here; its controller has to support ListenerSet and the Gateway has to allow ListenerSets from the release namespace in `spec.allowedListeners`. |
+| gateway.namespace | string | `""` | Namespace of that Gateway. Empty uses the release namespace. |
+| gateway.port | int | `8443` | External HTTPS port of the Gateway. The listeners Platform Mesh adds to the Gateway use this port. |
 | idp.registrationAllowed | bool | `false` |  |
 | image.digest | string | `""` | The image digest (when set, overrides tag: registry/repository@digest) |
 | image.registry | string | `"ghcr.io"` | The image registry |

@@ -1,13 +1,14 @@
 {{- if .Values.gatewayApi.enabled }}
+{{- with .Values.gatewayApi.name }}
+{{- fail "gatewayApi.name was removed: the route attaches to the ListenerSet named by exposure.listenerSet, which the infra chart creates" }}
+{{- end }}
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   name: {{ include "common.entity.name" . }}-server
 spec:
   parentRefs:
-  - group: gateway.networking.k8s.io
-    kind: Gateway
-    name: {{ .Values.gatewayApi.name }}
+    {{- include "common.gateway.parentRefs" (dict "context" $) | nindent 2 }}
   rules:
   - matches:
     - path:

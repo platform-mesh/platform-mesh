@@ -30,7 +30,12 @@ spec:
         args:
           - operator
           - --deployment-technology={{ .Values.infra.deploymentTechnology }}
-          - --gateway-class-name={{ .Values.gateway.className | default "traefik" }}
+          {{- with .Values.gateway.name }}
+          - --gateway-name={{ . }}
+          {{- end }}
+          {{- with .Values.gateway.namespace }}
+          - --gateway-namespace={{ . }}
+          {{- end }}
           {{- with .Values.gateway.clusterIP }}
           - --gateway-service-cluster-ip={{ . }}
           {{- end }}
