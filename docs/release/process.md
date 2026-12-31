@@ -2,7 +2,8 @@
 
 Platform Mesh has one version. A release is a git tag `vYY.MM.P` on this
 repository (CalVer: year, month, patch — `v26.10.0` is the October 2026
-release, `v26.10.1` its first patch release); everything that is built from the repository — every component
+release, `v26.10.1` its first patch release; the month has no leading zero,
+`v27.1.0` is January 2027, since semantic versions forbid it); everything that is built from the repository — every component
 image, every Helm chart, every OCM component and the aggregate
 `github.com/platform-mesh/platform-mesh` — is built from that commit and
 carries that version. There is nothing to prepare before tagging and no

@@ -31,17 +31,18 @@ func TestParseTag(t *testing.T) {
 		want    Version
 		wantErr bool
 	}{
-		"final":             {"v26.11.0", Version{Year: 26, Month: 11, Patch: 0}, false},
-		"patch":             {"v26.10.12", Version{Year: 26, Month: 10, Patch: 12}, false},
-		"release candidate": {"v26.11.0-rc.3", Version{Year: 26, Month: 11, Patch: 0, Pre: "rc.3"}, false},
-		"dev build":         {"v26.11.0-dev.42.g1a2b3c4", Version{Year: 26, Month: 11, Patch: 0, Pre: "dev.42.g1a2b3c4"}, false},
-		"missing v":         {"26.11.0", Version{}, true},
-		"two components":    {"v26.11", Version{}, true},
-		"module tag":        {"apis/v0.2.0", Version{}, true},
-		"month zero":        {"v26.00.0", Version{}, true},
-		"month thirteen":    {"v26.13.0", Version{}, true},
-		"empty suffix":      {"v26.11.0-", Version{}, true},
-		"garbage":           {"latest", Version{}, true},
+		"final":              {"v26.11.0", Version{Year: 26, Month: 11, Patch: 0}, false},
+		"patch":              {"v26.10.12", Version{Year: 26, Month: 10, Patch: 12}, false},
+		"release candidate":  {"v26.11.0-rc.3", Version{Year: 26, Month: 11, Patch: 0, Pre: "rc.3"}, false},
+		"dev build":          {"v26.11.0-dev.42.g1a2b3c4", Version{Year: 26, Month: 11, Patch: 0, Pre: "dev.42.g1a2b3c4"}, false},
+		"single digit month": {"v27.1.0", Version{Year: 27, Month: 1, Patch: 0}, false},
+		"missing v":          {"26.11.0", Version{}, true},
+		"two components":     {"v26.11", Version{}, true},
+		"module tag":         {"apis/v0.2.0", Version{}, true},
+		"month zero":         {"v26.00.0", Version{}, true},
+		"month thirteen":     {"v26.13.0", Version{}, true},
+		"empty suffix":       {"v26.11.0-", Version{}, true},
+		"garbage":            {"latest", Version{}, true},
 	}
 
 	for title, cas := range cases {
@@ -94,7 +95,7 @@ func TestVersion_LibraryString(t *testing.T) {
 	}{
 		"final":             {"v26.11.0", "v0.2611.0"},
 		"patch":             {"v26.10.12", "v0.2610.12"},
-		"january is padded": {"v27.01.0", "v0.2701.0"},
+		"january is padded": {"v27.1.0", "v0.2701.0"},
 		"release candidate": {"v26.11.0-rc.3", "v0.2611.0-rc.3"},
 		"dev build":         {"v26.11.0-dev.42.g1a2b3c4", "v0.2611.0-dev.42.g1a2b3c4"},
 	}
@@ -116,7 +117,7 @@ func TestVersion_Compare(t *testing.T) {
 		a, b string
 		want int
 	}{
-		"year":                      {"v25.12.9", "v26.01.0", -1},
+		"year":                      {"v25.12.9", "v26.1.0", -1},
 		"month":                     {"v26.10.9", "v26.11.0", -1},
 		"patch numeric not lexical": {"v26.10.9", "v26.10.10", -1},
 		"rc below final":            {"v26.11.0-rc.1", "v26.11.0", -1},
@@ -161,7 +162,7 @@ func TestVersion_NextMinor(t *testing.T) {
 func TestVersion_Minor(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "v27.01", Version{Year: 27, Month: 1, Patch: 2}.Minor(), "month is zero-padded, patch dropped")
+	assert.Equal(t, "v27.1", Version{Year: 27, Month: 1, Patch: 2}.Minor(), "month is not zero-padded, patch dropped")
 	assert.Equal(t, "v26.11", Version{Year: 26, Month: 11}.Minor())
 }
 

@@ -54,7 +54,7 @@ func Previous(ctx context.Context) (Version, error) {
 }
 
 // Next returns the next possible release.
-// If the previous release is v26.12<.patch> the result is v27.01.
+// If the previous release is v26.12<.patch> the result is v27.1.
 func Next(ctx context.Context) (Version, error) {
 	prev, err := Previous(ctx)
 	if err != nil {

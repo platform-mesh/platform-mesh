@@ -31,7 +31,7 @@ import (
 // thisMonth is the development base of a commit made now, vYY.MM.9999.
 func thisMonth() string {
 	now := time.Now()
-	return fmt.Sprintf("v%d.%02d.%d", now.Year()%100, int(now.Month()), pmversions.DevelopmentPatch)
+	return fmt.Sprintf("v%d.%d.%d", now.Year()%100, int(now.Month()), pmversions.DevelopmentPatch)
 }
 
 func TestFromCommit(t *testing.T) {
@@ -98,7 +98,7 @@ func TestNext(t *testing.T) {
 
 	next, err := pmversions.Next(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, "v27.01", next.Minor())
+	assert.Equal(t, "v27.1", next.Minor())
 }
 
 func TestCurrent(t *testing.T) {
