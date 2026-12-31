@@ -20,12 +20,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	druidv1alpha1 "github.com/gardener/etcd-druid/api/core/v1alpha1"
+	"github.com/minio/minio-go/v7"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -377,7 +381,7 @@ func TestBackupTimesOut(t *testing.T) {
 // hangingStore never finishes an upload, like a stuck connection to S3.
 type hangingStore struct{ storage.Store }
 
-func (hangingStore) Put(ctx context.Context, _ string, _ io.Reader, _ int64) error {
+func (hangingStore) PutIfAbsent(ctx context.Context, _ string, _ io.Reader) error {
 	<-ctx.Done()
 	return ctx.Err()
 }
@@ -399,6 +403,7 @@ func TestBackupTimeoutCancelsUpload(t *testing.T) {
 	assert.Equal(t, "Archive", stoppedAt)
 	assert.Equal(t, pmbackupv1alpha1.PhaseFailed, b.Status.Phase)
 	assert.Contains(t, b.Status.Message, "backup timed out after 1h0m0s")
+	assert.Empty(t, b.Status.Archive, "a failed backup gives up its key")
 	assert.Less(t, time.Since(start), 10*time.Second, "the upload is cancelled at the deadline")
 }
 
@@ -496,6 +501,134 @@ func TestBackupDoesNotOverwrite(t *testing.T) {
 	res, _ := testfixtures.Run(ctx, t, newSubs(cl, stores), b)
 	assert.True(t, res.IsStop())
 	assert.Equal(t, "a backup already exists at backups/platform-mesh-system/daily.tar", b.Status.Message)
+}
+
+// An archive that appears after preflight, like one of another installation with the same bucket and
+// prefix, is not overwritten.
+func TestBackupKeepsArchiveCreatedAfterPreflight(t *testing.T) {
+	ctx := context.Background()
+	cl := testfixtures.Cluster(t)
+	stores := &storage.MemoryFactory{}
+	subs := newSubs(cl, stores)
+	b := newBackup("daily")
+	testfixtures.Run(ctx, t, subs, b) // preflight passes, the snapshot tasks are created
+	key := b.Status.Archive
+	require.NoError(t, storage.PutBytes(ctx, stores.Bucket(testfixtures.BackupBkt), key, []byte("other")))
+
+	testfixtures.SimulateDruid(ctx, t, cl, stores, 100)
+	res, stoppedAt := testfixtures.Run(ctx, t, subs, b)
+	assert.True(t, res.IsStop())
+	assert.Equal(t, "Archive", stoppedAt)
+	assert.Equal(t, pmbackupv1alpha1.PhaseFailed, b.Status.Phase)
+	assert.Equal(t, "a backup already exists at "+key, b.Status.Message)
+	assert.NotNil(t, b.Status.CompletionTime)
+	assert.Empty(t, b.Status.Archive, "the schedule cleanup deletes status.archive of failed backups")
+
+	got, err := storage.GetBytes(ctx, stores.Bucket(testfixtures.BackupBkt), key)
+	require.NoError(t, err)
+	assert.Equal(t, "other", string(got))
+}
+
+// When the status update after the upload failed, the next reconcile uploads again. It does not
+// replace the archive.
+func TestBackupRetryKeepsArchive(t *testing.T) {
+	ctx := context.Background()
+	cl := testfixtures.Cluster(t)
+	stores := &storage.MemoryFactory{}
+	subs := newSubs(cl, stores)
+	b := newBackup("daily")
+	testfixtures.Run(ctx, t, subs, b)
+	testfixtures.SimulateDruid(ctx, t, cl, stores, 100)
+	persisted := b.DeepCopy()
+	res, stoppedAt := testfixtures.Run(ctx, t, subs, b)
+	require.True(t, res.IsContinue(), "stopped at %s", stoppedAt)
+	key := b.Status.Archive
+	first, err := storage.GetBytes(ctx, stores.Bucket(testfixtures.BackupBkt), key)
+	require.NoError(t, err)
+
+	res, _ = testfixtures.Run(ctx, t, subs, persisted)
+	assert.True(t, res.IsStop())
+	assert.Equal(t, pmbackupv1alpha1.PhaseFailed, persisted.Status.Phase)
+	assert.Equal(t, "a backup already exists at "+key, persisted.Status.Message)
+
+	second, err := storage.GetBytes(ctx, stores.Bucket(testfixtures.BackupBkt), key)
+	require.NoError(t, err)
+	assert.True(t, bytes.Equal(first, second), "the archive is unchanged")
+}
+
+// Two uploads to the same key are in flight at the same time. Both passed preflight, only one
+// creates the archive.
+func TestBackupCompetingUploads(t *testing.T) {
+	ctx := context.Background()
+	cl := testfixtures.Cluster(t)
+	stores := &storage.MemoryFactory{}
+	s3 := testfixtures.NewFakeS3(t)
+	// both uploads have sent all parts before one of them creates the object
+	var ready sync.WaitGroup
+	ready.Add(2)
+	s3.BeforeComplete = func() { ready.Done(); ready.Wait() }
+	target := &subbackup.Target{Store: s3.Store, Prefix: "manual", Key: testfixtures.Key}
+	subs := subbackup.New(cl, stores, &subbackup.Destination{Fixed: target}, 0)
+
+	backups := []*pmbackupv1alpha1.Backup{newBackup("daily"), newBackup("daily")}
+	for _, b := range backups {
+		testfixtures.Run(ctx, t, subs, b)
+	}
+	testfixtures.SimulateDruid(ctx, t, cl, stores, 100)
+	for _, b := range backups {
+		_, err := subs[2].(subroutines.Processor).Process(ctx, b)
+		require.NoError(t, err)
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, len(backups))
+	for i, b := range backups {
+		wg.Go(func() { _, errs[i] = subs[3].(subroutines.Processor).Process(ctx, b) })
+	}
+	wg.Wait()
+
+	require.NoError(t, errors.Join(errs...))
+	assert.ElementsMatch(t,
+		[]pmbackupv1alpha1.Phase{pmbackupv1alpha1.PhaseCompleted, pmbackupv1alpha1.PhaseFailed},
+		[]pmbackupv1alpha1.Phase{backups[0].Status.Phase, backups[1].Status.Phase})
+	assert.Equal(t, []string{"*", "*"}, s3.Conditions(), "both uploads are conditional")
+	assert.Zero(t, s3.OpenUploads(), "the loser aborts its upload")
+
+	data, err := storage.GetBytes(ctx, s3.Store, "manual/platform-mesh-system/daily.tar")
+	require.NoError(t, err)
+	_, err = archive.Extract(bytes.NewReader(data), testfixtures.Key, t.TempDir())
+	require.NoError(t, err, "the object is a complete archive")
+}
+
+// An upload error that does not say that the object exists is retried, the backup keeps running.
+func TestBackupRetriesUploadErrors(t *testing.T) {
+	for code, status := range map[string]int{
+		"AccessDenied": http.StatusForbidden,
+		// S3 answers this when the key is deleted during a conditional upload
+		"ConditionalRequestConflict": http.StatusConflict,
+	} {
+		t.Run(code, func(t *testing.T) {
+			ctx := context.Background()
+			cl := testfixtures.Cluster(t)
+			stores := &storage.MemoryFactory{}
+			s3 := testfixtures.NewFakeS3(t)
+			s3.CompleteStatus, s3.CompleteCode = status, code
+			target := &subbackup.Target{Store: s3.Store, Prefix: "manual", Key: testfixtures.Key}
+			subs := subbackup.New(cl, stores, &subbackup.Destination{Fixed: target}, 0)
+			b := newBackup("daily")
+			testfixtures.Run(ctx, t, subs, b)
+			testfixtures.SimulateDruid(ctx, t, cl, stores, 100)
+			_, err := subs[2].(subroutines.Processor).Process(ctx, b)
+			require.NoError(t, err)
+
+			_, err = subs[3].(subroutines.Processor).Process(ctx, b)
+			var resp minio.ErrorResponse
+			require.ErrorAs(t, err, &resp)
+			assert.Equal(t, code, resp.Code)
+			assert.Equal(t, pmbackupv1alpha1.PhaseRunning, b.Status.Phase)
+			assert.NotEmpty(t, b.Status.Archive)
+			assert.Zero(t, s3.OpenUploads(), "the failed upload is aborted")
+		})
+	}
 }
 
 func TestTaskName(t *testing.T) {
