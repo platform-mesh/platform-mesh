@@ -18,6 +18,7 @@ package account
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,6 +51,7 @@ import (
 	kcptc "github.com/kcp-dev/kcp-testcontainers"
 	"github.com/kcp-dev/multicluster-provider/apiexport"
 	pathaware "github.com/kcp-dev/multicluster-provider/path-aware"
+	kcpapisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	"github.com/kcp-dev/sdk/apis/core"
 	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
@@ -74,6 +76,10 @@ var defaultOrgYAML []byte
 // the default org.
 type env struct {
 	orgs, defaultOrg ctrlruntimeclient.Client
+	// client returns a client for the workspace at path.
+	client func(t *testing.T, path string) ctrlruntimeclient.Client
+	// defaultOrgPath is the path of the default org's workspace.
+	defaultOrgPath string
 }
 
 func TestAccount(t *testing.T) {
@@ -83,6 +89,8 @@ func TestAccount(t *testing.T) {
 	t.Run("WorkspaceCreation", func(t *testing.T) { testWorkspaceCreation(t, e) })
 	t.Run("AccountInfoCreationForOrganization", func(t *testing.T) { testAccountInfoCreationForOrganization(t, e) })
 	t.Run("WorkspaceFinalizerRemovesWorkspace", func(t *testing.T) { testWorkspaceFinalizerRemovesWorkspace(t, e) })
+	t.Run("KindBindings", func(t *testing.T) { testKindBindings(t, e) })
+	t.Run("ProviderAccount", func(t *testing.T) { testProviderAccount(t, e) })
 }
 
 // setup builds the platform-mesh-system tree, runs the account-operator
@@ -117,6 +125,7 @@ func setup(t *testing.T) *env {
 	cfg.Subroutines.Workspace.Enabled = true
 	cfg.Subroutines.AccountInfo.Enabled = true
 	cfg.Subroutines.WorkspaceType.Enabled = true
+	cfg.Subroutines.APIBindings.Enabled = true
 	cfg.Kcp.ProviderWorkspace = core.RootCluster.Path().String()
 	require.NoError(t, app.SetupControllers(mgr, cfg, app.Deps{Log: log, Common: &platformmeshconfig.CommonServiceConfig{}}))
 	manager.Start(t, mgr)
@@ -124,14 +133,29 @@ func setup(t *testing.T) *env {
 	acc := &pmcorev1alpha1.Account{}
 	require.NoError(t, yaml.Unmarshal(defaultOrgYAML, acc))
 	require.NoError(t, p.OrgsClient.Create(t.Context(), acc))
-	// The account controller creates the org's workspace.
+	// The account controller creates the org's workspace and binds the
+	// exports of the org kind in it; the Account is Ready once they are.
 	wait.WorkspaceReady(t, p.OrgsClient, defaultOrg)
+	wait.Eventually(t, func() (bool, string) {
+		org := &pmcorev1alpha1.Account{}
+		if err := p.OrgsClient.Get(t.Context(), ctrlruntimeclient.ObjectKey{Name: defaultOrg}, org); err != nil {
+			return false, err.Error()
+		}
+		return meta.IsStatusConditionTrue(org.Status.Conditions, "Ready"), fmt.Sprintf("%v", org.Status.Conditions)
+	}, defaultTestTimeout*2, defaultTickInterval, "org %s should be Ready", defaultOrg)
 
-	defaultOrgClient, err := kcpEnv.Client(p.Orgs.Join(defaultOrg).String(), ctrlruntimeclient.Options{Scheme: s})
-	require.NoError(t, err)
+	client := func(t *testing.T, path string) ctrlruntimeclient.Client {
+		t.Helper()
+		cl, err := kcpEnv.Client(path, ctrlruntimeclient.Options{Scheme: s})
+		require.NoError(t, err)
+		return cl
+	}
+	defaultOrgPath := p.Orgs.Join(defaultOrg).String()
 	return &env{
-		orgs:       p.OrgsClient,
-		defaultOrg: defaultOrgClient,
+		orgs:           p.OrgsClient,
+		defaultOrg:     client(t, defaultOrgPath),
+		client:         client,
+		defaultOrgPath: defaultOrgPath,
 	}
 }
 
@@ -185,13 +209,15 @@ func testWorkspaceCreation(t *testing.T, e *env) {
 	}
 	require.NoError(t, e.defaultOrg.Create(ctx, account))
 
-	wait.Until(t, func() bool {
+	wait.Eventually(t, func() (bool, string) {
 		ws := &kcptenancyv1alpha1.Workspace{}
 		if err := e.defaultOrg.Get(ctx, ctrlruntimeclient.ObjectKey{Name: accountName}, ws); err != nil {
-			return false
+			acc := &pmcorev1alpha1.Account{}
+			_ = e.defaultOrg.Get(ctx, ctrlruntimeclient.ObjectKey{Name: accountName}, acc)
+			return false, fmt.Sprintf("%v; Account conditions: %v", err, acc.Status.Conditions)
 		}
-		return ws.Status.Phase == kcpcorev1alpha1.LogicalClusterPhaseReady
-	}, defaultTestTimeout, defaultTickInterval, "condition not met")
+		return ws.Status.Phase == kcpcorev1alpha1.LogicalClusterPhaseReady, fmt.Sprintf("Workspace is %q", ws.Status.Phase)
+	}, defaultTestTimeout, defaultTickInterval, "Workspace %s should be Ready", accountName)
 
 	updated := &pmcorev1alpha1.Account{}
 	wait.Until(t, func() bool {
@@ -205,7 +231,7 @@ func testWorkspaceCreation(t *testing.T, e *env) {
 	require.NoError(t, e.defaultOrg.Get(ctx, ctrlruntimeclient.ObjectKey{Name: accountName}, ws))
 	assert.Equal(t, accountName, ws.Name)
 	require.NotNil(t, ws.Spec.Type)
-	assert.Equal(t, kcptenancyv1alpha1.WorkspaceTypeName(fmt.Sprintf("%s-%s", defaultOrg, pmcorev1alpha1.AccountTypeAccount)), ws.Spec.Type.Name)
+	assert.Equal(t, kcptenancyv1alpha1.WorkspaceTypeName(defaultOrg+"-workspace"), ws.Spec.Type.Name)
 
 	assert.True(t, meta.IsStatusConditionPresentAndEqual(updated.Status.Conditions, workspace.WorkspaceSubroutineName, metav1.ConditionTrue))
 	cond := meta.FindStatusCondition(updated.Status.Conditions, workspace.WorkspaceSubroutineName)
@@ -297,4 +323,88 @@ func testWorkspaceFinalizerRemovesWorkspace(t *testing.T, e *env) {
 			return false, "Workspace still exists"
 		}
 	}, wait.Timeout, defaultTickInterval, "Workspace %s should be gone", accountName)
+}
+
+// readyAccount creates the Account in the workspace of cl and waits until it
+// is Ready, then returns a client for its workspace at path.
+func readyAccount(t *testing.T, e *env, cl ctrlruntimeclient.Client, path, name string, accountType pmcorev1alpha1.AccountType) ctrlruntimeclient.Client {
+	t.Helper()
+	ctx := t.Context()
+	creator := "creator@example.com"
+	require.NoError(t, cl.Create(ctx, &pmcorev1alpha1.Account{
+		ObjectMeta: metav1.ObjectMeta{Name: name},
+		Spec:       pmcorev1alpha1.AccountSpec{Type: accountType, Creator: &creator},
+	}))
+	wait.Eventually(t, func() (bool, string) {
+		acc := &pmcorev1alpha1.Account{}
+		if err := cl.Get(ctx, ctrlruntimeclient.ObjectKey{Name: name}, acc); err != nil {
+			return false, err.Error()
+		}
+		if meta.IsStatusConditionTrue(acc.Status.Conditions, "Ready") {
+			return true, ""
+		}
+		return false, fmt.Sprintf("Account not Ready: %v", acc.Status.Conditions)
+	}, defaultTestTimeout*2, defaultTickInterval, "Account %s should be Ready", name)
+	return e.client(t, path+":"+name)
+}
+
+// boundExports returns the exports bound in the workspace of cl.
+func boundExports(t *testing.T, cl ctrlruntimeclient.Client) []string {
+	t.Helper()
+	var bindings kcpapisv1alpha2.APIBindingList
+	require.NoError(t, cl.List(t.Context(), &bindings))
+	var out []string
+	for _, b := range bindings.Items {
+		if b.Spec.Reference.Export != nil && b.Status.Phase == kcpapisv1alpha2.APIBindingPhaseBound {
+			out = append(out, b.Spec.Reference.Export.Name)
+		}
+	}
+	return out
+}
+
+// testKindBindings: the workspace of an account gets the exports of its
+// kind that are installed (core, tenancy and topology here), from the
+// account-operator, not from its WorkspaceType, which binds core only.
+func testKindBindings(t *testing.T, e *env) {
+	ws := readyAccount(t, e, e.defaultOrg, e.defaultOrgPath, "test-kind-bindings", pmcorev1alpha1.AccountTypeAccount)
+	assert.ElementsMatch(t, []string{"core.platform-mesh.io", "tenancy.kcp.io", "topology.kcp.io"}, boundExports(t, ws))
+}
+
+// testProviderAccount: a provider Account's workspace is of the flat type of
+// its organization, has the exports of the provider kind and no tenancy, and
+// an Account in it gets no workspace: providers hold no Accounts.
+func testProviderAccount(t *testing.T, e *env) {
+	ctx := t.Context()
+	name := "test-provider-account"
+	provider := readyAccount(t, e, e.defaultOrg, e.defaultOrgPath, name, pmcorev1alpha1.AccountTypeProvider)
+
+	ws := &kcptenancyv1alpha1.Workspace{}
+	require.NoError(t, e.defaultOrg.Get(ctx, ctrlruntimeclient.ObjectKey{Name: name}, ws))
+	assert.Equal(t, kcptenancyv1alpha1.WorkspaceTypeName(defaultOrg+"-workspace"), ws.Spec.Type.Name)
+	// providers.platform-mesh.io and ui.platform-mesh.io are not installed
+	// in this suite.
+	assert.ElementsMatch(t, []string{"core.platform-mesh.io"}, boundExports(t, provider))
+
+	info := &pmcorev1alpha1.AccountInfo{}
+	require.NoError(t, provider.Get(ctx, ctrlruntimeclient.ObjectKey{Name: manageaccountinfo.DefaultAccountInfoName}, info))
+	assert.Equal(t, pmcorev1alpha1.AccountTypeProvider, info.Spec.Account.Type)
+
+	creator := "creator@example.com"
+	require.NoError(t, provider.Create(ctx, &pmcorev1alpha1.Account{
+		ObjectMeta: metav1.ObjectMeta{Name: "nested"},
+		Spec:       pmcorev1alpha1.AccountSpec{Type: pmcorev1alpha1.AccountTypeAccount, Creator: &creator},
+	}))
+	wait.Eventually(t, func() (bool, string) {
+		acc := &pmcorev1alpha1.Account{}
+		if err := provider.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "nested"}, acc); err != nil {
+			return false, err.Error()
+		}
+		c := meta.FindStatusCondition(acc.Status.Conditions, workspace.WorkspaceSubroutineName)
+		if c != nil && c.Status == metav1.ConditionFalse && strings.Contains(c.Message, "cannot hold") {
+			return true, ""
+		}
+		return false, fmt.Sprintf("conditions: %v", acc.Status.Conditions)
+	}, defaultTestTimeout, defaultTickInterval, "the nested Account should be refused")
+	err := provider.Get(ctx, ctrlruntimeclient.ObjectKey{Name: "nested"}, &kcptenancyv1alpha1.Workspace{})
+	assert.True(t, err != nil, "no workspace may be created in a provider")
 }

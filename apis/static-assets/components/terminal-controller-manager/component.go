@@ -40,4 +40,8 @@ var Component = pmbootstrap.Component{
 		"org":     {DefaultAPIBindings: []pmbootstrap.ExportReference{{Export: "terminal.platform-mesh.io", Path: pmbootstrap.SystemWorkspace}}},
 		"account": {DefaultAPIBindings: []pmbootstrap.ExportReference{{Export: "terminal.platform-mesh.io", Path: pmbootstrap.SystemWorkspace}}},
 	},
+	AccountKinds: map[string][]pmbootstrap.ExportReference{
+		"org":     {{Export: "terminal.platform-mesh.io", Path: pmbootstrap.SystemWorkspace}},
+		"account": {{Export: "terminal.platform-mesh.io", Path: pmbootstrap.SystemWorkspace}},
+	},
 }

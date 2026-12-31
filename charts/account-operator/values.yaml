@@ -18,7 +18,7 @@ webhooks:
   certDir: /certs
   # -- List of denied organization names
   denyList: ["admin", "root", "system", "www"]
-  additionalAccountTypes: ["account"]
+  additionalAccountTypes: ["account", "provider"]
 
   # -- CA certificate duration (default: 3 months)
   caDuration: 2160h

@@ -60,4 +60,8 @@ var Component = pmbootstrap.Component{
 			{Export: "provider-openfga.platform-mesh.io", Path: pmbootstrap.SystemWorkspace},
 		}},
 	},
+	// Providers get AuthorizationModels written into their workspace.
+	AccountKinds: map[string][]pmbootstrap.ExportReference{
+		"provider": {{Export: "provider-openfga.platform-mesh.io", Path: pmbootstrap.SystemWorkspace}},
+	},
 }

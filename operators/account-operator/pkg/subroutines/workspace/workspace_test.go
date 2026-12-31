@@ -171,7 +171,7 @@ func TestProcess(t *testing.T) {
 			},
 			orgsK8sMocks: func(m *mocks.Client) {
 				m.EXPECT().
-					Get(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+					Get(mock.Anything, mock.Anything, mock.AnythingOfType("*v1alpha1.WorkspaceType"), mock.Anything).
 					RunAndReturn(func(ctx context.Context, key ctrlruntimeclient.ObjectKey, obj ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
 						wst := obj.(*kcptenancyv1alpha1.WorkspaceType)
 
@@ -209,7 +209,7 @@ func TestProcess(t *testing.T) {
 			},
 			orgsK8sMocks: func(m *mocks.Client) {
 				m.EXPECT().
-					Get(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+					Get(mock.Anything, mock.Anything, mock.AnythingOfType("*v1alpha1.WorkspaceType"), mock.Anything).
 					RunAndReturn(func(ctx context.Context, key ctrlruntimeclient.ObjectKey, obj ctrlruntimeclient.Object, opts ...ctrlruntimeclient.GetOption) error {
 						wst := obj.(*kcptenancyv1alpha1.WorkspaceType)
 
@@ -363,10 +363,8 @@ func TestWorkspaceTypeLookup(t *testing.T) {
 			scheme := runtime.NewScheme()
 			require.NoError(t, pmcorev1alpha1.AddToScheme(scheme))
 			require.NoError(t, kcptenancyv1alpha1.AddToScheme(scheme))
-			wst := &kcptenancyv1alpha1.WorkspaceType{ObjectMeta: metav1.ObjectMeta{Name: "org-a-account"}}
-			if test.accountType == pmcorev1alpha1.AccountTypeOrg {
-				wst.Name = "org-a-org"
-			}
+			// Every new workspace of the organization is of its flat type.
+			wst := &kcptenancyv1alpha1.WorkspaceType{ObjectMeta: metav1.ObjectMeta{Name: "org-a-workspace"}}
 			wst.Status.Conditions = []conditionsapi.Condition{{Type: conditionsapi.ReadyCondition, Status: corev1.ConditionTrue}}
 			orgsClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(wst).Build()
 			parentClient := orgsClient

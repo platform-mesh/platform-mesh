@@ -47,7 +47,7 @@ deployment with tracing:
                 - --webhooks-enabled
                 - --webhooks-cert-dir=/certs
                 - --webhooks-deny-list=admin,root,system,www
-                - --webhooks-additional-account-types=account
+                - --webhooks-additional-account-types=account,provider
               env:
                 - name: KUBECONFIG
                   value: /api-kubeconfig/kubeconfig
@@ -227,7 +227,7 @@ disable istio:
                 - --webhooks-enabled
                 - --webhooks-cert-dir=/certs
                 - --webhooks-deny-list=admin,root,system,www
-                - --webhooks-additional-account-types=account
+                - --webhooks-additional-account-types=account,provider
               env:
                 - name: KUBECONFIG
                   value: /api-kubeconfig/kubeconfig
@@ -742,7 +742,7 @@ operator match the snapshot (with kubeconfigSecret):
                 - --webhooks-enabled
                 - --webhooks-cert-dir=/certs
                 - --webhooks-deny-list=admin,root,system,www
-                - --webhooks-additional-account-types=account
+                - --webhooks-additional-account-types=account,provider
               env:
                 - name: KUBECONFIG
                   value: /api-kubeconfig/kubeconfig
@@ -999,7 +999,7 @@ operator match the snapshot with webhook enabled:
                 - --webhooks-enabled
                 - --webhooks-cert-dir=/certs
                 - --webhooks-deny-list=admin,root,system,www
-                - --webhooks-additional-account-types=account
+                - --webhooks-additional-account-types=account,provider
               env:
                 - name: KUBECONFIG
                   value: /api-kubeconfig/kubeconfig
