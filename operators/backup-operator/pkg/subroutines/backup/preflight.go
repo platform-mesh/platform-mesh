@@ -128,7 +128,7 @@ func (p *Preflight) Process(ctx context.Context, obj ctrlruntimeclient.Object) (
 	b.Status.Archive = key
 	b.Status.Etcds = nil
 	for _, e := range included {
-		b.Status.Etcds = append(b.Status.Etcds, pmbackupv1alpha1.EtcdSnapshot{Name: e.Name, Task: TaskName(b.Name, e.Name)})
+		b.Status.Etcds = append(b.Status.Etcds, pmbackupv1alpha1.EtcdSnapshot{Name: e.Name, Task: runTaskName(b, e.Name)})
 	}
 	b.Status.Message = "preflight passed"
 	if len(skipped) > 0 {

@@ -19,12 +19,14 @@ package backup
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	druidv1alpha1 "github.com/gardener/etcd-druid/api/core/v1alpha1"
 
 	pmbackupv1alpha1 "go.platform-mesh.io/apis/backup/v1alpha1"
 	"go.platform-mesh.io/backup-operator/pkg/druid"
+	"go.platform-mesh.io/backup-operator/pkg/manifest"
 	"go.platform-mesh.io/backup-operator/pkg/storage"
 	"go.platform-mesh.io/subroutines"
 
@@ -37,7 +39,8 @@ import (
 )
 
 // EtcdSnapshot asks druid for a full snapshot of every etcd and finds it in the druid store.
-// All tasks are created in the first run, then each run checks them and never blocks.
+// All tasks are created in the first run, unless the etcd still has an unfinished task, then each
+// run checks them and never blocks.
 // druid does not report the name of the snapshot, so the task keeps the latest full snapshot
 // from before it, and the snapshot of the task is the latest one after it.
 type EtcdSnapshot struct {
@@ -49,12 +52,24 @@ func (e *EtcdSnapshot) GetName() string { return "EtcdSnapshot" }
 
 const previousSnapshotAnnotation = "backup.platform-mesh.io/previous-snapshot"
 
-// TaskName is the EtcdOpsTask of one etcd in a backup. A long etcd name keeps its end, the etcds of
-// one namespace differ mostly there, like etcd-kcp-root and etcd-kcp-triton.
+// TaskName joins a backup and an etcd name to at most 63 characters. A long etcd name keeps its end,
+// the etcds of one namespace differ mostly there, like etcd-kcp-root and etcd-kcp-triton.
 func TaskName(backup, etcd string) string {
-	etcd = strings.TrimLeft(etcd[max(0, len(etcd)-30):], "-")
-	backup = strings.TrimSuffix(backup[:min(len(backup), 62-len(etcd))], "-")
+	etcd = strings.TrimLeft(etcd[max(0, len(etcd)-30):], "-.")
+	backup = strings.TrimRight(backup[:min(len(backup), 62-len(etcd))], "-.")
 	return backup + "-" + etcd
+}
+
+// runTaskName is the EtcdOpsTask of one etcd in one run of a backup. A later run with the same
+// backup name gets another suffix, so it does not take the task of this run.
+func runTaskName(b *pmbackupv1alpha1.Backup, etcd string) string {
+	// the UID stays the same when a status update is lost and the run starts again
+	run := string(b.UID)
+	if run == "" {
+		// a Backup of the CLI has no UID, its status lives as long as the command
+		run = strconv.FormatInt(b.Status.StartTime.UnixNano(), 10)
+	}
+	return TaskName(b.Name, etcd+"-"+manifest.SHA256([]byte(run + "/" + etcd))[:8])
 }
 
 func (e *EtcdSnapshot) Process(ctx context.Context, obj ctrlruntimeclient.Object) (subroutines.Result, error) {
@@ -70,7 +85,7 @@ func (e *EtcdSnapshot) Process(ctx context.Context, obj ctrlruntimeclient.Object
 		if err != nil {
 			return subroutines.OK(), err
 		}
-		if task.Status.State == nil || !task.IsCompleted() {
+		if task == nil || !task.IsCompleted() {
 			waiting++
 			continue
 		}
@@ -87,6 +102,8 @@ func (e *EtcdSnapshot) Process(ctx context.Context, obj ctrlruntimeclient.Object
 	return subroutines.OK(), nil
 }
 
+// ensureTask gets or creates the task of snap. It returns no task while another task of the etcd is
+// not finished.
 func (e *EtcdSnapshot) ensureTask(ctx context.Context, b *pmbackupv1alpha1.Backup, snap *pmbackupv1alpha1.EtcdSnapshot) (*druidv1alpha1.EtcdOpsTask, error) {
 	task := &druidv1alpha1.EtcdOpsTask{}
 	err := e.cl.Get(ctx, types.NamespacedName{Namespace: b.Namespace, Name: snap.Task}, task)
@@ -95,6 +112,16 @@ func (e *EtcdSnapshot) ensureTask(ctx context.Context, b *pmbackupv1alpha1.Backu
 	}
 	if !apierrors.IsNotFound(err) {
 		return nil, err
+	}
+	// druid rejects a second unfinished task of an etcd, like one of an earlier run
+	tasks := &druidv1alpha1.EtcdOpsTaskList{}
+	if err := e.cl.List(ctx, tasks, ctrlruntimeclient.InNamespace(b.Namespace)); err != nil {
+		return nil, fmt.Errorf("listing etcdopstasks: %w", err)
+	}
+	for i := range tasks.Items {
+		if other := &tasks.Items[i]; other.GetEtcdReference().Name == snap.Name && !other.IsCompleted() {
+			return nil, nil
+		}
 	}
 	previous, _, err := e.latestFull(ctx, b, snap)
 	if err != nil {
