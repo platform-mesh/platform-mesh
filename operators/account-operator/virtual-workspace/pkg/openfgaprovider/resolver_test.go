@@ -206,8 +206,8 @@ func TestClustersFor_AsksOneStoreWithConfiguredRelation(t *testing.T) {
 	if req.GetStoreId() != "store-acme" || req.GetRelation() != "update" || req.GetType() != DefaultObjectType {
 		t.Errorf("unexpected request: %v", req)
 	}
-	// One colon is all OpenFGA allows in a user; the tuples are written the same way.
-	if want := "user:system.serviceaccount.ns.sa"; req.GetUser() != want {
+	// Colons and hashes are percent-encoded to match golang-commons/fga/util.FormatUser.
+	if want := "user:system%3Aserviceaccount%3Ans%3Asa"; req.GetUser() != want {
 		t.Errorf("user = %q, want %q", req.GetUser(), want)
 	}
 }

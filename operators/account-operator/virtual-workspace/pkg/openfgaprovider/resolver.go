@@ -336,15 +336,20 @@ func (r *Resolver) account(ctx context.Context, parent, name string) (*graph.Acc
 	return account, nil
 }
 
-// fgaUser renders a kcp username the way Platform Mesh writes it into
-// tuples: OpenFGA allows one colon in a user, so colons become dots.
+var userIDEncoder = strings.NewReplacer(
+	"%", "%25",
+	":", "%3A",
+	"#", "%23",
+)
+
+// fgaUser renders a kcp username the way Platform Mesh writes it into tuples,
+// matching golang-commons/fga/util.FormatUser.
 //
-// The tuples are written by pm-openfga-operator, formatUser in
-// operators/pm-openfga-operator/internal/fga/tuples.go. That is another
-// module, so the convention is repeated here and has to follow it: if the two
-// differ, reviews come back empty.
+// The tuples are written by pm-openfga-operator and iam-service. This is a
+// separate module, so the convention is repeated here and has to stay in sync:
+// if the two differ, reviews come back empty.
 func fgaUser(name string) string {
-	return "user:" + strings.ReplaceAll(name, ":", ".")
+	return "user:" + userIDEncoder.Replace(name)
 }
 
 // parseAccount splits the object <objectType>:<parent cluster>/<name>.

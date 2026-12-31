@@ -31,8 +31,8 @@ import (
 )
 
 const (
-	usernameClaimConflict  = "services.infra.values.kcp.auth.oidc.usernameClaim must be email"
-	usernamePrefixConflict = `services.infra.values.kcp.auth.oidc.usernamePrefix must be empty or "-"`
+	usernameClaimConflict  = "services.infra.values.kcp.auth.oidc.usernameClaim must match services.iam-service.values.jwt.userIdClaim"
+	usernamePrefixConflict = "services.infra.values.kcp.auth.oidc.usernamePrefix must match services.iam-service.values.jwt.usernamePrefix"
 )
 
 func Test_iamUsernameConflicts(t *testing.T) {
@@ -220,9 +220,10 @@ func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_IAMWithoutKeycl
 		{claim: "", prefix: ""},
 		{claim: "email", prefix: ""},
 		{claim: "email", prefix: "-"},
-		{claim: "sub", prefix: "", want: []string{usernameClaimConflict}},
-		{claim: "email", prefix: "oidc:", want: []string{usernamePrefixConflict}},
-		{claim: "preferred_username", prefix: "oidc:", want: []string{usernameClaimConflict, usernamePrefixConflict}},
+		{claim: "sub", prefix: ""},
+		{claim: "sub", prefix: "-"},
+		{claim: "email", prefix: "oidc:"},
+		{claim: "preferred_username", prefix: "oidc:"},
 	} {
 		s.Run(fmt.Sprintf("claim %q prefix %q", tc.claim, tc.prefix), func() {
 			sub, inst := s.iamWithoutKeycloak(oidc(tc.claim, tc.prefix), nil)
@@ -239,7 +240,7 @@ func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_IAMWithoutKeycl
 	}
 
 	// spec.values can override what spec.authentication.oidc renders.
-	s.Run("spec.values overrides an email claim", func() {
+	s.Run("spec.values overrides kcp claim without matching iam-service jwt", func() {
 		sub, inst := s.iamWithoutKeycloak(oidc("email", ""), map[string]any{
 			"infra": map[string]any{"values": map[string]any{"kcp": map[string]any{"auth": map[string]any{"oidc": map[string]any{"usernameClaim": "sub"}}}}},
 		})
@@ -247,9 +248,10 @@ func (s *TemplateVarsTestSuite) Test_buildComponentsTemplateVars_IAMWithoutKeycl
 		s.Require().Error(err)
 		s.Contains(err.Error(), usernameClaimConflict)
 	})
-	s.Run("spec.values repairs a sub claim", func() {
-		sub, inst := s.iamWithoutKeycloak(oidc("sub", ""), map[string]any{
-			"infra": map[string]any{"values": map[string]any{"kcp": map[string]any{"auth": map[string]any{"oidc": map[string]any{"usernameClaim": "email"}}}}},
+	s.Run("spec.values aligns both kcp and iam-service", func() {
+		sub, inst := s.iamWithoutKeycloak(oidc("email", ""), map[string]any{
+			"infra":       map[string]any{"values": map[string]any{"kcp": map[string]any{"auth": map[string]any{"oidc": map[string]any{"usernameClaim": "sub", "usernamePrefix": "oidc:"}}}}},
+			"iam-service": map[string]any{"values": map[string]any{"jwt": map[string]any{"userIdClaim": "sub", "usernamePrefix": "oidc:"}}},
 		})
 		_, _, err := sub.buildComponentsTemplateVars(context.Background(), inst)
 		s.NoError(err)

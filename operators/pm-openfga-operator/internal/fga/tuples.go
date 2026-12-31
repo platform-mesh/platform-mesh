@@ -24,6 +24,7 @@ import (
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 
 	pmopenfgav1alpha1 "go.platform-mesh.io/apis/openfga/v1alpha1"
+	fgautil "go.platform-mesh.io/golang-commons/fga/util"
 )
 
 type BaseTuplesInput struct {
@@ -100,14 +101,14 @@ func baseTuples(in BaseTuplesInput) ([]pmopenfgav1alpha1.Tuple, error) {
 	}, nil
 }
 
-// formatUser formats a user to be stored in an FGA tuple, i.e. replaces colons
-// with dots.
+// formatUser encodes a user identifier for storage in an FGA tuple using
+// golang-commons/fga/util.EncodeUserID.
 //
 // The access virtual workspace reads these tuples and repeats the convention:
 // fgaUser in operators/account-operator/virtual-workspace/pkg/openfgaprovider/resolver.go
 // has to change with it.
 func formatUser(user string) string {
-	return strings.ReplaceAll(user, ":", ".")
+	return fgautil.EncodeUserID(user)
 }
 
 // AccountKey is the structured form of the two FGA key shapes that embed an

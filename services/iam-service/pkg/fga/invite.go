@@ -165,7 +165,8 @@ func (s *Service) processInvites(ctx context.Context, rctx graph.ResourceContext
 			}
 
 			// Create the role tuple and assign role tuple for this user-role combination
-			count, errs := s.assignRoleToUser(ctx, invite.Email, role, rctx, storeID, fgaTypeName, clusterId, roleLog)
+			targetUserID := s.transformer.FormatUserID(invite.Email)
+			count, errs := s.assignRoleToUser(ctx, targetUserID, role, rctx, storeID, fgaTypeName, clusterId, roleLog)
 			assignedCount += count
 			inviteErrors = append(inviteErrors, errs...)
 		}
@@ -181,7 +182,7 @@ func (s *Service) assignRoleToUser(ctx context.Context, userEmail, role string, 
 
 	// Create the role assignment tuple (user -> role)
 	roleTuple := &openfgav1.TupleKey{
-		User:     fmt.Sprintf("user:%s", userEmail),
+		User:     util.FormatUser(userEmail),
 		Relation: "assignee",
 		Object: fmt.Sprintf("role:%s/%s/%s/%s",
 			fgaTypeName,

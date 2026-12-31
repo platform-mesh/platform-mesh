@@ -197,3 +197,27 @@ func TestBuildCheckInput_NamespacedCollectionChecksNamespace(t *testing.T) {
 	assert.Equal(t, "core_namespace:cluster-a/space-a", in.Object)
 	assert.Equal(t, "list_rbac_authorization_k8s_io_roles", in.Relation)
 }
+
+func TestBuildCheckInput_EncodesUserID(t *testing.T) {
+	attrs := &authorizationv1.ResourceAttributes{
+		Group:    "rbac.authorization.k8s.io",
+		Version:  "v1",
+		Resource: "clusterroles",
+		Verb:     "get",
+		Name:     "cluster-admin",
+	}
+
+	for _, tc := range []struct {
+		user string
+		want string
+	}{
+		{"alice@example.com", "user:alice@example.com"},
+		{"oidc:alice@example.com", "user:oidc%3Aalice@example.com"},
+		{"https://issuer.example#sub-123", "user:https%3A//issuer.example%23sub-123"},
+	} {
+		in, err := contextual.BuildCheckInput(attrs, tc.user, "cluster-a", testClusterInfo(clusterRoleMapper()))
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, in.User)
+		assertSingleColon(t, in.User)
+	}
+}

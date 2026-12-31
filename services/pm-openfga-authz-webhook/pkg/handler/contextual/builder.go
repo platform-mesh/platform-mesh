@@ -22,6 +22,7 @@ import (
 
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 
+	fgautil "go.platform-mesh.io/golang-commons/fga/util"
 	"go.platform-mesh.io/pm-openfga-authz-webhook/pkg/clustercache"
 	"go.platform-mesh.io/pm-openfga-authz-webhook/pkg/util"
 
@@ -128,7 +129,7 @@ func BuildCheckInput(
 		StoreID:          clusterInfo.StoreID,
 		Object:           object,
 		Relation:         relation,
-		User:             fmt.Sprintf("user:%s", user),
+		User:             fgautil.FormatUser(user),
 		ContextualTuples: contextualTuples,
 	}
 

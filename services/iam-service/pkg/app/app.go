@@ -353,7 +353,7 @@ func newIDM(ctx context.Context, serviceCfg *config.ServiceConfig, fgaClient ope
 		if override != nil {
 			return override, none.TenantRetriever{}, nil
 		}
-		return none.New(fgaClient, store.NewFGAStoreHelper(serviceCfg.OpenFGA.StoreCacheTTL)), none.TenantRetriever{}, nil
+		return none.NewWithJWT(fgaClient, store.NewFGAStoreHelper(serviceCfg.OpenFGA.StoreCacheTTL), serviceCfg.JWT), none.TenantRetriever{}, nil
 	default:
 		return nil, nil, fmt.Errorf("unknown idm provider %q, must be %q or %q", serviceCfg.IDM.Provider, idm.ProviderKeycloak, idm.ProviderNone)
 	}

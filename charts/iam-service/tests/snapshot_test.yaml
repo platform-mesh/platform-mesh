@@ -60,6 +60,19 @@ tests:
     - failedTemplate:
         errorMessage: idm.provider must be keycloak or none, got "dex"
     template: deploy.yaml
+  - it: renders JWT username prefix when configured
+    set:
+      idm.provider: none
+      jwt.userIdClaim: sub
+      jwt.usernamePrefix: "oidc:"
+    asserts:
+    - contains:
+        path: spec.template.spec.containers[0].args
+        content: --jwt-user-id-claim=sub
+    - contains:
+        path: spec.template.spec.containers[0].args
+        content: "--jwt-username-prefix=oidc:"
+    template: deploy.yaml
   - it: uses the explicit route hostnames
     set:
       gatewayApi.enabled: true
