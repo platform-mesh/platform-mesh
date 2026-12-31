@@ -20,11 +20,13 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
@@ -53,8 +55,32 @@ const (
 type fakeStore struct {
 	openfgav1.OpenFGAServiceClient
 	tuples []*openfgav1.TupleKey
-	err    error
-	reads  int
+	// written is when a tuple was written, by user. The others are of the
+	// creation of the account.
+	written map[string]time.Time
+	changes []*openfgav1.TupleChange
+	err     error
+	reads   int
+}
+
+var accountCreated = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// ReadChanges returns one change per page, and a token with the last one too.
+func (f *fakeStore) ReadChanges(_ context.Context, req *openfgav1.ReadChangesRequest, _ ...grpc.CallOption) (*openfgav1.ReadChangesResponse, error) {
+	if req.GetStoreId() != "store-id" || req.GetType() != "role" {
+		return nil, errors.New("unexpected request")
+	}
+	var matches []*openfgav1.TupleChange
+	for _, change := range f.changes {
+		if !change.GetTimestamp().AsTime().Before(req.GetStartTime().AsTime()) {
+			matches = append(matches, change)
+		}
+	}
+	page := len(req.GetContinuationToken())
+	if page >= len(matches) {
+		return &openfgav1.ReadChangesResponse{ContinuationToken: req.GetContinuationToken()}, nil
+	}
+	return &openfgav1.ReadChangesResponse{Changes: matches[page : page+1], ContinuationToken: req.GetContinuationToken() + "x"}, nil
 }
 
 func (f *fakeStore) Read(_ context.Context, req *openfgav1.ReadRequest, _ ...grpc.CallOption) (*openfgav1.ReadResponse, error) {
@@ -69,7 +95,11 @@ func (f *fakeStore) Read(_ context.Context, req *openfgav1.ReadRequest, _ ...grp
 	var matches []*openfgav1.Tuple
 	for _, tuple := range f.tuples {
 		if tuple.GetObject() == key.GetObject() && tuple.GetRelation() == key.GetRelation() && (key.GetUser() == "" || key.GetUser() == tuple.GetUser()) {
-			matches = append(matches, &openfgav1.Tuple{Key: tuple})
+			written, ok := f.written[tuple.GetUser()]
+			if !ok {
+				written = accountCreated
+			}
+			matches = append(matches, &openfgav1.Tuple{Key: tuple, Timestamp: timestamppb.New(written)})
 		}
 	}
 	page := len(req.GetContinuationToken())
@@ -228,6 +258,98 @@ func TestImportRolesRevokedCreator(t *testing.T) {
 	require.NoError(t, f.run(t))
 	require.Equal(t, []string{"/owner/bob@example.com"}, f.roles(t))
 	require.True(t, f.creatorPublished(t), "the account-operator would make the creator an owner again")
+}
+
+// The pm-openfga-operator of earlier releases made a creator owner again on
+// every reconcile, also after the role was revoked.
+func TestImportRolesCreatorAssignedAgain(t *testing.T) {
+	t.Parallel()
+	const alice, bob = "user:alice@example.com", "user:bob@example.com"
+	change := func(after time.Duration, operation openfgav1.TupleOperation, user, role string) *openfgav1.TupleChange {
+		return &openfgav1.TupleChange{
+			TupleKey:  tuple(user, "assignee", testOrgRole+role),
+			Operation: operation,
+			Timestamp: timestamppb.New(accountCreated.Add(after)),
+		}
+	}
+	const (
+		write  = openfgav1.TupleOperation_TUPLE_OPERATION_WRITE
+		remove = openfgav1.TupleOperation_TUPLE_OPERATION_DELETE
+	)
+	for name, tc := range map[string]struct {
+		owners  []string
+		written time.Duration
+		changes []*openfgav1.TupleChange
+		want    []string
+	}{
+		"revoked and assigned again": {
+			owners:  []string{alice, bob},
+			written: time.Hour,
+			changes: []*openfgav1.TupleChange{
+				change(0, write, alice, "owner"),
+				change(time.Minute, write, bob, "owner"),
+				change(2*time.Minute, remove, alice, "owner"),
+				change(time.Hour, write, alice, "owner"),
+			},
+			want: []string{"/owner/bob@example.com"},
+		},
+		"the only owner of an organization stays": {
+			owners:  []string{alice},
+			written: time.Hour,
+			changes: []*openfgav1.TupleChange{change(time.Minute, remove, alice, "owner"), change(time.Hour, write, alice, "owner")},
+			want:    []string{"/owner/alice@example.com"},
+		},
+		"never revoked": {
+			owners:  []string{alice, bob},
+			written: time.Hour,
+			changes: []*openfgav1.TupleChange{
+				change(time.Minute, remove, alice, "member"),
+				change(time.Minute, remove, bob, "owner"),
+				change(time.Hour, write, alice, "owner"),
+			},
+			want: []string{"/owner/alice@example.com", "/owner/bob@example.com"},
+		},
+		"revoked in a deleted account of the same name": {
+			owners:  []string{alice, bob},
+			written: time.Second,
+			changes: []*openfgav1.TupleChange{change(-time.Hour, remove, alice, "owner"), change(time.Second, write, alice, "owner")},
+			want:    []string{"/owner/alice@example.com", "/owner/bob@example.com"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tuples := []*openfgav1.TupleKey{tuple(testOrgRole+"owner#assignee", "owner", testOrg)}
+			for _, owner := range tc.owners {
+				tuples = append(tuples, tuple(owner, "assignee", testOrgRole+"owner"))
+			}
+			f := newRolesFixture(tuples...)
+			f.store.written = map[string]time.Time{alice: accountCreated.Add(tc.written)}
+			f.store.changes = tc.changes
+			require.NoError(t, f.run(t))
+			require.ElementsMatch(t, tc.want, f.roles(t))
+			require.True(t, f.creatorPublished(t))
+		})
+	}
+}
+
+// The owners of the parent own an account as well, so it can lose its last own
+// owner.
+func TestWithoutRevokedCreatorOfAccount(t *testing.T) {
+	t.Parallel()
+	const role = "role:core_platform-mesh_io_account/acme-cluster/team/owner"
+	alice := tuple("user:alice@example.com", "assignee", role)
+	importer := roleImporter{store: "store-id", path: orgsPath + ":acme:team", creator: "alice@example.com", fga: &fakeStore{
+		tuples:  []*openfgav1.TupleKey{alice, tuple(role+"#assignee", "owner", "core_platform-mesh_io_account:acme-cluster/team")},
+		written: map[string]time.Time{alice.GetUser(): accountCreated.Add(time.Hour)},
+		changes: []*openfgav1.TupleChange{{
+			TupleKey:  alice,
+			Operation: openfgav1.TupleOperation_TUPLE_OPERATION_DELETE,
+			Timestamp: timestamppb.New(accountCreated.Add(time.Minute)),
+		}},
+	}}
+	owners, err := importer.withoutRevokedCreator(t.Context(), []string{"alice@example.com"}, "acme-cluster/team")
+	require.NoError(t, err)
+	require.Empty(t, owners)
 }
 
 // A workspace that is not imported must not get the binding: the

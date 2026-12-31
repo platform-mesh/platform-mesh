@@ -87,7 +87,7 @@ func bindAuthorizationTree(ctx context.Context, deps Deps, path string, bindRoot
 					return fmt.Errorf("importing the roles of %s: %w", path, err)
 				}
 			}
-			if !strings.Contains(strings.TrimPrefix(path, orgsPath+":"), ":") {
+			if isOrganization(path) {
 				if err := releaseCreatorTuples(ctx, deps, path, workspace); err != nil {
 					return err
 				}

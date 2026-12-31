@@ -75,7 +75,20 @@ func importRoles(ctx context.Context, deps Deps, path string, workspace ctrlrunt
 		}
 	}
 
+	parent, err := deps.KcpHelper.NewKcpClient(deps.Config, path[:strings.LastIndex(path, ":")])
+	if err != nil {
+		return err
+	}
+	var object pmcorev1alpha1.Account
+	if err := parent.Get(ctx, ctrlruntimeclient.ObjectKey{Name: account.Name}, &object); err != nil {
+		return fmt.Errorf("getting Account %s: %w", account.Name, err)
+	}
+
 	importer := roleImporter{fga: deps.OpenFGA, store: storeID, workspace: workspace, path: path}
+	if object.Spec.Creator != nil {
+		// Earlier releases wrote the creator with dots in place of colons.
+		importer.creator = strings.ReplaceAll(*object.Spec.Creator, ":", ".")
+	}
 	if err := importer.importAccount(ctx, account); err != nil {
 		return err
 	}
@@ -95,7 +108,7 @@ func importRoles(ctx context.Context, deps Deps, path string, workspace ctrlrunt
 
 	// A creator who still is an owner has a role binding now. Without the
 	// mark the account-operator would make a removed one owner again.
-	return markCreatorPublished(ctx, deps, path, account.Name)
+	return markCreatorPublished(ctx, parent, &object)
 }
 
 func organizationStoreID(ctx context.Context, deps Deps, path string) (string, error) {
@@ -114,15 +127,7 @@ func organizationStoreID(ctx context.Context, deps Deps, path string) (string, e
 	return store.Status.StoreID, nil
 }
 
-func markCreatorPublished(ctx context.Context, deps Deps, path, name string) error {
-	parent, err := deps.KcpHelper.NewKcpClient(deps.Config, path[:strings.LastIndex(path, ":")])
-	if err != nil {
-		return err
-	}
-	var account pmcorev1alpha1.Account
-	if err := parent.Get(ctx, ctrlruntimeclient.ObjectKey{Name: name}, &account); err != nil {
-		return fmt.Errorf("getting Account %s: %w", name, err)
-	}
+func markCreatorPublished(ctx context.Context, parent ctrlruntimeclient.Client, account *pmcorev1alpha1.Account) error {
 	if account.Annotations[pmauthorization.CreatorPublishedAnnotation] == "true" {
 		return nil
 	}
@@ -131,8 +136,8 @@ func markCreatorPublished(ctx context.Context, deps Deps, path, name string) err
 		account.Annotations = map[string]string{}
 	}
 	account.Annotations[pmauthorization.CreatorPublishedAnnotation] = "true"
-	if err := parent.Patch(ctx, &account, ctrlruntimeclient.MergeFrom(before)); err != nil {
-		return fmt.Errorf("marking the creator of Account %s: %w", name, err)
+	if err := parent.Patch(ctx, account, ctrlruntimeclient.MergeFrom(before)); err != nil {
+		return fmt.Errorf("marking the creator of Account %s: %w", account.Name, err)
 	}
 	return nil
 }
@@ -142,6 +147,8 @@ type roleImporter struct {
 	store     string
 	workspace ctrlruntimeclient.Client
 	path      string
+	// creator is the creator of the account, as OpenFGA names the user.
+	creator string
 }
 
 func (i roleImporter) importAccount(ctx context.Context, account pmcorev1alpha1.AccountLocation) error {
@@ -154,6 +161,11 @@ func (i roleImporter) importAccount(ctx context.Context, account pmcorev1alpha1.
 		users, err := i.assignees(ctx, "role:"+fgaAccountType+"/"+id+"/"+role, role, fgaAccountType+":"+id)
 		if err != nil {
 			return err
+		}
+		if role == pmauthorization.Owner && slices.Contains(users, i.creator) {
+			if users, err = i.withoutRevokedCreator(ctx, users, id); err != nil {
+				return err
+			}
 		}
 		for _, user := range users {
 			assigned := slices.ContainsFunc(current.Items, func(binding rbacv1.ClusterRoleBinding) bool {
@@ -169,6 +181,77 @@ func (i roleImporter) importAccount(ctx context.Context, account pmcorev1alpha1.
 		}
 	}
 	return nil
+}
+
+// withoutRevokedCreator returns the owners of the account without its creator,
+// when that role was revoked and is only there because the pm-openfga-operator
+// of an earlier release wrote it again, which it did on every reconcile.
+//
+// OpenFGA cannot tell this from a creator who was made owner again on purpose.
+// Those lose the role too: keeping it would give access back to someone it was
+// taken from. The owners of the parent own the account as well and can assign
+// it again. An organization has no such parent, so its last owner stays.
+func (i roleImporter) withoutRevokedCreator(ctx context.Context, owners []string, id string) ([]string, error) {
+	revoked, err := i.creatorRevoked(ctx, id)
+	if err != nil || !revoked {
+		return owners, err
+	}
+	log := logger.LoadLoggerFromContext(ctx).Warn().Str("workspace", i.path).Str("creator", i.creator)
+	others := slices.DeleteFunc(slices.Clone(owners), func(user string) bool { return user == i.creator })
+	if len(others) == 0 && isOrganization(i.path) {
+		log.Msg("Kept the owner role of the organization's creator although it was revoked before: there is no other owner")
+		return owners, nil
+	}
+	log.Msg("Skipped the owner role of the account's creator: it was revoked, and an earlier release assigned it again")
+	return others, nil
+}
+
+// creatorRevoked reports whether the owner role was taken from the creator
+// since the account exists. The role is linked to the account when that is
+// created, in the same write as the creator, and the link stays until the
+// account is deleted. So a creator who is newer than the link was written
+// again, and the changes since the link say whether that was after a removal.
+// Removals before it belong to a deleted account of the same name.
+func (i roleImporter) creatorRevoked(ctx context.Context, id string) (bool, error) {
+	roleObject := "role:" + fgaAccountType + "/" + id + "/" + pmauthorization.Owner
+	user := "user:" + i.creator
+	links, err := i.read(ctx, &fga.ReadRequestTupleKey{User: roleObject + "#assignee", Relation: pmauthorization.Owner, Object: fgaAccountType + ":" + id})
+	if err != nil || len(links) == 0 {
+		return false, err
+	}
+	assigned, err := i.read(ctx, &fga.ReadRequestTupleKey{User: user, Relation: "assignee", Object: roleObject})
+	if err != nil || len(assigned) == 0 {
+		return false, err
+	}
+	linked := links[0].GetTimestamp()
+	if !assigned[0].GetTimestamp().AsTime().After(linked.AsTime()) {
+		return false, nil
+	}
+	req := &fga.ReadChangesRequest{StoreId: i.store, Type: "role", StartTime: linked}
+	for {
+		response, err := i.fga.ReadChanges(ctx, req)
+		if err != nil {
+			return false, fmt.Errorf("reading the changes of %s from OpenFGA: %w", roleObject, err)
+		}
+		for _, change := range response.GetChanges() {
+			key := change.GetTupleKey()
+			if change.GetOperation() == fga.TupleOperation_TUPLE_OPERATION_DELETE &&
+				key.GetObject() == roleObject && key.GetRelation() == "assignee" && key.GetUser() == user {
+				return true, nil
+			}
+		}
+		// The last page still has a token, for the changes to come.
+		if len(response.GetChanges()) == 0 || response.GetContinuationToken() == "" {
+			return false, nil
+		}
+		req.ContinuationToken = response.GetContinuationToken()
+	}
+}
+
+// isOrganization reports whether path is the workspace of an organization.
+func isOrganization(path string) bool {
+	name, ok := strings.CutPrefix(path, orgsPath+":")
+	return ok && !strings.Contains(name, ":")
 }
 
 func (i roleImporter) importNamespace(ctx context.Context, cluster, namespace string) error {
@@ -228,7 +311,8 @@ func (i roleImporter) assignees(ctx context.Context, roleObject, role, object st
 		return nil, err
 	}
 	var users []string
-	for _, tuple := range tuples {
+	for _, assignment := range tuples {
+		tuple := assignment.GetKey()
 		user, isUser := strings.CutPrefix(tuple.GetUser(), "user:")
 		if _, err := pmauthorization.OpenFGAUser(user); !isUser || err != nil || tuple.GetCondition() != nil {
 			logger.LoadLoggerFromContext(ctx).Warn().Str("workspace", i.path).Str("role", roleObject).Str("assignee", tuple.GetUser()).
@@ -240,17 +324,15 @@ func (i roleImporter) assignees(ctx context.Context, roleObject, role, object st
 	return users, nil
 }
 
-func (i roleImporter) read(ctx context.Context, key *fga.ReadRequestTupleKey) ([]*fga.TupleKey, error) {
-	var tuples []*fga.TupleKey
+func (i roleImporter) read(ctx context.Context, key *fga.ReadRequestTupleKey) ([]*fga.Tuple, error) {
+	var tuples []*fga.Tuple
 	req := &fga.ReadRequest{StoreId: i.store, TupleKey: key, Consistency: fga.ConsistencyPreference_HIGHER_CONSISTENCY}
 	for {
 		response, err := i.fga.Read(ctx, req)
 		if err != nil {
 			return nil, fmt.Errorf("reading role assignments of %s from OpenFGA: %w", key.GetObject(), err)
 		}
-		for _, tuple := range response.GetTuples() {
-			tuples = append(tuples, tuple.GetKey())
-		}
+		tuples = append(tuples, response.GetTuples()...)
 		req.ContinuationToken = response.GetContinuationToken()
 		if req.ContinuationToken == "" {
 			return tuples, nil

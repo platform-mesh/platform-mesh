@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	pmauthorization "go.platform-mesh.io/apis/authorization"
 	"go.platform-mesh.io/platform-mesh/tests/framework/iam"
@@ -29,6 +30,8 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
+
+	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 )
 
 // The roles scenario: the owner of an organization has made a colleague a
@@ -38,7 +41,8 @@ import (
 // not, each logged in as themselves.
 //
 // The shared account member can create a child there. Its
-// creator lost the owner role before upgrade and must stay revoked.
+// creator lost the owner role before upgrade. The release makes them owner
+// again when it reconciles the account, the upgrade must not keep that.
 const (
 	rolesOrg     = "upgrade-iam"
 	rolesOwner   = "owner@upgrade-iam.example.com"
@@ -94,6 +98,11 @@ func Roles() Scenario {
 			{Name: "identities", Run: seedIdentity(rolesOrg, identity...)},
 			{Name: "remove creator", Run: revokeRole(rolesOrg, rolesScoped, rolesOwner, rolesMember, iam.RoleOwner)},
 			{Name: "creator loses access", Run: eventuallyDoesNotRead(rolesOrg, rolesMember, scoped)},
+			// Last: the release does this whenever it reconciles the
+			// account. Provoked here, or it depends on the time the
+			// upgrade takes whether it happens before it.
+			{Name: "reconcile of the scoped account", Run: touchLogicalCluster(scoped)},
+			{Name: "release makes the creator owner again", Run: validateReads(rolesOrg, rolesMember, scoped)},
 		},
 
 		Validate: []Step{
@@ -104,7 +113,6 @@ func Roles() Scenario {
 			// What the IAM service reports, and then what kcp enforces:
 			// including permissions inherited through the namespace.
 			{Name: "namespace member reads", Run: validateReads(rolesOrg, rolesGuest, scoped)},
-			{Name: "former creator remains revoked", Run: validateDoesNotRead(rolesOrg, rolesMember, scoped)},
 			{Name: "roles of the account", Run: validateRoles(rolesOrg, rolesAccount, rolesOwner, map[string][]string{
 				rolesOwner:  {iam.RoleOwner},
 				rolesMember: {iam.RoleMember},
@@ -116,6 +124,10 @@ func Roles() Scenario {
 
 		// ORDER MATTERS. Each step checks or undoes the one before it.
 		After: []Step{
+			// Not in Validate: on the release the creator is owner again.
+			{Name: "former creator is kept out", Run: validateDoesNotRead(rolesOrg, rolesMember, scoped)},
+			{Name: "reconcile of the scoped account", Run: touchLogicalCluster(scoped)},
+			{Name: "former creator stays out", Run: validateDoesNotRead(rolesOrg, rolesMember, scoped)},
 			{Name: "migrated account assignment", Run: checkMemberBinding(account, "", rolesMember)},
 			{Name: "migrated namespace assignment", Run: checkMemberBinding(scoped, metav1.NamespaceDefault, rolesGuest)},
 			{Name: "take the role from the member", Run: revokeRole(rolesOrg, rolesAccount, rolesOwner, rolesMember, iam.RoleMember)},
@@ -184,6 +196,27 @@ func validateDoesNotWrite(org, email, path string) stepFunc {
 		}
 		cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: metav1.NamespaceDefault, Name: dataName + "-denied"}}
 		return denied(cl.Create(ctx, cm, ctrlruntimeclient.DryRunAll), fmt.Sprintf("%s creating a configmap in %s", email, path))
+	}
+}
+
+// touchLogicalCluster changes an annotation of the LogicalCluster at path, so
+// that the controllers watching it reconcile it.
+func touchLogicalCluster(path string) stepFunc {
+	return func(ctx context.Context, env Environment) error {
+		c, err := adminClient(ctx, env, path)
+		if err != nil {
+			return err
+		}
+		var cluster kcpcorev1alpha1.LogicalCluster
+		if err := c.Get(ctx, ctrlruntimeclient.ObjectKey{Name: kcpcorev1alpha1.LogicalClusterName}, &cluster); err != nil {
+			return err
+		}
+		before := cluster.DeepCopy()
+		if cluster.Annotations == nil {
+			cluster.Annotations = map[string]string{}
+		}
+		cluster.Annotations["upgrade-test.platform-mesh.io/touched"] = time.Now().Format(time.RFC3339Nano)
+		return c.Patch(ctx, &cluster, ctrlruntimeclient.MergeFrom(before))
 	}
 }
 

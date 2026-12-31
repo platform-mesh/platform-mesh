@@ -43,6 +43,18 @@ Installations with the `kube` backend have no roles in OpenFGA. The operator
 only creates the APIBinding, and the account operator then makes the creator of
 each account its owner.
 
+### Creators whose owner role was revoked
+
+Earlier releases made the creator of an account its owner again whenever they
+reconciled the account, also after the role was revoked. The operator finds the
+removal in the change log of OpenFGA, does not copy the role, and logs
+`Skipped the owner role of the account's creator`.
+
+OpenFGA does not record who assigned a role. A creator who was removed and then
+made owner again on purpose is skipped as well. An owner of the parent account
+or another owner can assign the role again. If the creator is the only owner of
+an organization, the role is kept and logged.
+
 ## Verify
 
 ```sh
