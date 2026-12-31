@@ -11,7 +11,7 @@ Infrastructure dependencies for a Platform Mesh installation (kcp, Keycloak, cer
 | cnpg.cluster.image.digest | string | `""` | PostgreSQL image digest (when set, overrides tag) |
 | cnpg.cluster.image.registry | string | `"ghcr.io"` | PostgreSQL image registry |
 | cnpg.cluster.image.repository | string | `"cloudnative-pg/postgresql"` | PostgreSQL image repository (without registry) |
-| cnpg.cluster.image.tag | string | `"18.6-system-trixie"` | PostgreSQL image tag |
+| cnpg.cluster.image.tag | string | `"19.0-system-trixie"` | PostgreSQL image tag |
 | cnpg.cluster.instances | int | `2` | PostgreSQL instances, including a standby for failover. Tilt overrides this to one for local development. |
 | cnpg.cluster.name | string | `"platform-mesh-pg"` |  |
 | cnpg.cluster.postgresql.maxConnections | string | `"200"` |  |
@@ -116,7 +116,7 @@ Infrastructure dependencies for a Platform Mesh installation (kcp, Keycloak, cer
 | kcp.etcd.backup.garbageCollectionPeriod | string | `"43200s"` |  |
 | kcp.etcd.backup.garbageCollectionPolicy | string | `"Exponential"` |  |
 | kcp.etcd.backup.image.repository | string | `"europe-docker.pkg.dev/gardener-project/public/gardener/etcdbrctl"` |  |
-| kcp.etcd.backup.image.tag | string | `"v0.45.3"` |  |
+| kcp.etcd.backup.image.tag | string | `"v0.46.0"` |  |
 | kcp.etcd.backup.leaderElection.etcdConnectionTimeout | string | `"5s"` |  |
 | kcp.etcd.backup.leaderElection.reelectionPeriod | string | `"5s"` |  |
 | kcp.etcd.backup.port | int | `8080` |  |
@@ -126,7 +126,7 @@ Infrastructure dependencies for a Platform Mesh installation (kcp, Keycloak, cer
 | kcp.etcd.backup.resources.requests.memory | string | `"128Mi"` |  |
 | kcp.etcd.defragmentationSchedule | string | `"0 */24 * * *"` |  |
 | kcp.etcd.image.repository | string | `"europe-docker.pkg.dev/gardener-project/public/gardener/etcd-wrapper"` |  |
-| kcp.etcd.image.tag | string | `"v0.8.4"` |  |
+| kcp.etcd.image.tag | string | `"v0.8.5"` |  |
 | kcp.etcd.name | string | `"etcd-kcp"` |  |
 | kcp.etcd.quota | string | `"8Gi"` |  |
 | kcp.etcd.replicas | int | `1` |  |

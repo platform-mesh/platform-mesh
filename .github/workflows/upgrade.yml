@@ -58,7 +58,7 @@ jobs:
     # The 4-CPU runner: the kind profile keeps the CPU requests of a full
     # Platform Mesh install at about 3 CPUs, and the test sets the same on
     # the release it upgrades from (smallRequests in tests/upgrade).
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 180
     permissions:
       contents: read

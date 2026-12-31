@@ -44,7 +44,7 @@ permissions: {} # Default-deny at workflow level; the job elevates what it needs
 
 jobs:
   trivy-scan:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     permissions:
       contents: read # Needed for actions/checkout
       packages: read # Needed to pull the image to scan (private packages)
@@ -57,7 +57,7 @@ jobs:
 
       # Images may be private (every new GHCR package starts out private).
       - name: Login to ghcr.io
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -75,7 +75,7 @@ jobs:
           output: 'trivy-results.sarif'
 
       - name: Upload Trivy scan results to GitHub Security tab
-        uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: 'trivy-results.sarif'
           category: ${{ inputs.sarifCategory }}

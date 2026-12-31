@@ -33,7 +33,7 @@ deployment matches snapshot (defaults):
                   value: JOSDK_WATCH_CURRENT
                 - name: QUARKUS_OPERATOR_SDK_CONTROLLERS_KEYCLOAKCONTROLLER_NAMESPACES
                   value: JOSDK_WATCH_CURRENT
-              image: quay.io/keycloak/keycloak-operator:26.8.1
+              image: quay.io/keycloak/keycloak-operator:26.8.4
               imagePullPolicy: IfNotPresent
               livenessProbe:
                 httpGet:
@@ -507,7 +507,7 @@ deployment matches snapshot with custom resources:
                   value: JOSDK_WATCH_CURRENT
                 - name: QUARKUS_OPERATOR_SDK_CONTROLLERS_KEYCLOAKCONTROLLER_NAMESPACES
                   value: JOSDK_WATCH_CURRENT
-              image: quay.io/keycloak/keycloak-operator:26.8.1
+              image: quay.io/keycloak/keycloak-operator:26.8.4
               imagePullPolicy: IfNotPresent
               livenessProbe:
                 httpGet:

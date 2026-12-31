@@ -27,7 +27,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/go-github/v84/github"
+	"github.com/google/go-github/v94/github"
 
 	"go.platform-mesh.io/platform-mesh/hack/release/releaseutils"
 )
@@ -81,14 +81,15 @@ func RepoOwnerName(repoURL string) (string, string, error) {
 // when either is set, anonymous otherwise.
 // apiTimeout bounds every request; go-github's default client has none,
 // and a hung connection would otherwise stall the release job.
-func NewGitHub() *github.Client {
-	client := github.NewClient(&http.Client{Timeout: apiTimeout})
+func NewGitHub() (*github.Client, error) {
+	opts := []github.ClientOptionsFunc{github.WithTimeout(apiTimeout)}
 	for _, key := range []string{"GH_TOKEN", "GITHUB_TOKEN"} {
 		if token := os.Getenv(key); token != "" {
-			return client.WithAuthToken(token)
+			opts = append(opts, github.WithAuthToken(token))
+			break
 		}
 	}
-	return client
+	return github.NewClient(opts...)
 }
 
 func pullRequest(ctx context.Context, client *github.Client, owner, repo string, number int) (pr, error) {

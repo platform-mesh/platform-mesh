@@ -18,7 +18,7 @@
 # The service uses the local golang-commons module through go.mod replace
 # directives, so its source must be present in the build:
 #   docker build -f services/pm-openfga-authz-webhook/Dockerfile .
-FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS builder
 ARG TARGETOS
 ARG TARGETARCH
 
@@ -42,7 +42,7 @@ RUN CGO_ENABLED=0 GOFIPS140=certified GOOS=${TARGETOS:-linux} GOARCH=${TARGETARC
 
 # Use distroless as minimal base image to package the pm-openfga-authz-webhook binary
 # Refer to https://github.com/GoogleContainerTools/distroless for more details
-FROM gcr.io/distroless/static:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329
+FROM gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 WORKDIR /
 COPY --from=builder /workspace/pm-openfga-authz-webhook /app/pm-openfga-authz-webhook
 USER 65532:65532

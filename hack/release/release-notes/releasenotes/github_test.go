@@ -21,11 +21,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"testing"
 	"time"
 
-	"github.com/google/go-github/v84/github"
+	"github.com/google/go-github/v94/github"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -40,17 +39,17 @@ func TestAuthorOf(t *testing.T) {
 		"nil": {nil, author{}},
 		"user": {
 			&github.User{
-				Login:   github.Ptr("mjudeikis"),
-				HTMLURL: github.Ptr("https://github.com/mjudeikis"),
-				Type:    github.Ptr("User"),
+				Login:   new("mjudeikis"),
+				HTMLURL: new("https://github.com/mjudeikis"),
+				Type:    new("User"),
 			},
 			author{Login: "mjudeikis", URL: "https://github.com/mjudeikis"},
 		},
 		"bot": {
 			&github.User{
-				Login:   github.Ptr("renovate[bot]"),
-				HTMLURL: github.Ptr("https://github.com/apps/renovate"),
-				Type:    github.Ptr("Bot"),
+				Login:   new("renovate[bot]"),
+				HTMLURL: new("https://github.com/apps/renovate"),
+				Type:    new("Bot"),
 			},
 			author{Login: "renovate[bot]", URL: "https://github.com/apps/renovate", Bot: true},
 		},
@@ -73,14 +72,14 @@ func TestUpstreamCommitOf(t *testing.T) {
 	}{
 		"squash merge with author": {
 			&github.RepositoryCommit{
-				SHA: github.Ptr("db97262"),
+				SHA: new("db97262"),
 				Commit: &github.Commit{
-					Message: github.Ptr("chore(deps): update eslint monorepo to v10 (#362)\n\nCo-authored-by: x"),
+					Message: new("chore(deps): update eslint monorepo to v10 (#362)\n\nCo-authored-by: x"),
 				},
 				Author: &github.User{
-					Login:   github.Ptr("renovate[bot]"),
-					HTMLURL: github.Ptr("https://github.com/apps/renovate"),
-					Type:    github.Ptr("Bot"),
+					Login:   new("renovate[bot]"),
+					HTMLURL: new("https://github.com/apps/renovate"),
+					Type:    new("Bot"),
 				},
 			},
 			upstreamCommit{
@@ -92,14 +91,14 @@ func TestUpstreamCommitOf(t *testing.T) {
 		},
 		"merge commit": {
 			&github.RepositoryCommit{
-				SHA: github.Ptr("0c8c1a9"),
+				SHA: new("0c8c1a9"),
 				Commit: &github.Commit{
-					Message: github.Ptr("Merge pull request #137 from Perseus985/chore/updates-for-emudrha\n\nchore: updates for eMudhra"),
+					Message: new("Merge pull request #137 from Perseus985/chore/updates-for-emudrha\n\nchore: updates for eMudhra"),
 				},
 				Author: &github.User{
-					Login:   github.Ptr("Perseus985"),
-					HTMLURL: github.Ptr("https://github.com/Perseus985"),
-					Type:    github.Ptr("User"),
+					Login:   new("Perseus985"),
+					HTMLURL: new("https://github.com/Perseus985"),
+					Type:    new("User"),
 				},
 			},
 			upstreamCommit{
@@ -111,11 +110,11 @@ func TestUpstreamCommitOf(t *testing.T) {
 		},
 		"no pull request and no GitHub author": {
 			&github.RepositoryCommit{
-				SHA: github.Ptr("490c369"),
+				SHA: new("490c369"),
 				Commit: &github.Commit{
-					Message: github.Ptr("fix(deps): update nestjs"),
+					Message: new("fix(deps): update nestjs"),
 					Author: &github.CommitAuthor{
-						Name: github.Ptr("Jane Doe"),
+						Name: new("Jane Doe"),
 					},
 				},
 			},
@@ -164,10 +163,8 @@ func apiServer(t *testing.T, handler http.Handler) *github.Client {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	client := github.NewClient(nil)
-	base, err := url.Parse(server.URL + "/")
+	client, err := github.NewClient(github.WithURLs(new(server.URL+"/"), nil))
 	require.NoError(t, err)
-	client.BaseURL = base
 	return client
 }
 
@@ -235,10 +232,14 @@ func TestCompare(t *testing.T) {
 func TestNewGitHub(t *testing.T) {
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")
-	assert.NotNil(t, NewGitHub(), "anonymous client")
+	client, err := NewGitHub()
+	require.NoError(t, err)
+	assert.NotNil(t, client, "anonymous client")
 
 	t.Setenv("GH_TOKEN", "token")
-	assert.NotNil(t, NewGitHub(), "authenticated client")
+	client, err = NewGitHub()
+	require.NoError(t, err)
+	assert.NotNil(t, client, "authenticated client")
 }
 
 func TestOtherChanges(t *testing.T) {

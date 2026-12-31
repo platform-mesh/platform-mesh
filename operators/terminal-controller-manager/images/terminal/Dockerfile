@@ -13,7 +13,7 @@
 # limitations under the License.
 
 # Build stage for k9s (nexus49 fork with kcp support)
-FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS k9s-builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS k9s-builder
 
 ARG TARGETOS
 ARG TARGETARCH
@@ -29,7 +29,7 @@ RUN git clone --depth 1 --revision b81a20d3c8a62c5f468143ade4a28b91b3234b69 http
     GOFIPS140=certified GOOS=${TARGETOS} GOARCH=${TARGETARCH} make build
 
 # Runtime stage
-FROM alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 ARG TARGETARCH
 

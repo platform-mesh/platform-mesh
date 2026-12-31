@@ -32,7 +32,7 @@ components:
       - name: etcd-druid
         componentName: github.com/gardener/etcd-druid
         # renovate: datasource=docker depName=europe-docker.pkg.dev/gardener-project/releases/component-descriptors/github.com/gardener/etcd-druid
-        version: v0.39.2
+        version: v0.40.1
       - name: extension-manager-operator
         componentName: github.com/platform-mesh/extension-manager-operator
         version: ${PM_VERSION}

@@ -62,7 +62,7 @@ vars:
   KIND: '{{.BIN}}/kind-{{.KIND_VERSION}}'
 
   # renovate: datasource=github-releases depName=tilt-dev/tilt
-  TILT_VERSION: 0.37.8
+  TILT_VERSION: 0.38.0
   TILT: '{{.BIN}}/tilt-{{.TILT_VERSION}}'
 
   KUSTOMIZE_VERSION: v5.4.3
@@ -75,23 +75,23 @@ vars:
   OAPI_CODEGEN: '{{.BIN}}/oapi-codegen-{{.OAPI_CODEGEN_VERSION}}'
 
   # renovate: datasource=github-releases depName=open-component-model/open-component-model
-  OCM_VERSION: 0.25.0
+  OCM_VERSION: 0.27.0
   OCM: '{{.BIN}}/ocm-{{.OCM_VERSION}}'
 
   # renovate: datasource=github-releases depName=sigstore/cosign
-  COSIGN_VERSION: v3.1.4
+  COSIGN_VERSION: v3.1.7
   COSIGN: '{{.BIN}}/cosign-{{.COSIGN_VERSION}}'
 
   # renovate: datasource=github-releases depName=helm/helm
-  HELM_VERSION: v4.3.1
+  HELM_VERSION: v4.3.3
   HELM: '{{.BIN}}/helm-{{.HELM_VERSION}}'
 
   # renovate: datasource=github-releases depName=goreleaser/goreleaser
-  GORELEASER_VERSION: 2.20.2
+  GORELEASER_VERSION: 2.20.7
   GORELEASER: '{{.BIN}}/goreleaser-{{.GORELEASER_VERSION}}'
 
   # renovate: datasource=github-releases depName=mikefarah/yq
-  YQ_VERSION: v4.54.1
+  YQ_VERSION: v4.55.1
   YQ: '{{.BIN}}/yq-{{.YQ_VERSION}}'
 
   # the same version is re-used for all kcp components.

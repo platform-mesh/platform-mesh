@@ -155,6 +155,39 @@
       "enabled": false
     },
     {
+      "description": "helm v4 is a breaking migration (pmctl quickstart code changes), needs manual bump.",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "helm.sh/helm/v3"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "cert-manager v1.22+ requires controller-runtime v0.25, which multicluster-provider does not support yet; raise when the kcp train moves.",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "github.com/cert-manager/cert-manager"
+      ],
+      "allowedVersions": "<1.22.0"
+    },
+    {
+      "description": "kro v0.10+ changed the instance controller API (kro-composition-operator code changes), needs manual bump.",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "github.com/kubernetes-sigs/kro"
+      ],
+      "allowedVersions": "<0.10.0"
+    },
+    {
       "description": "flux2 chart >=2.18 ships Flux v2.8 (Helm v4 SSA), which rejects the null fields the published platform charts render, raise after the released charts render null-free.",
       "matchPackageNames": [
         "ghcr.io/fluxcd-community/charts/flux2"

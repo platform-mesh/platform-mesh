@@ -123,7 +123,6 @@ helm upgrade --install platform-mesh-prerequisites "${prereq[@]}" \
 helm upgrade platform-mesh-prerequisites "${prereq[@]}" --reset-values --wait --timeout 15m \
   --set keycloak-operator.watchNamespaces=$NS \
   --set traefik.enabled=true \
-  --set traefik.service.type=NodePort \
   --set traefik.service.spec.type=NodePort \
   --set traefik.service.spec.clusterIP=10.96.188.4 \
   --set traefik.ports.websecure.exposedPort=8443 \

@@ -22,11 +22,11 @@ components:
         type: helmChart
         relation: local
         # renovate: datasource=docker depName=ghcr.io/openfga/helm-charts/openfga
-        version: 0.4.1
+        version: 0.4.4
         access:
           type: OCIImage/v1
           # renovate: datasource=docker depName=ghcr.io/openfga/helm-charts/openfga
-          imageReference: ghcr.io/openfga/helm-charts/openfga:0.4.1
+          imageReference: ghcr.io/openfga/helm-charts/openfga:0.4.4
       - name: image
         type: OCIImage/v1
         relation: local

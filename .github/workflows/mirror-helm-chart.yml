@@ -68,7 +68,7 @@ concurrency:
 jobs:
   mirror:
     name: Mirror ${{ inputs.chart }}@${{ inputs.version }}
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 10
     permissions:
       packages: write # Push mirrored charts to GHCR; no repository access needed
