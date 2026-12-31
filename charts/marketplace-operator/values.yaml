@@ -1,0 +1,13 @@
+image:
+  registry: ghcr.io
+  repository: platform-mesh/platform-mesh/marketplace-operator
+  # -- When set, the image is pulled by digest instead of by tag
+  digest: ""
+
+# -- Secret with the kubeconfig (key: kubeconfig) for the workspace that holds the marketplace APIExports, mounted at /kubeconfig. platform-mesh-operator creates it
+kubeconfigSecret: marketplace-controller-kubeconfig
+
+# -- Static host entries for the pods, e.g. to reach kcp's virtual workspace URLs (the shard hostnames) where DNS does not resolve them
+hostAliases:
+  enabled: false
+  entries: []

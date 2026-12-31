@@ -57,16 +57,23 @@ func Providers(t testing.TB, instance *kcptc.Instance, path logicalcluster.Path,
 	return providers
 }
 
-// New builds a multicluster manager on the workspace at path over a multi
-// provider of providers. The first call sets controller-runtime's logger
-// (TEST_QUIET=1 keeps it silent).
-func New(t testing.TB, instance *kcptc.Instance, path logicalcluster.Path, s *runtime.Scheme, providers map[string]*apiexport.Provider) (mcmanager.Manager, *multi.Provider) {
-	t.Helper()
+// SetLogger sets controller-runtime's logger, once per process
+// (TEST_QUIET=1 keeps it silent). New calls it; a test that builds its
+// manager another way calls it first.
+func SetLogger() {
 	setLogger.Do(func() {
 		if os.Getenv("TEST_QUIET") != "1" {
 			ctrl.SetLogger(zap.New(zap.UseDevMode(true)))
 		}
 	})
+}
+
+// New builds a multicluster manager on the workspace at path over a multi
+// provider of providers. The first call sets controller-runtime's logger
+// (TEST_QUIET=1 keeps it silent).
+func New(t testing.TB, instance *kcptc.Instance, path logicalcluster.Path, s *runtime.Scheme, providers map[string]*apiexport.Provider) (mcmanager.Manager, *multi.Provider) {
+	t.Helper()
+	SetLogger()
 	provider := multi.New(multi.Options{})
 	names := make([]string, 0, len(providers))
 	for name := range providers {
