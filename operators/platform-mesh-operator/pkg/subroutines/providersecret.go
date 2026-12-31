@@ -25,6 +25,7 @@ import (
 	"time"
 
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+	pmprovidersv1alpha1 "go.platform-mesh.io/apis/providers/v1alpha1"
 	pmconfig "go.platform-mesh.io/golang-commons/config"
 	gcerrors "go.platform-mesh.io/golang-commons/errors"
 	"go.platform-mesh.io/golang-commons/logger"
@@ -34,6 +35,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -86,14 +88,95 @@ type ProvidersecretSubroutine struct {
 
 const (
 	ProvidersecretSubroutineName         = "ProvidersecretSubroutine"
-	ProvidersecretSubroutineFinalizer    = "platform-mesh.core.platform-mesh.io/finalizer"
+	ProvidersecretSubroutineFinalizer    = "platform-mesh.core.platform-mesh.io/providersecret-finalizer"
 	KcpOperatorAdminKubeconfigSecretName = "kubeconfig-kcp-admin"
 )
 
+// providerConnections returns the connections the PlatformMesh asks for: the
+// defaults unless it names its own, plus the extra ones and what its feature
+// toggles add or remove.
+func providerConnections(instance *pmcorev1alpha1.PlatformMesh) []pmcorev1alpha1.ProviderConnection {
+	var providers []pmcorev1alpha1.ProviderConnection
+	hasProv := len(instance.Spec.Kcp.ProviderConnections) > 0
+	hasExtraProv := len(instance.Spec.Kcp.ExtraProviderConnections) > 0
+
+	switch {
+	case !hasProv && !hasExtraProv:
+		// Nothing configured -> use default providers
+		providers = DefaultProviderConnections
+	case !hasProv && hasExtraProv:
+		// Only extra providers configured - use default + extra providers
+		providers = append(DefaultProviderConnections, instance.Spec.Kcp.ExtraProviderConnections...)
+	case hasProv && !hasExtraProv:
+		// Only providers configured -> use only specified providers
+		providers = instance.Spec.Kcp.ProviderConnections
+	default:
+		// Both providers and extra providers configured -> use specified + extra providers
+		providers = append(instance.Spec.Kcp.ProviderConnections, instance.Spec.Kcp.ExtraProviderConnections...)
+	}
+
+	if HasFeatureToggle(instance, FeatureEnableTerminalControllerManager) {
+		providers = append(providers, pmcorev1alpha1.ProviderConnection{
+			Path:      "root:platform-mesh-system",
+			Secret:    "terminal-controller-manager-kubeconfig",
+			AdminAuth: ptr.To(true),
+		})
+	}
+	if HasFeatureToggle(instance, FeatureDisableOpenFGA) {
+		providers = slices.DeleteFunc(slices.Clone(providers), func(pc pmcorev1alpha1.ProviderConnection) bool {
+			return pc.Secret == OpenfgaAuthzWebhookKubeconfigSecret
+		})
+	}
+	return providers
+}
+
+// Finalize removes what Process wrote on the runtime cluster: the kubeconfig
+// Secret of every provider connection. The ManagedProviders that reference the
+// PlatformMesh go first and clean up after themselves, while their kubeconfigs
+// still exist. Content in kcp stays with the kcp volume.
 func (r *ProvidersecretSubroutine) Finalize(
 	ctx context.Context, runtimeObj ctrlruntimeclient.Object,
 ) (subroutines.Result, error) {
-	return subroutines.OK(), nil // TODO: Implement
+	instance := runtimeObj.(*pmcorev1alpha1.PlatformMesh)
+	operatorCfg := pmconfig.LoadConfigFromContext(ctx).(config.OperatorConfig)
+
+	managed := &pmprovidersv1alpha1.ManagedProviderList{}
+	if err := r.client.List(ctx, managed, ctrlruntimeclient.InNamespace(instance.Namespace)); err != nil && !meta.IsNoMatchError(err) {
+		return subroutines.OK(), err
+	}
+	pending := false
+	for i := range managed.Items {
+		provider := &managed.Items[i]
+		if provider.Spec.PlatformMeshReference.Name != instance.Name {
+			continue
+		}
+		pending = true
+		if provider.DeletionTimestamp.IsZero() {
+			if err := r.client.Delete(ctx, provider, ctrlruntimeclient.Preconditions{UID: ptr.To(provider.UID)}); ctrlruntimeclient.IgnoreNotFound(err) != nil {
+				return subroutines.OK(), err
+			}
+		}
+	}
+	if pending {
+		return subroutines.StopWithRequeue(DefaultRequeueInterval, "Waiting for the ManagedProviders to be deleted"), nil
+	}
+
+	ownedByKcpSetup := componentKubeconfigSecrets(instance, &operatorCfg)
+	for _, pc := range providerConnections(instance) {
+		// Where Process writes the Secret: kcp-setup and scoped ones default to the kcp namespace, admin ones to platform-mesh-system.
+		namespace := operatorCfg.KCP.Namespace
+		if ptr.Deref(pc.AdminAuth, false) && !writtenByKcpSetup(ownedByKcpSetup, &operatorCfg, pc) {
+			namespace = "platform-mesh-system"
+		}
+		if ns := ptr.Deref(pc.Namespace, ""); ns != "" {
+			namespace = ns
+		}
+		secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: pc.Secret, Namespace: namespace}}
+		if err := r.client.Delete(ctx, secret); ctrlruntimeclient.IgnoreNotFound(err) != nil {
+			return subroutines.OK(), err
+		}
+	}
+	return subroutines.OK(), nil
 }
 
 func (r *ProvidersecretSubroutine) Process(
@@ -138,38 +221,8 @@ func (r *ProvidersecretSubroutine) Process(
 		return subroutines.StopWithRequeue(DefaultRequeueInterval, "FrontProxy is not ready"), nil
 	}
 
-	// Determine which provider connections to use based on configuration:
-	var providers []pmcorev1alpha1.ProviderConnection
-	hasProv := len(instance.Spec.Kcp.ProviderConnections) > 0
-	hasExtraProv := len(instance.Spec.Kcp.ExtraProviderConnections) > 0
-
-	switch {
-	case !hasProv && !hasExtraProv:
-		// Nothing configured -> use default providers
-		providers = DefaultProviderConnections
-	case !hasProv && hasExtraProv:
-		// Only extra providers configured - use default + extra providers
-		providers = append(DefaultProviderConnections, instance.Spec.Kcp.ExtraProviderConnections...)
-	case hasProv && !hasExtraProv:
-		// Only providers configured -> use only specified providers
-		providers = instance.Spec.Kcp.ProviderConnections
-	default:
-		// Both providers and extra providers configured -> use specified + extra providers
-		providers = append(instance.Spec.Kcp.ProviderConnections, instance.Spec.Kcp.ExtraProviderConnections...)
-	}
-
-	if HasFeatureToggle(instance, FeatureEnableTerminalControllerManager) {
-		providers = append(providers, pmcorev1alpha1.ProviderConnection{
-			Path:      "root:platform-mesh-system",
-			Secret:    "terminal-controller-manager-kubeconfig",
-			AdminAuth: ptr.To(true),
-		})
-	}
-	if HasFeatureToggle(instance, FeatureDisableOpenFGA) {
-		providers = slices.DeleteFunc(slices.Clone(providers), func(pc pmcorev1alpha1.ProviderConnection) bool {
-			return pc.Secret == OpenfgaAuthzWebhookKubeconfigSecret
-		})
-	}
+	// Determine which provider connections to use based on configuration
+	providers := providerConnections(instance)
 
 	// Build kcp kubeonfig
 	cfg, err := buildKubeconfig(ctx, r.client, r.kcpUrl)
