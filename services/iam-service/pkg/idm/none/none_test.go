@@ -140,3 +140,7 @@ func TestTenantRetriever(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, tenant)
 }
+
+func TestSupportsInvites(t *testing.T) {
+	assert.False(t, New(nil, nil).SupportsInvites())
+}

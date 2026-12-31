@@ -45,6 +45,7 @@ const (
 
 var (
 	_ idm.UserDirectory        = (*Directory)(nil)
+	_ idm.InviteSupporter      = (*Directory)(nil)
 	_ idmmw.IDMTenantRetriever = TenantRetriever{}
 )
 
@@ -58,6 +59,11 @@ type Directory struct {
 // derive the known users of an organization from its role assignments.
 func New(fga openfgav1.OpenFGAServiceClient, stores store.StoreHelper) *Directory {
 	return &Directory{fga: fga, stores: stores}
+}
+
+// SupportsInvites reports that no-directory mode does not create Keycloak Invite CRs.
+func (d *Directory) SupportsInvites() bool {
+	return false
 }
 
 // UserByMail returns a user that consists of nothing but the given email

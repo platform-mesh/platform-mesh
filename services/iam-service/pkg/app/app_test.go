@@ -28,6 +28,7 @@ import (
 	fgamocks "go.platform-mesh.io/iam-service/pkg/fga/mocks"
 	"go.platform-mesh.io/iam-service/pkg/idm"
 	"go.platform-mesh.io/iam-service/pkg/idm/none"
+	"go.platform-mesh.io/iam-service/pkg/idm/scim"
 	"go.platform-mesh.io/iam-service/pkg/keycloak"
 	keycloakmw "go.platform-mesh.io/iam-service/pkg/middleware/keycloak"
 
@@ -115,6 +116,22 @@ func TestNewIDM(t *testing.T) {
 
 		_, _, err := newIDM(t.Context(), cfg, fga, nil, log)
 		require.ErrorContains(t, err, "failed to create keycloak client")
+	})
+
+	t.Run("scim", func(t *testing.T) {
+		cfg := config.NewServiceConfig()
+		cfg.IDM.Provider = idm.ProviderSCIM
+		cfg.SCIM.BaseURL = "https://scim.example.com/v2"
+
+		directory, tenants, err := newIDM(t.Context(), cfg, fga, nil, log)
+		require.NoError(t, err)
+		assert.IsType(t, &scim.Directory{}, directory)
+		assert.IsType(t, none.TenantRetriever{}, tenants)
+
+		badCfg := config.NewServiceConfig()
+		badCfg.IDM.Provider = idm.ProviderSCIM
+		_, _, err = newIDM(t.Context(), badCfg, fga, nil, log)
+		require.ErrorContains(t, err, "failed to create scim directory client")
 	})
 
 	t.Run("unknown idm provider", func(t *testing.T) {

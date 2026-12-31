@@ -388,4 +388,61 @@ services:
 			},
 		}, portal["values"])
 	})
+
+	t.Run("iam-service and iam-ui are allowed with external OIDC when idm.provider is none or scim", func(t *testing.T) {
+		t.Parallel()
+
+		for _, provider := range []string{"none", "scim"} {
+			t.Run(provider, func(t *testing.T) {
+				t.Parallel()
+
+				profile := `
+infra: {}
+components:
+  services:
+    infra:
+      enabled: true
+      values: {}
+    portal:
+      enabled: true
+      values: {}
+    iam-service:
+      enabled: true
+      values: {}
+    iam-ui:
+      enabled: true
+      values: {}
+`
+				sub, inst := oidcTestInstance(t, profile)
+				inst.Spec.Services = &pmcorev1alpha1.ServicesConfiguration{
+					Infra:      &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+					Portal:     &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+					IAMService: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+					IAMUI:      &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
+				}
+				raw, err := json.Marshal(map[string]any{
+					"services": map[string]any{
+						"iam-service": map[string]any{
+							"values": map[string]any{
+								"idm": map[string]any{"provider": provider},
+							},
+						},
+					},
+				})
+				require.NoError(t, err)
+				inst.Spec.Values = apiextensionsv1.JSON{Raw: raw}
+
+				services := servicesOf(t, sub, inst)
+				iamService, ok := services["iam-service"].(map[string]any)
+				require.True(t, ok)
+				assert.Equal(t, true, iamService["enabled"])
+				iamValues := iamService["values"].(map[string]any)
+				assert.Equal(t, map[string]any{"provider": provider}, iamValues["idm"])
+
+				iamUI, ok := services["iam-ui"].(map[string]any)
+				require.True(t, ok)
+				assert.Equal(t, true, iamUI["enabled"])
+			})
+		}
+	})
 }
