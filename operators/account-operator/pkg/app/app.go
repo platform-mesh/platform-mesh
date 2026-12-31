@@ -49,6 +49,7 @@ import (
 	"github.com/kcp-dev/multicluster-provider/apiexport"
 	pathaware "github.com/kcp-dev/multicluster-provider/path-aware"
 	kcpapisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
+	kcpapisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 )
@@ -78,6 +79,7 @@ func AddToScheme(s *runtime.Scheme) error {
 		pmcorev1alpha1.AddToScheme,
 		rbacv1.AddToScheme,
 		kcpapisv1alpha1.AddToScheme,
+		kcpapisv1alpha2.AddToScheme,
 		kcpcorev1alpha1.AddToScheme,
 		kcptenancyv1alpha1.AddToScheme,
 	} {

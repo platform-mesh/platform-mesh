@@ -32,6 +32,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	pmauthorization "go.platform-mesh.io/apis/authorization"
+
 	"k8s.io/cli-runtime/pkg/genericiooptions"
 	"k8s.io/klog/v2"
 )
@@ -72,6 +74,10 @@ it users sign up, and every organization has a realm of its own. An
 installation keeps the identity provider it was created with, and releases
 whose charts cannot install Dex yet get Keycloak.
 
+OpenFGA enforces the permissions. --authorization-backend=kube uses the RBAC of
+kcp instead, and installs no OpenFGA. The backend of an installation cannot be
+changed either.
+
 With --dev the installation is built from a checkout of the platform-mesh
 repository (--git-root, default: the one of the current directory), whatever
 is in its working tree: the images, the charts and the OCM components are
@@ -97,6 +103,9 @@ var example = `  # Install the latest release
 
   # Install with Keycloak as identity provider
   pmctl quickstart --idp=keycloak
+
+  # Install with the RBAC of kcp instead of OpenFGA
+  pmctl quickstart --authorization-backend=kube
 
   # Use podman
   pmctl quickstart --container-runtime=podman
@@ -189,6 +198,10 @@ type Options struct {
 	// Empty keeps the one of an existing installation, and is dex for a new
 	// one whose charts can install it; install settles it.
 	IDP string
+	// AuthorizationBackend enforces the permissions: openfga or kube.
+	// Empty keeps the one of an existing installation, and is openfga for a
+	// new one; install settles it.
+	AuthorizationBackend string
 	// RegistrationAllowed lets users sign up in the portal. It, and the two
 	// below, are for Keycloak: Dex has static users.
 	RegistrationAllowed bool
@@ -270,6 +283,7 @@ func NewQuickstartCommand(streams genericiooptions.IOStreams) *cobra.Command {
 	cmd.Flags().StringVar(&o.ChartRepository, "chart-repository", o.ChartRepository, "Repository of the Platform Mesh Helm charts: an oci:// reference or a local directory.")
 	cmd.Flags().StringVar(&o.OCMRepository, "ocm-repository", o.OCMRepository, "OCI registry the Platform Mesh OCM components are read from.")
 	cmd.Flags().StringVar(&o.IDP, "idp", o.IDP, "Identity provider users log in with. One of: dex|keycloak. dex is small and has static users, keycloak is what production runs (default: the one of the existing installation, dex for a new one).")
+	cmd.Flags().StringVar(&o.AuthorizationBackend, "authorization-backend", o.AuthorizationBackend, "Engine that enforces permissions. One of: openfga|kube. kube is the RBAC of kcp, without OpenFGA (default: the one of the existing installation, openfga for a new one).")
 	cmd.Flags().BoolVar(&o.RegistrationAllowed, "registration-allowed", o.RegistrationAllowed, "With --idp=keycloak: let users sign up in the portal.")
 	cmd.Flags().BoolVar(&o.AllowUnverifiedEmails, "allow-unverified-emails", o.AllowUnverifiedEmails, "With --idp=keycloak: let users log in without a verified email; the installation has no SMTP server to verify one with.")
 	cmd.Flags().BoolVar(&o.SetDefaultPassword, "set-default-password", o.SetDefaultPassword, "With --idp=keycloak: give the users of a new organization the temporary password \"password\"; the installation has no SMTP server to send invitations with.")
@@ -337,6 +351,11 @@ func (o *Options) Validate() error {
 	case "", IDPDex, IDPKeycloak:
 	default:
 		return fmt.Errorf("--idp must be one of %s|%s, got %q", IDPDex, IDPKeycloak, o.IDP)
+	}
+	if o.AuthorizationBackend != "" {
+		if _, err := pmauthorization.ParseBackend(o.AuthorizationBackend); err != nil {
+			return fmt.Errorf("--authorization-backend: %w", err)
+		}
 	}
 	if o.StallTimeout < 0 {
 		return errors.New("--stall-timeout must not be negative")
@@ -461,6 +480,7 @@ Platform Mesh %[1]s is ready.
 
   Portal          %[2]s
   %[11]s
+  Authorization   %[13]s
   kcp API         https://kcp.api.%[3]s:%[4]d
 
   Kubeconfig      %[5]s
@@ -481,5 +501,5 @@ The certificates are issued by a CA created for this installation: trust
 Remove the installation with:
 
   pmctl quickstart delete --name %[8]s
-`, o.Version, o.URL(), o.BaseDomain, gatewayPort, o.Kubeconfig, o.CAFile(), namespace, o.Name, details, o.KCPKubeconfig(), idp, login)
+`, o.Version, o.URL(), o.BaseDomain, gatewayPort, o.Kubeconfig, o.CAFile(), namespace, o.Name, details, o.KCPKubeconfig(), idp, login, o.AuthorizationBackend)
 }

@@ -35,6 +35,7 @@ import (
 	"go.platform-mesh.io/iam-service/pkg/graph"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -689,6 +690,18 @@ func TestTestIfAllowed(t *testing.T) {
 			permission:    "get_iam_roles",
 			workspacePath: "root:orgs:test",
 			expectedError: "failed to perform self subject access review",
+		},
+		{
+			// A caller without any role in the workspace may not even ask.
+			name:              "review is forbidden",
+			reviewer:          &recordingReviewer{err: apierrors.NewForbidden(schema.GroupResource{Group: "authorization.k8s.io", Resource: "selfsubjectaccessreviews"}, "", fmt.Errorf("access denied"))},
+			resourceCtx:       createTestResourceContext(),
+			permission:        "get_iam_users",
+			workspacePath:     "root:orgs:test",
+			expectedResult:    false,
+			expectedResource:  "accountinfos",
+			expectedNamespace: "test-namespace",
+			expectedVerb:      "get_iam_users",
 		},
 		{
 			name:     "rest mapping fails for unknown kind",

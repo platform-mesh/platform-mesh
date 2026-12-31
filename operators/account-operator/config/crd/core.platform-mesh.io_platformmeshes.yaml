@@ -166,7 +166,9 @@ spec:
                 properties:
                   backend:
                     default: openfga
-                    description: Backend selects OpenFGA or native kcp RBAC.
+                    description: |-
+                      Backend selects OpenFGA or native kcp RBAC.
+                      It cannot change once status.authorization.backend records it.
                     enum:
                     - openfga
                     - kube
@@ -745,6 +747,12 @@ spec:
                 type: integer
             type: object
         type: object
+        x-kubernetes-validations:
+        - message: spec.authorization.backend is immutable once the installation uses
+            it
+          rule: '!has(self.status) || !has(self.status.authorization) || (has(self.spec)
+            && has(self.spec.authorization) && has(self.spec.authorization.backend)
+            ? self.spec.authorization.backend : ''openfga'') == self.status.authorization.backend'
     served: true
     storage: true
     subresources:

@@ -23,8 +23,12 @@ import (
 
 	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
+	"go.platform-mesh.io/platform-mesh-operator/internal/config"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	ctrlruntimeclient "sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 func TestConfigureAuthorization(t *testing.T) {
@@ -122,41 +126,59 @@ func TestAuthorizationWriterDependencies(t *testing.T) {
 	}
 }
 
-func TestAuthorizationUpgradeRequiresMatchingBackend(t *testing.T) {
+func TestAuthorizationBackendIsFixed(t *testing.T) {
 	instance := &pmcorev1alpha1.PlatformMesh{
-		ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{}},
 		Spec: pmcorev1alpha1.PlatformMeshSpec{Services: &pmcorev1alpha1.ServicesConfiguration{
 			AuthorizationController: &pmcorev1alpha1.ServiceConfiguration{Enabled: true},
 		}},
+		Status: pmcorev1alpha1.PlatformMeshStatus{KcpWorkspaces: []pmcorev1alpha1.KcpWorkspace{{Name: "root:orgs"}}},
 	}
-	require.NoError(t, validateAuthorizationBackend(instance))
-	instance.Status.KcpWorkspaces = []pmcorev1alpha1.KcpWorkspace{{Name: "root:orgs"}}
-	require.ErrorContains(t, validateAuthorizationBackend(instance), "pmctl migrate")
-	instance.Annotations[pmauthorization.MigratedBackendAnnotation] = "kube"
-	require.ErrorContains(t, validateAuthorizationBackend(instance), "pmctl migrate")
-	instance.Annotations[pmauthorization.MigratedBackendAnnotation] = "openfga"
-	require.NoError(t, validateAuthorizationBackend(instance))
+	require.NoError(t, validateAuthorizationBackend(instance), "an installation of an earlier release upgrades without preparation")
 	instance.Status.Authorization = &pmcorev1alpha1.AuthorizationStatus{Backend: pmauthorization.BackendKube}
 	require.ErrorContains(t, validateAuthorizationBackend(instance), "fixed at kube")
 }
 
-func TestMigrationPause(t *testing.T) {
-	for _, paused := range []bool{false, true} {
-		inst := &pmcorev1alpha1.PlatformMesh{}
-		if paused {
-			inst.Annotations = map[string]string{pmauthorization.MigratedBackendAnnotation: "openfga"}
-		}
-		for _, name := range []string{"account-operator", "iam-service", "pm-openfga-operator", "openfga", "pm-openfga-authz-webhook", "authorization-controller"} {
-			service := map[string]any{"postRenderers": []any{"original"}}
-			for range 2 {
-				require.NoError(t, configureAuthorization(inst, map[string]any{name: service}))
+// An installation of an earlier release has no backend in its status, so a
+// running OpenFGA tells which one it has.
+func TestUpgradeKeepsAuthorizationBackend(t *testing.T) {
+	t.Parallel()
+	openfga := newDeploymentResource(deploymentTechFluxCD)
+	openfga.SetName("openfga")
+	openfga.SetNamespace("platform-mesh-system")
+	workspaces := []pmcorev1alpha1.KcpWorkspace{{Name: "root:orgs"}}
+	for _, tc := range []struct {
+		name       string
+		backend    pmauthorization.Backend
+		workspaces []pmcorev1alpha1.KcpWorkspace
+		releases   []ctrlruntimeclient.Object
+		wantError  bool
+	}{
+		{name: "OpenFGA stays OpenFGA", backend: pmauthorization.BackendOpenFGA, workspaces: workspaces, releases: []ctrlruntimeclient.Object{openfga}},
+		{name: "kube stays kube", backend: pmauthorization.BackendKube, workspaces: workspaces},
+		{name: "OpenFGA to kube", backend: pmauthorization.BackendKube, workspaces: workspaces, releases: []ctrlruntimeclient.Object{openfga}, wantError: true},
+		{name: "fresh kube", backend: pmauthorization.BackendKube},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			instance := &pmcorev1alpha1.PlatformMesh{
+				ObjectMeta: metav1.ObjectMeta{Name: "platform-mesh", Namespace: "platform-mesh-system"},
+				Spec: pmcorev1alpha1.PlatformMeshSpec{
+					Authorization: &pmcorev1alpha1.Authorization{Backend: tc.backend},
+					Services:      &pmcorev1alpha1.ServicesConfiguration{AuthorizationController: &pmcorev1alpha1.ServiceConfiguration{Enabled: true}},
+				},
+				Status: pmcorev1alpha1.PlatformMeshStatus{KcpWorkspaces: tc.workspaces},
 			}
-			want := 1
-			if paused && (name == "iam-service" || name == "account-operator" || name == "pm-openfga-operator") {
-				want++
+			sub := &DeploymentSubroutine{
+				clientInfra: fake.NewClientBuilder().WithScheme(runtime.NewScheme()).WithObjects(tc.releases...).Build(),
+				cfgOperator: &config.OperatorConfig{},
 			}
-			require.Len(t, service["postRenderers"], want)
-			require.Equal(t, "original", service["postRenderers"].([]any)[0])
-		}
+			_, err := sub.Process(t.Context(), instance)
+			if tc.wantError {
+				require.ErrorContains(t, err, "cannot switch")
+				require.Nil(t, instance.Status.Authorization)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.backend, instance.Status.Authorization.Backend)
+		})
 	}
 }

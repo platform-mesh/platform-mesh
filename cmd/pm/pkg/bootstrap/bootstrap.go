@@ -43,6 +43,7 @@ import (
 	kcpmanifests "go.platform-mesh.io/apis/static-assets/kcp"
 	pmbootstrap "go.platform-mesh.io/golang-commons/bootstrap"
 
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -159,6 +160,7 @@ type Platform struct {
 func Scheme() (*runtime.Scheme, error) {
 	s := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{
+		rbacv1.AddToScheme,
 		kcpapisv1alpha1.AddToScheme,
 		kcpapisv1alpha2.AddToScheme,
 		kcpcorev1alpha1.AddToScheme,
@@ -336,6 +338,9 @@ func Install(ctx context.Context, cfg *rest.Config, o Options) (*Platform, error
 			return nil, err
 		}
 		served[pmauthorization.PolicyExportName] = true
+		if err := authorizationkcp.EnsureOrgsAccess(ctx, orgsClient); err != nil {
+			return nil, err
+		}
 	}
 	for name := range served {
 		if err := waitEndpointSlice(ctx, systemClient, name); err != nil {

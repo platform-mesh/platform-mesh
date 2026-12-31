@@ -76,8 +76,6 @@ const (
 	PolicyExportName = "authorization-policies.platform-mesh.io"
 	ManagedLabel     = GroupName + "/managed"
 	InheritedLabel   = GroupName + "/inherited"
-	// MigratedBackendAnnotation records the backend prepared by pmctl before an upgrade.
-	MigratedBackendAnnotation = GroupName + "/migrated-backend"
 	// CreatorLabel marks the creator's owner binding.
 	CreatorLabel = GroupName + "/creator"
 	// CreatorPublishedAnnotation records that the creator binding was published.

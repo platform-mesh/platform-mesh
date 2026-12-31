@@ -37,13 +37,23 @@ var namespaceAccessRules = []rbacv1.PolicyRule{
 	{APIGroups: []string{"authorization.k8s.io"}, Resources: []string{"selfsubjectaccessreviews"}, Verbs: []string{"create"}},
 }
 
+// namespaceContents are the core resources of a namespace.
+var namespaceContents = []string{"configmaps", "secrets", "events", "serviceaccounts", "resourcequotas", "limitranges"}
+
+// The model's defaults for generated types: creating needs owner, everything
+// else member.
+var (
+	memberVerbs = []string{"get", "list", "watch", "update", "patch", "delete"}
+	ownerVerbs  = []string{"create"}
+)
+
 func namespaceCoreRules() map[string][]rbacv1.PolicyRule {
 	memberRules := []rbacv1.PolicyRule{
-		{APIGroups: []string{""}, Resources: []string{"configmaps", "secrets", "events", "serviceaccounts", "resourcequotas", "limitranges"}, Verbs: []string{"get", "list", "watch", "update", "patch", "delete"}},
+		{APIGroups: []string{""}, Resources: namespaceContents, Verbs: memberVerbs},
 		{APIGroups: []string{rbacv1.GroupName}, Resources: []string{"rolebindings"}, Verbs: []string{"get_iam_roles", "get_iam_users"}},
 	}
 	ownerRules := append(slices.Clone(memberRules),
-		rbacv1.PolicyRule{APIGroups: []string{""}, Resources: memberRules[0].Resources, Verbs: []string{"create"}},
+		rbacv1.PolicyRule{APIGroups: []string{""}, Resources: namespaceContents, Verbs: ownerVerbs},
 		rbacv1.PolicyRule{APIGroups: []string{rbacv1.GroupName}, Resources: []string{"rolebindings"}, Verbs: []string{"manage_iam_roles"}},
 	)
 	return map[string][]rbacv1.PolicyRule{member: memberRules, owner: ownerRules}

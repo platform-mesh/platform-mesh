@@ -37,6 +37,7 @@ import (
 	mccontext "sigs.k8s.io/multicluster-runtime/pkg/context"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 
+	kcpapisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 )
@@ -58,6 +59,7 @@ func newFixture(t *testing.T, phase kcpcorev1alpha1.LogicalClusterPhaseType, wit
 	require.NoError(t, pmcorev1alpha1.AddToScheme(s))
 	require.NoError(t, rbacv1.AddToScheme(s))
 	require.NoError(t, kcptenancyv1alpha1.AddToScheme(s))
+	require.NoError(t, kcpapisv1alpha2.AddToScheme(s))
 	creator := "creator@example.com"
 	account := &pmcorev1alpha1.Account{ObjectMeta: metav1.ObjectMeta{Name: "a", UID: "account"}, Spec: pmcorev1alpha1.AccountSpec{Creator: &creator}}
 	parentBuilder := fake.NewClientBuilder().WithScheme(s)
@@ -84,22 +86,38 @@ func newFixture(t *testing.T, phase kcpcorev1alpha1.LogicalClusterPhaseType, wit
 	}
 }
 
+// authorizationAPIBinding is what a workspace has once its roles are role bindings.
+func authorizationAPIBinding() *kcpapisv1alpha2.APIBinding {
+	return &kcpapisv1alpha2.APIBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: pmauthorization.GroupName},
+		Spec: kcpapisv1alpha2.APIBindingSpec{Reference: kcpapisv1alpha2.BindingReference{
+			Export: &kcpapisv1alpha2.ExportBindingReference{Name: pmauthorization.GroupName, Path: "root:platform-mesh-system"},
+		}},
+	}
+}
+
 func TestCreatorBinding(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		workspace bool
 		phase     kcpcorev1alpha1.LogicalClusterPhaseType
+		bound     bool
 		previous  bool
 		pending   bool
 	}{
 		{name: "missing workspace", pending: true},
 		{name: "scheduling", workspace: true, phase: kcpcorev1alpha1.LogicalClusterPhaseScheduling, pending: true},
 		{name: "initializing", workspace: true, phase: kcpcorev1alpha1.LogicalClusterPhaseInitializing},
-		{name: "ready", workspace: true, phase: kcpcorev1alpha1.LogicalClusterPhaseReady},
+		{name: "ready", workspace: true, phase: kcpcorev1alpha1.LogicalClusterPhaseReady, bound: true},
+		{name: "ready with roles not imported yet", workspace: true, phase: kcpcorev1alpha1.LogicalClusterPhaseReady, pending: true},
 		{name: "deleted creator binding stays deleted", workspace: true, phase: kcpcorev1alpha1.LogicalClusterPhaseReady, previous: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newFixture(t, tc.phase, tc.workspace)
+			var objs []ctrlruntimeclient.Object
+			if tc.bound {
+				objs = append(objs, authorizationAPIBinding())
+			}
+			f := newFixture(t, tc.phase, tc.workspace, objs...)
 			if tc.previous {
 				f.account.Annotations = map[string]string{pmauthorization.CreatorPublishedAnnotation: "true"}
 			}
@@ -141,7 +159,7 @@ func TestExistingCreatorBinding(t *testing.T) {
 				binding.DeletionTimestamp = &now
 				binding.Finalizers = []string{"test.platform-mesh.io/hold"}
 			}
-			f := newFixture(t, kcpcorev1alpha1.LogicalClusterPhaseReady, true, binding)
+			f := newFixture(t, kcpcorev1alpha1.LogicalClusterPhaseReady, true, binding, authorizationAPIBinding())
 			_, err := f.sub.Process(f.ctx, f.account)
 			if tc.want {
 				require.NoError(t, err)

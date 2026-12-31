@@ -1305,6 +1305,31 @@ func (s *KcpsetupTestSuite) manifestTreeForBackend(backend pmauthorization.Backe
 	return tree, files
 }
 
+// Test_IAMUIManifests checks that the Members menu entries are only there with
+// the UI they open.
+func (s *KcpsetupTestSuite) Test_IAMUIManifests() {
+	for _, tc := range []struct {
+		name     string
+		services *pmcorev1alpha1.ServicesConfiguration
+		want     bool
+	}{
+		{name: "services deployed by something else", want: true},
+		{name: "enabled", services: &pmcorev1alpha1.ServicesConfiguration{IAMUI: &pmcorev1alpha1.ServiceConfiguration{Enabled: true}}, want: true},
+		{name: "disabled", services: &pmcorev1alpha1.ServicesConfiguration{IAMUI: &pmcorev1alpha1.ServiceConfiguration{}}},
+		{name: "omitted", services: &pmcorev1alpha1.ServicesConfiguration{}},
+	} {
+		s.Run(tc.name, func() {
+			inst := &pmcorev1alpha1.PlatformMesh{Spec: pmcorev1alpha1.PlatformMeshSpec{Services: tc.services}}
+			tree, err := kcpmanifests.Tree(func(component string) bool { return ComponentEnabled(inst, component) })
+			s.Require().NoError(err)
+			for _, file := range []string{"contentconfiguration-main-iam-ui.yaml", "contentconfiguration-user-overview.yaml"} {
+				_, err := fs.Stat(tree, "01-platform-mesh-system/"+file)
+				s.Assert().Equal(tc.want, err == nil, file)
+			}
+		})
+	}
+}
+
 // Test_KeycloakManifests_FeatureDisableKeycloak locks in that the tree of an
 // installation without Keycloak holds none of the manifests that need the
 // pm-keycloak-operator to run, and still holds its APIs.

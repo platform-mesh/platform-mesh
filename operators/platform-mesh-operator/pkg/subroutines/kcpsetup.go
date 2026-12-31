@@ -24,9 +24,14 @@ import (
 	"strings"
 	"time"
 
+	openfgav1 "github.com/openfga/api/proto/openfga/v1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+
 	authorizationkcp "go.platform-mesh.io/apis/authorization/kcp"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	pmkeycloakv1alpha1 "go.platform-mesh.io/apis/keycloak/v1alpha1"
+	iamui "go.platform-mesh.io/apis/static-assets/components/iam-ui"
 	pmkeycloakoperator "go.platform-mesh.io/apis/static-assets/components/pm-keycloak-operator"
 	pmopenfgaoperator "go.platform-mesh.io/apis/static-assets/components/pm-openfga-operator"
 	terminalcontrollermanager "go.platform-mesh.io/apis/static-assets/components/terminal-controller-manager"
@@ -70,6 +75,9 @@ const (
 	KcpsetupSubroutineName      = "KcpsetupSubroutine"
 	KcpsetupSubroutineFinalizer = "platform-mesh.core.platform-mesh.io/finalizer"
 	fieldManagerKcpSetup        = "platform-mesh-kcp-setup"
+	// migrationRecheckInterval is when the migrations look again at workspaces
+	// that were not ready yet.
+	migrationRecheckInterval = time.Minute
 )
 
 // ManifestTree returns the kcp manifest tree of an installation in which
@@ -85,6 +93,11 @@ func ComponentEnabled(inst *pmcorev1alpha1.PlatformMesh, component string) bool 
 		return !HasFeatureToggle(inst, FeatureDisableKeycloak)
 	case pmopenfgaoperator.Name:
 		return !openFGADisabled(inst)
+	case iamui.Name:
+		// Its menu entries lead nowhere without it. An instance without
+		// spec.services deploys nothing, the services come from elsewhere.
+		services := inst.Spec.Services
+		return services == nil || (services.IAMUI != nil && services.IAMUI.Enabled)
 	case terminalcontrollermanager.Name:
 		return HasFeatureToggle(inst, FeatureEnableTerminalControllerManager)
 	}
@@ -187,12 +200,26 @@ func (r *KcpsetupSubroutine) Process(ctx context.Context, runtimeObj ctrlruntime
 		if err := authorizationkcp.EnsurePolicyExport(ctx, system, orgs, publisher); err != nil {
 			return subroutines.OK(), err
 		}
+		if err := authorizationkcp.EnsureOrgsAccess(ctx, orgs); err != nil {
+			return subroutines.OK(), err
+		}
 	}
 
 	// Relies on this reconciler only running on the leader (manager-level LeaderElection
 	// in cmd/operator.go), no separate guard needed here. See pkg/migrations for what
 	// each step does and when it's safe to remove.
-	if err = r.migrator.Run(ctx, migrations.Deps{KcpHelper: r.kcpHelper, Config: cfg, Instance: inst}); err != nil {
+	var recheck bool
+	deps := migrations.Deps{KcpHelper: r.kcpHelper, Config: cfg, Instance: inst, Recheck: func() { recheck = true }}
+	if !openFGADisabled(inst) {
+		// Connects on first use, which is only the upgrade of an earlier release.
+		conn, err := grpc.NewClient(fmt.Sprintf("openfga.%s.svc.cluster.local:8081", inst.Namespace), grpc.WithTransportCredentials(insecure.NewCredentials()))
+		if err != nil {
+			return subroutines.OK(), gcerrors.Wrap(err, "Failed to create OpenFGA client")
+		}
+		defer func() { _ = conn.Close() }()
+		deps.OpenFGA = openfgav1.NewOpenFGAServiceClient(conn)
+	}
+	if err = r.migrator.Run(ctx, deps); err != nil {
 		log.Error().Err(err).Msg("Failed to run kcp migrations")
 		return subroutines.OK(), gcerrors.Wrap(err, "Failed to run kcp migrations")
 	}
@@ -218,6 +245,9 @@ func (r *KcpsetupSubroutine) Process(ctx context.Context, runtimeObj ctrlruntime
 
 	log.Debug().Msg("Successful kcp setup")
 
+	if recheck {
+		return subroutines.OKWithRequeue(migrationRecheckInterval), nil
+	}
 	return subroutines.OK(), nil
 }
 

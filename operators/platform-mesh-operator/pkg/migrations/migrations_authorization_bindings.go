@@ -19,6 +19,8 @@ package migrations
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 
 	pmauthorization "go.platform-mesh.io/apis/authorization"
 
@@ -32,7 +34,9 @@ import (
 )
 
 // authorizationBindings installs the default authorization export binding in
-// workspaces created before it was added to their WorkspaceTypes.
+// workspaces created before it was added to their WorkspaceTypes. The role
+// assignments of such a workspace are copied out of OpenFGA first, see
+// importRoles.
 type authorizationBindings struct{}
 
 func (authorizationBindings) Name() string { return "authorization-bindings" }
@@ -73,6 +77,22 @@ func bindAuthorizationTree(ctx context.Context, deps Deps, path string, bindRoot
 		return err
 	}
 	if bindRoot {
+		bound, err := hasAuthorizationBinding(ctx, workspace)
+		if err != nil {
+			return err
+		}
+		if deps.OpenFGA != nil && strings.HasPrefix(path, orgsPath+":") {
+			if !bound {
+				if err := importRoles(ctx, deps, path, workspace); err != nil {
+					return fmt.Errorf("importing the roles of %s: %w", path, err)
+				}
+			}
+			if !strings.Contains(strings.TrimPrefix(path, orgsPath+":"), ":") {
+				if err := releaseCreatorTuples(ctx, deps, path, workspace); err != nil {
+					return err
+				}
+			}
+		}
 		if err := ensureAuthorizationBinding(ctx, workspace, claims); err != nil {
 			return fmt.Errorf("binding authorization APIExport in %s: %w", path, err)
 		}
@@ -83,8 +103,15 @@ func bindAuthorizationTree(ctx context.Context, deps Deps, path string, bindRoot
 	}
 	for i := range children.Items {
 		child := &children.Items[i]
-		// The WorkspaceType initializer owns the bindings until the workspace is ready.
-		if child.Status.Phase != kcpcorev1alpha1.LogicalClusterPhaseReady || !child.DeletionTimestamp.IsZero() {
+		if !child.DeletionTimestamp.IsZero() {
+			continue
+		}
+		// The WorkspaceType initializer owns the bindings until the workspace is
+		// ready. One that started before the type had the binding ends without.
+		if child.Status.Phase != kcpcorev1alpha1.LogicalClusterPhaseReady {
+			if deps.Recheck != nil {
+				deps.Recheck()
+			}
 			continue
 		}
 		childPath := path + ":" + child.Name
@@ -108,17 +135,20 @@ func bindAuthorizationTree(ctx context.Context, deps Deps, path string, bindRoot
 	return nil
 }
 
-func ensureAuthorizationBinding(ctx context.Context, c ctrlruntimeclient.Client, claims []kcpapisv1alpha2.AcceptablePermissionClaim) error {
+func hasAuthorizationBinding(ctx context.Context, c ctrlruntimeclient.Client) (bool, error) {
 	var bindings kcpapisv1alpha2.APIBindingList
 	if err := c.List(ctx, &bindings); err != nil {
-		return err
+		return false, err
 	}
-	for i := range bindings.Items {
-		binding := &bindings.Items[i]
+	return slices.ContainsFunc(bindings.Items, func(binding kcpapisv1alpha2.APIBinding) bool {
 		ref := binding.Spec.Reference.Export
-		if ref != nil && ref.Name == pmauthorization.GroupName && ref.Path == platformMeshSystemPath {
-			return nil
-		}
+		return ref != nil && ref.Name == pmauthorization.GroupName && ref.Path == platformMeshSystemPath
+	}), nil
+}
+
+func ensureAuthorizationBinding(ctx context.Context, c ctrlruntimeclient.Client, claims []kcpapisv1alpha2.AcceptablePermissionClaim) error {
+	if bound, err := hasAuthorizationBinding(ctx, c); err != nil || bound {
+		return err
 	}
 	binding := &kcpapisv1alpha2.APIBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: pmauthorization.GroupName},

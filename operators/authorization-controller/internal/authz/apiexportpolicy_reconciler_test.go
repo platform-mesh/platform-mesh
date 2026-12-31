@@ -127,7 +127,7 @@ func TestEligibleClusters(t *testing.T) {
 		})
 	}
 	if _, err := eligibleClusters(accounts, []string{":root:orgs:a", ":root:orgs:*:x"}); !errors.Is(err, errUnsupportedCapability) {
-		t.Fatalf("an unsupported expression must fail the whole policy, got %v", err)
+		t.Fatalf("an unsupported expression must be reported, got %v", err)
 	}
 }
 
@@ -367,14 +367,10 @@ func TestPolicyReportsReconciliationFailures(t *testing.T) {
 	}{
 		{name: "provider error is returned for retry", expressions: []string{":root:orgs:*"}, reason: "ReconciliationFailed", providerError: unavailable, wantError: unavailable},
 		{name: "provider workspace has yet to bind the export", expressions: []string{":root:orgs:*"}, reason: "ReconciliationFailed", providerError: multicluster.ErrClusterNotFound, wantRequeue: time.Second},
-		{name: "unsupported expression is not retried", expressions: []string{":root:orgs:org-a", ":root:orgs:*:account"}, reason: "UnsupportedCapability"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newPolicyFixture(t, tc.expressions, info("a", "root:orgs:org-a", "c-a"))
 			f.r.Authorization = func(string) (ctrlruntimeclient.Client, error) {
-				if tc.providerError == nil {
-					t.Fatal("looked up provider for an unsupported expression")
-				}
 				return nil, tc.providerError
 			}
 			request := policyRequest("policies/orgs", f.policy.Name)
@@ -382,10 +378,8 @@ func TestPolicyReportsReconciliationFailures(t *testing.T) {
 			// finalizer before attempting RBAC writes.
 			_, err := f.r.Reconcile(t.Context(), request)
 			require.NoError(t, err)
-			if tc.providerError != nil {
-				_, err = f.r.Reconcile(t.Context(), request)
-				require.NoError(t, err)
-			}
+			_, err = f.r.Reconcile(t.Context(), request)
+			require.NoError(t, err)
 			result, err := f.r.Reconcile(t.Context(), request)
 			require.ErrorIs(t, err, tc.wantError)
 			require.Equal(t, ctrl.Result{RequeueAfter: tc.wantRequeue}, result)
@@ -397,6 +391,43 @@ func TestPolicyReportsReconciliationFailures(t *testing.T) {
 			require.Equal(t, f.policy.Generation, condition.ObservedGeneration)
 			require.Empty(t, f.subjects())
 		})
+	}
+}
+
+// An unsupported expression grants nothing and is reported, and does not keep
+// access alive that the same edit removed.
+func TestPolicyWithUnsupportedExpression(t *testing.T) {
+	f := newPolicyFixture(t, []string{":root:orgs:org-a", ":root:orgs:org-b"},
+		info("a", "root:orgs:org-a", "c-a"), info("b", "root:orgs:org-b", "c-b"))
+	require.NoError(t, f.reconcile())
+	require.Equal(t, []string{"system:cluster:c-a", "system:cluster:c-b"}, f.subjects())
+
+	key := ctrlruntimeclient.ObjectKey{Name: f.policy.Name}
+	for _, tc := range []struct {
+		expressions, managed, subjects []string
+	}{
+		{[]string{":root:orgs:org-a", ":root:orgs:*:team"}, []string{":root:orgs:org-a"}, []string{"system:cluster:c-a"}},
+		{[]string{":root:orgs:*:team"}, nil, nil},
+	} {
+		require.NoError(t, f.source.Get(t.Context(), key, f.policy))
+		f.policy.Spec.AllowPathExpressions = tc.expressions
+		require.NoError(t, f.source.Update(t.Context(), f.policy))
+		require.NoError(t, f.reconcile(), "it is not retried")
+		require.Equal(t, tc.subjects, f.subjects())
+
+		require.NoError(t, f.source.Get(t.Context(), key, f.policy))
+		require.Equal(t, tc.managed, f.policy.Status.ManagedAllowExpressions)
+		condition := meta.FindStatusCondition(f.policy.Status.Conditions, "Reconciled")
+		require.NotNil(t, condition)
+		require.Equal(t, metav1.ConditionFalse, condition.Status)
+		require.Equal(t, "UnsupportedCapability", condition.Reason)
+		require.Contains(t, condition.Message, ":root:orgs:*:team")
+
+		// Nothing changes any more, so no event triggers another run.
+		version := f.policy.ResourceVersion
+		require.NoError(t, f.reconcile())
+		require.NoError(t, f.source.Get(t.Context(), key, f.policy))
+		require.Equal(t, version, f.policy.ResourceVersion)
 	}
 }
 

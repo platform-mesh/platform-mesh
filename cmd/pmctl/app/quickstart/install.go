@@ -200,6 +200,9 @@ func (o *Options) install(ctx context.Context, helm *helmClient, src *source) (p
 	if err := o.resolveIDP(helm, src); err != nil {
 		return "", err
 	}
+	if err := o.resolveAuthorizationBackend(helm, src); err != nil {
+		return "", err
+	}
 
 	// Traefik's GatewayClass needs the Gateway API CRDs the same chart
 	// brings, so the chart goes in twice: controllers and CRDs first, then
@@ -244,7 +247,7 @@ func (o *Options) install(ctx context.Context, helm *helmClient, src *source) (p
 	if err != nil {
 		return "", err
 	}
-	values, err = o.withServiceValues(values)
+	values, err = o.withServiceValues(o.withAuthorization(values))
 	if err != nil {
 		return "", err
 	}

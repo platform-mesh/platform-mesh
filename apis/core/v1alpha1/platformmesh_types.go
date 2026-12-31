@@ -144,6 +144,7 @@ type Authentication struct {
 // Authorization configures the authorization backend.
 type Authorization struct {
 	// Backend selects OpenFGA or native kcp RBAC.
+	// It cannot change once status.authorization.backend records it.
 	// +kubebuilder:validation:Enum=openfga;kube
 	// +kubebuilder:default=openfga
 	Backend pmauthorization.Backend `json:"backend,omitempty"`
@@ -356,6 +357,7 @@ type KcpWorkspace struct {
 // +kubebuilder:printcolumn:JSONPath=".status.conditions[?(@.type=='WaitSubroutine')].status",name="WAIT",type=string,description="Wait status (shows reason if Unknown)",priority=0
 // +kubebuilder:printcolumn:JSONPath=".status.conditions[?(@.type=='WaitSubroutine')].reason",name="WAIT_REASON",type=string,description="Wait reason if status is Unknown",priority=1
 // +kubebuilder:printcolumn:JSONPath=".status.conditions[?(@.type=='Ready')].status",name="Ready",type=string,description="Shows if resource is ready",priority=0
+// +kubebuilder:validation:XValidation:rule="!has(self.status) || !has(self.status.authorization) || (has(self.spec) && has(self.spec.authorization) && has(self.spec.authorization.backend) ? self.spec.authorization.backend : 'openfga') == self.status.authorization.backend",message="spec.authorization.backend is immutable once the installation uses it"
 
 // PlatformMesh is the Schema for the platform-mesh API
 type PlatformMesh struct {

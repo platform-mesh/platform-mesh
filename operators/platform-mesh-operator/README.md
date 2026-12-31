@@ -226,12 +226,15 @@ the ClusterRoles and reconciles API export policies into provider workspace RBAC
 The operator leaves out the OpenFGA services, APIs and kcp authorization webhook in
 `kube` installations.
 
-The operator records the installed backend in `status.authorization.backend`. Backend
-changes require a new installation. Replace the former `feature-disable-openfga` toggle
-with `spec.authorization.backend: kube` when upgrading an existing kube installation.
+The operator records the installed backend in `status.authorization.backend`. From
+then on `spec.authorization.backend` is immutable: the API server rejects a change, and
+removing the field counts as `openfga`. Changing the backend requires a new installation.
 
-For the upgrade sequence, status and recovery, see
-[Upgrade to binding-based authorization](../../docs/deployment/migration-v26.12/authorization-bindings.md).
+Replace the former `feature-disable-openfga` toggle with `spec.authorization.backend: kube`
+when upgrading an existing kube installation.
+
+The operator copies the roles of earlier releases from OpenFGA to role bindings, see
+[Upgrade to binding-based authorization](../../docs/deployment/migration-v27.1/authorization-bindings.md).
 
 ### Feature Toggles
 

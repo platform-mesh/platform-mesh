@@ -20,7 +20,6 @@ import (
 	"fmt"
 
 	pmauthorization "go.platform-mesh.io/apis/authorization"
-	"go.platform-mesh.io/apis/authorization/migration"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	"go.platform-mesh.io/golang-commons/errors"
 
@@ -95,20 +94,6 @@ func configureAuthorization(instance *pmcorev1alpha1.PlatformMesh, services map[
 		}
 	}
 
-	// Keep the v26.11 pause across the switch from profiles to service Secrets.
-	if instance.Annotations[pmauthorization.MigratedBackendAnnotation] != "" {
-		for _, name := range []string{"account-operator", "iam-service", "pm-openfga-operator"} {
-			service, ok := services[name].(map[string]any)
-			if !ok || service == nil {
-				continue
-			}
-			existing, _, err := unstructured.NestedSlice(service, "postRenderers")
-			if err != nil {
-				return err
-			}
-			service["postRenderers"] = migration.Pause(existing)
-		}
-	}
 	if openFGADisabled(instance) {
 		for _, name := range []pmcorev1alpha1.ServiceName{pmcorev1alpha1.OpenFGA, pmcorev1alpha1.PMOpenFGAOperator, pmcorev1alpha1.PMOpenFGAAuthzWebhook} {
 			if service, ok := services[string(name)].(map[string]any); ok && service != nil {
@@ -143,11 +128,6 @@ func validateAuthorizationBackend(instance *pmcorev1alpha1.PlatformMesh) error {
 	}
 	if _, err := pmauthorization.ParseBackend(string(instance.AuthorizationBackend())); err != nil {
 		return err
-	}
-	if authorizationControllerEnabled(instance) && instance.Status.Authorization == nil && len(instance.Status.KcpWorkspaces) > 0 {
-		if instance.Annotations[pmauthorization.MigratedBackendAnnotation] != string(instance.AuthorizationBackend()) {
-			return fmt.Errorf("run pmctl migrate --phase=before for the installed authorization backend before upgrading")
-		}
 	}
 	if services := instance.Spec.Services; services != nil && !authorizationControllerEnabled(instance) {
 		enabled := func(service *pmcorev1alpha1.ServiceConfiguration) bool {

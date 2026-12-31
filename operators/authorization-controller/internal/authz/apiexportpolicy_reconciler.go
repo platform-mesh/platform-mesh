@@ -325,10 +325,16 @@ func (r *APIExportPolicyReconciler) reconcilePolicy(ctx context.Context, c ctrlr
 		p.Finalizers = slices.DeleteFunc(p.Finalizers, func(s string) bool { return s == policyFinalizer })
 		return c.Patch(ctx, p, ctrlruntimeclient.MergeFrom(before))
 	}
+	// An unsupported expression grants nothing. It is reported once the others
+	// apply, as access removed in the same edit has to go.
+	var supported []string
+	var unsupported error
 	for _, expr := range p.Spec.AllowPathExpressions {
 		if _, _, err := parseAllowExpression(expr); err != nil {
-			return err
+			unsupported = errors.Join(unsupported, fmt.Errorf("%q: %w", expr, err))
+			continue
 		}
+		supported = append(supported, expr)
 	}
 	// The finalizer comes before the first write, so deletion always cleans up.
 	if !slices.Contains(p.Finalizers, policyFinalizer) {
@@ -343,7 +349,7 @@ func (r *APIExportPolicyReconciler) reconcilePolicy(ctx context.Context, c ctrlr
 	if err != nil {
 		return err
 	}
-	desired, err := eligibleClusters(accounts, p.Spec.AllowPathExpressions)
+	desired, err := eligibleClusters(accounts, supported)
 	if err != nil {
 		return err
 	}
@@ -360,12 +366,17 @@ func (r *APIExportPolicyReconciler) reconcilePolicy(ctx context.Context, c ctrlr
 		return err
 	}
 	before := p.DeepCopy()
-	p.Status.ManagedAllowExpressions = slices.Clone(p.Spec.AllowPathExpressions)
-	meta.SetStatusCondition(&p.Status.Conditions, metav1.Condition{Type: "Reconciled", Status: metav1.ConditionTrue, Reason: "Reconciled", Message: "binding eligibility reconciled", ObservedGeneration: p.Generation})
-	if equality.Semantic.DeepEqual(before.Status, p.Status) {
-		return nil
+	p.Status.ManagedAllowExpressions = supported
+	if unsupported == nil {
+		meta.SetStatusCondition(&p.Status.Conditions, metav1.Condition{Type: "Reconciled", Status: metav1.ConditionTrue, Reason: "Reconciled", Message: "binding eligibility reconciled", ObservedGeneration: p.Generation})
 	}
-	return c.Status().Patch(ctx, p, ctrlruntimeclient.MergeFrom(before))
+	if equality.Semantic.DeepEqual(before.Status, p.Status) {
+		return unsupported
+	}
+	if err := c.Status().Patch(ctx, p, ctrlruntimeclient.MergeFrom(before)); err != nil {
+		return err
+	}
+	return unsupported
 }
 
 func policyObjectName(p *apiExportPolicy) string {

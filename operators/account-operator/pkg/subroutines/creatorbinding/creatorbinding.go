@@ -34,6 +34,7 @@ import (
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 
+	kcpapisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	kcpcorev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 	kcptenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 )
@@ -68,28 +69,40 @@ func New(mgr mcmanager.Manager) *CreatorBinding {
 func (s *CreatorBinding) GetName() string { return "CreatorBinding" }
 
 // accountClient returns a client for the account's own workspace, or nil when
-// it has not reached Initializing or Ready.
-func (s *CreatorBinding) accountClient(ctx context.Context, account *pmcorev1alpha1.Account) (ctrlruntimeclient.Client, error) {
+// it has not reached Initializing or Ready. bound is false when the workspace
+// is Ready without the binding of the authorization export, which new
+// workspaces get while they initialize.
+func (s *CreatorBinding) accountClient(ctx context.Context, account *pmcorev1alpha1.Account) (c ctrlruntimeclient.Client, bound bool, err error) {
 	cn := clusteredname.MustGetClusteredName(ctx, account)
 	parent, err := s.Manager.GetCluster(ctx, multicluster.ClusterName(cn.ClusterID))
 	if err != nil {
-		return nil, fmt.Errorf("getting parent cluster: %w", err)
+		return nil, false, fmt.Errorf("getting parent cluster: %w", err)
 	}
 	var ws kcptenancyv1alpha1.Workspace
 	if err := parent.GetClient().Get(ctx, ctrlruntimeclient.ObjectKey{Name: account.Name}, &ws); err != nil {
 		if apierrors.IsNotFound(err) {
-			return nil, nil
+			return nil, false, nil
 		}
-		return nil, fmt.Errorf("getting Account's Workspace: %w", err)
+		return nil, false, fmt.Errorf("getting Account's Workspace: %w", err)
 	}
 	if ws.Spec.Cluster == "" || (ws.Status.Phase != kcpcorev1alpha1.LogicalClusterPhaseInitializing && ws.Status.Phase != kcpcorev1alpha1.LogicalClusterPhaseReady) {
-		return nil, nil
+		return nil, false, nil
 	}
-	c, err := s.ClientFor(ws.Spec.Cluster)
+	c, err = s.ClientFor(ws.Spec.Cluster)
 	if err != nil {
-		return nil, fmt.Errorf("getting account workspace client: %w", err)
+		return nil, false, fmt.Errorf("getting account workspace client: %w", err)
 	}
-	return c, nil
+	if ws.Status.Phase != kcpcorev1alpha1.LogicalClusterPhaseReady {
+		return c, true, nil
+	}
+	var bindings kcpapisv1alpha2.APIBindingList
+	if err := c.List(ctx, &bindings); err != nil {
+		return nil, false, fmt.Errorf("listing APIBindings of the account workspace: %w", err)
+	}
+	return c, slices.ContainsFunc(bindings.Items, func(binding kcpapisv1alpha2.APIBinding) bool {
+		export := binding.Spec.Reference.Export
+		return export != nil && export.Name == pmauthorization.GroupName
+	}), nil
 }
 
 func (s *CreatorBinding) Process(ctx context.Context, obj ctrlruntimeclient.Object) (subroutines.Result, error) {
@@ -100,12 +113,18 @@ func (s *CreatorBinding) Process(ctx context.Context, obj ctrlruntimeclient.Obje
 	if account.Spec.Creator == nil || *account.Spec.Creator == "" {
 		return subroutines.OK(), fmt.Errorf("account creator is required")
 	}
-	c, err := s.accountClient(ctx, account)
+	c, bound, err := s.accountClient(ctx, account)
 	if err != nil {
 		return subroutines.OK(), err
 	}
 	if c == nil {
 		return subroutines.StopWithRequeue(time.Second, "waiting for account workspace"), nil
+	}
+	if !bound {
+		// The workspace is of an earlier release. The platform-mesh-operator
+		// imports its roles before it binds the export, and marks the Account:
+		// a creator who was removed must not become an owner again.
+		return subroutines.StopWithRequeue(5*time.Second, "waiting for the roles of the account to be imported"), nil
 	}
 	binding := pmauthorization.NewBinding(BindingName, pmauthorization.Owner, *account.Spec.Creator)
 	binding.Labels[pmauthorization.CreatorLabel] = "true"

@@ -54,9 +54,14 @@ type roleCatalog struct {
 	NotExpressible []string
 }
 
-// coreRules mirror the account type of pm-openfga-operator's core module
-// (charts/pm-openfga-operator/values.yaml) for requests inside the account
-// workspace. Owner includes everything member has, as in the model.
+// coreRules mirror what the model of pm-openfga-operator allows inside the
+// account workspace: the account type of its core module
+// (apis/static-assets/components/pm-openfga-operator/coremodule.fga) and the
+// types it generates for resources every workspace serves. Owner includes
+// everything member has, and both reach into every namespace, as in the model.
+//
+// The model also lets owners write ClusterRoles, Roles and RoleBindings. RBAC
+// does not: these are what the roles themselves are made of.
 func coreRules() map[string][]rbacv1.PolicyRule {
 	read := []string{"get", "list", "watch"}
 	memberRules := []rbacv1.PolicyRule{
@@ -72,10 +77,18 @@ func coreRules() map[string][]rbacv1.PolicyRule {
 		{APIGroups: []string{"core.kcp.io"}, Resources: []string{"logicalclusters"}, Verbs: read},
 		{APIGroups: []string{rbacv1.GroupName}, Resources: []string{"clusterrolebindings"}, Verbs: read},
 		{APIGroups: []string{rbacv1.GroupName}, Resources: []string{"rolebindings"}, Verbs: []string{"get_iam_roles", "get_iam_users"}},
+		{APIGroups: []string{rbacv1.GroupName}, Resources: []string{"clusterroles", "roles", "rolebindings"}, Verbs: read},
+		{APIGroups: []string{""}, Resources: []string{"namespaces"}, Verbs: memberVerbs},
+		{APIGroups: []string{""}, Resources: namespaceContents, Verbs: memberVerbs},
+		// Which exports a workspace may bind is up to the provider's APIExportPolicies.
+		{APIGroups: []string{"apis.kcp.io"}, Resources: []string{"apibindings"}, Verbs: memberVerbs},
 		// iam-service authorizes its GraphQL operations with these custom verbs.
 		{APIGroups: []string{"core.platform-mesh.io"}, Resources: []string{"accounts"}, Verbs: []string{"get_iam_roles", "get_iam_users"}},
 	}
 	ownerRules := append(slices.Clone(memberRules),
+		rbacv1.PolicyRule{APIGroups: []string{""}, Resources: []string{"namespaces"}, Verbs: ownerVerbs},
+		rbacv1.PolicyRule{APIGroups: []string{""}, Resources: namespaceContents, Verbs: ownerVerbs},
+		rbacv1.PolicyRule{APIGroups: []string{"apis.kcp.io"}, Resources: []string{"apibindings"}, Verbs: ownerVerbs},
 		rbacv1.PolicyRule{APIGroups: []string{rbacv1.GroupName}, Resources: []string{"rolebindings"}, Verbs: []string{"manage_iam_roles"}},
 		rbacv1.PolicyRule{APIGroups: []string{rbacv1.GroupName}, Resources: []string{"clusterrolebindings"}, Verbs: []string{"create", "update", "patch", "delete"}},
 		rbacv1.PolicyRule{APIGroups: []string{rbacv1.GroupName}, Resources: []string{"clusterroles"}, ResourceNames: []string{pmauthorization.RoleName(owner), pmauthorization.RoleName(member)}, Verbs: []string{"bind"}},

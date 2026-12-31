@@ -22,6 +22,8 @@ import (
 	"context"
 	"slices"
 
+	openfgav1 "github.com/openfga/api/proto/openfga/v1"
+
 	pmauthorization "go.platform-mesh.io/apis/authorization"
 	pmcorev1alpha1 "go.platform-mesh.io/apis/core/v1alpha1"
 	gcerrors "go.platform-mesh.io/golang-commons/errors"
@@ -46,6 +48,11 @@ type Deps struct {
 	KcpHelper KcpClientFactory
 	Config    *rest.Config
 	Instance  *pmcorev1alpha1.PlatformMesh
+	// OpenFGA is nil in an installation without it.
+	OpenFGA openfgav1.OpenFGAServiceClient
+	// Recheck is called when a step has to look again soon, at something that
+	// was not ready for it. It may be nil.
+	Recheck func()
 }
 
 // Step is one idempotent change, checked on every reconcile.

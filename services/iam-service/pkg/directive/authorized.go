@@ -195,7 +195,16 @@ func (a AuthorizedDirective) testIfAllowed(ctx context.Context, rctx *graph.Reso
 		return false, err
 	}
 
-	allowed, err := a.ssar(ctx, workspacePath, authHeader, attrs)
+	review := func(attrs *authorizationv1.ResourceAttributes) (bool, error) {
+		allowed, err := a.ssar(ctx, workspacePath, authHeader, attrs)
+		// Without any role in the workspace the caller may not even ask.
+		if apierrors.IsForbidden(err) {
+			return false, nil
+		}
+		return allowed, err
+	}
+
+	allowed, err := review(attrs)
 	if err != nil {
 		metrics.AuthorizationChecks.WithLabelValues("error").Inc()
 		return false, errors.Wrap(err, "failed to perform self subject access review")
@@ -204,7 +213,7 @@ func (a AuthorizedDirective) testIfAllowed(ctx context.Context, rctx *graph.Reso
 	if !allowed && isNamespace(rctx) {
 		// Native RBAC can grant these custom verbs on the namespaced
 		// RoleBinding resource. The existing Namespace review covers OpenFGA.
-		allowed, err = a.ssar(ctx, workspacePath, authHeader, &authorizationv1.ResourceAttributes{
+		allowed, err = review(&authorizationv1.ResourceAttributes{
 			Verb: permission, Group: rbacv1.GroupName, Version: "v1", Resource: "rolebindings", Namespace: rctx.Resource.Name,
 		})
 		if err != nil {

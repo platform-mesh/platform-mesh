@@ -130,9 +130,21 @@ func TestBuildCatalogFollowsBindingsAndProviderPermissions(t *testing.T) {
 		{"orchestrate.platform-mesh.io", "httpbins", "delete", false, true},
 		{"orchestrate.platform-mesh.io", "httpbins", "get", true, true},
 		{"orchestrate.platform-mesh.io", "httpbins", "patch", false, false},
-		// Neither role can write ClusterRoles or read secrets.
+		// Generated for the resources every workspace serves.
+		{"", "namespaces", "list", true, true},
+		{"", "namespaces", "delete", true, true},
+		{"", "namespaces", "create", false, true},
+		{"", "secrets", "get", true, true},
+		{"", "secrets", "create", false, true},
+		{"", "configmaps", "update", true, true},
+		{"apis.kcp.io", "apibindings", "get", true, true},
+		{"apis.kcp.io", "apibindings", "create", false, true},
+		{"apis.kcp.io", "apiexports", "create", false, false},
+		// Neither role can write the RBAC objects the roles are made of.
+		{"rbac.authorization.k8s.io", "clusterroles", "get", true, true},
 		{"rbac.authorization.k8s.io", "clusterroles", "create", false, false},
-		{"", "secrets", "get", false, false},
+		{"rbac.authorization.k8s.io", "roles", "create", false, false},
+		{"rbac.authorization.k8s.io", "rolebindings", "create", false, false},
 		{"tenancy.kcp.io", "workspaces", "create", false, false},
 	} {
 		require.Equal(t, test.member, allows(member, test.group, test.resource, test.verb), "member %s/%s %s", test.group, test.resource, test.verb)
