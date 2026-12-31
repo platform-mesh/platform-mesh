@@ -100,9 +100,11 @@ func (version Version) Final() bool {
 	return version.Pre == ""
 }
 
-// Minor returns the version in the form vYY.MM.
+// Minor returns the version in the form vYY.MM. The month is not padded:
+// v27.1, not v27.01, as semantic versions must not have leading zeros and
+// the ocm CLI rejects them.
 func (version Version) Minor() string {
-	return fmt.Sprintf("v%d.%02d", version.Year, version.Month)
+	return fmt.Sprintf("v%d.%d", version.Year, version.Month)
 }
 
 // SameMinor reports whether both versions belong to the same feature release.

@@ -15,7 +15,7 @@ stdout '^v26\.12\.0\n$'
 
 # the month after the previous release, wrapping the year
 exec get-version next
-stdout '^v27\.01\n$'
+stdout '^v27\.1\n$'
 
 # the Go module form
 exec get-version -library current
