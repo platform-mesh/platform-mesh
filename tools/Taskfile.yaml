@@ -94,9 +94,12 @@ vars:
   YQ_VERSION: v4.54.1
   YQ: '{{.BIN}}/yq-{{.YQ_VERSION}}'
 
-  # the same version is re-used for all kcp components.
+  # the same version is re-used for all kcp components. It follows the kcp SDK
+  # the Go code builds against (root go.mod), not the deployed image in
+  # third_party/kcp: the image can be an unreleased main-commit build, while
+  # the envtest binaries and apigen only exist for releases.
   KCP_VERSION:
-    sh: "sed -n 's/^ *version: v\\([0-9][^ ]*\\)$/\\1/p' {{.TOPLEVEL}}/third_party/kcp/component-constructor.yaml | head -1"
+    sh: "sed -n 's#^[[:space:]]*github.com/kcp-dev/sdk v\\([0-9][^ ]*\\)$#\\1#p' {{.TOPLEVEL}}/go.mod | head -1"
   APIGEN_BIN: '{{.BIN}}/apigen-v{{.KCP_VERSION}}'
   # hack/apigen.sh wraps apigen so APIResourceSchema names hash the schema
   # content instead of the HEAD commit. Call it exactly like apigen.

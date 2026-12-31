@@ -34,10 +34,11 @@ includes:
 vars:
   TOPLEVEL:
     sh: git rev-parse --show-toplevel
-  # The repository's kcp version (third_party/kcp, also what Tilt deploys),
-  # the release the framework runs unless KCP_VERSION=... says otherwise.
+  # The repository's kcp image tag (third_party/kcp, also what Tilt deploys),
+  # a release or a main-commit build, which the framework runs unless
+  # KCP_VERSION=... says otherwise.
   REPO_KCP_VERSION:
-    sh: "sed -n 's/^ *version: v\\([0-9][^ ]*\\)$/\\1/p' {{.TOPLEVEL}}/third_party/kcp/component-constructor.yaml | head -1"
+    sh: "sed -n 's#^ *imageReference: .*ghcr.io/kcp-dev/kcp:\\([^\\\" ]*\\).*#\\1#p' {{.TOPLEVEL}}/third_party/kcp/component-constructor.yaml | head -1"
   # Narrow a run to one area, e.g. PKG=./integration/resourcebroker/...
   PKG: '{{.PKG | default "./integration/..."}}'
   # Test packages run in parallel; they share one kcp (see tests/README.md).
@@ -45,10 +46,11 @@ vars:
 
 tasks:
   integration:
-    desc: 'Run tests/integration against kcp in Docker (PKG=./integration/<area>/... narrows, P= parallel packages, KCP_VERSION= another kcp release, ADDITIONAL_COMMAND_ARGS= extra go test flags).'
+    desc: 'Run tests/integration against kcp in Docker (PKG=./integration/<area>/... narrows, P= parallel packages, KCP_VERSION= another kcp release or image tag, ADDITIONAL_COMMAND_ARGS= extra go test flags).'
     env:
-      # Read by tests/framework/kcp; with or without the leading v.
-      KCP_VERSION: 'v{{.KCP_VERSION | default .REPO_KCP_VERSION | trimPrefix "v"}}'
+      # Read by tests/framework/kcp: an image tag; releases with or without
+      # the leading v, commit builds as tagged.
+      KCP_VERSION: '{{$v := .KCP_VERSION | default .REPO_KCP_VERSION}}{{if regexMatch "^v?[0-9]+\\.[0-9]+\\." $v}}v{{trimPrefix "v" $v}}{{else}}{{$v}}{{end}}'
     cmds:
       - go test -count=1 -p {{.P}} -timeout 40m {{.PKG}} {{.ADDITIONAL_COMMAND_ARGS}}
   # --- upgrade: its own kind cluster, release first, then this checkout -------

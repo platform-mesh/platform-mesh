@@ -171,7 +171,7 @@ Infrastructure dependencies for a Platform Mesh installation (kcp, Keycloak, cer
 | kcp.frontProxy.resources | object | `{}` | Optional resource requests and limits for the front proxy |
 | kcp.frontProxy.topologySpreadConstraints | list | `[]` | Topology spread constraints of the front proxy pods. |
 | kcp.image.repository | string | `"ghcr.io/kcp-dev/kcp"` |  |
-| kcp.image.tag | string | `"v0.34.1"` |  |
+| kcp.image.tag | string | `"e7806113d"` |  |
 | kcp.namespace | string | `"platform-mesh-system"` |  |
 | kcp.proxy.replicas | string | `""` |  |
 | kcp.rootShard.affinity | object | `{}` | Affinity of the root shard pods. Shards without their own spec.affinity use it too. |
